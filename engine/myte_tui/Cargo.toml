@@ -1,0 +1,19 @@
+[package]
+name = "myte_tui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+color-eyre.workspace = true
+crossterm = { version = "0.29.0", features = ["event-stream"] }
+dotenvy = "0.15.7"
+futures = "0.3.32"
+myte_core = { path = "../myte_core" }
+myte_dm = { path = "../myte_dm" }
+nonempty = "0.12.0"
+pollster = "1.0.0"
+ratatui = "0.30.2"
+textwrap = "0.16.2"
+tokio = { version = "1.52.3", features = ["macros", "rt-multi-thread"] }
+tui-markdown = "0.3.9"
+unicode-width = "0.2.2"

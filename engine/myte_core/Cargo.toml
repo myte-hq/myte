@@ -1,0 +1,13 @@
+[package]
+name = "myte_core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+bon = "3.9.3"
+indexmap = { version = "2.14.0", features = ["serde"] }
+nanoid = "0.5.0"
+schemars.workspace = true
+serde.workspace = true
+serde_json = { version = "1.0.151", features = ["indexmap"] }
+thiserror.workspace = true

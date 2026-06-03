@@ -1,0 +1,16 @@
+pub enum UserAction {
+    Quit,
+    Input(char),
+    EraseSymbol,
+    EraseWord,
+    Clear,
+    Submit,
+    PageUp,
+    PageDown,
+    JumpUp,
+    JumpDown,
+    LineUp,
+    LineDown,
+    Top,
+    Bottom,
+}

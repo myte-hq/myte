@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = ["myte_core", "myte_dm", "myte_node", "myte_tui"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+
+[workspace.dependencies]
+color-eyre = "0.6.5"
+schemars = "1.2.1"
+serde = { version = "1.0.228", features = ["derive"] }
+thiserror = "2.0.18"
+
+[profile.release]
+opt-level = "z"
+strip = "symbols"
+lto = true
+panic = "abort"
+codegen-units = 1

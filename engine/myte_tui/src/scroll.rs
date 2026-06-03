@@ -1,0 +1,58 @@
+#[derive(Debug)]
+pub struct Scroll {
+    pub offset: u16,
+    pub sticky: bool,
+    pub viewport_height: u16,
+}
+
+impl Default for Scroll {
+    fn default() -> Self {
+        Scroll {
+            offset: 0,
+            sticky: true,
+            viewport_height: 0,
+        }
+    }
+}
+
+impl Scroll {
+    const JUMP_FLOOR: u16 = 10;
+
+    pub fn line_up(&mut self) {
+        self.offset = self.offset.saturating_sub(1);
+        self.sticky = false;
+    }
+
+    pub fn line_down(&mut self) {
+        self.offset = self.offset.saturating_add(1);
+    }
+
+    pub fn page_up(&mut self) {
+        self.offset = self.offset.saturating_sub(self.viewport_height);
+        self.sticky = false;
+    }
+
+    pub fn page_down(&mut self) {
+        self.offset = self.offset.saturating_add(self.viewport_height);
+    }
+
+    pub fn jump_up(&mut self) {
+        let step = (self.viewport_height / 2).max(Self::JUMP_FLOOR);
+        self.offset = self.offset.saturating_sub(step);
+        self.sticky = false;
+    }
+
+    pub fn jump_down(&mut self) {
+        let step = (self.viewport_height / 2).max(Self::JUMP_FLOOR);
+        self.offset = self.offset.saturating_add(step);
+    }
+
+    pub fn top(&mut self) {
+        self.offset = 0;
+        self.sticky = false;
+    }
+
+    pub fn bottom(&mut self) {
+        self.sticky = true;
+    }
+}

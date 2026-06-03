@@ -1,0 +1,6 @@
+# Global project ignorelist
+
+/.direnv
+/dist
+
+node_modules/

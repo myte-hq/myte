@@ -1,0 +1,18 @@
+[package]
+name = "myte_dm"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+async-stream = "0.3.6"
+bon = "3.9.3"
+color-eyre.workspace = true
+futures = "0.3.32"
+myte_core = { path = "../myte_core" }
+napi = { version = "3.11.0", features = ["tokio_rt"] }
+rig-core = "0.40.0"
+schemars.workspace = true
+serde.workspace = true
+serde_json = "1.0.150"
+tera = { version = "2.1.0", features = ["fast"] }
+thiserror.workspace = true

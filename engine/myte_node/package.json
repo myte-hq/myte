@@ -1,0 +1,19 @@
+{
+  "name": "myte-engine",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "scripts": {
+    "build": "napi build --platform --esm --output-dir ../../dist/debug/engine",
+    "build:release": "napi build --platform --esm --release --output-dir ../../dist/release/engine",
+    "test": "node --test test.ts"
+  },
+  "napi": {
+    "binaryName": "myte"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "^3",
+    "@types/node": "^26.1.2"
+  }
+}
