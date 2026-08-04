@@ -1,3 +1,5 @@
+use rig_core::prelude::PromptError;
+
 pub mod acting;
 pub mod config;
 pub mod event_stream;
@@ -17,6 +19,8 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("template engine error: {0}")]
     Template(#[from] tera::Error),
+    #[error("prompt error: {0}")]
+    Prompt(#[from] PromptError),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

@@ -1,9 +1,9 @@
 use futures::stream::BoxStream;
-use rig_core::agent::{MultiTurnStreamItem, StreamingError};
+use rig_core::agent::{MultiTurnStreamItem, PromptResponse, StreamingError};
 use rig_core::providers::ollama;
 use rig_core::streaming::{StreamedAssistantContent, ToolCallDeltaContent};
 
-use crate::harness::{PromptOutput, PromptResult};
+use crate::harness::{PromptOutput, PromptResult, extract_prompt_output};
 use crate::tools::ToolContext;
 use crate::transcript::History;
 
@@ -56,16 +56,9 @@ pub fn map_to_event<R>(
             MultiTurnStreamItem::ToolExecutionStart { .. } => None,
             MultiTurnStreamItem::StreamUserItem(item) => None,
 
-            MultiTurnStreamItem::FinalResponse(fin) => {
-                let campaign = tool_context.take_campaign_if_modified();
-                Some(StreamEvent::End {
-                    result: Ok(PromptOutput {
-                        new_messages: History::from(fin.messages.unwrap_or_default()),
-                        campaign: campaign.map(Box::new),
-                        action: None, // TODO
-                    }),
-                })
-            }
+            MultiTurnStreamItem::FinalResponse(fin) => Some(StreamEvent::End {
+                result: Ok(extract_prompt_output(fin, tool_context)),
+            }),
             _ => None,
         },
         Err(error) => Some(StreamEvent::End {

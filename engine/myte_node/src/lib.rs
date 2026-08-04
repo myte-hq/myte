@@ -87,6 +87,22 @@ impl DmHarness {
     }
 
     #[napi]
+    pub async fn prompt(
+        &self,
+        history: &DmHistory,
+        campaign: &DmCampaign,
+        mode: DmPromptMode,
+        input: String,
+    ) -> napi::Result<DmPromptOutput> {
+        let prompt = Prompt::new_borrowed(mode.into(), &input, &history.inner, &campaign.inner);
+        self.inner
+            .prompt(prompt)
+            .await
+            .map(DmPromptOutput::from)
+            .map_err(|e| napi::Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
     pub async fn prompt_streaming(
         &self,
         history: &DmHistory,

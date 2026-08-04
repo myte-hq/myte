@@ -1,19 +1,15 @@
 use std::borrow::Cow;
 
-use futures::StreamExt;
 use myte_core::campaign::Campaign;
 use myte_core::ops::OpRegistry;
-use rig_core::agent::Agent;
-use rig_core::prelude::{StreamingChat, StreamingPrompt};
-use rig_core::providers::ollama;
-use rig_core::tool::ToolCallExtensions;
+use rig_core::agent::PromptResponse;
 use tera::Tera;
 
 use crate::Result;
-use crate::acting::{CharacterAction, PlayerAction};
+use crate::acting::CharacterAction;
 use crate::config::Config;
 use crate::event_stream::EventStream;
-use crate::persona::{Persona, masters};
+use crate::persona::{Persona, PersonaRender, masters};
 use crate::provider::ProviderBackend;
 use crate::tools::ToolContext;
 use crate::transcript::History;
@@ -125,11 +121,7 @@ impl Harness {
     }
 
     pub async fn stream_prompt(&self, prompt: Prompt<'_>) -> Result<EventStream> {
-        let mut tera_cx = tera::Context::new();
-        tera_cx.insert("campaign", prompt.campaign());
-        let persona = prompt.mode().persona().render(&self.tera, &tera_cx)?;
-
-        let tool_cx = ToolContext::new(prompt.campaign().clone());
+        let (persona, tool_cx) = self.prepare(&prompt)?;
         let stream = self
             .backend
             .stream_prompt(
@@ -143,6 +135,27 @@ impl Harness {
 
         Ok(stream)
     }
+
+    pub async fn prompt(&self, prompt: Prompt<'_>) -> Result<PromptOutput> {
+        let (persona, tool_cx) = self.prepare(&prompt)?;
+        self.backend
+            .prompt(
+                persona,
+                tool_cx,
+                &self.config,
+                prompt.input(),
+                prompt.history(),
+            )
+            .await
+    }
+
+    fn prepare(&self, prompt: &Prompt<'_>) -> Result<(PersonaRender, ToolContext)> {
+        let mut tera_cx = tera::Context::new();
+        tera_cx.insert("campaign", prompt.campaign());
+        let persona = prompt.mode().persona().render(&self.tera, &tera_cx)?;
+        let tool_cx = ToolContext::new(prompt.campaign().clone());
+        Ok((persona, tool_cx))
+    }
 }
 
 impl PromptMode {
@@ -152,5 +165,14 @@ impl PromptMode {
             PromptMode::Action => masters::action_assistant(),
             PromptMode::Dungeon => masters::dungeon_master(),
         }
+    }
+}
+
+pub fn extract_prompt_output(fin: PromptResponse, tool_context: &ToolContext) -> PromptOutput {
+    let campaign = tool_context.take_campaign_if_modified();
+    PromptOutput {
+        new_messages: History::from(fin.messages.unwrap_or_default()),
+        campaign: campaign.map(Box::new),
+        action: None, // TODO
     }
 }
