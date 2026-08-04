@@ -3,7 +3,7 @@ use std::sync::Arc;
 use futures::StreamExt;
 use myte_core::campaign::Campaign;
 use myte_dm::event_stream::StreamEvent;
-use myte_dm::harness::{Harness, PromptMode};
+use myte_dm::harness::{Harness, Prompt, PromptMode};
 use myte_dm::transcript::Exchange;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -112,26 +112,32 @@ impl AppState {
         }
 
         let harness = self.harness.clone();
-        let history = self.session.active_chat_history().clone();
-        let campaign = Campaign::default();
-        let prompt_mode = match self.session.mode {
-            GameMode::Edit => PromptMode::Lore,
-        };
-        let input_text = self.user_input.trim().to_string();
+
+        let prompt = Prompt::new_owned(
+            match self.session.mode {
+                GameMode::Edit => PromptMode::Lore,
+            },
+            self.user_input.trim().to_string(),
+            self.session.active_chat_history().clone(),
+            self.session.active_campaign().clone(),
+        );
         let result_sender = self.streaming_pipe.clone();
 
         self.user_input.clear();
-        self.streaming = Some(Exchange::new(input_text.clone()));
+        self.streaming = Some(Exchange::new(prompt.input().to_string()));
 
         tokio::spawn(async move {
-            let mut stream = harness
-                .stream_prompt(prompt_mode, &input_text, &history, &campaign)
-                .await;
-
-            while let Some(event) = stream.next().await {
-                result_sender
-                    .send(event)
-                    .expect("Tokio channel send failed");
+            match harness.stream_prompt(prompt).await {
+                Ok(mut stream) => {
+                    while let Some(event) = stream.next().await {
+                        result_sender.send(event).expect("Stream channel closed");
+                    }
+                }
+                Err(error) => {
+                    result_sender
+                        .send(StreamEvent::End { result: Err(error) })
+                        .expect("Stream channel closed");
+                }
             }
         });
     }

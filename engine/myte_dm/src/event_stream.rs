@@ -19,8 +19,8 @@ pub enum StreamEvent {
 
 pub type EventStream = BoxStream<'static, StreamEvent>;
 
-pub fn map_to_event(
-    stream_item: Result<MultiTurnStreamItem<ollama::StreamingCompletionResponse>, StreamingError>,
+pub fn map_to_event<R>(
+    stream_item: Result<MultiTurnStreamItem<R>, StreamingError>,
     tool_context: &ToolContext,
 ) -> Option<StreamEvent> {
     match stream_item {

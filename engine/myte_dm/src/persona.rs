@@ -24,6 +24,8 @@ impl AsRef<str> for TemplateRef {
     }
 }
 
+/// Configuration for an agent persona
+/// Context and preamble are template names must be rendered in a tera context to be useful.
 pub struct Persona {
     pub name: &'static str,
     pub description: &'static str,
@@ -33,6 +35,19 @@ pub struct Persona {
 
     pub tools: Vec<Box<dyn ToolDyn>>,
     pub workers: Vec<Persona>,
+}
+
+/// Configuration for an agent persona with LLM context
+/// documents in rendered form, ready for building an agent
+pub struct PersonaRender {
+    pub name: &'static str,
+    pub description: &'static str,
+
+    pub preamble: String,
+    pub context: Vec<String>,
+
+    pub tools: Vec<Box<dyn ToolDyn>>,
+    pub workers: Vec<PersonaRender>,
 }
 
 impl Persona {
@@ -67,13 +82,32 @@ impl Persona {
         self
     }
 
-    pub fn build_agent<C>(
+    pub fn render(
         self,
-        client: &C,
-        config: &Config,
         tera: &tera::Tera,
         tera_cx: &tera::Context,
-    ) -> Result<Agent<C::CompletionModel>, tera::Error>
+    ) -> Result<PersonaRender, tera::Error> {
+        Ok(PersonaRender {
+            name: self.name,
+            description: self.description,
+            preamble: tera.render(self.preamble.as_ref(), tera_cx)?,
+            context: self
+                .context
+                .into_iter()
+                .map(|doc| tera.render(doc.as_ref(), tera_cx))
+                .collect::<Result<_, _>>()?,
+            tools: self.tools,
+            workers: self
+                .workers
+                .into_iter()
+                .map(|worker| worker.render(tera, tera_cx))
+                .collect::<Result<_, _>>()?,
+        })
+    }
+}
+
+impl PersonaRender {
+    pub fn build_agent<C>(self, client: &C, config: &Config) -> Agent<C::CompletionModel>
     where
         C: CompletionClient,
         C::CompletionModel: 'static,
@@ -81,7 +115,7 @@ impl Persona {
         let mut tools = self.tools;
 
         for worker in self.workers {
-            let agent = worker.build_agent(client, config, tera, tera_cx)?;
+            let agent = worker.build_agent(client, config);
             tools.push(Box::new(agent));
         }
 
@@ -89,15 +123,12 @@ impl Persona {
             .agent(&config.model_id)
             .description(self.description)
             .tools(tools)
-            .preamble(&tera.render(self.preamble.as_ref(), tera_cx)?);
+            .preamble(&self.preamble);
 
         // Submit each context document by folding the builder
-        let agent = self
-            .context
+        self.context
             .iter()
-            .fold(builder, |builder, doc| builder.context(doc.as_ref()))
-            .build();
-
-        Ok(agent)
+            .fold(builder, |builder, doc| builder.context(doc))
+            .build()
     }
 }

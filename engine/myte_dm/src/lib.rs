@@ -3,6 +3,7 @@ pub mod config;
 pub mod event_stream;
 pub mod harness;
 pub mod persona;
+pub mod provider;
 pub mod tools;
 pub mod transcript;
 
@@ -14,6 +15,8 @@ pub enum Error {
     Streaming(#[from] rig_core::agent::StreamingError),
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("template engine error: {0}")]
+    Template(#[from] tera::Error),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

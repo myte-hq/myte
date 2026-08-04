@@ -5,7 +5,8 @@ use futures::StreamExt;
 use futures::lock::Mutex;
 use myte_core::campaign::Campaign;
 use myte_dm::event_stream::EventStream;
-use myte_dm::harness::{PromptMode, PromptOutput};
+use myte_dm::harness::{Prompt, PromptMode, PromptOutput};
+use myte_dm::provider::ProviderChoice;
 use myte_dm::transcript::{Block, Exchange, History};
 use myte_dm::{config::Config, event_stream::StreamEvent, harness::Harness};
 use napi::Error;
@@ -92,15 +93,17 @@ impl DmHarness {
         campaign: &DmCampaign,
         mode: DmPromptMode,
         input: String,
-    ) -> DmEventStream {
+    ) -> napi::Result<DmEventStream> {
+        let prompt = Prompt::new_borrowed(mode.into(), &input, &history.inner, &campaign.inner);
         let stream = self
             .inner
-            .stream_prompt(mode.into(), &input, &history.inner, &campaign.inner)
-            .await;
-        DmEventStream {
+            .stream_prompt(prompt)
+            .await
+            .map_err(|e| napi::Error::from_reason(e.to_string()))?;
+        Ok(DmEventStream {
             stream: Arc::new(Mutex::new(stream)),
             result: Arc::new(Mutex::new(None)),
-        }
+        })
     }
 
     #[napi]
@@ -114,6 +117,22 @@ pub struct DmConfig {
     pub base_url: String,
     pub api_key: String,
     pub model_id: String,
+    pub provider_choice: DmProviderChoice,
+}
+
+#[napi]
+pub enum DmProviderChoice {
+    Ollama,
+    Copilot,
+}
+
+impl From<DmProviderChoice> for ProviderChoice {
+    fn from(value: DmProviderChoice) -> Self {
+        match value {
+            DmProviderChoice::Ollama => ProviderChoice::Ollama,
+            DmProviderChoice::Copilot => ProviderChoice::Copilot,
+        }
+    }
 }
 
 impl From<DmConfig> for Config {
@@ -122,12 +141,14 @@ impl From<DmConfig> for Config {
             base_url,
             api_key,
             model_id,
+            provider_choice,
         }: DmConfig,
     ) -> Self {
         Config {
             base_url,
             api_key,
             model_id,
+            provider_choice: provider_choice.into(),
         }
     }
 }

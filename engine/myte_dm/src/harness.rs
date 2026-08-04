@@ -1,6 +1,9 @@
+use std::borrow::Cow;
+
 use futures::StreamExt;
 use myte_core::campaign::Campaign;
 use myte_core::ops::OpRegistry;
+use rig_core::agent::Agent;
 use rig_core::prelude::{StreamingChat, StreamingPrompt};
 use rig_core::providers::ollama;
 use rig_core::tool::ToolCallExtensions;
@@ -11,6 +14,7 @@ use crate::acting::{CharacterAction, PlayerAction};
 use crate::config::Config;
 use crate::event_stream::EventStream;
 use crate::persona::{Persona, masters};
+use crate::provider::ProviderBackend;
 use crate::tools::ToolContext;
 use crate::transcript::History;
 
@@ -18,7 +22,7 @@ use crate::transcript::History;
 /// to an LLM provider as well as engine-only
 /// config for a campaign session.
 pub struct Harness {
-    client: ollama::Client,
+    backend: ProviderBackend,
     config: Config,
     tera: Tera,
     ops: OpRegistry,
@@ -32,8 +36,64 @@ pub struct PromptOutput {
     pub action: Option<CharacterAction>,
 }
 
+/// Config object for a single prompt that either
+/// borrows or owns its contents
+pub struct Prompt<'a> {
+    mode: PromptMode,
+    input: Cow<'a, str>,
+    history: Cow<'a, History>,
+    campaign: Cow<'a, Campaign>,
+}
+
+impl<'a> Prompt<'a> {
+    pub fn new_owned(
+        mode: PromptMode,
+        input: String,
+        history: History,
+        campaign: Campaign,
+    ) -> Self {
+        Self {
+            mode,
+            input: input.into(),
+            history: Cow::Owned(history),
+            campaign: Cow::Owned(campaign),
+        }
+    }
+
+    pub fn new_borrowed(
+        mode: PromptMode,
+        input: &'a str,
+        history: &'a History,
+        campaign: &'a Campaign,
+    ) -> Self {
+        Self {
+            mode,
+            input: input.into(),
+            history: Cow::Borrowed(history),
+            campaign: Cow::Borrowed(campaign),
+        }
+    }
+
+    pub fn mode(&self) -> PromptMode {
+        self.mode
+    }
+
+    pub fn input(&self) -> &str {
+        self.input.as_ref()
+    }
+
+    pub fn history(&self) -> &History {
+        self.history.as_ref()
+    }
+
+    pub fn campaign(&self) -> &Campaign {
+        self.campaign.as_ref()
+    }
+}
+
 /// Used to pick an orchestrator agent persona and thus determines what
 /// workers and instructions are available to the LLM in this agent run.
+#[derive(Clone, Copy)]
 pub enum PromptMode {
     /// Use the loremaster assistant to edit campaign; does not advance the story
     /// (no gameplay driving tools; worldbuilding assistant framework)
@@ -50,14 +110,10 @@ pub enum PromptMode {
 
 impl Harness {
     pub fn new(config: Config) -> Result<Self> {
-        let client = ollama::Client::builder()
-            .base_url(config.base_url.as_str())
-            .api_key(config.api_key.as_str())
-            .build()?;
-
+        let backend = ProviderBackend::new(&config)?;
         Ok(Harness {
             config,
-            client,
+            backend,
             tera: Tera::new(),
             ops: OpRegistry::default(),
         })
@@ -68,37 +124,24 @@ impl Harness {
         self.tera.add_raw_template(name, content).unwrap();
     }
 
-    pub async fn stream_prompt(
-        &self,
-        mode: PromptMode,
-        input: &str,
-        history: &History,
-        campaign: &Campaign,
-    ) -> EventStream {
+    pub async fn stream_prompt(&self, prompt: Prompt<'_>) -> Result<EventStream> {
         let mut tera_cx = tera::Context::new();
-        tera_cx.insert("campaign", campaign);
+        tera_cx.insert("campaign", prompt.campaign());
+        let persona = prompt.mode().persona().render(&self.tera, &tera_cx)?;
 
-        let agent = mode
-            .persona()
-            .build_agent(&self.client, &self.config, &self.tera, &tera_cx)
-            .unwrap();
-
-        let cx = ToolContext::new(campaign.clone());
-        let stream = agent
-            .stream_prompt(input)
-            .history(history.messages.clone())
-            .max_turns(10)
-            .tool_extensions({
-                let mut exts = ToolCallExtensions::new();
-                exts.insert(cx.clone());
-                exts
-            })
+        let tool_cx = ToolContext::new(prompt.campaign().clone());
+        let stream = self
+            .backend
+            .stream_prompt(
+                persona,
+                tool_cx,
+                &self.config,
+                prompt.input(),
+                prompt.history(),
+            )
             .await;
 
-        Box::pin(stream.filter_map(move |item| {
-            let cx = cx.clone();
-            async move { crate::event_stream::map_to_event(item, &cx) }
-        }))
+        Ok(stream)
     }
 }
 

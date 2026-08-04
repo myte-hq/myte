@@ -7,6 +7,7 @@ use crossterm::terminal::{
 use futures::StreamExt;
 use myte_dm::config::Config;
 use myte_dm::harness::Harness;
+use myte_dm::provider::ProviderChoice;
 use ratatui::backend::CrosstermBackend;
 use ratatui::{DefaultTerminal, Terminal};
 use tokio::sync::mpsc::unbounded_channel;
@@ -47,9 +48,14 @@ async fn run(terminal: &mut DefaultTerminal) -> Result<()> {
     let mut crossterm_events = crossterm::event::EventStream::new();
 
     let harness_config = Config {
-        base_url: std::env::var("OLLAMA_BASE_URL")?,
-        api_key: std::env::var("OLLAMA_API_KEY")?,
+        base_url: std::env::var("BASE_URL")?,
+        api_key: std::env::var("API_KEY")?,
         model_id: std::env::var("MODEL_ID")?,
+        provider_choice: match std::env::var("PROVIDER").as_deref() {
+            Ok("ollama") => ProviderChoice::Ollama,
+            // Use the cultural norm as a default
+            _ => ProviderChoice::Copilot,
+        },
     };
 
     let mut harness = Harness::new(harness_config)?;
