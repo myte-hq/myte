@@ -1,7 +1,10 @@
-# Global project ignorelist
+.DS_Store
+.env
+node_modules
 
+# Nix developer environment
 /.direnv
+
+# Builds
 /dist
 
-node_modules
-.env
