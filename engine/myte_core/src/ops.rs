@@ -11,6 +11,7 @@ pub trait CampaignOp: Send + Sync + 'static {
     const NAME: &'static str;
 
     fn description(&self) -> String;
+    fn icon(&self) -> &'static str;
     fn summary(&self, args: &Self::Args) -> String;
     fn apply(&self, args: Self::Args, campaign: &mut Campaign) -> Result;
 }
@@ -115,20 +116,10 @@ pub enum Error {
     InvalidArgs { name: String, reason: String },
 }
 
-#[derive(Serialize, bon::Builder)]
-pub struct Outcome {
-    #[builder(default = false)]
-    mutated: bool,
-    #[builder(into)]
-    icon: String,
-    #[builder(into)]
-    message: String,
+#[derive(Debug, Clone, Serialize)]
+pub struct Success {
+    pub mutated: bool,
+    pub message: String,
 }
 
-pub type Result = std::result::Result<Outcome, Error>;
-
-impl Display for Outcome {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} {}", self.icon, self.message)
-    }
-}
+pub type Result = std::result::Result<Success, Error>;

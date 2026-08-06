@@ -1,27 +1,49 @@
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use myte_core::campaign::Campaign;
 use myte_core::ops::{self, CampaignOp};
 use rig_core::tool::{Tool, ToolCallExtensions};
 
+use crate::harness::OpLogEntry;
+
 #[derive(Debug, Clone)]
 pub struct ToolContext {
     campaign: Arc<Mutex<Campaign>>,
     modified: Arc<AtomicBool>,
+    op_log_tx: Option<Sender<OpLogEntry>>,
 }
 
 impl ToolContext {
-    pub fn new(campaign: Campaign) -> Self {
+    pub fn new(campaign: Campaign, op_log_tx: Option<Sender<OpLogEntry>>) -> Self {
         Self {
             campaign: Arc::new(Mutex::new(campaign)),
             modified: Arc::new(AtomicBool::new(false)),
+            op_log_tx,
         }
     }
 
-    pub fn apply_op<C: CampaignOp>(&self, command: &C, args: C::Args) -> ops::Result {
-        self.modified.store(true, Ordering::Relaxed);
-        command.apply(args, &mut self.campaign.lock().unwrap())
+    pub fn apply_op<T: CampaignOp>(&self, op: &T, args: T::Args) -> ops::Result {
+        let summary = op.summary(&args);
+        let result = op.apply(args, &mut self.campaign.lock().unwrap());
+
+        if let Ok(success) = &result
+            && success.mutated
+        {
+            self.modified.store(true, Ordering::Relaxed);
+        }
+
+        if let Some(tx) = &self.op_log_tx {
+            let log_entry = OpLogEntry {
+                name: T::NAME,
+                summary,
+                outcome: result.clone(),
+            };
+            let _ = tx.send(log_entry);
+        }
+
+        result
     }
 
     pub fn take_campaign_if_modified(&self) -> Option<Campaign> {
@@ -57,7 +79,7 @@ impl<T: CampaignOp> Tool for OpTool<T> {
 
     type Args = T::Args;
 
-    type Output = ops::Outcome;
+    type Output = ops::Success;
 
     fn description(&self) -> String {
         self.inner.description()

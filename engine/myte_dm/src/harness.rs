@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use myte_core::campaign::Campaign;
 use myte_core::ops::OpRegistry;
 use rig_core::agent::PromptResponse;
+use std::sync::mpsc::Sender;
 use tera::Tera;
 
 use crate::Result;
@@ -121,12 +122,14 @@ impl Harness {
     }
 
     pub async fn stream_prompt(&self, prompt: Prompt<'_>) -> Result<EventStream> {
-        let (persona, tool_cx) = self.prepare(&prompt)?;
+        let (op_log_tx, op_log_rx) = std::sync::mpsc::channel();
+        let (persona, tool_cx) = self.prepare(&prompt, Some(op_log_tx))?;
         let stream = self
             .backend
             .stream_prompt(
                 persona,
                 tool_cx,
+                op_log_rx,
                 &self.config,
                 prompt.input(),
                 prompt.history(),
@@ -137,7 +140,7 @@ impl Harness {
     }
 
     pub async fn prompt(&self, prompt: Prompt<'_>) -> Result<PromptOutput> {
-        let (persona, tool_cx) = self.prepare(&prompt)?;
+        let (persona, tool_cx) = self.prepare(&prompt, None)?;
         self.backend
             .prompt(
                 persona,
@@ -149,11 +152,15 @@ impl Harness {
             .await
     }
 
-    fn prepare(&self, prompt: &Prompt<'_>) -> Result<(PersonaRender, ToolContext)> {
+    fn prepare(
+        &self,
+        prompt: &Prompt<'_>,
+        op_log_tx: Option<Sender<OpLogEntry>>,
+    ) -> Result<(PersonaRender, ToolContext)> {
         let mut tera_cx = tera::Context::new();
         tera_cx.insert("campaign", prompt.campaign());
         let persona = prompt.mode().persona().render(&self.tera, &tera_cx)?;
-        let tool_cx = ToolContext::new(prompt.campaign().clone());
+        let tool_cx = ToolContext::new(prompt.campaign().clone(), op_log_tx);
         Ok((persona, tool_cx))
     }
 }
@@ -175,4 +182,10 @@ pub fn extract_prompt_output(fin: PromptResponse, tool_context: &ToolContext) ->
         campaign: campaign.map(Box::new),
         action: None, // TODO
     }
+}
+
+pub struct OpLogEntry {
+    pub name: &'static str,
+    pub summary: String,
+    pub outcome: myte_core::ops::Result,
 }

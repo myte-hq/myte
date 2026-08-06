@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+use crate::icons;
 use crate::lore::Lorebook;
 use crate::meta::Metadata;
-use crate::ops::{CampaignOp, Outcome};
+use crate::ops::{CampaignOp, Success};
 use crate::story::Story;
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -28,13 +29,19 @@ impl CampaignOp for RenameCampaign {
         "Rename the campaign".to_string()
     }
 
+    fn icon(&self) -> &'static str {
+        icons::rename()
+    }
+
     fn summary(&self, args: &Self::Args) -> String {
         format!("Rename campaign to '{0}'", args.title)
     }
 
     fn apply(&self, args: Self::Args, campaign: &mut Campaign) -> crate::ops::Result {
-        let msg = format!("The campaign has been renamed to \"{0}\"", args.title);
         campaign.title = args.title;
-        Ok(Outcome::builder().icon("✅").message(msg).build())
+        Ok(Success {
+            mutated: true,
+            message: "Successfully renamed".to_string(),
+        })
     }
 }

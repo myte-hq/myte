@@ -1,11 +1,9 @@
 use futures::stream::BoxStream;
-use rig_core::agent::{MultiTurnStreamItem, PromptResponse, StreamingError};
-use rig_core::providers::ollama;
+use rig_core::agent::{MultiTurnStreamItem, StreamingError};
 use rig_core::streaming::{StreamedAssistantContent, ToolCallDeltaContent};
 
-use crate::harness::{PromptOutput, PromptResult, extract_prompt_output};
+use crate::harness::{OpLogEntry, PromptResult, extract_prompt_output};
 use crate::tools::ToolContext;
-use crate::transcript::History;
 
 pub enum StreamEvent {
     TextDelta { text: String },
@@ -13,7 +11,7 @@ pub enum StreamEvent {
     ToolCallBegin { name: String },
     ToolCallDelta { text: String },
     ToolCallEnd { name: String, args: String },
-
+    OpLog { entry: OpLogEntry },
     End { result: PromptResult },
 }
 

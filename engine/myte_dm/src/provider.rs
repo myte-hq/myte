@@ -1,3 +1,6 @@
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
+
 use futures::StreamExt;
 use rig_core::client::CompletionClient;
 use rig_core::prelude::{Prompt, StreamingPrompt};
@@ -6,8 +9,8 @@ use rig_core::providers::ollama;
 use rig_core::tool::ToolCallExtensions;
 
 use crate::config::Config;
-use crate::event_stream::EventStream;
-use crate::harness::{PromptOutput, extract_prompt_output};
+use crate::event_stream::{EventStream, StreamEvent};
+use crate::harness::{OpLogEntry, PromptOutput, extract_prompt_output};
 use crate::persona::PersonaRender;
 use crate::tools::ToolContext;
 use crate::transcript::History;
@@ -63,16 +66,17 @@ impl ProviderBackend {
         &self,
         persona: PersonaRender,
         tool_cx: ToolContext,
+        op_log_rx: Receiver<OpLogEntry>,
         config: &Config,
         input: &str,
         history: &History,
     ) -> EventStream {
         match self {
             ProviderBackend::Ollama(client) => {
-                Self::stream_with(client, persona, tool_cx, config, input, history).await
+                Self::stream_with(client, persona, tool_cx, op_log_rx, config, input, history).await
             }
             ProviderBackend::Copilot(client) => {
-                Self::stream_with(client, persona, tool_cx, config, input, history).await
+                Self::stream_with(client, persona, tool_cx, op_log_rx, config, input, history).await
             }
         }
     }
@@ -110,6 +114,7 @@ impl ProviderBackend {
         client: &C,
         persona: PersonaRender,
         tool_cx: ToolContext,
+        op_log_rx: Receiver<OpLogEntry>,
         config: &Config,
         input: &str,
         history: &History,
@@ -118,6 +123,7 @@ impl ProviderBackend {
         C: CompletionClient,
         C::CompletionModel: 'static,
     {
+        let op_log_rx = Arc::new(Mutex::new(op_log_rx));
         let agent = persona.build_agent(client, config);
 
         let stream = agent
@@ -131,9 +137,30 @@ impl ProviderBackend {
             })
             .await;
 
-        Box::pin(stream.filter_map(move |item| {
-            let cx = tool_cx.clone();
-            async move { crate::event_stream::map_to_event(item, &cx) }
-        }))
+        Box::pin(
+            stream
+                .filter_map(move |item| {
+                    let cx = tool_cx.clone();
+                    let rx = op_log_rx.clone();
+
+                    async move {
+                        let event = crate::event_stream::map_to_event(item, &cx);
+                        let mut events: Vec<StreamEvent> = Vec::new();
+                        while let Ok(entry) = rx.lock().unwrap().try_recv() {
+                            events.push(StreamEvent::OpLog { entry });
+                        }
+                        if let Some(e) = event {
+                            events.push(e);
+                        }
+
+                        if events.is_empty() {
+                            None
+                        } else {
+                            Some(events)
+                        }
+                    }
+                })
+                .flat_map(futures::stream::iter),
+        )
     }
 }

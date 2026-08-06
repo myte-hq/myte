@@ -56,6 +56,11 @@ impl Exchange {
                     args: args.clone(),
                 }),
             },
+            StreamEvent::OpLog { .. } => {
+                // Logged operations are not considered part of the exchange
+                // as it's not present in rig's Vec<Message> and would be pruned
+                // on stream end
+            }
             StreamEvent::End { result } => match result {
                 Ok(_) => {}
                 Err(error) => self.blocks.push(Block::Error(error.to_string())),

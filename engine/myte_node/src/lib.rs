@@ -5,7 +5,7 @@ use futures::StreamExt;
 use futures::lock::Mutex;
 use myte_core::campaign::Campaign;
 use myte_dm::event_stream::EventStream;
-use myte_dm::harness::{Prompt, PromptMode, PromptOutput};
+use myte_dm::harness::{OpLogEntry, Prompt, PromptMode, PromptOutput};
 use myte_dm::provider::ProviderChoice;
 use myte_dm::transcript::{Block, Exchange, History};
 use myte_dm::{config::Config, event_stream::StreamEvent, harness::Harness};
@@ -14,13 +14,32 @@ use napi::bindgen_prelude::AsyncGenerator;
 use napi_derive::napi;
 
 #[napi]
-pub enum DmEvent {
-    TextDelta { text: String },
-    ReasoningDelta { text: String },
-    ToolCallBegin { name: String },
-    ToolCallDelta { text: String },
-    ToolCallEnd { name: String, args: String },
-    Error { error: String },
+pub enum DmStreamEvent {
+    TextDelta {
+        text: String,
+    },
+    ReasoningDelta {
+        text: String,
+    },
+    ToolCallBegin {
+        name: String,
+    },
+    ToolCallDelta {
+        text: String,
+    },
+    ToolCallEnd {
+        name: String,
+        args: String,
+    },
+    OpLog {
+        name: String,
+        summary: String,
+        success: bool,
+        outcome: String,
+    },
+    Error {
+        error: String,
+    },
     End,
 }
 
@@ -55,17 +74,26 @@ impl From<PromptOutput> for DmPromptOutput {
     }
 }
 
-impl From<StreamEvent> for DmEvent {
+impl From<StreamEvent> for DmStreamEvent {
     fn from(value: StreamEvent) -> Self {
         match value {
-            StreamEvent::TextDelta { text } => DmEvent::TextDelta { text },
-            StreamEvent::ReasoningDelta { text } => DmEvent::ReasoningDelta { text },
-            StreamEvent::ToolCallBegin { name } => DmEvent::ToolCallBegin { name },
-            StreamEvent::ToolCallDelta { text } => DmEvent::ToolCallDelta { text },
-            StreamEvent::ToolCallEnd { name, args } => DmEvent::ToolCallEnd { name, args },
+            StreamEvent::TextDelta { text } => DmStreamEvent::TextDelta { text },
+            StreamEvent::ReasoningDelta { text } => DmStreamEvent::ReasoningDelta { text },
+            StreamEvent::ToolCallBegin { name } => DmStreamEvent::ToolCallBegin { name },
+            StreamEvent::ToolCallDelta { text } => DmStreamEvent::ToolCallDelta { text },
+            StreamEvent::ToolCallEnd { name, args } => DmStreamEvent::ToolCallEnd { name, args },
+            StreamEvent::OpLog { entry } => DmStreamEvent::OpLog {
+                name: entry.name.to_string(),
+                summary: entry.summary,
+                success: entry.outcome.is_ok(),
+                outcome: match entry.outcome {
+                    Ok(success) => success.message,
+                    Err(error) => error.to_string(),
+                },
+            },
             StreamEvent::End { result } => match result {
-                Ok(_output) => DmEvent::End,
-                Err(error) => DmEvent::Error {
+                Ok(_output) => DmStreamEvent::End,
+                Err(error) => DmStreamEvent::Error {
                     error: error.to_string(),
                 },
             },
@@ -188,7 +216,7 @@ impl DmEventStream {
 
 #[napi]
 impl AsyncGenerator for DmEventStream {
-    type Yield = DmEvent;
+    type Yield = DmStreamEvent;
     type Next = ();
     type Return = ();
 
@@ -205,7 +233,7 @@ impl AsyncGenerator for DmEventStream {
                 Some(StreamEvent::End { result: Ok(output) }) => {
                     let mut r = result.lock().await;
                     *r = Some(output.into());
-                    Ok(Some(DmEvent::End))
+                    Ok(Some(DmStreamEvent::End))
                 }
                 Some(ev) => Ok(Some(ev.into())),
             }
