@@ -27,6 +27,7 @@
 
             # Node environment and napi tools
             nodejs
+            bun
             corepack
             typescript
             typescript-language-server
