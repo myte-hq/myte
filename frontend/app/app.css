@@ -14,13 +14,13 @@
   --color-void: #18262b;
   --color-panel: #26373a;
 
-  --color-callout-neutral: #38515f;
-  --color-callout-success: #385f39;
-  --color-callout-error: #5f3838;
+  --color-neutral: #38515f;
+  --color-success: #385f39;
+  --color-error: #5f3838;
 
   --color-normal: #e6e3bf;
   --color-dim: #7f917a;
-  --color-highlight: #adf887;
+  --color-emphasis: #adf887;
 }
 
 html,
