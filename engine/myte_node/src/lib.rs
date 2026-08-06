@@ -277,10 +277,10 @@ impl DmHistory {
 
 #[napi]
 pub enum DmBlock {
-    Text(String),
-    Reasoning(String),
+    Text { text: String },
+    Reasoning { reasoning: String },
     ToolCall { name: String, args: String },
-    Error(String),
+    Error { error: String },
 }
 
 #[napi(object)]
@@ -292,10 +292,10 @@ pub struct DmExchange {
 impl From<Block> for DmBlock {
     fn from(value: Block) -> Self {
         match value {
-            Block::Text(text) => DmBlock::Text(text),
-            Block::Reasoning(text) => DmBlock::Reasoning(text),
+            Block::Text(text) => DmBlock::Text { text },
+            Block::Reasoning(reasoning) => DmBlock::Reasoning { reasoning },
             Block::ToolCall { name, args } => DmBlock::ToolCall { name, args },
-            Block::Error(text) => DmBlock::Error(text),
+            Block::Error(error) => DmBlock::Error { error },
         }
     }
 }
