@@ -1,22 +1,6 @@
-# Welcome to React Router!
+# Myte Frontend
 
-A modern, production-ready template for building full-stack React applications using React Router.
-
-[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/remix-run/react-router-templates/tree/main/default)
-
-## Features
-
-- 🚀 Server-side rendering
-- ⚡️ Hot Module Replacement (HMR)
-- 📦 Asset bundling and optimization
-- 🔄 Data loading and mutations
-- 🔒 TypeScript by default
-- 🎉 TailwindCSS for styling
-- 📖 [React Router docs](https://reactrouter.com/)
-
-## Getting Started
-
-### Installation
+## Quick reference
 
 Install the dependencies:
 
@@ -24,25 +8,21 @@ Install the dependencies:
 bun install
 ```
 
-### Development
-
 Start the development server with HMR:
 
 ```bash
 bun run dev
 ```
 
-Your application will be available at `http://localhost:5173`.
+The application will be available at `http://localhost:5173`.
 
-## Building for Production
+## Deployment
 
-Create a production build:
+To create a production build:
 
 ```bash
 bun run build
 ```
-
-## Deployment
 
 ### Docker Deployment
 
@@ -77,10 +57,6 @@ Make sure to deploy the output of `bun run build`
 │   ├── client/    # Static assets
 │   └── server/    # Server-side code
 ```
-
-## Styling
-
-This template comes with [Tailwind CSS](https://tailwindcss.com/) already configured for a simple default starting experience. You can use whatever CSS framework you prefer.
 
 ---
 
