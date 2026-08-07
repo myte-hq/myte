@@ -5,7 +5,7 @@ use futures::StreamExt;
 use futures::lock::Mutex;
 use myte_core::campaign::Campaign;
 use myte_dm::event_stream::EventStream;
-use myte_dm::harness::{OpLogEntry, Prompt, PromptMode, PromptOutput};
+use myte_dm::harness::{Prompt, PromptMode, PromptOutput};
 use myte_dm::provider::ProviderChoice;
 use myte_dm::transcript::{Block, Exchange, History};
 use myte_dm::{config::Config, event_stream::StreamEvent, harness::Harness};
@@ -37,39 +37,44 @@ pub enum DmStreamEvent {
         success: bool,
         outcome: String,
     },
-    Error {
+    EndError {
         error: String,
     },
-    End,
+    EndSuccess {
+        new_messages: String,
+        campaign: Option<String>,
+        action: Option<String>,
+    },
 }
 
-#[napi]
-#[derive(Clone)]
+#[napi(object)]
 pub struct DmPromptOutput {
-    inner: Arc<PromptOutput>,
-}
-
-#[napi]
-impl DmPromptOutput {
-    #[napi(getter)]
-    pub fn new_messages(&self) -> DmHistory {
-        DmHistory {
-            inner: self.inner.new_messages.clone(),
-        }
-    }
-
-    #[napi(getter)]
-    pub fn campaign(&self) -> Option<DmCampaign> {
-        self.inner.campaign.as_ref().map(|c| DmCampaign {
-            inner: c.as_ref().clone(),
-        })
-    }
+    pub new_messages: String,
+    pub campaign: Option<String>,
+    pub action: Option<String>,
 }
 
 impl From<PromptOutput> for DmPromptOutput {
-    fn from(value: PromptOutput) -> Self {
+    fn from(
+        PromptOutput {
+            new_messages,
+            campaign,
+            action,
+        }: PromptOutput,
+    ) -> Self {
         DmPromptOutput {
-            inner: Arc::new(value),
+            new_messages: serde_json::to_string(&new_messages)
+                .expect("Unexpected serializer failure"),
+            campaign: campaign
+                .iter()
+                .map(|campaign| {
+                    serde_json::to_string(campaign).expect("Unexpected serializer failure")
+                })
+                .next(),
+            action: action
+                .iter()
+                .map(|action| serde_json::to_string(action).expect("Unexpected serializer failure"))
+                .next(),
         }
     }
 }
@@ -92,8 +97,19 @@ impl From<StreamEvent> for DmStreamEvent {
                 },
             },
             StreamEvent::End { result } => match result {
-                Ok(_output) => DmStreamEvent::End,
-                Err(error) => DmStreamEvent::Error {
+                Ok(output) => {
+                    let DmPromptOutput {
+                        new_messages,
+                        campaign,
+                        action,
+                    } = DmPromptOutput::from(output);
+                    DmStreamEvent::EndSuccess {
+                        new_messages,
+                        campaign,
+                        action,
+                    }
+                }
+                Err(error) => DmStreamEvent::EndError {
                     error: error.to_string(),
                 },
             },
@@ -146,7 +162,6 @@ impl DmHarness {
             .map_err(|e| napi::Error::from_reason(e.to_string()))?;
         Ok(DmEventStream {
             stream: Arc::new(Mutex::new(stream)),
-            result: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -200,18 +215,6 @@ impl From<DmConfig> for Config {
 #[napi(async_iterator)]
 pub struct DmEventStream {
     stream: Arc<Mutex<EventStream>>,
-    result: Arc<Mutex<Option<DmPromptOutput>>>,
-}
-
-#[napi]
-impl DmEventStream {
-    /// Returns the final prompt output after the stream has ended (unless any errors are caught).
-    #[napi(getter)]
-    pub fn output(&self) -> Option<DmPromptOutput> {
-        self.result
-            .try_lock()
-            .and_then(|guard| guard.as_ref().map(DmPromptOutput::clone))
-    }
 }
 
 #[napi]
@@ -225,16 +228,10 @@ impl AsyncGenerator for DmEventStream {
         _value: Option<Self::Next>,
     ) -> impl Future<Output = napi::Result<Option<Self::Yield>>> + Send + 'static {
         let stream = Arc::clone(&self.stream);
-        let result = Arc::clone(&self.result);
         async move {
             let mut guard = stream.lock().await;
             match guard.next().await {
                 None => Ok(None),
-                Some(StreamEvent::End { result: Ok(output) }) => {
-                    let mut r = result.lock().await;
-                    *r = Some(output.into());
-                    Ok(Some(DmStreamEvent::End))
-                }
                 Some(ev) => Ok(Some(ev.into())),
             }
         }
