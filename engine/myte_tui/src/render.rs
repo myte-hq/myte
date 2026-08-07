@@ -275,6 +275,15 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
         push_exchange_lines(&mut all_lines, streaming, content_width);
     }
 
+    if let Some(msg) = state.streaming_status.displayed_message() {
+        all_lines.push(Line::from(msg).fg(Color::Blue));
+    }
+
+    if all_lines.is_empty() {
+        all_lines.push(Line::from("Loaded templates:"));
+        all_lines.extend(state.harness.list_loaded_templates().map(Line::from))
+    }
+
     let combined = Text::from(all_lines);
     let total_height = combined.lines.len() as u16;
 

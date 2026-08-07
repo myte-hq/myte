@@ -1599,6 +1599,7 @@ dependencies = [
  "tokio",
  "tui-markdown",
  "unicode-width",
+ "walkdir",
 ]
 
 [[package]]

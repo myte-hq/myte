@@ -121,6 +121,10 @@ impl Harness {
         self.tera.add_raw_template(name, content).unwrap();
     }
 
+    pub fn list_loaded_templates(&self) -> impl Iterator<Item = &str> {
+        self.tera.get_template_names()
+    }
+
     pub async fn stream_prompt(&self, prompt: Prompt<'_>) -> Result<EventStream> {
         let (op_log_tx, op_log_rx) = std::sync::mpsc::channel();
         let (persona, tool_cx) = self.prepare(&prompt, Some(op_log_tx))?;

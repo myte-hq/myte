@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use futures::StreamExt;
-use myte_core::campaign::Campaign;
 use myte_dm::event_stream::StreamEvent;
 use myte_dm::harness::{Harness, Prompt, PromptMode};
 use myte_dm::transcript::Exchange;
@@ -17,6 +16,7 @@ pub struct AppState {
     pub scroll: Scroll,
     pub user_input: String,
     pub streaming: Option<Exchange>,
+    pub streaming_status: StreamingStatus,
     pub streaming_pipe: UnboundedSender<StreamEvent>,
     pub quit: bool,
 }
@@ -30,6 +30,17 @@ pub enum StreamingStatus {
     Typing,
 }
 
+impl StreamingStatus {
+    pub fn displayed_message(&self) -> Option<&str> {
+        match self {
+            StreamingStatus::Ready => None,
+            StreamingStatus::Working => Some("Working..."),
+            StreamingStatus::Thinking => Some("Thinking..."),
+            StreamingStatus::Typing => None,
+        }
+    }
+}
+
 impl AppState {
     pub fn new(harness: Harness, streaming_pipe: UnboundedSender<StreamEvent>) -> Self {
         AppState {
@@ -38,30 +49,40 @@ impl AppState {
             scroll: Scroll::default(),
             user_input: String::new(),
             streaming: None,
+            streaming_status: StreamingStatus::default(),
             streaming_pipe,
             quit: false,
         }
     }
 
     pub fn is_streaming(&self) -> bool {
-        self.streaming.is_some()
+        !matches!(self.streaming_status, StreamingStatus::Ready)
     }
 
     pub fn on_dm_event(&mut self, event: StreamEvent) {
+        self.streaming_status = match event {
+            StreamEvent::TextDelta { .. } => StreamingStatus::Typing,
+            StreamEvent::ReasoningDelta { .. } => StreamingStatus::Thinking,
+            _ => StreamingStatus::Working,
+        };
+
         if let Some(streaming) = &mut self.streaming {
             streaming.append_from_stream(&event);
         }
 
-        if let StreamEvent::End { result } = event
-            && let Ok(output) = result
-        {
-            self.session
-                .active_chat_history_mut()
-                .extend(output.new_messages);
-            self.streaming = None;
+        if let StreamEvent::End { result } = event {
+            self.streaming_status = StreamingStatus::Ready;
 
-            if let Some(campaign) = output.campaign {
-                self.session.push_campaign(campaign);
+            if let Ok(output) = result {
+                self.streaming = None;
+
+                self.session
+                    .active_chat_history_mut()
+                    .extend(output.new_messages);
+
+                if let Some(campaign) = output.campaign {
+                    self.session.push_campaign(campaign);
+                }
             }
         }
     }
@@ -125,6 +146,7 @@ impl AppState {
 
         self.user_input.clear();
         self.streaming = Some(Exchange::new(prompt.input().to_string()));
+        self.streaming_status = StreamingStatus::Working;
 
         tokio::spawn(async move {
             match harness.stream_prompt(prompt).await {

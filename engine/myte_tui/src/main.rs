@@ -11,6 +11,7 @@ use myte_dm::provider::ProviderChoice;
 use ratatui::backend::CrosstermBackend;
 use ratatui::{DefaultTerminal, Terminal};
 use tokio::sync::mpsc::unbounded_channel;
+use walkdir::WalkDir;
 
 mod action;
 mod input;
@@ -59,7 +60,19 @@ async fn run(terminal: &mut DefaultTerminal) -> Result<()> {
     };
 
     let mut harness = Harness::new(harness_config)?;
-    harness.add_template("loremaster", "you are a mighty wizard lore master");
+
+    for entry in WalkDir::new("templates").into_iter().filter_map(|e| e.ok()) {
+        if entry.path().is_file() {
+            harness.add_template(
+                entry
+                    .path()
+                    .to_str()
+                    .and_then(|path| path.strip_prefix("templates/"))
+                    .unwrap_or_default(),
+                &std::fs::read_to_string(entry.path()).expect("Failed to read tera template"),
+            );
+        }
+    }
 
     let mut state = state::AppState::new(harness, stream_event_tx);
 

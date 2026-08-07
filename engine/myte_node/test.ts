@@ -11,7 +11,7 @@ test("harness constructs with config", async () => {
   }
 
   const harness = new DmHarness(config)
-  harness.addTemplate("loremaster", "you are a snek");
+  harness.addTemplate("preamble/lore_assistant", "you are a snek");
 
   assert.ok(harness)
 
