@@ -41,9 +41,7 @@ pub enum DmStreamEvent {
         error: String,
     },
     EndSuccess {
-        new_messages: String,
-        campaign: Option<String>,
-        action: Option<String>,
+        output: DmPromptOutput,
     },
 }
 
@@ -97,18 +95,9 @@ impl From<StreamEvent> for DmStreamEvent {
                 },
             },
             StreamEvent::End { result } => match result {
-                Ok(output) => {
-                    let DmPromptOutput {
-                        new_messages,
-                        campaign,
-                        action,
-                    } = DmPromptOutput::from(output);
-                    DmStreamEvent::EndSuccess {
-                        new_messages,
-                        campaign,
-                        action,
-                    }
-                }
+                Ok(output) => DmStreamEvent::EndSuccess {
+                    output: DmPromptOutput::from(output),
+                },
                 Err(error) => DmStreamEvent::EndError {
                     error: error.to_string(),
                 },
