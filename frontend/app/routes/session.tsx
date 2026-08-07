@@ -5,6 +5,8 @@ import DungeonMaster from "~/components/panel/dungeon-master";
 import DecisionTree from "~/components/panel/decision-tree";
 import Transcript from "~/components/panel/transcript";
 import PromptInput from "~/components/panel/prompt-input";
+import ActionButton from "~/components/button/action";
+import ControlButton from "~/components/button/control";
 
 export function meta({ }: Route.MetaArgs) {
   return [
@@ -49,18 +51,18 @@ function SessionHeader() {
 function SessionControls() {
   return (
     <div className="flex items-center justify-center gap-4 p-8 pt-0">
-      <button className="w-12 h-12 text-2xl bg-neutral hover:bg-emphasis cursor-pointer">
+      <ControlButton>
         🗺️
-      </button>
-      <button className="w-12 h-12 text-2xl bg-neutral hover:bg-emphasis cursor-pointer">
+      </ControlButton>
+      <ControlButton>
         ❓
-      </button>
-      <button className="w-12 h-12 text-2xl bg-neutral hover:bg-emphasis cursor-pointer">
+      </ControlButton>
+      <ControlButton>
         🐎
-      </button>
-      <button className="w-12 h-12 text-2xl bg-neutral hover:bg-emphasis cursor-pointer">
+      </ControlButton>
+      <ControlButton>
         🍸
-      </button>
+      </ControlButton>
     </div>
   )
 }
@@ -68,10 +70,10 @@ function SessionControls() {
 function SessionActions() {
   return (
     <div className="flex items-center justify-center gap-4 p-8 pt-0">
-      <button className="flex flex-col items-center justify-center h-12 px-16 bg-success cursor-pointer leading-none" >
+      <ActionButton>
         <div className="font-bold text-l">Send</div>
         <div className="text-xs text-dim" >Ctrl+Enter</div>
-      </button>
+      </ActionButton>
     </div>
   )
 }
