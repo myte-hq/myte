@@ -87,10 +87,10 @@ export default function App() {
       <Panel title="Operation Log" className="flex-1">
         <span className="text-dim">Coming soon</span>
       </Panel>
-      <div className="flex items-center justify-center h-38">
-        <button className="px-16 py-2 bg-success cursor-pointer" >
-          <div className="font-bold text-xl">Send</div>
-          <div className="text-sm text-dim" >Ctrl+Enter</div>
+      <div className="flex items-center justify-center gap-4 p-8 pt-0">
+        <button className="h-12 px-16 bg-success cursor-pointer" >
+          <div className="font-bold text-l">Send</div>
+          <div className="text-xs text-dim" >Ctrl+Enter</div>
         </button>
       </div>
     </div>
