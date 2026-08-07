@@ -1,9 +1,57 @@
-import { Hono } from 'hono'
+import { Hono } from 'hono';
+import sql from '../db'
 
-const app = new Hono()
+const app = new Hono();
 
+//Hono's indbyggede default screen
 app.get('/', (c) => {
   return c.text('Hello Hono!')
+})
+
+//En lille select all sessions
+app.get('/sessions', async (c) => {
+  try {
+    const sessions = await sql`
+    SELECT
+      title
+    FROM sessions
+    `
+
+    return c.json({
+    ok: true,
+    sessions,
+  })
+  } catch (error) {
+    console.log("Error fetching session:", error);
+
+    c.status(500)
+  }
+})
+
+//Find en specifik session og de characters/users som er connected
+app.get('/sessions/:id', async (c) => {
+  try {
+    const id = c.req.param('id')
+    const session = await sql`
+    SELECT
+      s.title,
+      cc.character_id
+    FROM sessions s
+    LEFT JOIN participants p ON p.session_id = s.id
+    LEFT JOIN users u ON u.id = p.user_id
+    LEFT JOIN controlled_characters cc ON cc.participant_id = p.id
+    WHERE s.id = ${id}
+    `
+    
+    return c.json({
+    ok: true,
+    session,
+  })
+  } catch (error) {
+    console.log("Error fetching session:", error);
+
+    c.status(500)
+  }
 })
 
 export default app
