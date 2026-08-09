@@ -1,5 +1,4 @@
-import { ok } from "node:assert"
-import { DmCampaign, DmHarness, DmHistory, DmPromptMode, type DmConfig } from "../../dist/debug/engine/index.js"
+import { DmCampaign, DmHarness, DmHistory, DmPromptMode, DmProviderChoice, type DmConfig } from "../../dist/debug/engine/index.js"
 import assert from "node:assert/strict"
 import test from "node:test"
 
@@ -8,6 +7,7 @@ test("harness constructs with config", async () => {
     baseUrl: "https://ollama.com",
     apiKey: "no",
     modelId: "glm-5.2:cloud",
+    providerChoice: DmProviderChoice.Ollama,
   }
 
   const harness = new DmHarness(config)
@@ -25,5 +25,4 @@ test("harness constructs with config", async () => {
   for await (const event of stream) {
     console.log(event);
   }
-
 })
