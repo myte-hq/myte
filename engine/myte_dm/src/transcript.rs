@@ -1,18 +1,20 @@
 use rig_core::message::{AssistantContent, UserContent};
 use rig_core::prelude::Message;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::event_stream::StreamEvent;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "type")]
 pub enum Block {
-    Text(String),
-    Reasoning(String),
+    Text { text: String },
+    Reasoning { reasoning: String },
     ToolCall { name: String, args: String },
-    Error(String),
+    Error { error: String },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct Exchange {
     pub prompt: String,
     pub blocks: Vec<Block>,
@@ -29,12 +31,14 @@ impl Exchange {
     pub fn append_from_stream(&mut self, event: &StreamEvent) {
         match event {
             StreamEvent::TextDelta { text } => match self.blocks.last_mut() {
-                Some(Block::Text(buffer)) => buffer.push_str(text),
-                _ => self.blocks.push(Block::Text(text.clone())),
+                Some(Block::Text { text: buffer }) => buffer.push_str(text),
+                _ => self.blocks.push(Block::Text { text: text.clone() }),
             },
             StreamEvent::ReasoningDelta { text } => match self.blocks.last_mut() {
-                Some(Block::Reasoning(buffer)) => buffer.push_str(text),
-                _ => self.blocks.push(Block::Reasoning(text.clone())),
+                Some(Block::Reasoning { reasoning: buffer }) => buffer.push_str(text),
+                _ => self.blocks.push(Block::Reasoning {
+                    reasoning: text.clone(),
+                }),
             },
             StreamEvent::ToolCallBegin { name } => {
                 self.blocks.push(Block::ToolCall {
@@ -63,7 +67,9 @@ impl Exchange {
             }
             StreamEvent::End { result } => match result {
                 Ok(_) => {}
-                Err(error) => self.blocks.push(Block::Error(error.to_string())),
+                Err(error) => self.blocks.push(Block::Error {
+                    error: error.to_string(),
+                }),
             },
         }
     }
@@ -105,20 +111,22 @@ impl History {
                     if let Some(current) = &mut current {
                         for item in content.iter() {
                             current.blocks.push(match item {
-                                AssistantContent::Text(text) => Block::Text(text.to_string()),
-                                AssistantContent::Reasoning(reasoning) => Block::Reasoning(
-                                    reasoning
+                                AssistantContent::Text(text) => Block::Text {
+                                    text: text.to_string(),
+                                },
+                                AssistantContent::Reasoning(reasoning) => Block::Reasoning {
+                                    reasoning: reasoning
                                         .first_text()
                                         .map(ToString::to_string)
                                         .unwrap_or_default(),
-                                ),
+                                },
                                 AssistantContent::ToolCall(tool_call) => Block::ToolCall {
                                     name: tool_call.function.name.to_string(),
                                     args: tool_call.function.arguments.to_string(),
                                 },
-                                AssistantContent::Image(_image) => {
-                                    Block::Text("<image>".to_string())
-                                }
+                                AssistantContent::Image(_image) => Block::Text {
+                                    text: "<image>".to_string(),
+                                },
                             });
                         }
                     }

@@ -5,6 +5,8 @@ run-frontend:
 run-backend:
     cd backend && bun run dev
 # Engine
+gen-types:
+    cd engine && cargo test --test export_types
 run-tui:
     cd engine && cargo run
 build-node:

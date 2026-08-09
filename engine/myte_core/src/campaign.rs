@@ -6,7 +6,7 @@ use crate::meta::Metadata;
 use crate::ops::{CampaignOp, Success};
 use crate::story::Story;
 
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct Campaign {
     pub title: String,
     pub meta: Metadata,

@@ -2,10 +2,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::lore::Registry;
 use scene::Scene;
+use ts_rs::TS;
 
 pub mod scene;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct Story {
     pub chapters: Registry<Chapter>,
 }
@@ -27,7 +28,7 @@ impl Default for Story {
 /// Chapter structure to provide stages to a campaign while
 /// worldbuilding or on the fly. Used for feature-gating
 /// and as narrative flavor (current chapter surfaces its metadata)
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
 pub struct Chapter {
     pub title: String,
     pub summary: String,

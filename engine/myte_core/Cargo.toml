@@ -11,3 +11,4 @@ schemars.workspace = true
 serde.workspace = true
 serde_json = { version = "1.0.151", features = ["indexmap"] }
 thiserror.workspace = true
+ts-rs = "12.0.1"

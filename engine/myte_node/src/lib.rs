@@ -252,46 +252,9 @@ impl DmHistory {
     }
 
     #[napi]
-    pub fn transcript(&self) -> Vec<DmExchange> {
-        self.inner
-            .transcript()
-            .into_iter()
-            .map(DmExchange::from)
-            .collect()
-    }
-}
-
-#[napi]
-pub enum DmBlock {
-    Text { text: String },
-    Reasoning { reasoning: String },
-    ToolCall { name: String, args: String },
-    Error { error: String },
-}
-
-#[napi(object)]
-pub struct DmExchange {
-    pub prompt: String,
-    pub blocks: Vec<DmBlock>,
-}
-
-impl From<Block> for DmBlock {
-    fn from(value: Block) -> Self {
-        match value {
-            Block::Text(text) => DmBlock::Text { text },
-            Block::Reasoning(reasoning) => DmBlock::Reasoning { reasoning },
-            Block::ToolCall { name, args } => DmBlock::ToolCall { name, args },
-            Block::Error(error) => DmBlock::Error { error },
-        }
-    }
-}
-
-impl From<Exchange> for DmExchange {
-    fn from(value: Exchange) -> Self {
-        DmExchange {
-            prompt: value.prompt,
-            blocks: value.blocks.into_iter().map(DmBlock::from).collect(),
-        }
+    pub fn transcript(&self) -> napi::Result<String> {
+        serde_json::to_string(&self.inner.transcript())
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 }
 

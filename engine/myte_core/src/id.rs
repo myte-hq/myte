@@ -1,13 +1,29 @@
+use std::any::type_name;
 use std::fmt::Display;
 use std::marker::PhantomData;
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// An opaque, domain-typed identifier.
 #[derive(Debug)]
 pub struct Id<M> {
     inner: String,
     marker: PhantomData<fn() -> M>,
+}
+
+impl<M> TS for Id<M> {
+    type WithoutGenerics = Id<()>;
+
+    type OptionInnerType = Self;
+
+    fn name(_cfg: &ts_rs::Config) -> String {
+        "string".to_string()
+    }
+
+    fn inline(_cfg: &ts_rs::Config) -> String {
+        "string".to_string()
+    }
 }
 
 // ! All impls are manual to make them fully generic over M since it's just a marker

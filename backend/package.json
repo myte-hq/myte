@@ -8,6 +8,8 @@
     "postgres": "^3.4.9"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "latest",
+    "@myte/types": "file:../types"
   }
 }
+

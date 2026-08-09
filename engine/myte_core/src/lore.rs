@@ -2,22 +2,24 @@ use std::fmt::Display;
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::id::Id;
 
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct Lorebook {
     locations: Registry<Location>,
     characters: Registry<Character>,
 }
 
-#[derive(Debug, Clone)]
-pub struct Registry<T> {
+#[derive(Debug, Clone, ts_rs::TS)]
+#[ts(type = "Array<{ id: string } & T>")]
+pub struct Registry<T: TS> {
     pub content: IndexMap<Id<T>, T>,
     // TODO: Store timestamps as sidecar data.
 }
 
-impl<T> Default for Registry<T> {
+impl<T: TS> Default for Registry<T> {
     fn default() -> Self {
         Self {
             content: IndexMap::new(),
@@ -25,7 +27,7 @@ impl<T> Default for Registry<T> {
     }
 }
 
-impl<T> Registry<T> {
+impl<T: TS> Registry<T> {
     pub fn from_values(values: Vec<T>) -> Self {
         let mut content = IndexMap::with_capacity(values.len());
         for entry in values {
@@ -69,7 +71,7 @@ struct RegistryEntryOwned<T> {
     value: T,
 }
 
-impl<T: Serialize> Serialize for Registry<T> {
+impl<T: TS + Serialize> Serialize for Registry<T> {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -83,7 +85,7 @@ impl<T: Serialize> Serialize for Registry<T> {
     }
 }
 
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for Registry<T> {
+impl<'de, T: TS + Deserialize<'de>> Deserialize<'de> for Registry<T> {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -99,7 +101,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Registry<T> {
 
 /// A schema for naming entities with a canonical name and optional alternatives.
 /// Prints the canonical name on display. Allows for substring or fuzzy matching. (todo)
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct Name {
     /// "Canonical" term used in e.g. labels
     canonical: String,
@@ -142,7 +144,7 @@ pub trait Lore {
     // TODO: Produce str refs of all search-able text for querying
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct Location {
     pub name: Name,
 }
@@ -153,7 +155,7 @@ impl Lore for Location {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct Character {
     pub name: Name,
 }

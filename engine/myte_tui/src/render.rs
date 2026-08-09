@@ -158,12 +158,12 @@ fn box_lines(text: Text<'static>, width: usize, base: Style) -> Vec<Line<'static
 /// Render a single block into styled, wrapped lines.
 fn block_to_lines(block: &Block, width: usize) -> Vec<Line<'static>> {
     match block {
-        Block::Text(value) => {
-            let md = tui_markdown::from_str(value);
+        Block::Text { text } => {
+            let md = tui_markdown::from_str(text);
             wrap_and_tint(md, width, Style::default())
         }
-        Block::Reasoning(value) => {
-            let md = tui_markdown::from_str(value);
+        Block::Reasoning { reasoning } => {
+            let md = tui_markdown::from_str(reasoning);
             let base = Style::default().fg(Color::Gray);
             wrap_and_tint(md, width, base)
         }
@@ -176,9 +176,9 @@ fn block_to_lines(block: &Block, width: usize) -> Vec<Line<'static>> {
             ];
             box_lines(Text::from(lines), width, base)
         }
-        Block::Error(value) => {
+        Block::Error { error } => {
             let base = Style::default().fg(Color::Red);
-            wrap_and_tint(Text::from(value.as_str()), width, base)
+            wrap_and_tint(Text::from(error.as_str()), width, base)
         }
     }
 }
