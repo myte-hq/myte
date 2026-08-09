@@ -4,107 +4,14 @@ use std::sync::Arc;
 use futures::StreamExt;
 use futures::lock::Mutex;
 use myte_core::campaign::Campaign;
-use myte_dm::event_stream::EventStream;
-use myte_dm::harness::{Prompt, PromptMode, PromptOutput};
+use myte_dm::event_stream::{EventStream, PromptOutputDto, StreamEventDto};
+use myte_dm::harness::{Prompt, PromptMode};
 use myte_dm::provider::ProviderChoice;
-use myte_dm::transcript::{Block, Exchange, History};
-use myte_dm::{config::Config, event_stream::StreamEvent, harness::Harness};
+use myte_dm::transcript::History;
+use myte_dm::{config::Config, harness::Harness};
 use napi::Error;
 use napi::bindgen_prelude::AsyncGenerator;
 use napi_derive::napi;
-
-#[napi]
-pub enum DmStreamEvent {
-    TextDelta {
-        text: String,
-    },
-    ReasoningDelta {
-        text: String,
-    },
-    ToolCallBegin {
-        name: String,
-    },
-    ToolCallDelta {
-        text: String,
-    },
-    ToolCallEnd {
-        name: String,
-        args: String,
-    },
-    OpLog {
-        name: String,
-        summary: String,
-        success: bool,
-        outcome: String,
-    },
-    EndError {
-        error: String,
-    },
-    EndSuccess {
-        output: DmPromptOutput,
-    },
-}
-
-#[napi(object)]
-pub struct DmPromptOutput {
-    pub new_messages: String,
-    pub campaign: Option<String>,
-    pub action: Option<String>,
-}
-
-impl From<PromptOutput> for DmPromptOutput {
-    fn from(
-        PromptOutput {
-            new_messages,
-            campaign,
-            action,
-        }: PromptOutput,
-    ) -> Self {
-        DmPromptOutput {
-            new_messages: serde_json::to_string(&new_messages)
-                .expect("Unexpected serializer failure"),
-            campaign: campaign
-                .iter()
-                .map(|campaign| {
-                    serde_json::to_string(campaign).expect("Unexpected serializer failure")
-                })
-                .next(),
-            action: action
-                .iter()
-                .map(|action| serde_json::to_string(action).expect("Unexpected serializer failure"))
-                .next(),
-        }
-    }
-}
-
-impl From<StreamEvent> for DmStreamEvent {
-    fn from(value: StreamEvent) -> Self {
-        match value {
-            StreamEvent::TextDelta { text } => DmStreamEvent::TextDelta { text },
-            StreamEvent::ReasoningDelta { text } => DmStreamEvent::ReasoningDelta { text },
-            StreamEvent::ToolCallBegin { name } => DmStreamEvent::ToolCallBegin { name },
-            StreamEvent::ToolCallDelta { text } => DmStreamEvent::ToolCallDelta { text },
-            StreamEvent::ToolCallEnd { name, args } => DmStreamEvent::ToolCallEnd { name, args },
-            StreamEvent::OpLog { entry } => DmStreamEvent::OpLog {
-                name: entry.name.to_string(),
-                summary: entry.summary,
-                success: entry.outcome.is_ok(),
-                outcome: match entry.outcome {
-                    Ok(success) => success.message,
-                    Err(error) => error.to_string(),
-                },
-            },
-            StreamEvent::End { result } => match result {
-                Ok(output) => DmStreamEvent::EndSuccess {
-                    output: DmPromptOutput::from(output),
-                },
-                Err(error) => DmStreamEvent::EndError {
-                    error: error.to_string(),
-                },
-            },
-        }
-    }
-}
 
 #[napi]
 pub struct DmHarness {
@@ -126,12 +33,14 @@ impl DmHarness {
         campaign: &DmCampaign,
         mode: DmPromptMode,
         input: String,
-    ) -> napi::Result<DmPromptOutput> {
+    ) -> napi::Result<String> {
         let prompt = Prompt::new_borrowed(mode.into(), &input, &history.inner, &campaign.inner);
-        self.inner
+        let output = self
+            .inner
             .prompt(prompt)
             .await
-            .map(DmPromptOutput::from)
+            .map_err(|e| napi::Error::from_reason(e.to_string()))?;
+        serde_json::to_string(&PromptOutputDto::from(output))
             .map_err(|e| napi::Error::from_reason(e.to_string()))
     }
 
@@ -208,7 +117,7 @@ pub struct DmEventStream {
 
 #[napi]
 impl AsyncGenerator for DmEventStream {
-    type Yield = DmStreamEvent;
+    type Yield = String;
     type Next = ();
     type Return = ();
 
@@ -221,7 +130,11 @@ impl AsyncGenerator for DmEventStream {
             let mut guard = stream.lock().await;
             match guard.next().await {
                 None => Ok(None),
-                Some(ev) => Ok(Some(ev.into())),
+                Some(ev) => {
+                    let json = serde_json::to_string(&StreamEventDto::from(ev))
+                        .map_err(|e| Error::from_reason(e.to_string()))?;
+                    Ok(Some(json))
+                }
             }
         }
     }

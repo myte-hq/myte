@@ -1,8 +1,10 @@
 use futures::stream::BoxStream;
 use rig_core::agent::{MultiTurnStreamItem, StreamingError};
 use rig_core::streaming::{StreamedAssistantContent, ToolCallDeltaContent};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
-use crate::harness::{OpLogEntry, PromptResult, extract_prompt_output};
+use crate::harness::{OpLogEntry, PromptOutput, PromptResult, extract_prompt_output};
 use crate::tools::ToolContext;
 
 pub enum StreamEvent {
@@ -13,6 +15,85 @@ pub enum StreamEvent {
     ToolCallEnd { name: String, args: String },
     OpLog { entry: OpLogEntry },
     End { result: PromptResult },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "type")]
+pub enum StreamEventDto {
+    TextDelta { text: String },
+    ReasoningDelta { text: String },
+    ToolCallBegin { name: String },
+    ToolCallDelta { text: String },
+    ToolCallEnd { name: String, args: String },
+    OpLog {
+        name: String,
+        summary: String,
+        success: bool,
+        outcome: String,
+    },
+    EndError { error: String },
+    EndSuccess { output: PromptOutputDto },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct PromptOutputDto {
+    pub new_messages: String,
+    pub campaign: Option<String>,
+    pub action: Option<String>,
+}
+
+impl From<PromptOutput> for PromptOutputDto {
+    fn from(
+        PromptOutput {
+            new_messages,
+            campaign,
+            action,
+        }: PromptOutput,
+    ) -> Self {
+        PromptOutputDto {
+            new_messages: serde_json::to_string(&new_messages)
+                .expect("Unexpected serializer failure"),
+            campaign: campaign
+                .iter()
+                .map(|campaign| {
+                    serde_json::to_string(campaign).expect("Unexpected serializer failure")
+                })
+                .next(),
+            action: action
+                .iter()
+                .map(|action| serde_json::to_string(action).expect("Unexpected serializer failure"))
+                .next(),
+        }
+    }
+}
+
+impl From<StreamEvent> for StreamEventDto {
+    fn from(value: StreamEvent) -> Self {
+        match value {
+            StreamEvent::TextDelta { text } => StreamEventDto::TextDelta { text },
+            StreamEvent::ReasoningDelta { text } => StreamEventDto::ReasoningDelta { text },
+            StreamEvent::ToolCallBegin { name } => StreamEventDto::ToolCallBegin { name },
+            StreamEvent::ToolCallDelta { text } => StreamEventDto::ToolCallDelta { text },
+            StreamEvent::ToolCallEnd { name, args } => StreamEventDto::ToolCallEnd { name, args },
+            StreamEvent::OpLog { entry } => StreamEventDto::OpLog {
+                name: entry.name.to_string(),
+                summary: entry.summary,
+                success: entry.outcome.is_ok(),
+                outcome: match entry.outcome {
+                    Ok(success) => success.message,
+                    Err(error) => error.to_string(),
+                },
+            },
+            StreamEvent::End { result } => match result {
+                Ok(output) => StreamEventDto::EndSuccess {
+                    output: PromptOutputDto::from(output),
+                },
+                Err(error) => StreamEventDto::EndError {
+                    error: error.to_string(),
+                },
+            },
+        }
+    }
 }
 
 pub type EventStream = BoxStream<'static, StreamEvent>;
