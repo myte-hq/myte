@@ -1,0 +1,22 @@
+{
+  "name": "myte",
+  "private": true,
+  "workspaces": [
+    "types",
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev:frontend": "cd frontend && bun run dev",
+    "dev:backend": "cd backend && bun run dev",
+    "dev:tui": "cd engine && cargo run",
+    "gen-types": "cd engine && cargo test --test export_types",
+    "build:node": "cd engine/myte_node && npm run build",
+    "build:node:release": "cd engine/myte_node && npm run build:release",
+    "add-to": "cd engine && cargo add --package",
+    "bacon": "cd engine && bacon"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}
