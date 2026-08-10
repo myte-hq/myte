@@ -3,8 +3,10 @@ use std::borrow::Cow;
 use myte_core::campaign::Campaign;
 use myte_core::ops::OpRegistry;
 use rig_core::agent::PromptResponse;
+use serde::{Deserialize, Serialize};
 use std::sync::mpsc::Sender;
 use tera::Tera;
+use ts_rs::TS;
 
 use crate::Result;
 use crate::acting::CharacterAction;
@@ -27,6 +29,7 @@ pub struct Harness {
 
 pub type PromptResult = std::result::Result<PromptOutput, crate::Error>;
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PromptOutput {
     pub new_messages: History,
     pub campaign: Option<Box<Campaign>>,

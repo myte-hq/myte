@@ -10,7 +10,7 @@ crate-type = ["cdylib"]
 futures = "0.3.33"
 myte_core = { path = "../myte_core" }
 myte_dm = { path = "../myte_dm" }
-napi = "3.11.0"
+napi = { version = "3.11.0", features = ["serde-json"] }
 napi-derive = "3.6.0"
 serde_json = "1.0.151"
 
