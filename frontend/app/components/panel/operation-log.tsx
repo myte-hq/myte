@@ -1,9 +1,26 @@
-import Panel from '~/components/container/panel';
+import Panel from "~/components/container/panel";
+
+const operationLog = [
+  {
+    action: "Create Region",
+    description: "Far far away",
+    success: "Region created",
+  },
+  {
+    action: "Create location",
+    description: "In the middle of nowhere",
+    success: "Location created",
+  },
+];
 
 export default function OperationLog() {
   return (
     <Panel title="Operation Log" className="flex-1">
-      <span className="text-dim">Coming soon</span>
+      {operationLog.map((entry, index) => (
+        <p key={index} className="text-dim">
+          {entry.action}: {entry.description}
+        </p>
+      ))}
     </Panel>
-  )
+  );
 }
