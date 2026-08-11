@@ -7,4 +7,8 @@ import type { Scene } from "./Scene";
  * worldbuilding or on the fly. Used for feature-gating
  * and as narrative flavor (current chapter surfaces its metadata)
  */
-export type Chapter = { title: string, summary: string, scenes: Registry<Scene>, };
+export type Chapter = {
+  title: string;
+  summary: string;
+  scenes: Registry<Scene>;
+};

@@ -9,9 +9,9 @@ use rig_core::providers::ollama;
 use rig_core::tool::ToolCallExtensions;
 
 use crate::config::Config;
-use crate::event_stream::{EventStream, StreamEvent};
-use crate::harness::{OpLogEntry, PromptOutput, extract_prompt_output};
 use crate::persona::PersonaRender;
+use crate::prompt::{OperationReport, PromptEvent, PromptStream};
+use crate::prompt::{PromptOutput, extract_prompt_output};
 use crate::tools::ToolContext;
 use crate::transcript::Transcript;
 
@@ -66,11 +66,11 @@ impl ProviderBackend {
         &self,
         persona: PersonaRender,
         tool_cx: ToolContext,
-        op_log_rx: Receiver<OpLogEntry>,
+        op_log_rx: Receiver<OperationReport>,
         config: &Config,
         input: &str,
         history: &Transcript,
-    ) -> EventStream {
+    ) -> PromptStream {
         match self {
             ProviderBackend::Ollama(client) => {
                 Self::stream_with(client, persona, tool_cx, op_log_rx, config, input, history).await
@@ -114,11 +114,11 @@ impl ProviderBackend {
         client: &C,
         persona: PersonaRender,
         tool_cx: ToolContext,
-        op_log_rx: Receiver<OpLogEntry>,
+        op_log_rx: Receiver<OperationReport>,
         config: &Config,
         input: &str,
         history: &Transcript,
-    ) -> EventStream
+    ) -> PromptStream
     where
         C: CompletionClient,
         C::CompletionModel: 'static,
@@ -144,10 +144,13 @@ impl ProviderBackend {
                     let rx = op_log_rx.clone();
 
                     async move {
-                        let event = crate::event_stream::map_to_event(item, &cx);
-                        let mut events: Vec<StreamEvent> = Vec::new();
+                        let event = crate::prompt::map_to_event(item, &cx);
+                        let mut events: Vec<PromptEvent> = Vec::new();
+
+                        // TODO: this only gathers op's when a stream event is received,
+                        // which is obviously stupid.
                         while let Ok(entry) = rx.lock().unwrap().try_recv() {
-                            events.push(StreamEvent::OpLog { entry });
+                            events.push(PromptEvent::Operation { report: entry });
                         }
                         if let Some(e) = event {
                             events.push(e);

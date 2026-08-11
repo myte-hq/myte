@@ -4,8 +4,7 @@ use std::sync::Arc;
 use futures::StreamExt;
 use futures::lock::Mutex;
 use myte_core::campaign::Campaign;
-use myte_dm::event_stream::{EventStream, PromptOutputDto, StreamEventDto};
-use myte_dm::harness::{Prompt, PromptMode};
+use myte_dm::prompt::{Prompt, PromptEvent, PromptMode, PromptOutput, PromptStream};
 use myte_dm::provider::ProviderChoice;
 use myte_dm::transcript::Transcript;
 use myte_dm::{config::Config, harness::Harness};
@@ -26,22 +25,21 @@ impl DmHarness {
         Ok(Self { inner })
     }
 
-    #[napi]
+    #[napi(ts_return_type = "Promise<PromptOutput>")]
     pub async fn prompt(
         &self,
         history: &DmHistory,
         campaign: &DmCampaign,
         mode: DmPromptMode,
         input: String,
-    ) -> napi::Result<String> {
+    ) -> napi::Result<serde_json::Value> {
         let prompt = Prompt::new_borrowed(mode.into(), &input, &history.inner, &campaign.inner);
         let output = self
             .inner
             .prompt(prompt)
             .await
             .map_err(|e| napi::Error::from_reason(e.to_string()))?;
-        serde_json::to_string(&PromptOutputDto::from(output))
-            .map_err(|e| napi::Error::from_reason(e.to_string()))
+        serde_json::to_value(output).map_err(|err| napi::Error::from_reason(err.to_string()))
     }
 
     #[napi]
@@ -112,7 +110,7 @@ impl From<DmConfig> for Config {
 
 #[napi(async_iterator)]
 pub struct DmEventStream {
-    stream: Arc<Mutex<EventStream>>,
+    stream: Arc<Mutex<PromptStream>>,
 }
 
 #[napi]
@@ -131,7 +129,7 @@ impl AsyncGenerator for DmEventStream {
             match guard.next().await {
                 None => Ok(None),
                 Some(ev) => {
-                    let json = serde_json::to_string(&StreamEventDto::from(ev))
+                    let json = serde_json::to_string(&ev)
                         .map_err(|e| Error::from_reason(e.to_string()))?;
                     Ok(Some(json))
                 }

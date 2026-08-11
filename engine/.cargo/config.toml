@@ -1,2 +1,2 @@
 [env]
-TS_RS_EXPORT_DIR = { value = "../types/src/engine", relative = true }
+TS_RS_EXPORT_DIR = { value = "../types/engine", relative = true }

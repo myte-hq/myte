@@ -2,9 +2,9 @@ use rig_core::prelude::PromptError;
 
 pub mod acting;
 pub mod config;
-pub mod event_stream;
 pub mod harness;
 pub mod persona;
+pub mod prompt;
 pub mod provider;
 pub mod tools;
 pub mod transcript;

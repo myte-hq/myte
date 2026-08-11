@@ -11,8 +11,8 @@
     "dev:backend": "cd backend && bun run dev",
     "dev:tui": "cd engine && cargo run",
     "gen-types": "cd engine && cargo test --test export_types",
-    "build:node": "cd engine/myte_node && npm run build",
-    "build:node:release": "cd engine/myte_node && npm run build:release",
+    "build:engine": "cd engine/myte_node && npm run build",
+    "build:engine:release": "cd engine/myte_node && npm run build:release",
     "add-to": "cd engine && cargo add --package",
     "bacon": "cd engine && bacon"
   },
@@ -20,3 +20,4 @@
     "@types/bun": "latest"
   }
 }
+

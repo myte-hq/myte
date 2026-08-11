@@ -4,4 +4,4 @@ import type { PlayerAction } from "./PlayerAction";
 /**
  * A player action tied to a character ID that is assumed to be valid.
  */
-export type CharacterAction = { character: string, action: PlayerAction, };
+export type CharacterAction = { character: string; action: PlayerAction };

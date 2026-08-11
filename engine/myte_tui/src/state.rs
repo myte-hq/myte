@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use futures::StreamExt;
-use myte_dm::event_stream::StreamEvent;
-use myte_dm::harness::{Harness, Prompt, PromptMode};
-use myte_dm::transcript::{Message, Transcript};
+use myte_dm::harness::Harness;
+use myte_dm::prompt::{Prompt, PromptEvent, PromptMode};
+use myte_dm::transcript::Message;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::UserAction;
@@ -17,7 +17,7 @@ pub struct AppState {
     pub user_input: String,
     pub streaming: Option<Vec<Message>>,
     pub streaming_status: StreamingStatus,
-    pub streaming_pipe: UnboundedSender<StreamEvent>,
+    pub streaming_pipe: UnboundedSender<PromptEvent>,
     pub quit: bool,
 }
 
@@ -42,7 +42,7 @@ impl StreamingStatus {
 }
 
 impl AppState {
-    pub fn new(harness: Harness, streaming_pipe: UnboundedSender<StreamEvent>) -> Self {
+    pub fn new(harness: Harness, streaming_pipe: UnboundedSender<PromptEvent>) -> Self {
         AppState {
             harness: Arc::new(harness),
             session: Session::default(),
@@ -59,10 +59,10 @@ impl AppState {
         !matches!(self.streaming_status, StreamingStatus::Ready)
     }
 
-    pub fn on_dm_event(&mut self, event: StreamEvent) {
+    pub fn on_dm_event(&mut self, event: PromptEvent) {
         self.streaming_status = match event {
-            StreamEvent::TextDelta { .. } => StreamingStatus::Typing,
-            StreamEvent::ReasoningDelta { .. } => StreamingStatus::Thinking,
+            PromptEvent::TextDelta { .. } => StreamingStatus::Typing,
+            PromptEvent::ReasoningDelta { .. } => StreamingStatus::Thinking,
             _ => StreamingStatus::Working,
         };
 
@@ -71,7 +71,7 @@ impl AppState {
             // streaming.append_from_stream(&event);
         }
 
-        if let StreamEvent::End { result } = event {
+        if let PromptEvent::End { result } = event {
             self.streaming_status = StreamingStatus::Ready;
 
             if let Ok(output) = result {
@@ -159,7 +159,9 @@ impl AppState {
                 }
                 Err(error) => {
                     result_sender
-                        .send(StreamEvent::End { result: Err(error) })
+                        .send(PromptEvent::End {
+                            result: Err(error.to_string()),
+                        })
                         .expect("Stream channel closed");
                 }
             }

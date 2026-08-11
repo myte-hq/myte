@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::event_stream::StreamEvent;
-
 mod rig_types {
     pub use rig_core::OneOrMany;
     pub use rig_core::message::{
@@ -20,13 +18,15 @@ impl Transcript {
     pub fn new() -> Self {
         Self::default()
     }
+
+    pub fn extend(&mut self, other: Transcript) {
+        self.messages.extend(other.messages)
+    }
 }
 
 impl From<Vec<Message>> for Transcript {
     fn from(value: Vec<Message>) -> Self {
-        Transcript {
-            messages: value.into_iter().map(Message::from).collect(),
-        }
+        Transcript { messages: value }
     }
 }
 
