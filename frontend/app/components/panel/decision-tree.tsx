@@ -1,10 +1,18 @@
-import Panel from '~/components/container/panel';
+import Panel from "~/components/container/panel";
+
+const decisionTree = [{ description: "Group went south" }];
 
 export default function DecisionTree() {
   return (
     <Panel title="Decision Tree" className="flex-1">
-      <span className="text-dim">Coming soon</span>
+      {decisionTree.map((entry, index) => (
+        <div className="flex flex-col p-2 rounded-md" key={index}>
+          <p key={index} className="text-dim">
+            {entry.description}
+            <button className="p-1 rounded-md text-white">Go back?</button>
+          </p>
+        </div>
+      ))}
     </Panel>
-  )
-
+  );
 }
