@@ -13,7 +13,7 @@ use crate::event_stream::{EventStream, StreamEvent};
 use crate::harness::{OpLogEntry, PromptOutput, extract_prompt_output};
 use crate::persona::PersonaRender;
 use crate::tools::ToolContext;
-use crate::transcript::History;
+use crate::transcript::Transcript;
 
 pub enum ProviderBackend {
     Ollama(rig_core::providers::ollama::Client),
@@ -50,7 +50,7 @@ impl ProviderBackend {
         tool_cx: ToolContext,
         config: &Config,
         input: &str,
-        history: &History,
+        history: &Transcript,
     ) -> crate::Result<PromptOutput> {
         match self {
             ProviderBackend::Ollama(client) => {
@@ -69,7 +69,7 @@ impl ProviderBackend {
         op_log_rx: Receiver<OpLogEntry>,
         config: &Config,
         input: &str,
-        history: &History,
+        history: &Transcript,
     ) -> EventStream {
         match self {
             ProviderBackend::Ollama(client) => {
@@ -87,7 +87,7 @@ impl ProviderBackend {
         tool_cx: ToolContext,
         config: &Config,
         input: &str,
-        history: &History,
+        history: &Transcript,
     ) -> crate::Result<PromptOutput>
     where
         C: CompletionClient,
@@ -117,7 +117,7 @@ impl ProviderBackend {
         op_log_rx: Receiver<OpLogEntry>,
         config: &Config,
         input: &str,
-        history: &History,
+        history: &Transcript,
     ) -> EventStream
     where
         C: CompletionClient,

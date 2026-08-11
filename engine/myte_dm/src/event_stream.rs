@@ -18,21 +18,36 @@ pub enum StreamEvent {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(tag = "type")]
+#[serde(tag = "type", rename_all = "lowercase")]
 pub enum StreamEventDto {
-    TextDelta { text: String },
-    ReasoningDelta { text: String },
-    ToolCallBegin { name: String },
-    ToolCallDelta { text: String },
-    ToolCallEnd { name: String, args: String },
+    TextDelta {
+        text: String,
+    },
+    ReasoningDelta {
+        text: String,
+    },
+    ToolCallBegin {
+        name: String,
+    },
+    ToolCallDelta {
+        text: String,
+    },
+    ToolCallEnd {
+        name: String,
+        args: String,
+    },
     OpLog {
         name: String,
         summary: String,
         success: bool,
         outcome: String,
     },
-    EndError { error: String },
-    EndSuccess { output: PromptOutputDto },
+    EndError {
+        error: String,
+    },
+    EndSuccess {
+        output: PromptOutputDto,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

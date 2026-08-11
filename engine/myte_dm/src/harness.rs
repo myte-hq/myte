@@ -6,7 +6,6 @@ use rig_core::agent::PromptResponse;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::Sender;
 use tera::Tera;
-use ts_rs::TS;
 
 use crate::Result;
 use crate::acting::CharacterAction;
@@ -15,7 +14,7 @@ use crate::event_stream::EventStream;
 use crate::persona::{Persona, PersonaRender, masters};
 use crate::provider::ProviderBackend;
 use crate::tools::ToolContext;
-use crate::transcript::History;
+use crate::transcript::Transcript;
 
 /// Agent harness state; holds a connection
 /// to an LLM provider as well as engine-only
@@ -31,7 +30,7 @@ pub type PromptResult = std::result::Result<PromptOutput, crate::Error>;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PromptOutput {
-    pub new_messages: History,
+    pub new_messages: Transcript,
     pub campaign: Option<Box<Campaign>>,
     pub action: Option<CharacterAction>,
 }
@@ -41,7 +40,7 @@ pub struct PromptOutput {
 pub struct Prompt<'a> {
     mode: PromptMode,
     input: Cow<'a, str>,
-    history: Cow<'a, History>,
+    history: Cow<'a, Transcript>,
     campaign: Cow<'a, Campaign>,
 }
 
@@ -49,7 +48,7 @@ impl<'a> Prompt<'a> {
     pub fn new_owned(
         mode: PromptMode,
         input: String,
-        history: History,
+        history: Transcript,
         campaign: Campaign,
     ) -> Self {
         Self {
@@ -63,7 +62,7 @@ impl<'a> Prompt<'a> {
     pub fn new_borrowed(
         mode: PromptMode,
         input: &'a str,
-        history: &'a History,
+        history: &'a Transcript,
         campaign: &'a Campaign,
     ) -> Self {
         Self {
@@ -82,7 +81,7 @@ impl<'a> Prompt<'a> {
         self.input.as_ref()
     }
 
-    pub fn history(&self) -> &History {
+    pub fn history(&self) -> &Transcript {
         self.history.as_ref()
     }
 
@@ -185,7 +184,7 @@ impl PromptMode {
 pub fn extract_prompt_output(fin: PromptResponse, tool_context: &ToolContext) -> PromptOutput {
     let campaign = tool_context.take_campaign_if_modified();
     PromptOutput {
-        new_messages: History::from(fin.messages.unwrap_or_default()),
+        new_messages: Transcript::from(fin.messages.unwrap_or_default()),
         campaign: campaign.map(Box::new),
         action: None, // TODO
     }

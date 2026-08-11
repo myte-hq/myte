@@ -7,7 +7,7 @@ use myte_core::campaign::Campaign;
 use myte_dm::event_stream::{EventStream, PromptOutputDto, StreamEventDto};
 use myte_dm::harness::{Prompt, PromptMode};
 use myte_dm::provider::ProviderChoice;
-use myte_dm::transcript::History;
+use myte_dm::transcript::Transcript;
 use myte_dm::{config::Config, harness::Harness};
 use napi::Error;
 use napi::bindgen_prelude::AsyncGenerator;
@@ -143,7 +143,7 @@ impl AsyncGenerator for DmEventStream {
 #[napi]
 #[derive(Default)]
 pub struct DmHistory {
-    inner: History,
+    inner: Transcript,
 }
 
 #[napi]
@@ -166,8 +166,7 @@ impl DmHistory {
 
     #[napi]
     pub fn transcript(&self) -> napi::Result<String> {
-        serde_json::to_string(&self.inner.transcript())
-            .map_err(|e| Error::from_reason(e.to_string()))
+        serde_json::to_string(&self.inner).map_err(|e| Error::from_reason(e.to_string()))
     }
 }
 

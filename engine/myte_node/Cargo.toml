@@ -12,7 +12,7 @@ myte_core = { path = "../myte_core" }
 myte_dm = { path = "../myte_dm" }
 napi = { version = "3.11.0", features = ["serde-json"] }
 napi-derive = "3.6.0"
-serde_json = "1.0.151"
+serde_json.workspace = true
 
 [build-dependencies]
 napi-build = "2.3.2"

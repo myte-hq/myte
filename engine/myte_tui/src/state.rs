@@ -3,7 +3,7 @@ use std::sync::Arc;
 use futures::StreamExt;
 use myte_dm::event_stream::StreamEvent;
 use myte_dm::harness::{Harness, Prompt, PromptMode};
-use myte_dm::transcript::Exchange;
+use myte_dm::transcript::{Message, Transcript};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::UserAction;
@@ -15,7 +15,7 @@ pub struct AppState {
     pub session: Session,
     pub scroll: Scroll,
     pub user_input: String,
-    pub streaming: Option<Exchange>,
+    pub streaming: Option<Vec<Message>>,
     pub streaming_status: StreamingStatus,
     pub streaming_pipe: UnboundedSender<StreamEvent>,
     pub quit: bool,
@@ -67,7 +67,8 @@ impl AppState {
         };
 
         if let Some(streaming) = &mut self.streaming {
-            streaming.append_from_stream(&event);
+            todo!();
+            // streaming.append_from_stream(&event);
         }
 
         if let StreamEvent::End { result } = event {
@@ -78,7 +79,8 @@ impl AppState {
 
                 self.session
                     .active_chat_history_mut()
-                    .extend(output.new_messages);
+                    .messages
+                    .extend(output.new_messages.messages);
 
                 if let Some(campaign) = output.campaign {
                     self.session.push_campaign(campaign);
@@ -145,7 +147,7 @@ impl AppState {
         let result_sender = self.streaming_pipe.clone();
 
         self.user_input.clear();
-        self.streaming = Some(Exchange::new(prompt.input().to_string()));
+        self.streaming = Some(todo!());
         self.streaming_status = StreamingStatus::Working;
 
         tokio::spawn(async move {
