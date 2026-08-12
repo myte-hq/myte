@@ -13,13 +13,13 @@ import type { ToolResult } from "./ToolResult";
  * accumulated stream transcript and instead append what arrives in `new_messages` to the full history.
  */
 export type PromptEvent =
-  | { "TextDelta": { text: string } }
-  | { "ReasoningDelta": { id: string | null; reasoning: string } }
-  | { "ReasoningBlock": { reasoning: Reasoning } }
-  | { "ToolCallBegin": { name: string } }
-  | { "ToolCallDelta": { text: string } }
-  | { "ToolCallEnd": { name: string; args: string } }
-  | { "ToolExecution": { tool_call: ToolCall; internal_call_id: string } }
-  | { "ToolResult": { tool_result: ToolResult; internal_call_id: string } }
-  | { "EngineCommandOutput": { output: CommandOutput } }
-  | { "End": { result: { Ok: PromptOutput } | { Err: string } } };
+  | { "type": "textDelta"; text: string }
+  | { "type": "reasoningDelta"; id: string | null; reasoning: string }
+  | { "type": "reasoningBlock"; reasoning: Reasoning }
+  | { "type": "toolCallBegin"; name: string }
+  | { "type": "toolCallDelta"; text: string }
+  | { "type": "toolCallEnd"; name: string; args: string }
+  | { "type": "toolExecution"; tool_call: ToolCall; internal_call_id: string }
+  | { "type": "toolResult"; tool_result: ToolResult; internal_call_id: string }
+  | { "type": "engineCommandOutput"; output: CommandOutput }
+  | { "type": "end"; result: { Ok: PromptOutput } | { Err: string } };

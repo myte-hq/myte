@@ -23,6 +23,7 @@ pub enum ProviderBackend {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub enum ProviderChoice {
     Ollama,
     Copilot,

@@ -1,13 +1,17 @@
-import { DmCampaign, DmHarness, DmHistory, DmPromptMode, DmProviderChoice, type DmConfig } from "../../dist/debug/engine/index.js"
+import { DmHarness } from "../../dist/debug/engine/index.js"
+import type { Campaign } from "@myte/types/engine/Campaign"
+import type { Transcript } from "@myte/types/engine/Transcript"
+import type { PromptMode } from "@myte/types/engine/PromptMode"
 import assert from "node:assert/strict"
 import test from "node:test"
+import { Config } from "@myte/types/engine/Config.js"
 
 test("harness constructs with config", async () => {
-  const config: DmConfig = {
+  const config: Config = {
     baseUrl: "https://ollama.com",
     apiKey: "no",
     modelId: "glm-5.2:cloud",
-    providerChoice: DmProviderChoice.Ollama,
+    providerChoice: "ollama",
   }
 
   const harness = new DmHarness(config)
@@ -15,9 +19,9 @@ test("harness constructs with config", async () => {
 
   assert.ok(harness)
 
-  const history = new DmHistory();
-  const campaign = new DmCampaign();
-  const mode = DmPromptMode.Lore;
+  const history: Transcript = { messages: [] };
+  const campaign: Campaign = {} as unknown as Campaign;
+  const mode: PromptMode = "Lore";
   const prompt = "hello world!";
 
   const stream = await harness.promptStreaming(history, campaign, mode, prompt);

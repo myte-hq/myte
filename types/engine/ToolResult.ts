@@ -12,7 +12,7 @@ export type ToolResult = {
   /**
    * Provider-specific call ID, when distinct from `id`.
    */
-  call_id: string | null;
+  callId: string | null;
   /**
    * One or more content items produced by the tool.
    */

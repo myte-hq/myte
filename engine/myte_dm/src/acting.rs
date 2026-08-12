@@ -8,6 +8,7 @@ use ts_rs::TS;
 /// Forming a template for what players can and cannot do, and gives the
 /// action agent a guide on how to help players and block illegal actions.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum PlayerAction {
     Do(String),
     Say(String),

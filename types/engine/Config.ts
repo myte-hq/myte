@@ -5,8 +5,8 @@ import type { ProviderChoice } from "./ProviderChoice";
  * Configuration for an agent harness instance.
  */
 export type Config = {
-  provider_choice: ProviderChoice;
-  base_url: string;
-  api_key: string;
-  model_id: string;
+  providerChoice: ProviderChoice;
+  baseUrl: string;
+  apiKey: string;
+  modelId: string;
 };

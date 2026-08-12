@@ -42,7 +42,7 @@ impl From<Vec<message::Message>> for Transcript {
 
 /// A provider-agnostic chat message.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(tag = "type", rename_all = "lowercase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum Message {
     /// System message containing instruction text.
     System { content: String },
@@ -58,7 +58,7 @@ pub enum Message {
 
 /// Describes the content of a message sent by "the user" (= our application)
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(tag = "type", rename_all = "lowercase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum UserContent {
     /// Plain text user content.
     Text { text: String },
@@ -67,7 +67,7 @@ pub enum UserContent {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(tag = "type", rename_all = "lowercase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum AssistantContent {
     /// Plain assistant text.
     Text { text: String },
@@ -78,7 +78,7 @@ pub enum AssistantContent {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(tag = "type", rename_all = "lowercase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum ReasoningContent {
     /// Plain reasoning text with an optional provider signature.
     Text {
@@ -104,6 +104,7 @@ pub struct Reasoning {
 
 /// Tool result content containing information about a tool call and it's resulting content.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct ToolResult {
     /// Tool call ID that this result answers.
     pub id: String,
@@ -116,13 +117,14 @@ pub struct ToolResult {
 
 /// Describes the content of a tool result.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(tag = "type", rename_all = "lowercase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum ToolResultContent {
     Text { text: String },
 }
 
 /// Describes a tool call with an id and function to call, generally produced by a provider.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct ToolCall {
     /// Provider-supplied tool call ID.
     pub id: String,
@@ -389,69 +391,5 @@ fn assistant_content_outbound(content: AssistantContent) -> message::AssistantCo
 //                 }),
 //             },
 //         }
-//     }
-// }
-//
-// impl History {
-//     pub fn new() -> Self {
-//         History::default()
-//     }
-//
-//     pub fn extend(&mut self, delta: History) {
-//         self.messages.extend(delta.messages)
-//     }
-//
-//     pub fn transcript(&self) -> Vec<Exchange> {
-//         let mut transcript = Vec::new();
-//
-//         let mut current: Option<Exchange> = None;
-//
-//         for message in &self.messages {
-//             match message {
-//                 message::Message::System { content: _ } => {}
-//                 message::Message::User { content } => {
-//                     if let message::UserContent::Text(text) = content.first() {
-//                         if let Some(exchange) = current.take() {
-//                             transcript.push(exchange);
-//                         }
-//                         current = Some(Exchange::new(text.to_string()));
-//                     }
-//                 }
-//                 message::Message::Assistant { id: _, content } => {
-//                     if let Some(current) = &mut current {
-//                         for item in content.iter() {
-//                             current.blocks.push(match item {
-//                                 message::AssistantContent::Text(text) => Block::Text {
-//                                     text: text.to_string(),
-//                                 },
-//                                 message::AssistantContent::Reasoning(reasoning) => {
-//                                     Block::Reasoning {
-//                                         reasoning: reasoning
-//                                             .first_text()
-//                                             .map(ToString::to_string)
-//                                             .unwrap_or_default(),
-//                                     }
-//                                 }
-//                                 message::AssistantContent::ToolCall(tool_call) => {
-//                                     Block::ToolCall {
-//                                         name: tool_call.function.name.to_string(),
-//                                         args: tool_call.function.arguments.to_string(),
-//                                     }
-//                                 }
-//                                 message::AssistantContent::Image(_image) => Block::Text {
-//                                     text: "<image>".to_string(),
-//                                 },
-//                             });
-//                         }
-//                     }
-//                 }
-//             }
-//         }
-//
-//         if let Some(exchange) = current.take() {
-//             transcript.push(exchange);
-//         }
-//
-//         transcript
 //     }
 // }
