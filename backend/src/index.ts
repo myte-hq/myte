@@ -19,12 +19,11 @@ app.get('/sessions', async (c) => {
 
     return c.json({
     ok: true,
-    sessions,
+    sessions
   })
   } catch (error) {
-    console.log("Error fetching session:", error);
-
-    c.status(500)
+    console.log('Error fetching session: ', error);
+    return c.json({ ok: false, error: String(error) }, 500)
   }
 })
 
@@ -45,12 +44,36 @@ app.get('/sessions/:id', async (c) => {
     
     return c.json({
     ok: true,
-    session,
+    session
   })
   } catch (error) {
-    console.log("Error fetching session:", error);
+    console.log('Error fetching session: ', error);
+    return c.json({ ok: false, error: String(error) }, 500)
+  }
+})
 
-    c.status(500)
+//End point for at oprette en ny session
+app.post('/sessions', async(c) => {
+  try {
+    const body = await c.req.json<{
+      title?: string
+      game_mode?: string
+    }>()
+
+    const title = typeof body.title === 'string' ? body.title.trim() : ''
+    if (!title) {
+      return c.json({ ok: false, error: 'Missing title' }, 400)
+    }
+
+    const session = await sql`
+      INSERT INTO public.sessions (title, game_mode)
+      VALUES (${title}, ${body.game_mode ?? null})
+      RETURNING *
+    `
+    return c.json({ ok: true, session }, 201)
+    } catch (error) {
+    console.error('SQL insert failed: ', error)
+    return c.json({ ok: false, error: String(error) }, 500)
   }
 })
 
