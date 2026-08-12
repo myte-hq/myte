@@ -7,6 +7,8 @@ use rig_core::prelude::{Prompt, StreamingPrompt};
 use rig_core::providers::copilot;
 use rig_core::providers::ollama;
 use rig_core::tool::ToolCallExtensions;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::config::Config;
 use crate::persona::PersonaRender;
@@ -20,6 +22,7 @@ pub enum ProviderBackend {
     Copilot(rig_core::providers::copilot::Client),
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub enum ProviderChoice {
     Ollama,
     Copilot,

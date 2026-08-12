@@ -91,6 +91,7 @@ pub struct ToolCall {
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 pub struct ToolFunction {
     pub name: String,
+    #[ts(type = "unknown")]
     pub arguments: serde_json::Value,
 }
 

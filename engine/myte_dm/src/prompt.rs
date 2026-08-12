@@ -69,7 +69,7 @@ impl<'a> Prompt<'a> {
 
 /// Used to pick an orchestrator agent persona and thus determines what
 /// workers and instructions are available to the LLM in this agent run.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize, Deserialize, TS)]
 pub enum PromptMode {
     /// Use the loremaster assistant to edit campaign; does not advance the story
     /// (no gameplay driving tools; worldbuilding assistant framework)
