@@ -1,10 +1,15 @@
-use myte_dm::event_stream::{PromptOutputDto, StreamEventDto};
-use myte_dm::transcript::Exchange;
+use myte_dm::acting::CharacterAction;
+use myte_dm::config::Config;
+use myte_dm::prompt::{PromptEvent, PromptMode};
+use myte_dm::transcript::Transcript;
 use ts_rs::TS;
 
 #[test]
 fn export_bindings() {
-    Exchange::export_all(&ts_rs::Config::from_env()).unwrap();
-    StreamEventDto::export_all(&ts_rs::Config::from_env()).unwrap();
-    PromptOutputDto::export_all(&ts_rs::Config::from_env()).unwrap();
+    let cfg = ts_rs::Config::from_env();
+    Config::export_all(&cfg).unwrap();
+    Transcript::export_all(&cfg).unwrap();
+    PromptMode::export_all(&cfg).unwrap();
+    PromptEvent::export_all(&cfg).unwrap();
+    CharacterAction::export_all(&cfg).unwrap();
 }

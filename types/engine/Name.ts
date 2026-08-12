@@ -4,12 +4,13 @@
  * A schema for naming entities with a canonical name and optional alternatives.
  * Prints the canonical name on display. Allows for substring or fuzzy matching. (todo)
  */
-export type Name = { 
-/**
- * "Canonical" term used in e.g. labels
- */
-canonical: string, 
-/**
- * Synonyms, nicknames, lead-in terms
- */
-alternatives: Array<string>, };
+export type Name = {
+  /**
+   * "Canonical" term used in e.g. labels
+   */
+  canonical: string;
+  /**
+   * Synonyms, nicknames, lead-in terms
+   */
+  alternatives: Array<string>;
+};

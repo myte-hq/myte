@@ -1,6 +1,10 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
 use crate::provider::ProviderChoice;
 
 /// Configuration for an agent harness instance.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub struct Config {
     pub provider_choice: ProviderChoice,
     pub base_url: String,

@@ -1,4 +1,3 @@
-use myte_dm::transcript::{Block, Exchange};
 use ratatui::layout::Margin;
 use ratatui::prelude::*;
 use ratatui::widgets::{Borders, Paragraph};
@@ -156,50 +155,53 @@ fn box_lines(text: Text<'static>, width: usize, base: Style) -> Vec<Line<'static
 }
 
 /// Render a single block into styled, wrapped lines.
-fn block_to_lines(block: &Block, width: usize) -> Vec<Line<'static>> {
-    match block {
-        Block::Text { text } => {
-            let md = tui_markdown::from_str(text);
-            wrap_and_tint(md, width, Style::default())
-        }
-        Block::Reasoning { reasoning } => {
-            let md = tui_markdown::from_str(reasoning);
-            let base = Style::default().fg(Color::Gray);
-            wrap_and_tint(md, width, base)
-        }
-        Block::ToolCall { name, args } => {
-            let base = Style::default().bg(Color::Black);
-            let lines = vec![
-                Line::from(name.to_string()).fg(Color::LightGreen).bold(),
-                Line::from(""),
-                Line::from(args.to_string()).fg(Color::White),
-            ];
-            box_lines(Text::from(lines), width, base)
-        }
-        Block::Error { error } => {
-            let base = Style::default().fg(Color::Red);
-            wrap_and_tint(Text::from(error.as_str()), width, base)
-        }
-    }
-}
+// fn block_to_lines(block: &Block, width: usize) -> Vec<Line<'static>> {
+//     match block {
+//         Block::Text { text } => {
+//             let md = tui_markdown::from_str(text);
+//             wrap_and_tint(md, width, Style::default())
+//         }
+//         Block::Reasoning { reasoning } => {
+//             let md = tui_markdown::from_str(reasoning);
+//             let base = Style::default().fg(Color::Gray);
+//             wrap_and_tint(md, width, base)
+//         }
+//         Block::ToolCall { name, args } => {
+//             let base = Style::default().bg(Color::Black);
+//             let lines = vec![
+//                 Line::from(name.to_string()).fg(Color::LightGreen).bold(),
+//                 Line::from(""),
+//                 Line::from(args.to_string()).fg(Color::White),
+//             ];
+//             box_lines(Text::from(lines), width, base)
+//         }
+//         Block::Error { error } => {
+//             let base = Style::default().fg(Color::Red);
+//             wrap_and_tint(Text::from(error.as_str()), width, base)
+//         }
+//     }
+// }
 
 /// Append all lines from an exchange (prompt + blocks) to the output vector.
-fn push_exchange_lines(lines: &mut Vec<Line>, exchange: &Exchange, width: usize) {
-    let prompt_base = Style::default().fg(Color::Blue).bg(Color::Black);
-    lines.extend(box_lines(
-        Text::from(exchange.prompt.to_string()),
-        width,
-        prompt_base,
-    ));
-    lines.push(Line::default());
-
-    for block in &exchange.blocks {
-        lines.extend(block_to_lines(block, width));
-        lines.push(Line::default());
-    }
-}
+// fn push_exchange_lines(lines: &mut Vec<Line>, exchange: &Exchange, width: usize) {
+//     let prompt_base = Style::default().fg(Color::Blue).bg(Color::Black);
+//     lines.extend(box_lines(
+//         Text::from(exchange.prompt.to_string()),
+//         width,
+//         prompt_base,
+//     ));
+//     lines.push(Line::default());
+//
+//     for block in &exchange.blocks {
+//         lines.extend(block_to_lines(block, width));
+//         lines.push(Line::default());
+//     }
+// }
 
 pub fn render(frame: &mut Frame, state: &mut AppState) {
+    // TODO: Re-write to work with new transcript format..
+    todo!();
+
     let area = frame.area();
     let line_width = area.width.saturating_sub(2) as usize;
 
@@ -267,12 +269,14 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
 
     let mut all_lines: Vec<Line> = Vec::new();
 
-    let transcript = state.session.active_chat_history().transcript();
-    for exchange in &transcript {
-        push_exchange_lines(&mut all_lines, exchange, content_width);
+    let transcript = state.session.active_chat_history();
+    for exchange in &transcript.messages {
+        todo!();
+        // push_exchange_lines(&mut all_lines, exchange, content_width);
     }
     if let Some(streaming) = &state.streaming {
-        push_exchange_lines(&mut all_lines, streaming, content_width);
+        todo!();
+        // push_exchange_lines(&mut all_lines, streaming, content_width);
     }
 
     if let Some(msg) = state.streaming_status.displayed_message() {
