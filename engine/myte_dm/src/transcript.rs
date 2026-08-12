@@ -1,13 +1,16 @@
+/// # Transcript module
+///
+/// Defines a `Transcript` container type that represents a full or partial LLM agent conversation.
+/// The types that make up a `Transcript` are lossy mirrors of `rig`'s internal message datatypes;
+/// they are kept as simple as possible, but we still have to keep a lot of the crusty message internals
+/// (id's, signatures, encrypted/redacted reasoning data),
+/// because otherwise an follow-up prompts using a saved `Transcript` would be rejected by several providers.
+/// ---
+/// **Notice:** At the moment we don't support any multimedia content: images, documents, audio..
+use rig_core::agent::Text;
+use rig_core::{OneOrMany, message};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-
-mod rig_types {
-    pub use rig_core::OneOrMany;
-    pub use rig_core::message::{
-        AssistantContent, Message, Reasoning, ReasoningContent, Text, ToolCall, ToolFunction,
-        ToolResultContent, UserContent,
-    };
-}
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
 pub struct Transcript {
@@ -30,85 +33,135 @@ impl From<Vec<Message>> for Transcript {
     }
 }
 
-impl From<Vec<rig_types::Message>> for Transcript {
-    fn from(value: Vec<rig_types::Message>) -> Self {
+impl From<Vec<message::Message>> for Transcript {
+    fn from(value: Vec<message::Message>) -> Self {
         Transcript {
             messages: value.into_iter().map(Message::from).collect(),
         }
     }
 }
 
+// ------- TYPE DEFINITIONS -------
+// Owned, TS-compatible mirror of Rig's provider-agonistic Message type.
+
+/// A provider-agnostic chat message.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Message {
-    System {
-        content: String,
-    },
-    User {
-        content: Vec<UserContent>,
-    },
+    /// System message containing instruction text.
+    System { content: String },
+    /// User message containing one or more content types defined by `UserContent`.
+    User { content: Vec<UserContent> },
+    /// Assistant message containing one or more content types defined by `AssistantContent`.
     Assistant {
+        /// Provider-assigned assistant message ID, when available.
         id: Option<String>,
         content: Vec<AssistantContent>,
     },
 }
 
+/// Describes the content of a message sent by "the user" (= our application)
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum UserContent {
+    /// Plain text user content.
     Text { text: String },
-    ToolResult { result: String },
+    /// Result of a tool call returned as user-visible context to the model.
+    ToolResult { result: ToolResult },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum AssistantContent {
+    /// Plain assistant text.
     Text { text: String },
-    Reasoning { reasoning: Reasoning },
+    /// Tool call requested by the assistant.
     ToolCall { tool_call: ToolCall },
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize, TS)]
-pub struct Reasoning {
-    pub id: Option<String>,
-    pub content: Vec<ReasoningContent>,
+    /// Structured reasoning emitted by the assistant.
+    Reasoning { reasoning: Reasoning },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum ReasoningContent {
-    Text { text: String },
+    /// Plain reasoning text with an optional provider signature.
+    Text {
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
+    },
+    /// Provider-encrypted reasoning payload.
+    Encrypted { data: String },
+    /// Redacted reasoning payload preserved as opaque data.
+    Redacted { data: String },
+    /// Provider-generated reasoning summary text.
     Summary { summary: String },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-pub struct ToolCall {
-    pub id: String,
-    pub call_id: Option<String>,
-    pub function: ToolFunction,
+pub struct Reasoning {
+    /// Provider reasoning identifier, when supplied by the upstream API.
+    pub id: Option<String>,
+    /// Ordered reasoning content blocks.
+    pub content: Vec<ReasoningContent>,
 }
 
+/// Tool result content containing information about a tool call and it's resulting content.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-pub struct ToolFunction {
-    pub name: String,
-    #[ts(type = "unknown")]
-    pub arguments: serde_json::Value,
+pub struct ToolResult {
+    /// Tool call ID that this result answers.
+    pub id: String,
+    /// Provider-specific call ID, when distinct from `id`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call_id: Option<String>,
+    /// One or more content items produced by the tool.
+    pub content: Vec<ToolResultContent>,
 }
 
+/// Describes the content of a tool result.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum ToolResultContent {
     Text { text: String },
 }
 
-impl From<rig_types::Message> for Message {
-    fn from(value: rig_types::Message) -> Self {
+/// Describes a tool call with an id and function to call, generally produced by a provider.
+#[derive(Clone, Debug, Deserialize, Serialize, TS)]
+pub struct ToolCall {
+    /// Provider-supplied tool call ID.
+    pub id: String,
+    /// Provider-specific call ID used by some APIs for tool result correlation.
+    pub call_id: Option<String>,
+    /// Function name and JSON arguments requested by the model.
+    pub function: ToolFunction,
+    /// Optional cryptographic signature for the tool call.
+    pub signature: Option<String>,
+}
+
+/// Describes a tool function to call with a name and arguments, generally produced by a provider.
+#[derive(Clone, Debug, Deserialize, Serialize, TS)]
+pub struct ToolFunction {
+    /// Tool/function name to invoke.
+    pub name: String,
+    /// JSON arguments for the tool/function.
+    #[ts(type = "unknown")]
+    pub arguments: serde_json::Value,
+}
+
+// ------- INBOUND: Rig to Myte --------
+
+// Conversion to our message format is lossy; we drop content we don't care about to keep the model
+// as simple as possible. Our model must still contain all data nessecary to feed the message back
+// into rig for a follow-up prompt.
+
+impl From<message::Message> for Message {
+    fn from(value: message::Message) -> Self {
         match value {
-            rig_types::Message::System { content } => Message::System { content },
-            rig_types::Message::User { content } => Message::User {
+            message::Message::System { content } => Message::System { content },
+            message::Message::User { content } => Message::User {
                 content: content.into_iter().flat_map(user_content_inbound).collect(),
             },
-            rig_types::Message::Assistant { id, content } => Message::Assistant {
+            message::Message::Assistant { id, content } => Message::Assistant {
                 id,
                 content: content
                     .into_iter()
@@ -119,25 +172,87 @@ impl From<rig_types::Message> for Message {
     }
 }
 
-fn user_content_inbound(content: rig_types::UserContent) -> Option<UserContent> {
-    todo!()
+fn user_content_inbound(content: message::UserContent) -> Option<UserContent> {
+    match content {
+        message::UserContent::Text(text) => Some(UserContent::Text { text: text.text }),
+        message::UserContent::ToolResult(result) => Some(UserContent::ToolResult {
+            result: ToolResult {
+                id: result.id,
+                call_id: result.call_id,
+                content: result
+                    .content
+                    .into_iter()
+                    .flat_map(|content| match content {
+                        message::ToolResultContent::Text(text) => {
+                            Some(ToolResultContent::Text { text: text.text })
+                        }
+                        message::ToolResultContent::Image(..) => None,
+                    })
+                    .collect(),
+            },
+        }),
+        message::UserContent::Image(..) => None,
+        message::UserContent::Audio(..) => None,
+        message::UserContent::Video(..) => None,
+        message::UserContent::Document(..) => None,
+    }
 }
 
-fn assistant_content_inbound(content: rig_types::AssistantContent) -> Option<AssistantContent> {
-    todo!()
+fn assistant_content_inbound(content: message::AssistantContent) -> Option<AssistantContent> {
+    match content {
+        message::AssistantContent::Text(text) => Some(AssistantContent::Text { text: text.text }),
+        message::AssistantContent::ToolCall(tool_call) => Some(AssistantContent::ToolCall {
+            tool_call: ToolCall {
+                id: tool_call.id,
+                call_id: tool_call.call_id,
+                function: ToolFunction {
+                    name: tool_call.function.name,
+                    arguments: tool_call.function.arguments,
+                },
+                signature: tool_call.signature,
+            },
+        }),
+        message::AssistantContent::Reasoning(reasoning) => Some(AssistantContent::Reasoning {
+            reasoning: Reasoning {
+                id: reasoning.id,
+                content: reasoning
+                    .content
+                    .into_iter()
+                    .flat_map(|content| match content {
+                        message::ReasoningContent::Text { text, signature } => {
+                            Some(ReasoningContent::Text { text, signature })
+                        }
+                        message::ReasoningContent::Summary(summary) => {
+                            Some(ReasoningContent::Summary { summary })
+                        }
+                        message::ReasoningContent::Encrypted(data) => {
+                            Some(ReasoningContent::Encrypted { data })
+                        }
+                        message::ReasoningContent::Redacted { data } => {
+                            Some(ReasoningContent::Redacted { data })
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+            },
+        }),
+        message::AssistantContent::Image(..) => None,
+    }
 }
 
-impl From<Message> for rig_types::Message {
+// ------- OUTBOUND: Myte to Rig --------
+
+impl From<Message> for message::Message {
     fn from(value: Message) -> Self {
         match value {
-            Message::System { content } => rig_types::Message::System { content },
-            Message::User { content } => rig_types::Message::User {
-                content: rig_types::OneOrMany::many(content.into_iter().map(user_content_outbound))
+            Message::System { content } => message::Message::System { content },
+            Message::User { content } => message::Message::User {
+                content: rig_core::OneOrMany::many(content.into_iter().map(user_content_outbound))
                     .expect("Missing user content"),
             },
-            Message::Assistant { id, content } => rig_types::Message::Assistant {
+            Message::Assistant { id, content } => message::Message::Assistant {
                 id,
-                content: rig_types::OneOrMany::many(
+                content: rig_core::OneOrMany::many(
                     content.into_iter().map(assistant_content_outbound),
                 )
                 .expect("Missing assistant content"),
@@ -146,12 +261,69 @@ impl From<Message> for rig_types::Message {
     }
 }
 
-fn user_content_outbound(content: UserContent) -> rig_types::UserContent {
-    todo!()
+fn user_content_outbound(content: UserContent) -> message::UserContent {
+    match content {
+        UserContent::Text { text } => message::UserContent::Text(Text::new(text)),
+        UserContent::ToolResult { result } => {
+            message::UserContent::ToolResult(message::ToolResult {
+                id: result.id,
+                call_id: result.call_id,
+                content: OneOrMany::many(
+                    result
+                        .content
+                        .into_iter()
+                        .map(|content| match content {
+                            ToolResultContent::Text { text } => {
+                                message::ToolResultContent::Text(Text::new(text))
+                            }
+                        })
+                        .collect::<Vec<_>>(),
+                )
+                .expect("Missing tool result content."),
+            })
+        }
+    }
 }
 
-fn assistant_content_outbound(content: AssistantContent) -> rig_types::AssistantContent {
-    todo!()
+fn assistant_content_outbound(content: AssistantContent) -> message::AssistantContent {
+    match content {
+        AssistantContent::Text { text } => message::AssistantContent::Text(Text::new(text)),
+        AssistantContent::Reasoning { reasoning } => message::AssistantContent::Reasoning({
+            let mut output = message::Reasoning::new("");
+            output.id = reasoning.id;
+            output.content = reasoning
+                .content
+                .into_iter()
+                .map(|content| match content {
+                    ReasoningContent::Text { text, signature } => {
+                        message::ReasoningContent::Text { text, signature }
+                    }
+                    ReasoningContent::Summary { summary } => {
+                        message::ReasoningContent::Summary(summary)
+                    }
+                    ReasoningContent::Encrypted { data } => {
+                        message::ReasoningContent::Encrypted(data)
+                    }
+                    ReasoningContent::Redacted { data } => {
+                        message::ReasoningContent::Redacted { data }
+                    }
+                })
+                .collect();
+            output
+        }),
+        AssistantContent::ToolCall { tool_call } => {
+            message::AssistantContent::ToolCall(message::ToolCall {
+                id: tool_call.id,
+                call_id: tool_call.call_id,
+                function: message::ToolFunction {
+                    name: tool_call.function.name,
+                    arguments: tool_call.function.arguments,
+                },
+                signature: tool_call.signature,
+                additional_params: None,
+            })
+        }
+    }
 }
 
 // impl Transcript {
@@ -219,23 +391,23 @@ fn assistant_content_outbound(content: AssistantContent) -> rig_types::Assistant
 //
 //         for message in &self.messages {
 //             match message {
-//                 rig_types::Message::System { content: _ } => {}
-//                 rig_types::Message::User { content } => {
-//                     if let rig_types::UserContent::Text(text) = content.first() {
+//                 message::Message::System { content: _ } => {}
+//                 message::Message::User { content } => {
+//                     if let message::UserContent::Text(text) = content.first() {
 //                         if let Some(exchange) = current.take() {
 //                             transcript.push(exchange);
 //                         }
 //                         current = Some(Exchange::new(text.to_string()));
 //                     }
 //                 }
-//                 rig_types::Message::Assistant { id: _, content } => {
+//                 message::Message::Assistant { id: _, content } => {
 //                     if let Some(current) = &mut current {
 //                         for item in content.iter() {
 //                             current.blocks.push(match item {
-//                                 rig_types::AssistantContent::Text(text) => Block::Text {
+//                                 message::AssistantContent::Text(text) => Block::Text {
 //                                     text: text.to_string(),
 //                                 },
-//                                 rig_types::AssistantContent::Reasoning(reasoning) => {
+//                                 message::AssistantContent::Reasoning(reasoning) => {
 //                                     Block::Reasoning {
 //                                         reasoning: reasoning
 //                                             .first_text()
@@ -243,13 +415,13 @@ fn assistant_content_outbound(content: AssistantContent) -> rig_types::Assistant
 //                                             .unwrap_or_default(),
 //                                     }
 //                                 }
-//                                 rig_types::AssistantContent::ToolCall(tool_call) => {
+//                                 message::AssistantContent::ToolCall(tool_call) => {
 //                                     Block::ToolCall {
 //                                         name: tool_call.function.name.to_string(),
 //                                         args: tool_call.function.arguments.to_string(),
 //                                     }
 //                                 }
-//                                 rig_types::AssistantContent::Image(_image) => Block::Text {
+//                                 message::AssistantContent::Image(_image) => Block::Text {
 //                                     text: "<image>".to_string(),
 //                                 },
 //                             });

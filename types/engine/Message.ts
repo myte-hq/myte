@@ -2,11 +2,17 @@
 import type { AssistantContent } from "./AssistantContent";
 import type { UserContent } from "./UserContent";
 
+/**
+ * A provider-agnostic chat message.
+ */
 export type Message = { "type": "system"; content: string } | {
   "type": "user";
   content: Array<UserContent>;
 } | {
   "type": "assistant";
+  /**
+   * Provider-assigned assistant message ID, when available.
+   */
   id: string | null;
   content: Array<AssistantContent>;
 };
