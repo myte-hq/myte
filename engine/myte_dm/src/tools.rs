@@ -39,7 +39,7 @@ impl ToolContext {
                 name: T::NAME.to_string(),
                 summary,
                 success: result.is_ok(),
-                outcome: match &result {
+                message: match &result {
                     Ok(success) => success.message.clone(),
                     Err(error) => error.to_string(),
                 },

@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fmt::Display;
 use std::result::Result as StdResult;
 
 use serde::{Deserialize, Serialize};

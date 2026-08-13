@@ -2,6 +2,13 @@
 import type { OperationReport } from "./OperationReport";
 import type { PromptOutput } from "./PromptOutput";
 
+/**
+ * An union type describing one of many kinds of events emitted by the DM prompting stream.
+ *
+ * The events can be folded together to display agent output on the fly, but do not carry full
+ * detail. Because of this, when the End event arrives, it's best practice to drop the
+ * accumulated stream transcript and instead append what arrives in `new_messages` to the full history.
+ */
 export type PromptEvent =
   | { "TextDelta": { text: string } }
   | { "ReasoningDelta": { text: string } }

@@ -1,12 +1,8 @@
 /// # Transcript module
 ///
 /// Defines a `Transcript` container type that represents a full or partial LLM agent conversation.
-/// The types that make up a `Transcript` are lossy mirrors of `rig`'s internal message datatypes;
-/// they are kept as simple as possible, but we still have to keep a lot of the crusty message internals
-/// (id's, signatures, encrypted/redacted reasoning data),
-/// because otherwise an follow-up prompts using a saved `Transcript` would be rejected by several providers.
-/// ---
-/// **Notice:** At the moment we don't support any multimedia content: images, documents, audio..
+/// Mostly a one-for-one copy rig's internal `Message` type but a bit simpler and with typescript exports.
+/// Ignores LLM mutimedia support, only text content is kept atm.
 use rig_core::agent::Text;
 use rig_core::{OneOrMany, message};
 use serde::{Deserialize, Serialize};
@@ -138,6 +134,20 @@ pub struct ToolCall {
     pub signature: Option<String>,
 }
 
+impl From<message::ToolCall> for ToolCall {
+    fn from(value: message::ToolCall) -> Self {
+        ToolCall {
+            id: value.id,
+            call_id: value.call_id,
+            function: ToolFunction {
+                name: value.function.name,
+                arguments: value.function.arguments,
+            },
+            signature: value.signature,
+        }
+    }
+}
+
 /// Describes a tool function to call with a name and arguments, generally produced by a provider.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 pub struct ToolFunction {
@@ -175,21 +185,8 @@ impl From<message::Message> for Message {
 fn user_content_inbound(content: message::UserContent) -> Option<UserContent> {
     match content {
         message::UserContent::Text(text) => Some(UserContent::Text { text: text.text }),
-        message::UserContent::ToolResult(result) => Some(UserContent::ToolResult {
-            result: ToolResult {
-                id: result.id,
-                call_id: result.call_id,
-                content: result
-                    .content
-                    .into_iter()
-                    .flat_map(|content| match content {
-                        message::ToolResultContent::Text(text) => {
-                            Some(ToolResultContent::Text { text: text.text })
-                        }
-                        message::ToolResultContent::Image(..) => None,
-                    })
-                    .collect(),
-            },
+        message::UserContent::ToolResult(value) => Some(UserContent::ToolResult {
+            result: ToolResult::from(value),
         }),
         message::UserContent::Image(..) => None,
         message::UserContent::Audio(..) => None,
@@ -202,41 +199,58 @@ fn assistant_content_inbound(content: message::AssistantContent) -> Option<Assis
     match content {
         message::AssistantContent::Text(text) => Some(AssistantContent::Text { text: text.text }),
         message::AssistantContent::ToolCall(tool_call) => Some(AssistantContent::ToolCall {
-            tool_call: ToolCall {
-                id: tool_call.id,
-                call_id: tool_call.call_id,
-                function: ToolFunction {
-                    name: tool_call.function.name,
-                    arguments: tool_call.function.arguments,
-                },
-                signature: tool_call.signature,
-            },
+            tool_call: ToolCall::from(tool_call),
         }),
         message::AssistantContent::Reasoning(reasoning) => Some(AssistantContent::Reasoning {
-            reasoning: Reasoning {
-                id: reasoning.id,
-                content: reasoning
-                    .content
-                    .into_iter()
-                    .flat_map(|content| match content {
-                        message::ReasoningContent::Text { text, signature } => {
-                            Some(ReasoningContent::Text { text, signature })
-                        }
-                        message::ReasoningContent::Summary(summary) => {
-                            Some(ReasoningContent::Summary { summary })
-                        }
-                        message::ReasoningContent::Encrypted(data) => {
-                            Some(ReasoningContent::Encrypted { data })
-                        }
-                        message::ReasoningContent::Redacted { data } => {
-                            Some(ReasoningContent::Redacted { data })
-                        }
-                        _ => None,
-                    })
-                    .collect(),
-            },
+            reasoning: Reasoning::from(reasoning),
         }),
         message::AssistantContent::Image(..) => None,
+    }
+}
+
+impl From<message::Reasoning> for Reasoning {
+    fn from(reasoning: message::Reasoning) -> Self {
+        Reasoning {
+            id: reasoning.id,
+            content: reasoning
+                .content
+                .into_iter()
+                .flat_map(|content| match content {
+                    message::ReasoningContent::Text { text, signature } => {
+                        Some(ReasoningContent::Text { text, signature })
+                    }
+                    message::ReasoningContent::Summary(summary) => {
+                        Some(ReasoningContent::Summary { summary })
+                    }
+                    message::ReasoningContent::Encrypted(data) => {
+                        Some(ReasoningContent::Encrypted { data })
+                    }
+                    message::ReasoningContent::Redacted { data } => {
+                        Some(ReasoningContent::Redacted { data })
+                    }
+                    _ => None,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<message::ToolResult> for ToolResult {
+    fn from(value: message::ToolResult) -> Self {
+        ToolResult {
+            id: value.id,
+            call_id: value.call_id,
+            content: value
+                .content
+                .into_iter()
+                .flat_map(|content| match content {
+                    message::ToolResultContent::Text(text) => {
+                        Some(ToolResultContent::Text { text: text.text })
+                    }
+                    message::ToolResultContent::Image(..) => None,
+                })
+                .collect(),
+        }
     }
 }
 
@@ -325,6 +339,9 @@ fn assistant_content_outbound(content: AssistantContent) -> message::AssistantCo
         }
     }
 }
+
+// NOTE: Old fn's related to streaming and the legacy simpler transcript type; kept as reference for
+// new implementations (delete later)
 
 // impl Transcript {
 //     pub fn append_from_stream(&mut self, event: &StreamEvent) {
