@@ -3,4 +3,9 @@ import type { Lorebook } from "./Lorebook";
 import type { Metadata } from "./Metadata";
 import type { Story } from "./Story";
 
-export type Campaign = { title: string, meta: Metadata, lore: Lorebook, story: Story, };
+export type Campaign = {
+  title: string;
+  meta: Metadata;
+  lore: Lorebook;
+  story: Story;
+};

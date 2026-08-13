@@ -2,4 +2,4 @@
 import type { Chapter } from "./Chapter";
 import type { Registry } from "./Registry";
 
-export type Story = { chapters: Registry<Chapter>, };
+export type Story = { chapters: Registry<Chapter> };

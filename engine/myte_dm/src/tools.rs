@@ -6,17 +6,17 @@ use myte_core::campaign::Campaign;
 use myte_core::ops::{self, CampaignOp};
 use rig_core::tool::{Tool, ToolCallExtensions};
 
-use crate::harness::OpLogEntry;
+use crate::prompt::OperationReport;
 
 #[derive(Debug, Clone)]
 pub struct ToolContext {
     campaign: Arc<Mutex<Campaign>>,
     modified: Arc<AtomicBool>,
-    op_log_tx: Option<Sender<OpLogEntry>>,
+    op_log_tx: Option<Sender<OperationReport>>,
 }
 
 impl ToolContext {
-    pub fn new(campaign: Campaign, op_log_tx: Option<Sender<OpLogEntry>>) -> Self {
+    pub fn new(campaign: Campaign, op_log_tx: Option<Sender<OperationReport>>) -> Self {
         Self {
             campaign: Arc::new(Mutex::new(campaign)),
             modified: Arc::new(AtomicBool::new(false)),
@@ -35,10 +35,14 @@ impl ToolContext {
         }
 
         if let Some(tx) = &self.op_log_tx {
-            let log_entry = OpLogEntry {
-                name: T::NAME,
+            let log_entry = OperationReport {
+                name: T::NAME.to_string(),
                 summary,
-                outcome: result.clone(),
+                success: result.is_ok(),
+                outcome: match &result {
+                    Ok(success) => success.message.clone(),
+                    Err(error) => error.to_string(),
+                },
             };
             let _ = tx.send(log_entry);
         }

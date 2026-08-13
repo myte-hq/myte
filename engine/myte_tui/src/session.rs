@@ -1,6 +1,6 @@
 use myte_core::campaign::Campaign;
 use myte_dm::acting::PlayerAction;
-use myte_dm::transcript::History;
+use myte_dm::transcript::Transcript;
 use nonempty::NonEmpty;
 
 #[derive(Debug, Clone)]
@@ -41,9 +41,9 @@ pub struct Turn {
     /// A snapshot with all user-initiated campaign edits made while this turn is current
     pub edited: Option<Box<Campaign>>,
     /// History for the normal turn chat (action assistant)
-    pub chat: History,
+    pub chat: Transcript,
     /// History for when edit mode is enabled (= edit context cleared every turn)
-    pub edit: History,
+    pub edit: Transcript,
     /// Player action decision for this turn if any, used for `PromptMode::Dungeon`
     pub action: Option<PlayerAction>,
 }
@@ -53,8 +53,8 @@ impl Turn {
         Turn {
             seed,
             edited: None,
-            chat: History::new(),
-            edit: History::new(),
+            chat: Transcript::new(),
+            edit: Transcript::new(),
             action: None,
         }
     }
@@ -99,14 +99,14 @@ impl Session {
         self.active_round_mut().turns.last_mut()
     }
 
-    pub fn active_chat_history(&self) -> &History {
+    pub fn active_chat_history(&self) -> &Transcript {
         let active_turn = self.active_turn();
         match self.mode {
             GameMode::Edit => &active_turn.edit,
         }
     }
 
-    pub fn active_chat_history_mut(&mut self) -> &mut History {
+    pub fn active_chat_history_mut(&mut self) -> &mut Transcript {
         let active_turn = self.active_turn_mut();
         match self.mode {
             GameMode::Edit => &mut active_turn.edit,

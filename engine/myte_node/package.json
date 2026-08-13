@@ -10,10 +10,12 @@
     "test": "node --test test.ts"
   },
   "napi": {
-    "binaryName": "myte"
+    "binaryName": "myte",
+    "dtsHeaderFile": "./dts-header.d.ts"
   },
   "devDependencies": {
     "@napi-rs/cli": "^3",
-    "@types/node": "^26.1.2"
+    "@types/node": "^26.1.2",
+    "@myte/types": "file:../../types"
   }
 }
