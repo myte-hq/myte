@@ -129,8 +129,10 @@ pub enum PromptEvent {
         tool_result: ToolResult,
         internal_call_id: String,
     },
-    /// The engine has completed a campaign operation.
-    Operation { report: OperationReport },
+    /// The engine has executed a campaign command.
+    /// These events are not part of the transcript; they are independent in order to be able to
+    /// stream the commands executed by otherwise "silent" sub-agents.
+    EngineCommandOutput { output: CommandOutput },
     /// The agent is done streaming.
     /// Can be due to a critical error, in which case the error variant is emitted.
     End { result: PromptResult },
@@ -150,17 +152,18 @@ pub struct PromptOutput {
     pub action: Option<CharacterAction>,
 }
 
-/// An user-facing info dump of what happened to the campaign after an operation ran.
+/// An user-facing info dump of what happened to the campaign after a command invocation.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct OperationReport {
-    /// Operation name, snake_case
+pub struct CommandOutput {
+    /// Command name, snake_case
     pub name: String,
+    /// Short description of command intent
     pub summary: String,
-    /// If the operation was valid.
+    /// If the command run was successful
     pub success: bool,
-    /// If the operation has modified the campaign.
+    /// If the command modified the campaign
     pub mutated: bool,
-    /// Short message detailing success/error reasons.
+    /// Short message detailing success/error reasons
     pub message: String,
 }
 
@@ -194,10 +197,12 @@ pub fn map_to_event<R>(
                         reasoning: Reasoning::from(reasoning),
                     })
                 }
+                // Final provider response object is generic to provider and we don't care about it here
                 StreamedAssistantContent::Final(..) => None,
+                // Unknown objects are ignored by intent
                 StreamedAssistantContent::Unknown(..) => None,
             },
-            // For e.g. ticking usage each call instead of at the end..
+            // NOTE: Add event branch here for e.g. ticking a frontend usage counter each call instead of at the end..
             MultiTurnStreamItem::CompletionCall(..) => None,
 
             // Tool exec handling (tools return "user items")
@@ -222,7 +227,8 @@ pub fn map_to_event<R>(
             _ => None,
         },
         Err(error) => Some(PromptEvent::End {
-            // TODO: Disambiguate bwn error types so that some errors end the stream and some don't (eg. failed tool calls)
+            // TODO: Disambiguate bwn error types so that some errors end the stream and some don't
+            // (failed tool calls should continue streaming)
             result: Err(error.to_string()),
         }),
     }

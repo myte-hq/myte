@@ -1,11 +1,11 @@
 use myte_core::campaign::Campaign;
-use myte_core::ops::CampaignOp;
+use myte_core::command::Command;
 use rig_core::agent::Agent;
 use rig_core::client::CompletionClient;
 use rig_core::tool::ToolDyn;
 
 use crate::config::Config;
-use crate::tools::OpTool;
+use crate::tools::CmdTool;
 
 pub mod masters;
 pub mod workers;
@@ -72,8 +72,8 @@ impl Persona {
         self
     }
 
-    pub fn with_op<T: CampaignOp>(mut self, op: T) -> Self {
-        self.tools.push(Box::new(OpTool::new(op)));
+    pub fn with_cmd<T: Command>(mut self, cmd: T) -> Self {
+        self.tools.push(Box::new(CmdTool::new(cmd)));
         self
     }
 

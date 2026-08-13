@@ -3,6 +3,9 @@ import type { Lorebook } from "./Lorebook";
 import type { Metadata } from "./Metadata";
 import type { Story } from "./Story";
 
+/**
+ * Represents the world, lore and story of an ongoing myte campaign.
+ */
 export type Campaign = {
   title: string;
   meta: Metadata;

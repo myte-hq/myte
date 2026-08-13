@@ -6,6 +6,8 @@ use ts_rs::TS;
 
 use crate::id::Id;
 
+/// A collection of registries making up the backing lore of a campaign.
+/// May be built in edit mode and modified during play.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct Lorebook {
     locations: Registry<Location>,

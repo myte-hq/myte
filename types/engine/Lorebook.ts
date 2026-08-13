@@ -3,6 +3,10 @@ import type { Character } from "./Character";
 import type { Location } from "./Location";
 import type { Registry } from "./Registry";
 
+/**
+ * A collection of registries making up the backing lore of a campaign.
+ * May be built in edit mode and modified during play.
+ */
 export type Lorebook = {
   locations: Registry<Location>;
   characters: Registry<Character>;

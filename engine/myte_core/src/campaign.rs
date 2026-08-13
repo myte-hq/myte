@@ -1,11 +1,12 @@
 use serde::{Deserialize, Serialize};
 
+use crate::command::{Command, Success};
 use crate::icons;
 use crate::lore::Lorebook;
 use crate::meta::Metadata;
-use crate::ops::{CampaignOp, Success};
 use crate::story::Story;
 
+/// Represents the world, lore and story of an ongoing myte campaign.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct Campaign {
     pub title: String,
@@ -21,7 +22,7 @@ pub struct RenameCampaignArgs {
     title: String,
 }
 
-impl CampaignOp for RenameCampaign {
+impl Command for RenameCampaign {
     const NAME: &'static str = "rename_campaign";
     type Args = RenameCampaignArgs;
 
@@ -37,7 +38,7 @@ impl CampaignOp for RenameCampaign {
         format!("Rename campaign to '{0}'", args.title)
     }
 
-    fn apply(&self, args: Self::Args, campaign: &mut Campaign) -> crate::ops::Result {
+    fn apply(&self, args: Self::Args, campaign: &mut Campaign) -> crate::command::Result {
         campaign.title = args.title;
         Ok(Success {
             mutated: true,

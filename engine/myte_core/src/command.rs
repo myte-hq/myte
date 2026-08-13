@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::campaign::{Campaign, RenameCampaign};
 
-pub trait CampaignOp: Send + Sync + 'static {
+/// Represents a named function that can be applied to a campaign by the DM (as agent tools) or by users (via registry).
+pub trait Command: Send + Sync + 'static {
     type Args: for<'de> Deserialize<'de> + Serialize + schemars::JsonSchema + Send + Sync + 'static;
     const NAME: &'static str;
 
@@ -15,12 +16,16 @@ pub trait CampaignOp: Send + Sync + 'static {
     fn apply(&self, args: Self::Args, campaign: &mut Campaign) -> Result;
 }
 
-pub trait ErasedOp: Send + Sync + 'static {
+/// A type-erased version of command with the argument shape hidden; args are deserialized from JSON
+pub trait ErasedCommand: Send + Sync + 'static {
     fn summary(&self, args: &serde_json::Value) -> StdResult<String, Error>;
     fn apply(&self, args: &serde_json::Value, campaign: &mut Campaign) -> Result;
 }
 
-impl<T: CampaignOp> ErasedOp for T {
+// Implementing this trait for all types implementing Command allows
+// any command to appear in a generic commandlist, e.g. `Vec<dyn ErasedCommand>`
+
+impl<T: Command> ErasedCommand for T {
     fn summary(&self, args: &serde_json::Value) -> StdResult<String, Error> {
         let args = parse_args_or_fail::<T>(args)?;
         Ok(T::summary(self, &args))
@@ -34,7 +39,7 @@ impl<T: CampaignOp> ErasedOp for T {
 
 fn parse_args_or_fail<T>(args: &serde_json::Value) -> std::result::Result<T::Args, Error>
 where
-    T: CampaignOp,
+    T: Command,
 {
     T::Args::deserialize(args).map_err(|e| Error::InvalidArgs {
         name: T::NAME.to_string(),
@@ -42,28 +47,28 @@ where
     })
 }
 
-/// Campaign operation registry
-pub struct OpRegistry {
-    registry: HashMap<String, OpRegistryEntry>,
+/// Stores a known set of campaign commands.
+pub struct CommandRegistry {
+    registry: HashMap<String, CmdRegEntry>,
 }
 
-struct OpRegistryEntry {
+struct CmdRegEntry {
     description: String,
     args_schema: schemars::Schema,
-    handler: Box<dyn ErasedOp>,
+    handler: Box<dyn ErasedCommand>,
 }
 
-impl Default for OpRegistry {
+impl Default for CommandRegistry {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl OpRegistry {
-    /// New registry pre-populated with all relevant in-house ops.
+impl CommandRegistry {
+    /// New registry pre-populated with all relevant in-house commands.
     /// Use `register()` to extend the registry with custom commands
     pub fn new() -> Self {
-        let mut lib = OpRegistry {
+        let mut lib = CommandRegistry {
             registry: HashMap::new(),
         };
 
@@ -72,26 +77,26 @@ impl OpRegistry {
         lib
     }
 
-    pub fn register<T>(&mut self, op: T)
+    pub fn register<T>(&mut self, cmd: T)
     where
-        T: CampaignOp,
+        T: Command,
     {
         self.registry.insert(
             T::NAME.to_string(),
-            OpRegistryEntry {
-                description: op.description(),
+            CmdRegEntry {
+                description: cmd.description(),
                 args_schema: schemars::schema_for!(T::Args),
-                handler: Box::new(op),
+                handler: Box::new(cmd),
             },
         );
     }
 
     pub fn run(&self, name: &str, args: &serde_json::Value, campaign: &mut Campaign) -> Result {
-        let op = self
+        let cmd = self
             .registry
             .get(name)
             .ok_or_else(|| Error::Unknown(name.to_string()))?;
-        op.handler.apply(args, campaign)
+        cmd.handler.apply(args, campaign)
     }
 
     pub fn description(&self, name: &str) -> Option<&str> {
@@ -109,9 +114,9 @@ impl OpRegistry {
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum Error {
-    #[error("Unknown operation '{0}'.")]
+    #[error("Unknown command '{0}'.")]
     Unknown(String),
-    #[error("Invalid args for operation '{name}' ({reason}).")]
+    #[error("Invalid args for command '{name}' ({reason}).")]
     InvalidArgs { name: String, reason: String },
 }
 

@@ -378,7 +378,7 @@ fn assistant_content_outbound(content: AssistantContent) -> message::AssistantCo
 //                 }),
 //             },
 //             StreamEvent::OpLog { .. } => {
-//                 // Logged operations are not considered part of the exchange
+//                 // Logged commands are not considered part of the exchange
 //                 // as it's not present in rig's Vec<Message> and would be pruned
 //                 // on stream end
 //             }

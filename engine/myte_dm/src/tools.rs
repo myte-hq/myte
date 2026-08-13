@@ -3,30 +3,30 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use myte_core::campaign::Campaign;
-use myte_core::ops::{self, CampaignOp};
+use myte_core::command::{self, Command};
 use rig_core::tool::{Tool, ToolCallExtensions};
 
-use crate::prompt::OperationReport;
+use crate::prompt::CommandOutput;
 
 #[derive(Debug, Clone)]
 pub struct ToolContext {
     campaign: Arc<Mutex<Campaign>>,
     modified: Arc<AtomicBool>,
-    op_log_tx: Option<Sender<OperationReport>>,
+    cmd_log_tx: Option<Sender<CommandOutput>>,
 }
 
 impl ToolContext {
-    pub fn new(campaign: Campaign, op_log_tx: Option<Sender<OperationReport>>) -> Self {
+    pub fn new(campaign: Campaign, cmd_log_tx: Option<Sender<CommandOutput>>) -> Self {
         Self {
             campaign: Arc::new(Mutex::new(campaign)),
             modified: Arc::new(AtomicBool::new(false)),
-            op_log_tx,
+            cmd_log_tx,
         }
     }
 
-    pub fn apply_op<T: CampaignOp>(&self, op: &T, args: T::Args) -> ops::Result {
-        let summary = op.summary(&args);
-        let result = op.apply(args, &mut self.campaign.lock().unwrap());
+    pub fn run<T: Command>(&self, cmd: &T, args: T::Args) -> command::Result {
+        let summary = cmd.summary(&args);
+        let result = cmd.apply(args, &mut self.campaign.lock().unwrap());
 
         if let Ok(success) = &result
             && success.mutated
@@ -34,11 +34,16 @@ impl ToolContext {
             self.modified.store(true, Ordering::Relaxed);
         }
 
-        if let Some(tx) = &self.op_log_tx {
-            let log_entry = OperationReport {
+        if let Some(tx) = &self.cmd_log_tx {
+            let log_entry = CommandOutput {
                 name: T::NAME.to_string(),
                 summary,
                 success: result.is_ok(),
+                mutated: if let Ok(success) = &result {
+                    success.mutated
+                } else {
+                    false
+                },
                 message: match &result {
                     Ok(success) => success.message.clone(),
                     Err(error) => error.to_string(),
@@ -58,32 +63,32 @@ impl ToolContext {
 }
 
 #[derive(Debug, Clone, thiserror::Error)]
-pub enum OpToolError {
+pub enum CmdToolError {
     #[error("Missing DM tool context")]
     MissingToolContext,
     #[error("{0}")]
-    Command(#[from] ops::Error),
+    CommandFailed(#[from] command::Error),
 }
 
 #[derive(Default)]
-pub struct OpTool<T> {
+pub struct CmdTool<T> {
     inner: T,
 }
 
-impl<T> OpTool<T> {
-    pub fn new(op: T) -> Self {
-        Self { inner: op }
+impl<T> CmdTool<T> {
+    pub fn new(cmd: T) -> Self {
+        Self { inner: cmd }
     }
 }
 
-impl<T: CampaignOp> Tool for OpTool<T> {
+impl<T: Command> Tool for CmdTool<T> {
     const NAME: &'static str = T::NAME;
 
-    type Error = OpToolError;
+    type Error = CmdToolError;
 
     type Args = T::Args;
 
-    type Output = ops::Success;
+    type Output = command::Success;
 
     fn description(&self) -> String {
         self.inner.description()
@@ -94,7 +99,7 @@ impl<T: CampaignOp> Tool for OpTool<T> {
     }
 
     async fn call(&self, _: Self::Args) -> Result<Self::Output, Self::Error> {
-        Err(OpToolError::MissingToolContext)
+        Err(CmdToolError::MissingToolContext)
     }
 
     async fn call_with_extensions(
@@ -102,7 +107,7 @@ impl<T: CampaignOp> Tool for OpTool<T> {
         args: Self::Args,
         extensions: &ToolCallExtensions,
     ) -> Result<Self::Output, Self::Error> {
-        let cx: &ToolContext = extensions.get().ok_or(OpToolError::MissingToolContext)?;
-        cx.apply_op(&self.inner, args).map_err(OpToolError::from)
+        let cx: &ToolContext = extensions.get().ok_or(CmdToolError::MissingToolContext)?;
+        cx.run(&self.inner, args).map_err(CmdToolError::from)
     }
 }
