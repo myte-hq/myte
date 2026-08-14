@@ -44,16 +44,23 @@ export async function loader({ params }: Route.LoaderArgs) {
   const sessionBody = await sessionRes.json();
   const sessionsBody = await sessionsRes.json();
 
+const rawGameMode = sessionBody.session?.[0]?.game_mode;
+const gameModeLabel =
+  rawGameMode === "edit" ? "Editing" : "Playing";
+  
+
   return {
     title: sessionBody.session?.[0]?.title ?? null,
+    game_mode: gameModeLabel,
     sessions: sessionsBody.sessions ?? [],
   };
 }
 
 export default function App() {
   const { sessions } = useLoaderData<typeof loader>();
+
   return (
-    <main className="h-full gap-8 flex max-lg:flex-col">
+    <main className="h-full gap-8 flex max-lg:flex-col p-4">
       <div className="flex flex-col gap-8 w-[320px] max-lg:w-full max-lg:order-1">
         <Party />
         <DecisionTree />
@@ -76,11 +83,12 @@ export default function App() {
 }
 
 function SessionHeader() {
-  const { title } = useLoaderData<typeof loader>();
+  const { title, game_mode } = useLoaderData<typeof loader>();
   return (
     <nav className="mt-6 font-serif text-center text-nowrap flex flex-col justify-center">
       <h1 className="text-6xl">Myte Prototype</h1>
-      <h2 className="text-2xl">{title ?? "[session name]"} • Editing</h2>
+      <h2 className="text-2xl">{title ?? "[session name]"} • {game_mode ?? "Editing"}
+      </h2>
     </nav>
   );
 }

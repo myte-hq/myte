@@ -12,7 +12,7 @@ type SessionSelectorProps = {
 
 export default function SessionSelector({ sessions }: SessionSelectorProps) {
   return (
-    <Panel title="Session Selector" className="flex-1">
+    <Panel title="Session Selector" className="flex-1 overflow-auto">
       <div className="flex flex-col gap-2">
         {sessions.map((session) => (
           <Link

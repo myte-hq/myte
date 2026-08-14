@@ -36,6 +36,7 @@ app.get("/sessions/:id", async (c) => {
     const session = await sql`
     SELECT
       s.title,
+      s.game_mode,
       cc.character_id
     FROM sessions s
     LEFT JOIN participants p ON p.session_id = s.id
