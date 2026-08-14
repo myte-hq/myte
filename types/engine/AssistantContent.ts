@@ -4,5 +4,5 @@ import type { ToolCall } from "./ToolCall";
 
 export type AssistantContent = { "type": "text"; text: string } | {
   "type": "toolCall";
-  tool_call: ToolCall;
+  toolCall: ToolCall;
 } | { "type": "reasoning"; reasoning: Reasoning };

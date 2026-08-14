@@ -72,6 +72,7 @@ pub enum AssistantContent {
     /// Plain assistant text.
     Text { text: String },
     /// Tool call requested by the assistant.
+    #[serde(rename_all = "camelCase")]
     ToolCall { tool_call: ToolCall },
     /// Structured reasoning emitted by the assistant.
     Reasoning { reasoning: Reasoning },

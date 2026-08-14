@@ -91,11 +91,13 @@ pub enum PromptEvent {
     /// The agent is done constructing a tool call.
     ToolCallEnd { name: String, args: String },
     /// The engine has executed a tool call.
+    #[serde(rename_all = "camelCase")]
     ToolExecution {
         tool_call: ToolCall,
         internal_call_id: String,
     },
     /// The engine is done running a tool call.
+    #[serde(rename_all = "camelCase")]
     ToolResult {
         tool_result: ToolResult,
         internal_call_id: String,

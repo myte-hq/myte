@@ -19,7 +19,7 @@ export type PromptEvent =
   | { "type": "toolCallBegin"; name: string }
   | { "type": "toolCallDelta"; text: string }
   | { "type": "toolCallEnd"; name: string; args: string }
-  | { "type": "toolExecution"; tool_call: ToolCall; internal_call_id: string }
-  | { "type": "toolResult"; tool_result: ToolResult; internal_call_id: string }
+  | { "type": "toolExecution"; toolCall: ToolCall; internalCallId: string }
+  | { "type": "toolResult"; toolResult: ToolResult; internalCallId: string }
   | { "type": "engineCommandOutput"; output: CommandOutput }
   | { "type": "end"; result: { Ok: PromptOutput } | { Err: string } };
