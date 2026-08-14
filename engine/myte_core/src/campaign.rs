@@ -38,7 +38,7 @@ impl Command for RenameCampaign {
         format!("Rename campaign to '{0}'", args.title)
     }
 
-    fn apply(&self, args: Self::Args, campaign: &mut Campaign) -> crate::command::Result {
+    fn run(&self, args: Self::Args, campaign: &mut Campaign) -> crate::command::Result {
         campaign.title = args.title;
         Ok(Success {
             mutated: true,

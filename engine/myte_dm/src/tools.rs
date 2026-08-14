@@ -26,7 +26,7 @@ impl ToolContext {
 
     pub fn run<T: Command>(&self, cmd: &T, args: T::Args) -> command::Result {
         let summary = cmd.summary(&args);
-        let result = cmd.apply(args, &mut self.campaign.lock().unwrap());
+        let result = cmd.run(args, &mut self.campaign.lock().unwrap());
 
         if let Ok(success) = &result
             && success.mutated
@@ -95,7 +95,7 @@ impl<T: Command> Tool for CmdTool<T> {
     }
 
     fn parameters(&self) -> serde_json::Value {
-        schemars::schema_for!(T::Args).into()
+        self.inner.parameters()
     }
 
     async fn call(&self, _: Self::Args) -> Result<Self::Output, Self::Error> {

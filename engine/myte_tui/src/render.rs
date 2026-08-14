@@ -6,6 +6,9 @@ use unicode_width::UnicodeWidthStr;
 use crate::state::AppState;
 use crate::status::derive_status_lines;
 
+// ! AI Generated territory mostly. thread carefully
+// (accomplishes text wrapping with markdown formatting, pure magic)
+
 /// Group consecutive graphemes with the same style into styled spans.
 fn graphemes_to_spans(graphemes: &[(String, Style)]) -> Vec<Span<'static>> {
     let mut spans: Vec<Span> = Vec::new();

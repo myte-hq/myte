@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::result::Result as StdResult;
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::campaign::{Campaign, RenameCampaign};
 
@@ -11,15 +12,18 @@ pub trait Command: Send + Sync + 'static {
     const NAME: &'static str;
 
     fn description(&self) -> String;
+    fn parameters(&self) -> schemars::Schema {
+        schemars::schema_for!(Self::Args)
+    }
     fn icon(&self) -> &'static str;
     fn summary(&self, args: &Self::Args) -> String;
-    fn apply(&self, args: Self::Args, campaign: &mut Campaign) -> Result;
+    fn run(&self, args: Self::Args, campaign: &mut Campaign) -> Result;
 }
 
 /// A type-erased version of command with the argument shape hidden; args are deserialized from JSON
 pub trait ErasedCommand: Send + Sync + 'static {
     fn summary(&self, args: &serde_json::Value) -> StdResult<String, Error>;
-    fn apply(&self, args: &serde_json::Value, campaign: &mut Campaign) -> Result;
+    fn run(&self, args: &serde_json::Value, campaign: &mut Campaign) -> Result;
 }
 
 // Implementing this trait for all types implementing Command allows
@@ -31,9 +35,9 @@ impl<T: Command> ErasedCommand for T {
         Ok(T::summary(self, &args))
     }
 
-    fn apply(&self, args: &serde_json::Value, campaign: &mut Campaign) -> Result {
+    fn run(&self, args: &serde_json::Value, campaign: &mut Campaign) -> Result {
         let args = parse_args_or_fail::<T>(args)?;
-        T::apply(self, args, campaign)
+        T::run(self, args, campaign)
     }
 }
 
@@ -49,69 +53,90 @@ where
 
 /// Stores a known set of campaign commands.
 pub struct CommandRegistry {
-    registry: HashMap<String, CmdRegEntry>,
+    registry: HashMap<String, CommandEntry>,
 }
 
-struct CmdRegEntry {
-    description: String,
-    args_schema: schemars::Schema,
+/// Registry entry for a campaign command.
+/// Use `run()` to execute against a campaign.
+/// Will reject any invalid args - see the parameters schema.
+#[derive(Serialize, TS)]
+pub struct CommandEntry {
+    pub icon: String,
+    pub description: String,
+    pub parameters: serde_json::Value,
+    #[serde(skip)]
     handler: Box<dyn ErasedCommand>,
+}
+
+impl CommandEntry {
+    /// Run this command on a campaign with args expressed as json.
+    /// Rejects invalid args with an error, otherwise runs the command and returns its result.
+    pub fn run(&self, args: &serde_json::Value, campaign: &mut Campaign) -> Result {
+        self.handler.run(args, campaign)
+    }
 }
 
 impl Default for CommandRegistry {
     fn default() -> Self {
-        Self::new()
+        Self::new_default()
     }
 }
 
 impl CommandRegistry {
     /// New registry pre-populated with all relevant in-house commands.
     /// Use `register()` to extend the registry with custom commands
-    pub fn new() -> Self {
-        let mut lib = CommandRegistry {
-            registry: HashMap::new(),
-        };
-
+    pub fn new_default() -> Self {
+        let mut lib = Self::new_empty();
         lib.register(RenameCampaign);
-
         lib
     }
 
+    /// New registry with no commands.
+    pub fn new_empty() -> Self {
+        CommandRegistry {
+            registry: HashMap::new(),
+        }
+    }
+
+    /// Register a type implementing Command.
+    /// Usually unit structs, or with state for having varations of the same command
     pub fn register<T>(&mut self, cmd: T)
     where
         T: Command,
     {
         self.registry.insert(
             T::NAME.to_string(),
-            CmdRegEntry {
+            CommandEntry {
+                // Anything not touching args can be stored in the registry so the erased trait stays lean.
                 description: cmd.description(),
-                args_schema: schemars::schema_for!(T::Args),
+                icon: cmd.icon().to_string(),
+                parameters: cmd.parameters().into(),
+                // Coerce to `dyn ErasedCommand`
                 handler: Box::new(cmd),
             },
         );
     }
 
+    /// Get a command by name if it exists (snake_case)
+    pub fn get(&self, name: &str) -> Option<&CommandEntry> {
+        self.registry.get(name)
+    }
+
+    /// List available commands as an iterator of refs: (name, entry)
+    pub fn list(&self) -> impl Iterator<Item = (&str, &CommandEntry)> {
+        self.registry.iter().map(|(k, v)| (String::as_str(k), v))
+    }
+
+    /// Run a command by name with a set of args and a target campaign.
+    /// Fails if the args do not match the command parameters shape.
     pub fn run(&self, name: &str, args: &serde_json::Value, campaign: &mut Campaign) -> Result {
-        let cmd = self
-            .registry
-            .get(name)
-            .ok_or_else(|| Error::Unknown(name.to_string()))?;
-        cmd.handler.apply(args, campaign)
-    }
-
-    pub fn description(&self, name: &str) -> Option<&str> {
-        self.registry.get(name).map(|f| f.description.as_str())
-    }
-
-    pub fn args(&self, name: &str) -> Option<&schemars::Schema> {
-        self.registry.get(name).map(|f| &f.args_schema)
-    }
-
-    pub fn list_names(&self) -> impl Iterator<Item = &str> {
-        self.registry.keys().map(String::as_str)
+        self.get(name)
+            .ok_or_else(|| Error::Unknown(name.to_string()))?
+            .run(args, campaign)
     }
 }
 
+/// Errors that can be caused when running a campaign command.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum Error {
     #[error("Unknown command '{0}'.")]
