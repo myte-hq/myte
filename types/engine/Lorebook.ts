@@ -3,4 +3,7 @@ import type { Character } from "./Character";
 import type { Location } from "./Location";
 import type { Registry } from "./Registry";
 
-export type Lorebook = { locations: Registry<Location>, characters: Registry<Character>, };
+export type Lorebook = {
+  locations: Registry<Location>;
+  characters: Registry<Character>;
+};

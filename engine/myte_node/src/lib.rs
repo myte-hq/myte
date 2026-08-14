@@ -4,55 +4,70 @@ use std::sync::Arc;
 use futures::StreamExt;
 use futures::lock::Mutex;
 use myte_core::campaign::Campaign;
-use myte_dm::event_stream::{EventStream, PromptOutputDto, StreamEventDto};
-use myte_dm::harness::{Prompt, PromptMode};
-use myte_dm::provider::ProviderChoice;
-use myte_dm::transcript::History;
+use myte_dm::prompt::{Prompt, PromptMode, PromptStream};
+use myte_dm::transcript::Transcript;
 use myte_dm::{config::Config, harness::Harness};
 use napi::Error;
 use napi::bindgen_prelude::AsyncGenerator;
 use napi_derive::napi;
+use serde::{Deserialize, Serialize};
 
 #[napi]
 pub struct DmHarness {
     inner: Harness,
 }
 
+fn from_value<T: for<'de> Deserialize<'de>>(value: serde_json::Value) -> napi::Result<T> {
+    serde_json::from_value(value).map_err(|err| napi::Error::from_reason(err.to_string()))
+}
+
+fn to_value<T: Serialize>(value: T) -> napi::Result<serde_json::Value> {
+    serde_json::to_value(value).map_err(|err| napi::Error::from_reason(err.to_string()))
+}
+
 #[napi]
 impl DmHarness {
     #[napi(constructor)]
-    pub fn new(config: DmConfig) -> napi::Result<Self> {
-        let inner = Harness::new(config.into()).map_err(|e| Error::from_reason(e.to_string()))?;
+    pub fn new(#[napi(ts_arg_type = "Config")] config: serde_json::Value) -> napi::Result<Self> {
+        let config: Config = from_value(config)?;
+        let inner = Harness::new(config).map_err(|e| Error::from_reason(e.to_string()))?;
         Ok(Self { inner })
     }
 
-    #[napi]
+    #[napi(ts_return_type = "Promise<PromptOutput>")]
     pub async fn prompt(
         &self,
-        history: &DmHistory,
-        campaign: &DmCampaign,
-        mode: DmPromptMode,
+        #[napi(ts_arg_type = "Transcript")] history: serde_json::Value,
+        #[napi(ts_arg_type = "Campaign")] campaign: serde_json::Value,
+        #[napi(ts_arg_type = "PromptMode")] mode: serde_json::Value,
         input: String,
-    ) -> napi::Result<String> {
-        let prompt = Prompt::new_borrowed(mode.into(), &input, &history.inner, &campaign.inner);
+    ) -> napi::Result<serde_json::Value> {
+        let history: Transcript = from_value(history)?;
+        let campaign: Campaign = from_value(campaign)?;
+        let mode: PromptMode = from_value(mode)?;
+
+        let prompt = Prompt::new_borrowed(mode, &input, &history, &campaign);
         let output = self
             .inner
             .prompt(prompt)
             .await
             .map_err(|e| napi::Error::from_reason(e.to_string()))?;
-        serde_json::to_string(&PromptOutputDto::from(output))
-            .map_err(|e| napi::Error::from_reason(e.to_string()))
+        serde_json::to_value(output).map_err(|err| napi::Error::from_reason(err.to_string()))
     }
 
     #[napi]
     pub async fn prompt_streaming(
         &self,
-        history: &DmHistory,
-        campaign: &DmCampaign,
-        mode: DmPromptMode,
+        #[napi(ts_arg_type = "Transcript")] history: serde_json::Value,
+        #[napi(ts_arg_type = "Campaign")] campaign: serde_json::Value,
+        #[napi(ts_arg_type = "PromptMode")] mode: serde_json::Value,
         input: String,
     ) -> napi::Result<DmEventStream> {
-        let prompt = Prompt::new_borrowed(mode.into(), &input, &history.inner, &campaign.inner);
+        let history: Transcript = from_value(history)?;
+        let campaign: Campaign = from_value(campaign)?;
+        let mode: PromptMode = from_value(mode)?;
+
+        let prompt = Prompt::new_borrowed(mode, &input, &history, &campaign);
         let stream = self
             .inner
             .stream_prompt(prompt)
@@ -69,55 +84,14 @@ impl DmHarness {
     }
 }
 
-#[napi(object, object_to_js = false)]
-pub struct DmConfig {
-    pub base_url: String,
-    pub api_key: String,
-    pub model_id: String,
-    pub provider_choice: DmProviderChoice,
-}
-
-#[napi]
-pub enum DmProviderChoice {
-    Ollama,
-    Copilot,
-}
-
-impl From<DmProviderChoice> for ProviderChoice {
-    fn from(value: DmProviderChoice) -> Self {
-        match value {
-            DmProviderChoice::Ollama => ProviderChoice::Ollama,
-            DmProviderChoice::Copilot => ProviderChoice::Copilot,
-        }
-    }
-}
-
-impl From<DmConfig> for Config {
-    fn from(
-        DmConfig {
-            base_url,
-            api_key,
-            model_id,
-            provider_choice,
-        }: DmConfig,
-    ) -> Self {
-        Config {
-            base_url,
-            api_key,
-            model_id,
-            provider_choice: provider_choice.into(),
-        }
-    }
-}
-
 #[napi(async_iterator)]
 pub struct DmEventStream {
-    stream: Arc<Mutex<EventStream>>,
+    stream: Arc<Mutex<PromptStream>>,
 }
 
 #[napi]
 impl AsyncGenerator for DmEventStream {
-    type Yield = String;
+    type Yield = serde_json::Value;
     type Next = ();
     type Return = ();
 
@@ -130,100 +104,8 @@ impl AsyncGenerator for DmEventStream {
             let mut guard = stream.lock().await;
             match guard.next().await {
                 None => Ok(None),
-                Some(ev) => {
-                    let json = serde_json::to_string(&StreamEventDto::from(ev))
-                        .map_err(|e| Error::from_reason(e.to_string()))?;
-                    Ok(Some(json))
-                }
+                Some(ev) => Ok(Some(to_value(&ev)?)),
             }
-        }
-    }
-}
-
-#[napi]
-#[derive(Default)]
-pub struct DmHistory {
-    inner: History,
-}
-
-#[napi]
-impl DmHistory {
-    #[napi(constructor)]
-    pub fn new() -> Self {
-        DmHistory::default()
-    }
-
-    #[napi]
-    pub fn from_json(json: String) -> napi::Result<Self> {
-        let inner = serde_json::from_str(&json).map_err(|e| Error::from_reason(e.to_string()))?;
-        Ok(DmHistory { inner })
-    }
-
-    #[napi]
-    pub fn to_json(&self) -> napi::Result<String> {
-        serde_json::to_string(&self.inner).map_err(|e| Error::from_reason(e.to_string()))
-    }
-
-    #[napi]
-    pub fn transcript(&self) -> napi::Result<String> {
-        serde_json::to_string(&self.inner.transcript())
-            .map_err(|e| Error::from_reason(e.to_string()))
-    }
-}
-
-/// # Campaign
-///
-/// An opaque campaign object that can be read and written as JSON.
-/// Carries the full state of a campaign; lore, story progress, metadata, as a snapshot.
-/// Uses a command pattern to allow players or LLMs to modify the campaign while upholding game rules and state integrity.
-#[napi]
-#[derive(Default)]
-pub struct DmCampaign {
-    inner: Campaign,
-}
-
-#[napi]
-impl DmCampaign {
-    #[napi(constructor)]
-    pub fn new() -> Self {
-        DmCampaign::default()
-    }
-
-    #[napi]
-    pub fn from_json(json: String) -> napi::Result<Self> {
-        let inner = serde_json::from_str(&json).map_err(|e| Error::from_reason(e.to_string()))?;
-        Ok(DmCampaign { inner })
-    }
-
-    #[napi]
-    pub fn to_json(&self) -> napi::Result<String> {
-        serde_json::to_string(&self.inner).map_err(|e| Error::from_reason(e.to_string()))
-    }
-}
-
-/// Used to pick an orchestrator agent persona and thus determines what
-/// workers and instructions are available to the LLM in this agent run.
-#[napi]
-pub enum DmPromptMode {
-    /// Use the loremaster assistant to edit campaign; does not advance the story
-    /// (no gameplay driving tools; worldbuilding assistant framework)
-    Lore,
-
-    /// Open table discussion with the main intent of committing a player action for the current turn
-    /// (read-only tools + commit action; judge and helper (what *can* you do?))
-    Action,
-
-    /// Assumes the input to be a valid player action for a designated character; resolves a player turn with the dungeon master
-    /// (full DM toolkit; allowed to edit campaign and story; extensive game engine knowledge)
-    Dungeon,
-}
-
-impl From<DmPromptMode> for PromptMode {
-    fn from(value: DmPromptMode) -> Self {
-        match value {
-            DmPromptMode::Lore => PromptMode::Lore,
-            DmPromptMode::Dungeon => PromptMode::Dungeon,
-            DmPromptMode::Action => PromptMode::Action,
         }
     }
 }
