@@ -1,3 +1,8 @@
+//! # Myte Dungeon Master
+//!
+//! This crate uses [`napi`] to provide the DM harness as a node plugin for use in backend.
+//! TS types exported to `@myte/types` are used at boundaries whenever possible, so most
+//! of the generated typescript functions have in fully typed objects in args and return types.
 use std::future::Future;
 use std::sync::Arc;
 
@@ -12,6 +17,7 @@ use napi::bindgen_prelude::AsyncGenerator;
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 
+/// Agent harness state; holds a connection to an LLM provider as well as engine-only config for a campaign session.
 #[napi]
 pub struct DmHarness {
     inner: Harness,
@@ -55,8 +61,10 @@ impl DmHarness {
         serde_json::to_value(output).map_err(|err| napi::Error::from_reason(err.to_string()))
     }
 
+    /// Start prompting the DM, streaming events incrementally.
+    /// The `{type: 'end', ..}` event marks the end of the stream.
     #[napi]
-    pub async fn prompt_streaming(
+    pub async fn stream_prompt(
         &self,
         #[napi(ts_arg_type = "Transcript")] history: serde_json::Value,
         #[napi(ts_arg_type = "Campaign")] campaign: serde_json::Value,
@@ -84,6 +92,7 @@ impl DmHarness {
     }
 }
 
+/// A stream of LLM and game engine output created by prompting the harness.
 #[napi(async_iterator)]
 pub struct DmEventStream {
     stream: Arc<Mutex<PromptStream>>,

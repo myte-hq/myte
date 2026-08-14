@@ -1,5 +1,3 @@
-use std::borrow::Cow;
-
 use futures::stream::BoxStream;
 use myte_core::campaign::Campaign;
 use rig_core::agent::{MultiTurnStreamItem, PromptResponse, StreamingError};
@@ -40,6 +38,7 @@ impl<'a> Prompt<'a> {
 /// Used to pick an orchestrator agent persona and thus determines what
 /// workers and instructions are available to the LLM in this agent run.
 #[derive(Clone, Copy, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub enum PromptMode {
     /// Use the loremaster assistant to edit campaign; does not advance the story
     /// (no gameplay driving tools; worldbuilding assistant framework)
@@ -64,6 +63,7 @@ impl PromptMode {
     }
 }
 
+/// A stream of LLM and game engine output created by prompting the harness.
 pub type PromptStream = BoxStream<'static, PromptEvent>;
 
 /// An union type describing one of many kinds of events emitted by the DM prompting stream.
@@ -124,6 +124,7 @@ pub struct PromptOutput {
     /// Used only by the Action Assistant persona when the DM and
     /// player agree on a character action for a turn.
     pub action: Option<CharacterAction>,
+    // TODO: Consider also collect command output, otherwise they are only accessible in streaming mode.
 }
 
 /// An user-facing info dump of what happened to the campaign after a command invocation.
@@ -141,6 +142,7 @@ pub struct CommandOutput {
     pub message: String,
 }
 
+/// Map a single `rig` agent stream item to a potential myte `PromptEvent`.
 pub fn map_to_event<R>(
     stream_item: Result<MultiTurnStreamItem<R>, StreamingError>,
     tool_context: &ToolContext,

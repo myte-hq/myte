@@ -95,7 +95,7 @@ impl<T: Command> Tool for CmdTool<T> {
     }
 
     fn parameters(&self) -> serde_json::Value {
-        self.inner.parameters()
+        self.inner.parameters().into()
     }
 
     async fn call(&self, _: Self::Args) -> Result<Self::Output, Self::Error> {

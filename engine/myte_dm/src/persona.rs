@@ -1,4 +1,3 @@
-use myte_core::campaign::Campaign;
 use myte_core::command::Command;
 use rig_core::agent::Agent;
 use rig_core::client::CompletionClient;
@@ -20,7 +19,7 @@ impl From<&'static str> for TemplateRef {
 
 impl AsRef<str> for TemplateRef {
     fn as_ref(&self) -> &str {
-        &self.0
+        self.0
     }
 }
 

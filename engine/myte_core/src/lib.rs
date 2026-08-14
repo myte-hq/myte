@@ -1,3 +1,17 @@
+//! # Myte Core
+//!
+//! This crate takes care of central game engine structures and logic.
+//! The key modules are campaign and command; `Campaign` is a clone-able game state blob
+//! and `Command` implementors query or modify `Campaign`s and can be called by DM or user.
+//!
+//! ## Other crates
+//!
+//! Use the sidebar to navigate between crates in the myte project.
+//!
+//! - [myte_dm](../myte_dm/index.html) - Game-play and campaign edits via LLM agent harness
+//! - [myte_node](../myte_node/index.html) - DM Harness as a node plugin
+//! - [myte_tui](../myte_tui/index.html) - DM Harness as a simple local TUI app
+
 /// Self-contained game state snapshot
 pub mod campaign;
 /// Functions that modify campaigns

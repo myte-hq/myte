@@ -138,6 +138,7 @@ impl CommandRegistry {
 
 /// Errors that can be caused when running a campaign command.
 #[derive(Debug, Clone, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     #[error("Unknown command '{0}'.")]
     Unknown(String),

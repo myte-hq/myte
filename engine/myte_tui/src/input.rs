@@ -1,18 +1,7 @@
-use std::time::Duration;
-
-use color_eyre::eyre::{Context, Result};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEventKind};
 
 use crate::action::UserAction;
 use crate::state::AppState;
-
-pub fn read_next_event() -> Result<Option<Event>> {
-    if crossterm::event::poll(Duration::from_millis(250)).context("event poll failed")? {
-        Ok(Some(crossterm::event::read()?))
-    } else {
-        Ok(None)
-    }
-}
 
 pub fn on_event(event: Event, state: &AppState) -> Option<UserAction> {
     match event {

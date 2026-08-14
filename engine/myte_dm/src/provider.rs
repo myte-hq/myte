@@ -1,3 +1,8 @@
+/// Inner provider logic of the harness; allows using it with multiple backends
+///
+/// `rig` is generic over providers, but because of how Rust generics work,
+/// each individual agent and stream needs a concrete provider type somewhere in the call stack.
+/// So we use an enum, exposing a hard coded subset of rig's supported providers.
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
@@ -12,14 +17,16 @@ use ts_rs::TS;
 
 use crate::config::Config;
 use crate::persona::PersonaRender;
+use crate::prompt::PromptOutput;
 use crate::prompt::{CommandOutput, PromptEvent, PromptStream};
-use crate::prompt::{PromptOutput, extract_prompt_output};
 use crate::tools::ToolContext;
 use crate::transcript::Transcript;
 
+/// Abstracts over myte's supported LLM providers. Built from a DM Config object.
 pub enum ProviderBackend {
     Ollama(rig_core::providers::ollama::Client),
     Copilot(rig_core::providers::copilot::Client),
+    // TODO: Mock backend for unit testing.
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -113,7 +120,7 @@ impl ProviderBackend {
             })
             .await?;
 
-        Ok(extract_prompt_output(response, &tool_cx))
+        Ok(crate::prompt::extract_prompt_output(response, &tool_cx))
     }
 
     async fn stream_with<C>(

@@ -1,8 +1,8 @@
-/// # Transcript module
-///
-/// Defines a `Transcript` container type that represents a full or partial LLM agent conversation.
-/// Mostly a one-for-one copy rig's internal `Message` type but a bit simpler and with typescript exports.
-/// Ignores LLM mutimedia support, only text content is kept atm.
+//! ---
+//! Defines a `Transcript` container type that represents a full or partial LLM agent conversation.
+//! Mostly a one-for-one copy rig's internal `Message` type but a bit simpler and with typescript exports.
+//! Ignores LLM mutimedia support, only text content is kept atm.
+
 use rig_core::agent::Text;
 use rig_core::{OneOrMany, message};
 use serde::{Deserialize, Serialize};

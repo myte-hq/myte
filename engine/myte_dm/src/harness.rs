@@ -1,4 +1,5 @@
-use myte_core::command::CommandRegistry;
+use myte_core::campaign::Campaign;
+use myte_core::command::{CommandEntry, CommandRegistry};
 use std::sync::mpsc::Sender;
 use tera::Tera;
 
@@ -28,15 +29,39 @@ impl Harness {
         })
     }
 
-    /// Insert (or replace) a template in the agent context templating engine.
+    /// Insert (or replace) a LLM context template.
     pub fn add_template(&mut self, name: &str, content: &str) {
         self.tera.add_raw_template(name, content).unwrap();
     }
 
+    /// List loaded LLM context templates.
     pub fn list_loaded_templates(&self) -> impl Iterator<Item = &str> {
         self.tera.get_template_names()
     }
 
+    /// Get a command by name if it exists (snake_case)
+    pub fn get(&self, name: &str) -> Option<&CommandEntry> {
+        self.commands.get(name)
+    }
+
+    /// List available commands as an iterator of refs: (name, entry)
+    pub fn list(&self) -> impl Iterator<Item = (&str, &CommandEntry)> {
+        self.commands.list()
+    }
+
+    /// Run a command by name with a set of args and a target campaign.
+    /// Fails if the args do not match the command parameters shape.
+    pub fn run(
+        &self,
+        name: &str,
+        args: &serde_json::Value,
+        campaign: &mut Campaign,
+    ) -> myte_core::command::Result {
+        self.commands.run(name, args, campaign)
+    }
+
+    /// Start prompting the DM, streaming events incrementally.
+    /// `PromptEvent::End` marks the end of the stream.
     pub async fn stream_prompt(&self, prompt: Prompt<'_>) -> Result<PromptStream> {
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
         let (persona, tool_cx) = self.prepare(&prompt, Some(cmd_tx))?;
@@ -55,6 +80,8 @@ impl Harness {
         Ok(stream)
     }
 
+    /// Start prompting the DM by just awaiting the end result without streaming.
+    /// Bad UX; but useful for testing & experimentation
     pub async fn prompt(&self, prompt: Prompt<'_>) -> Result<PromptOutput> {
         let (persona, tool_cx) = self.prepare(&prompt, None)?;
         self.backend
@@ -73,6 +100,4 @@ impl Harness {
         let tool_cx = ToolContext::new(prompt.campaign.clone(), cmd_log_tx);
         Ok((persona, tool_cx))
     }
-
-    // TODO: Fn's for working with commands (register, run, list, ...)
 }
