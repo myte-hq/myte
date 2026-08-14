@@ -69,7 +69,7 @@ app.post('/sessions', async(c) => {
 
     const session = await sql`
       INSERT INTO public.sessions (title, game_mode)
-      VALUES (${title}, ${body.game_mode ?? null})
+      VALUES (${title}, ${body.game_mode ?? "edit"})
       RETURNING *
     `
     return c.json({ ok: true, session }, 201)

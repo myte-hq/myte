@@ -1,5 +1,5 @@
 import type { Route } from "./+types/landingPage";
-import ActionButton from "~/components/button/action";
+import { Link } from "react-router";
 
 export function meta({ }: Route.MetaArgs) {
   return [
@@ -9,6 +9,8 @@ export function meta({ }: Route.MetaArgs) {
 }
 
 export default function App(){
+    const sessionId = "d107a096-3697-49d1-9387-a107937990fa";
+
     return (
     <div className="p-12">
         <section>
@@ -31,9 +33,9 @@ export default function App(){
             </div>
         </section>
         <div className="flex items-center justify-center gap-4 p-8 pt-0">
-            <ActionButton>
+            <Link to={`/sessions/${sessionId}`} className="flex flex-col items-center justify-center h-12 px-16 bg-success cursor-pointer leading-none">
                 <div className="font-bold text-l">Join now</div>
-            </ActionButton>
+            </Link>
         </div>
     </div>
     )
