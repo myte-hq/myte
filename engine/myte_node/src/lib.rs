@@ -46,7 +46,7 @@ impl DmHarness {
         let campaign: Campaign = from_value(campaign)?;
         let mode: PromptMode = from_value(mode)?;
 
-        let prompt = Prompt::new_borrowed(mode, &input, &history, &campaign);
+        let prompt = Prompt::new(mode, &input, &history, &campaign);
         let output = self
             .inner
             .prompt(prompt)
@@ -67,7 +67,7 @@ impl DmHarness {
         let campaign: Campaign = from_value(campaign)?;
         let mode: PromptMode = from_value(mode)?;
 
-        let prompt = Prompt::new_borrowed(mode, &input, &history, &campaign);
+        let prompt = Prompt::new(mode, &input, &history, &campaign);
         let stream = self
             .inner
             .stream_prompt(prompt)

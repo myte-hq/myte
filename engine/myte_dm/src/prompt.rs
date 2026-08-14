@@ -15,28 +15,14 @@ use crate::transcript::{Reasoning, ToolCall, ToolResult, Transcript};
 /// Config object for a single prompt that either
 /// borrows or owns its contents
 pub struct Prompt<'a> {
-    mode: PromptMode,
-    input: Cow<'a, str>,
-    history: Cow<'a, Transcript>,
-    campaign: Cow<'a, Campaign>,
+    pub mode: PromptMode,
+    pub input: &'a str,
+    pub history: &'a Transcript,
+    pub campaign: &'a Campaign,
 }
 
 impl<'a> Prompt<'a> {
-    pub fn new_owned(
-        mode: PromptMode,
-        input: String,
-        history: Transcript,
-        campaign: Campaign,
-    ) -> Self {
-        Self {
-            mode,
-            input: input.into(),
-            history: Cow::Owned(history),
-            campaign: Cow::Owned(campaign),
-        }
-    }
-
-    pub fn new_borrowed(
+    pub fn new(
         mode: PromptMode,
         input: &'a str,
         history: &'a Transcript,
@@ -44,26 +30,10 @@ impl<'a> Prompt<'a> {
     ) -> Self {
         Self {
             mode,
-            input: input.into(),
-            history: Cow::Borrowed(history),
-            campaign: Cow::Borrowed(campaign),
+            input,
+            history,
+            campaign,
         }
-    }
-
-    pub fn mode(&self) -> PromptMode {
-        self.mode
-    }
-
-    pub fn input(&self) -> &str {
-        self.input.as_ref()
-    }
-
-    pub fn history(&self) -> &Transcript {
-        self.history.as_ref()
-    }
-
-    pub fn campaign(&self) -> &Campaign {
-        self.campaign.as_ref()
     }
 }
 

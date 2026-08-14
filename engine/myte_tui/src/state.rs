@@ -136,13 +136,13 @@ impl AppState {
 
         let harness = self.harness.clone();
 
-        let prompt = Prompt::new_owned(
+        let prompt = Prompt::new(
             match self.session.mode {
                 GameMode::Edit => PromptMode::Lore,
             },
-            self.user_input.trim().to_string(),
-            self.session.active_chat_history().clone(),
-            self.session.active_campaign().clone(),
+            self.user_input.trim(),
+            self.session.active_chat_history(),
+            self.session.active_campaign(),
         );
         let result_sender = self.streaming_pipe.clone();
 

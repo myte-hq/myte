@@ -47,8 +47,8 @@ impl Harness {
                 tool_cx,
                 cmd_rx,
                 &self.config,
-                prompt.input(),
-                prompt.history(),
+                prompt.input,
+                prompt.history,
             )
             .await;
 
@@ -58,13 +58,7 @@ impl Harness {
     pub async fn prompt(&self, prompt: Prompt<'_>) -> Result<PromptOutput> {
         let (persona, tool_cx) = self.prepare(&prompt, None)?;
         self.backend
-            .prompt(
-                persona,
-                tool_cx,
-                &self.config,
-                prompt.input(),
-                prompt.history(),
-            )
+            .prompt(persona, tool_cx, &self.config, prompt.input, prompt.history)
             .await
     }
 
@@ -74,9 +68,9 @@ impl Harness {
         cmd_log_tx: Option<Sender<CommandOutput>>,
     ) -> Result<(PersonaRender, ToolContext)> {
         let mut tera_cx = tera::Context::new();
-        tera_cx.insert("campaign", prompt.campaign());
-        let persona = prompt.mode().persona().render(&self.tera, &tera_cx)?;
-        let tool_cx = ToolContext::new(prompt.campaign().clone(), cmd_log_tx);
+        tera_cx.insert("campaign", prompt.campaign);
+        let persona = prompt.mode.persona().render(&self.tera, &tera_cx)?;
+        let tool_cx = ToolContext::new(prompt.campaign.clone(), cmd_log_tx);
         Ok((persona, tool_cx))
     }
 
