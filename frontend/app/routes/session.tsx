@@ -6,6 +6,7 @@ import DecisionTree from "~/components/panel/decision-tree";
 import Transcript from "~/components/panel/transcript";
 import PromptInput from "~/components/panel/prompt-input";
 import ActionButton from "~/components/button/action";
+import SessionSelector from "~/components/panel/session-selector";
 import ControlButton from "~/components/button/control";
 import { useLoaderData } from "react-router";
 
@@ -24,25 +25,39 @@ export async function loader({ params }: Route.LoaderArgs) {
   }
 
   const base = import.meta.env.VITE_API_BASE || "";
-  const res = await fetch(`${base}/sessions/${id}`);
 
-  if (!res.ok) {
-    throw new Response("Failed to load session", { status: res.status });
+  const [sessionRes, sessionsRes] = await Promise.all([
+    fetch(`${base}/sessions/${id}`),
+    fetch(`${base}/sessions`),
+  ]);
+
+  if (!sessionRes.ok) {
+    throw new Response("Failed to load session", { status: sessionRes.status });
   }
 
-  const body = await res.json();
-  const title = body.session?.[0]?.title ?? null;
+  if (!sessionsRes.ok) {
+    throw new Response("Failed to load sessions", {
+      status: sessionsRes.status,
+    });
+  }
 
-  return { title };
+  const sessionBody = await sessionRes.json();
+  const sessionsBody = await sessionsRes.json();
+
+  return {
+    title: sessionBody.session?.[0]?.title ?? null,
+    sessions: sessionsBody.sessions ?? [],
+  };
 }
 
 export default function App() {
+  const { sessions } = useLoaderData<typeof loader>();
   return (
     <main className="h-full gap-8 flex max-lg:flex-col">
       <div className="flex flex-col gap-8 w-[320px] max-lg:w-full max-lg:order-1">
         <Party />
         <DecisionTree />
-        {/* <SessionControls /> */}
+        <SessionSelector sessions={sessions} />
       </div>
 
       <div className="flex flex-col gap-8 flex-1">
