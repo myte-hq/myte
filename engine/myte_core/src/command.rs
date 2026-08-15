@@ -6,6 +6,33 @@ use ts_rs::TS;
 
 use crate::campaign::{Campaign, RenameCampaign};
 
+pub struct CampaignGuard<'a> {
+    inner: &'a mut Campaign,
+    dirty: bool,
+}
+
+impl<'a> CampaignGuard<'a> {
+    pub fn new(campaign: &'a mut Campaign) -> Self {
+        Self {
+            inner: campaign,
+            dirty: false,
+        }
+    }
+
+    pub fn get(&self) -> &Campaign {
+        self.inner
+    }
+
+    pub fn get_mut(&mut self) -> &mut Campaign {
+        self.dirty = true;
+        self.inner
+    }
+
+    pub fn mutated(&self) -> bool {
+        self.dirty
+    }
+}
+
 /// Represents a named function that can be applied to a campaign by the DM (as agent tools) or by users (via registry).
 pub trait Command: Send + Sync + 'static {
     type Args: for<'de> Deserialize<'de> + Serialize + schemars::JsonSchema + Send + Sync + 'static;
@@ -17,13 +44,13 @@ pub trait Command: Send + Sync + 'static {
     }
     fn icon(&self) -> &'static str;
     fn summary(&self, args: &Self::Args) -> String;
-    fn run(&self, args: Self::Args, campaign: &mut Campaign) -> Result;
+    fn run(&self, args: Self::Args, campaign: &mut CampaignGuard<'_>) -> Result;
 }
 
 /// A type-erased version of command with the argument shape hidden; args are deserialized from JSON
 pub trait ErasedCommand: Send + Sync + 'static {
     fn summary(&self, args: &serde_json::Value) -> StdResult<String, Error>;
-    fn run(&self, args: &serde_json::Value, campaign: &mut Campaign) -> Result;
+    fn run(&self, args: &serde_json::Value, campaign: &mut CampaignGuard<'_>) -> Result;
 }
 
 // Implementing this trait for all types implementing Command allows
@@ -35,7 +62,7 @@ impl<T: Command> ErasedCommand for T {
         Ok(T::summary(self, &args))
     }
 
-    fn run(&self, args: &serde_json::Value, campaign: &mut Campaign) -> Result {
+    fn run(&self, args: &serde_json::Value, campaign: &mut CampaignGuard<'_>) -> Result {
         let args = parse_args_or_fail::<T>(args)?;
         T::run(self, args, campaign)
     }
@@ -72,7 +99,16 @@ impl CommandEntry {
     /// Run this command on a campaign with args expressed as json.
     /// Rejects invalid args with an error, otherwise runs the command and returns its result.
     pub fn run(&self, args: &serde_json::Value, campaign: &mut Campaign) -> Result {
-        self.handler.run(args, campaign)
+        let snapshot = campaign.clone();
+        let mut guard = CampaignGuard::new(campaign);
+        let result = self.handler.run(args, &mut guard);
+
+        if result.is_err() {
+            // Restore campaign on error
+            *campaign = snapshot;
+        }
+
+        result
     }
 }
 
@@ -148,7 +184,6 @@ pub enum Error {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Success {
-    pub mutated: bool,
     pub message: String,
 }
 

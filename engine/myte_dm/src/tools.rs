@@ -3,7 +3,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use myte_core::campaign::Campaign;
-use myte_core::command::{self, Command};
+use myte_core::command::{self, CampaignGuard, Command};
 use rig_core::tool::{Tool, ToolCallExtensions};
 
 use crate::prompt::CommandOutput;
@@ -11,7 +11,7 @@ use crate::prompt::CommandOutput;
 #[derive(Debug, Clone)]
 pub struct ToolContext {
     campaign: Arc<Mutex<Campaign>>,
-    modified: Arc<AtomicBool>,
+    mutated: Arc<AtomicBool>,
     cmd_log_tx: Option<Sender<CommandOutput>>,
 }
 
@@ -19,19 +19,28 @@ impl ToolContext {
     pub fn new(campaign: Campaign, cmd_log_tx: Option<Sender<CommandOutput>>) -> Self {
         Self {
             campaign: Arc::new(Mutex::new(campaign)),
-            modified: Arc::new(AtomicBool::new(false)),
+            mutated: Arc::new(AtomicBool::new(false)),
             cmd_log_tx,
         }
     }
 
     pub fn run<T: Command>(&self, cmd: &T, args: T::Args) -> command::Result {
         let summary = cmd.summary(&args);
-        let result = cmd.run(args, &mut self.campaign.lock().unwrap());
+        let mut lock = self.campaign.lock().unwrap();
+        let snapshot = lock.clone();
+        let (result, mutated) = {
+            let mut guard = CampaignGuard::new(&mut lock);
+            let result = cmd.run(args, &mut guard);
+            (result, guard.mutated())
+        };
 
-        if let Ok(success) = &result
-            && success.mutated
-        {
-            self.modified.store(true, Ordering::Relaxed);
+        if result.is_err() && mutated {
+            // Rollback the campaign state if it was mutated through the guard
+            // and the command returned an error.
+            // This is a safeguard to prevent invalid campaign states!
+            *lock = snapshot;
+        } else if mutated {
+            self.mutated.store(true, Ordering::Relaxed);
         }
 
         if let Some(tx) = &self.cmd_log_tx {
@@ -39,11 +48,7 @@ impl ToolContext {
                 name: T::NAME.to_string(),
                 summary,
                 success: result.is_ok(),
-                mutated: if let Ok(success) = &result {
-                    success.mutated
-                } else {
-                    false
-                },
+                mutated: if result.is_ok() { mutated } else { false },
                 message: match &result {
                     Ok(success) => success.message.clone(),
                     Err(error) => error.to_string(),
@@ -56,7 +61,7 @@ impl ToolContext {
     }
 
     pub fn take_campaign_if_modified(&self) -> Option<Campaign> {
-        self.modified
+        self.mutated
             .load(Ordering::Relaxed)
             .then(|| self.campaign.lock().unwrap().clone())
     }
