@@ -62,9 +62,10 @@ impl Harness {
 
     /// Start prompting the DM, streaming events incrementally.
     /// `PromptEvent::End` marks the end of the stream.
-    pub async fn stream_prompt(&self, prompt: Prompt<'_>) -> Result<PromptStream> {
+    pub async fn stream_prompt(&self, prompt: Prompt) -> Result<PromptStream> {
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
         let (persona, tool_cx) = self.prepare(&prompt, Some(cmd_tx))?;
+        let input_text = prompt.input.to_string();
         let stream = self
             .backend
             .stream_prompt(
@@ -72,8 +73,8 @@ impl Harness {
                 tool_cx,
                 cmd_rx,
                 &self.config,
-                prompt.input,
-                prompt.history,
+                &input_text,
+                &prompt.history,
             )
             .await;
 
@@ -82,21 +83,22 @@ impl Harness {
 
     /// Start prompting the DM by just awaiting the end result without streaming.
     /// Bad UX; but useful for testing & experimentation
-    pub async fn prompt(&self, prompt: Prompt<'_>) -> Result<PromptOutput> {
+    pub async fn prompt(&self, prompt: Prompt) -> Result<PromptOutput> {
         let (persona, tool_cx) = self.prepare(&prompt, None)?;
+        let input_text = prompt.input.to_string();
         self.backend
-            .prompt(persona, tool_cx, &self.config, prompt.input, prompt.history)
+            .prompt(persona, tool_cx, &self.config, &input_text, &prompt.history)
             .await
     }
 
     fn prepare(
         &self,
-        prompt: &Prompt<'_>,
+        prompt: &Prompt,
         cmd_log_tx: Option<Sender<CommandOutput>>,
     ) -> Result<(PersonaRender, ToolContext)> {
         let mut tera_cx = tera::Context::new();
-        tera_cx.insert("campaign", prompt.campaign);
-        let persona = prompt.mode.persona().render(&self.tera, &tera_cx)?;
+        tera_cx.insert("campaign", &prompt.campaign);
+        let persona = prompt.input.persona().render(&self.tera, &tera_cx)?;
         let tool_cx = ToolContext::new(prompt.campaign.clone(), cmd_log_tx);
         Ok((persona, tool_cx))
     }

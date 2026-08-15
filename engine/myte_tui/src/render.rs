@@ -1,3 +1,6 @@
+use myte_dm::transcript::{
+    AssistantContent, Message, ReasoningContent, ToolResultContent, Transcript, UserContent,
+};
 use ratatui::layout::Margin;
 use ratatui::prelude::*;
 use ratatui::widgets::{Borders, Paragraph};
@@ -5,6 +8,214 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::state::AppState;
 use crate::status::derive_status_lines;
+
+pub fn render(frame: &mut Frame, state: &mut AppState) {
+    let area = frame.area();
+    let line_width = area.width.saturating_sub(2) as usize;
+
+    // Use split('\n') instead of Text::from (which calls str::lines()).
+    // str::lines() drops a trailing newline, so the cursor would land on
+    // the wrong line when user_input ends with '\n'.
+    let input_lines = wrap_and_tint(
+        Text::from(
+            state
+                .user_input
+                .split('\n')
+                .map(Line::from)
+                .collect::<Vec<_>>(),
+        ),
+        line_width,
+        Style::default(),
+    );
+    let input_line_count = input_lines.len();
+    let last_line_width = input_lines.last().map(|l| l.width()).unwrap_or(0);
+
+    let status = derive_status_lines(state.session.active_campaign());
+    let status_line_count = status.lines.len();
+
+    let layout = Layout::new(
+        Direction::Vertical,
+        vec![
+            Constraint::Max(2 + status_line_count as u16),
+            Constraint::Fill(1),
+            Constraint::Max(2 + input_line_count as u16),
+        ],
+    )
+    .split(area);
+
+    let [status_area, output_area, input_area] = *layout else {
+        unreachable!()
+    };
+
+    let status_block = Paragraph::new(status).block(
+        ratatui::widgets::Block::new()
+            .borders(Borders::TOP | Borders::BOTTOM)
+            .border_style(Style::default().fg(Color::Gray)),
+    );
+
+    frame.render_widget(status_block, status_area);
+
+    let input_border_color = if state.is_streaming() {
+        Color::Gray
+    } else {
+        Color::Blue
+    };
+
+    let input_block = Paragraph::new(Text::from(input_lines)).block(
+        ratatui::widgets::Block::new()
+            .borders(Borders::TOP | Borders::BOTTOM)
+            .border_style(Style::default().fg(input_border_color)),
+    );
+    frame.render_widget(input_block, input_area);
+
+    let cursor_y = input_area.y + 1 + input_line_count.saturating_sub(1) as u16;
+    frame.set_cursor_position((last_line_width as u16, cursor_y));
+
+    // --- Output area: single scrollable Paragraph ---
+    let output_inner = output_area.inner(Margin::new(1, 0));
+    let content_width = output_inner.width as usize;
+
+    let mut all_lines: Vec<Line> = Vec::new();
+
+    render_transcript(
+        &mut all_lines,
+        content_width,
+        state.session.active_chat_history(),
+    );
+    render_transcript(&mut all_lines, content_width, &state.streaming);
+
+    if let Some(msg) = state.streaming_status.displayed_message() {
+        all_lines.push(Line::from(msg).fg(if state.streaming_status.is_error() {
+            Color::Red
+        } else {
+            Color::Blue
+        }));
+    }
+
+    if all_lines.is_empty() {
+        all_lines.push(Line::from("Loaded templates:"));
+        all_lines.extend(state.harness.list_loaded_templates().map(Line::from))
+    }
+
+    let combined = Text::from(all_lines);
+    let total_height = combined.lines.len() as u16;
+
+    let max_scroll = total_height.saturating_sub(output_inner.height);
+    let scroll = &mut state.scroll;
+
+    if scroll.sticky {
+        scroll.offset = max_scroll;
+    } else if scroll.offset >= max_scroll {
+        scroll.sticky = true;
+        scroll.offset = max_scroll;
+    } else {
+        scroll.offset = scroll.offset.min(max_scroll);
+    }
+    scroll.viewport_height = output_inner.height;
+
+    frame.render_widget(
+        Paragraph::new(combined).scroll((scroll.offset, 0)),
+        output_inner,
+    );
+}
+
+fn render_transcript<'a>(lines: &mut Vec<Line<'a>>, width: usize, transcript: &'a Transcript) {
+    for message in transcript.messages.iter() {
+        match message {
+            Message::System { content } => {
+                if !lines.is_empty() {
+                    lines.push(Line::default());
+                }
+                lines.extend(wrap_and_tint(
+                    Text::from(content.as_str()),
+                    width,
+                    Style::default(),
+                ));
+            }
+            Message::User { content } => {
+                for item in content {
+                    if !lines.is_empty() {
+                        lines.push(Line::default());
+                    }
+                    match item {
+                        UserContent::Text { text } => {
+                            lines.extend(wrap_and_tint(
+                                Text::from(format!("> {}", text)),
+                                width,
+                                Style::default().fg(Color::Blue),
+                            ));
+                        }
+                        UserContent::ToolResult { result } => {
+                            for item in &result.content {
+                                match item {
+                                    ToolResultContent::Text { text } => {
+                                        lines.extend(wrap_and_tint(
+                                            Text::from(text.as_str()),
+                                            width,
+                                            Style::default().fg(Color::Yellow),
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Message::Assistant { id: _, content } => {
+                for item in content {
+                    if !lines.is_empty() {
+                        lines.push(Line::default());
+                    }
+                    match item {
+                        AssistantContent::Text { text } => {
+                            lines.extend(wrap_and_tint(
+                                Text::from(text.as_str()),
+                                width,
+                                Style::default(),
+                            ));
+                        }
+                        AssistantContent::Reasoning { reasoning } => {
+                            for item in &reasoning.content {
+                                match item {
+                                    ReasoningContent::Text { text, .. } => {
+                                        lines.extend(wrap_and_tint(
+                                            Text::from(text.as_str()),
+                                            width,
+                                            Style::default().fg(Color::Gray),
+                                        ));
+                                    }
+                                    ReasoningContent::Encrypted { .. } => {
+                                        lines.push(
+                                            Line::from("<Encrypted thinking>").fg(Color::Gray),
+                                        );
+                                    }
+                                    ReasoningContent::Redacted { .. } => {
+                                        lines.push(
+                                            Line::from("<Redacted thinking>").fg(Color::Gray),
+                                        );
+                                    }
+                                    ReasoningContent::Summary { summary } => {
+                                        lines.push(Line::from(summary.as_str()).fg(Color::Gray));
+                                    }
+                                }
+                            }
+                        }
+                        AssistantContent::ToolCall { tool_call } => {
+                            lines.extend(wrap_and_tint(
+                                Text::from(format!(
+                                    "{}: {}",
+                                    tool_call.function.name, tool_call.function.arguments
+                                )),
+                                width,
+                                Style::default().fg(Color::Magenta),
+                            ));
+                        }
+                    }
+                }
+            }
+        };
+    }
+}
 
 // ! AI Generated territory mostly. thread carefully
 // (accomplishes text wrapping with markdown formatting, pure magic)
@@ -125,116 +336,4 @@ fn wrap_and_tint(text: Text, width: usize, base: Style) -> Vec<Line<'static>> {
     }
 
     result
-}
-
-pub fn render(frame: &mut Frame, state: &mut AppState) {
-    // TODO: Re-write to work with new transcript format..
-    todo!();
-
-    let area = frame.area();
-    let line_width = area.width.saturating_sub(2) as usize;
-
-    // Use split('\n') instead of Text::from (which calls str::lines()).
-    // str::lines() drops a trailing newline, so the cursor would land on
-    // the wrong line when user_input ends with '\n'.
-    let input_lines = wrap_and_tint(
-        Text::from(
-            state
-                .user_input
-                .split('\n')
-                .map(Line::from)
-                .collect::<Vec<_>>(),
-        ),
-        line_width,
-        Style::default(),
-    );
-    let input_line_count = input_lines.len();
-    let last_line_width = input_lines.last().map(|l| l.width()).unwrap_or(0);
-
-    let status = derive_status_lines(state.session.active_campaign());
-    let status_line_count = status.lines.len();
-
-    let layout = Layout::new(
-        Direction::Vertical,
-        vec![
-            Constraint::Max(2 + status_line_count as u16),
-            Constraint::Fill(1),
-            Constraint::Max(2 + input_line_count as u16),
-        ],
-    )
-    .split(area);
-
-    let [status_area, output_area, input_area] = *layout else {
-        unreachable!()
-    };
-
-    let status_block = Paragraph::new(status).block(
-        ratatui::widgets::Block::new()
-            .borders(Borders::TOP | Borders::BOTTOM)
-            .border_style(Style::default().fg(Color::Gray)),
-    );
-
-    frame.render_widget(status_block, status_area);
-
-    let input_border_color = if state.is_streaming() {
-        Color::Gray
-    } else {
-        Color::Blue
-    };
-
-    let input_block = Paragraph::new(Text::from(input_lines)).block(
-        ratatui::widgets::Block::new()
-            .borders(Borders::TOP | Borders::BOTTOM)
-            .border_style(Style::default().fg(input_border_color)),
-    );
-    frame.render_widget(input_block, input_area);
-
-    let cursor_y = input_area.y + 1 + input_line_count.saturating_sub(1) as u16;
-    frame.set_cursor_position((last_line_width as u16, cursor_y));
-
-    // --- Output area: single scrollable Paragraph ---
-    let output_inner = output_area.inner(Margin::new(1, 0));
-    let content_width = output_inner.width as usize;
-
-    let mut all_lines: Vec<Line> = Vec::new();
-
-    let transcript = state.session.active_chat_history();
-    for exchange in &transcript.messages {
-        todo!();
-        // push_exchange_lines(&mut all_lines, exchange, content_width);
-    }
-    if let Some(streaming) = &state.streaming {
-        todo!();
-        // push_exchange_lines(&mut all_lines, streaming, content_width);
-    }
-
-    if let Some(msg) = state.streaming_status.displayed_message() {
-        all_lines.push(Line::from(msg).fg(Color::Blue));
-    }
-
-    if all_lines.is_empty() {
-        all_lines.push(Line::from("Loaded templates:"));
-        all_lines.extend(state.harness.list_loaded_templates().map(Line::from))
-    }
-
-    let combined = Text::from(all_lines);
-    let total_height = combined.lines.len() as u16;
-
-    let max_scroll = total_height.saturating_sub(output_inner.height);
-    let scroll = &mut state.scroll;
-
-    if scroll.sticky {
-        scroll.offset = max_scroll;
-    } else if scroll.offset >= max_scroll {
-        scroll.sticky = true;
-        scroll.offset = max_scroll;
-    } else {
-        scroll.offset = scroll.offset.min(max_scroll);
-    }
-    scroll.viewport_height = output_inner.height;
-
-    frame.render_widget(
-        Paragraph::new(combined).scroll((scroll.offset, 0)),
-        output_inner,
-    );
 }

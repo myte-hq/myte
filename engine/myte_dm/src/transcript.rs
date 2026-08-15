@@ -18,8 +18,16 @@ impl Transcript {
         Self::default()
     }
 
+    pub fn push(&mut self, msg: Message) {
+        self.messages.push(msg);
+    }
+
     pub fn extend(&mut self, other: Transcript) {
         self.messages.extend(other.messages)
+    }
+
+    pub fn clear(&mut self) {
+        self.messages.clear();
     }
 }
 

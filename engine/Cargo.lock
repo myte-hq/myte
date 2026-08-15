@@ -1855,6 +1855,7 @@ dependencies = [
  "nonempty",
  "pollster",
  "ratatui",
+ "serde_json",
  "textwrap",
  "tokio",
  "tui-markdown",

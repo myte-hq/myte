@@ -9,7 +9,7 @@ use std::sync::Arc;
 use futures::StreamExt;
 use futures::lock::Mutex;
 use myte_core::campaign::Campaign;
-use myte_dm::prompt::{Prompt, PromptMode, PromptStream};
+use myte_dm::prompt::{Prompt, PromptInput, PromptStream};
 use myte_dm::transcript::Transcript;
 use myte_dm::{config::Config, harness::Harness};
 use napi::Error;
@@ -43,16 +43,15 @@ impl DmHarness {
     #[napi(ts_return_type = "Promise<PromptOutput>")]
     pub async fn prompt(
         &self,
+        #[napi(ts_arg_type = "PromptInput")] input: serde_json::Value,
         #[napi(ts_arg_type = "Transcript")] history: serde_json::Value,
         #[napi(ts_arg_type = "Campaign")] campaign: serde_json::Value,
-        #[napi(ts_arg_type = "PromptMode")] mode: serde_json::Value,
-        input: String,
     ) -> napi::Result<serde_json::Value> {
+        let input: PromptInput = from_value(input)?;
         let history: Transcript = from_value(history)?;
         let campaign: Campaign = from_value(campaign)?;
-        let mode: PromptMode = from_value(mode)?;
+        let prompt = Prompt::new(input, history, campaign);
 
-        let prompt = Prompt::new(mode, &input, &history, &campaign);
         let output = self
             .inner
             .prompt(prompt)
@@ -66,16 +65,15 @@ impl DmHarness {
     #[napi]
     pub async fn stream_prompt(
         &self,
+        #[napi(ts_arg_type = "PromptInput")] input: serde_json::Value,
         #[napi(ts_arg_type = "Transcript")] history: serde_json::Value,
         #[napi(ts_arg_type = "Campaign")] campaign: serde_json::Value,
-        #[napi(ts_arg_type = "PromptMode")] mode: serde_json::Value,
-        input: String,
     ) -> napi::Result<DmEventStream> {
+        let input: PromptInput = from_value(input)?;
         let history: Transcript = from_value(history)?;
         let campaign: Campaign = from_value(campaign)?;
-        let mode: PromptMode = from_value(mode)?;
 
-        let prompt = Prompt::new(mode, &input, &history, &campaign);
+        let prompt = Prompt::new(input, history, campaign);
         let stream = self
             .inner
             .stream_prompt(prompt)

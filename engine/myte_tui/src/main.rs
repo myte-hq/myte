@@ -89,7 +89,7 @@ async fn run(terminal: &mut DefaultTerminal) -> Result<()> {
                 }
             }
             Some(dm_event) = stream_event_rx.recv() => {
-                state.on_dm_event(dm_event);
+                state.on_prompt_event(dm_event);
             }
         }
     }

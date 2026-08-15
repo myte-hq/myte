@@ -14,9 +14,21 @@ pub enum PlayerAction {
     Say(String),
 }
 
+impl std::fmt::Display for PlayerAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "player action")
+    }
+}
+
 /// A player action tied to a character ID that is assumed to be valid.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct CharacterAction {
     character: Id<Character>,
     action: PlayerAction,
+}
+
+impl std::fmt::Display for CharacterAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "character action: {}", self.action)
+    }
 }

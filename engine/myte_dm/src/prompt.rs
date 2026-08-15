@@ -10,24 +10,16 @@ use crate::persona::{Persona, masters};
 use crate::tools::ToolContext;
 use crate::transcript::{Reasoning, ToolCall, ToolResult, Transcript};
 
-/// Config object for a single prompt that either
-/// borrows or owns its contents
-pub struct Prompt<'a> {
-    pub mode: PromptMode,
-    pub input: &'a str,
-    pub history: &'a Transcript,
-    pub campaign: &'a Campaign,
+/// Collects data required for prompting a Harness.
+pub struct Prompt {
+    pub input: PromptInput,
+    pub history: Transcript,
+    pub campaign: Campaign,
 }
 
-impl<'a> Prompt<'a> {
-    pub fn new(
-        mode: PromptMode,
-        input: &'a str,
-        history: &'a Transcript,
-        campaign: &'a Campaign,
-    ) -> Self {
+impl Prompt {
+    pub fn new(input: PromptInput, history: Transcript, campaign: Campaign) -> Self {
         Self {
-            mode,
             input,
             history,
             campaign,
@@ -35,30 +27,52 @@ impl<'a> Prompt<'a> {
     }
 }
 
-/// Used to pick an orchestrator agent persona and thus determines what
+/// Input message variants - used to pick an orchestrator agent persona and thus determines what
 /// workers and instructions are available to the LLM in this agent run.
-#[derive(Clone, Copy, Serialize, Deserialize, TS)]
+#[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-pub enum PromptMode {
-    /// Use the loremaster assistant to edit campaign; does not advance the story
+pub enum PromptInput {
+    /// Prompt the loremaster assistant to inspect or edit campaign; does not advance the story.
     /// (no gameplay driving tools; worldbuilding assistant framework)
-    Lore,
+    Lore { message: String },
 
-    /// Open table discussion with the main intent of committing a player action for the current turn
+    /// Open table discussion with the main intent of committing a player action for the current turn.
     /// (read-only tools + commit action; judge and helper (what *can* you do?))
-    Action,
+    /// A `CharacterAction` can be provided to indicate to the LLM that an action has already been picked for this turn, but not yet committed.
+    #[serde(rename_all = "camelCase")]
+    Turn {
+        message: String,
+        action: Option<CharacterAction>,
+        // TODO: A decent (if not a bit vebose) place to store
+        // session-known relevant details like player-character links and turn order.
+    },
 
-    /// Assumes the input to be a valid player action for a designated character; resolves a player turn with the dungeon master
-    /// (full DM toolkit; allowed to edit campaign and story; extensive game engine knowledge)
-    Dungeon,
+    /// Resolves a player turn with the dungeon master (full DM toolkit; allowed to edit campaign and story; extensive game engine knowledge)
+    CommitTurn { action: CharacterAction },
 }
 
-impl PromptMode {
+impl std::fmt::Display for PromptInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PromptInput::Lore { message } => write!(f, "{}", message),
+            PromptInput::Turn { message, action } => {
+                if let Some(action) = action {
+                    write!(f, "{} {}", message, action)
+                } else {
+                    write!(f, "{}", message)
+                }
+            }
+            PromptInput::CommitTurn { action } => write!(f, "{}", action),
+        }
+    }
+}
+
+impl PromptInput {
     pub fn persona(&self) -> Persona {
         match self {
-            PromptMode::Lore => masters::lore_assistant(),
-            PromptMode::Action => masters::action_assistant(),
-            PromptMode::Dungeon => masters::dungeon_master(),
+            PromptInput::Lore { .. } => masters::lore_assistant(),
+            PromptInput::Turn { .. } => masters::action_assistant(),
+            PromptInput::CommitTurn { .. } => masters::dungeon_master(),
         }
     }
 }
@@ -85,11 +99,22 @@ pub enum PromptEvent {
     /// structured reasoning content that deltas can't reconstruct.
     ReasoningBlock { reasoning: Reasoning },
     /// The agent has started constructing a tool call.
-    ToolCallBegin { name: String },
+    ToolCallBegin {
+        id: String,
+        name: String,
+        internal_call_id: String,
+    },
     /// The agent is filling in tool call args.
-    ToolCallDelta { text: String },
+    ToolCallDelta {
+        id: String,
+        text: String,
+        internal_call_id: String,
+    },
     /// The agent is done constructing a tool call.
-    ToolCallEnd { name: String, args: String },
+    ToolCallEnd {
+        tool_call: ToolCall,
+        internal_call_id: String,
+    },
     /// The engine has executed a tool call.
     #[serde(rename_all = "camelCase")]
     ToolExecution {
@@ -157,17 +182,29 @@ pub fn map_to_event<R>(
                 StreamedAssistantContent::ReasoningDelta { id, reasoning } => {
                     Some(PromptEvent::ReasoningDelta { id, reasoning })
                 }
-                StreamedAssistantContent::ToolCallDelta { content, .. } => match content {
-                    ToolCallDeltaContent::Name(name) => Some(PromptEvent::ToolCallBegin { name }),
-                    ToolCallDeltaContent::Delta(text) => Some(PromptEvent::ToolCallDelta { text }),
+                StreamedAssistantContent::ToolCallDelta {
+                    id,
+                    internal_call_id,
+                    content,
+                } => match content {
+                    ToolCallDeltaContent::Name(name) => Some(PromptEvent::ToolCallBegin {
+                        id,
+                        name,
+                        internal_call_id,
+                    }),
+                    ToolCallDeltaContent::Delta(text) => Some(PromptEvent::ToolCallDelta {
+                        id,
+                        text,
+                        internal_call_id,
+                    }),
                 },
-                StreamedAssistantContent::ToolCall { tool_call, .. } => {
-                    let function = &tool_call.function;
-                    Some(PromptEvent::ToolCallEnd {
-                        name: function.name.clone(),
-                        args: function.arguments.to_string(),
-                    })
-                }
+                StreamedAssistantContent::ToolCall {
+                    tool_call,
+                    internal_call_id,
+                } => Some(PromptEvent::ToolCallEnd {
+                    tool_call: tool_call.into(),
+                    internal_call_id,
+                }),
                 StreamedAssistantContent::Reasoning(reasoning) => {
                     Some(PromptEvent::ReasoningBlock {
                         reasoning: Reasoning::from(reasoning),
@@ -175,7 +212,7 @@ pub fn map_to_event<R>(
                 }
                 // Final provider response object is generic to provider and we don't care about it here
                 StreamedAssistantContent::Final(..) => None,
-                // Unknown objects are ignored by intent
+                // Unknown content is discarded
                 StreamedAssistantContent::Unknown(..) => None,
             },
             // NOTE: Add event branch here for e.g. ticking a frontend usage counter each call instead of at the end..
