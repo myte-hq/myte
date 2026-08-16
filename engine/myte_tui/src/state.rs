@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use futures::StreamExt;
 use myte_dm::harness::Harness;
-use myte_dm::prompt::{Prompt, PromptEvent, PromptInput};
+use myte_dm::prompt::{Prompt, PromptEvent, PromptInput, PromptOutput};
 use myte_dm::transcript::{
     AssistantContent, Message, Reasoning, ReasoningContent, ToolCall, ToolFunction, Transcript,
     UserContent,
@@ -56,33 +56,185 @@ impl AppState {
     }
 
     pub fn on_prompt_event(&mut self, event: PromptEvent) {
+        self.update_streaming_status(&event);
+        self.stream_into_transcript(&event);
+
+        if let PromptEvent::End { result } = event {
+            self.on_stream_end(result);
+        }
+    }
+
+    fn on_stream_end(&mut self, result: Result<PromptOutput, String>) {
+        self.pending_tool_calls.clear();
+
+        self.streaming_status = if let Err(error) = &result {
+            StreamingStatus::Error(error.clone())
+        } else {
+            StreamingStatus::Ready
+        };
+
+        if let Ok(output) = result {
+            self.streaming.clear();
+
+            self.session
+                .active_chat_history_mut()
+                .messages
+                .extend(output.new_messages.messages);
+
+            if let Some(campaign) = output.campaign {
+                self.session.push_campaign(campaign);
+            }
+        }
+    }
+
+    fn update_streaming_status(&mut self, event: &PromptEvent) {
         self.streaming_status = match event {
             PromptEvent::TextDelta { .. } => StreamingStatus::Typing,
             PromptEvent::ReasoningDelta { .. } => StreamingStatus::Thinking,
             _ => StreamingStatus::Working,
         };
+    }
 
-        stream_into_transcript(&event, &mut self.streaming);
+    fn stream_into_transcript(&mut self, event: &PromptEvent) {
+        fn last_assistant_message_content(
+            transcript: &mut Transcript,
+        ) -> &mut Vec<AssistantContent> {
+            if transcript
+                .messages
+                .last_mut()
+                .is_none_or(|m| !matches!(m, Message::Assistant { .. }))
+            {
+                transcript.messages.push(Message::Assistant {
+                    id: None,
+                    content: Vec::new(),
+                });
+            }
+            match transcript.messages.last_mut() {
+                Some(Message::Assistant { content, .. }) => content,
+                _ => unreachable!(),
+            }
+        }
+        let streaming = &mut self.streaming;
+        let pending_tool_calls = &mut self.pending_tool_calls;
 
-        if let PromptEvent::End { result } = event {
-            self.streaming_status = if let Err(error) = &result {
-                StreamingStatus::Error(error.clone())
-            } else {
-                StreamingStatus::Ready
-            };
-
-            if let Ok(output) = result {
-                self.streaming.clear();
-
-                self.session
-                    .active_chat_history_mut()
-                    .messages
-                    .extend(output.new_messages.messages);
-
-                if let Some(campaign) = output.campaign {
-                    self.session.push_campaign(campaign);
+        match event {
+            PromptEvent::TextDelta { text: delta } => {
+                let content = last_assistant_message_content(streaming);
+                match content.last_mut() {
+                    Some(AssistantContent::Text { text }) => text.push_str(delta),
+                    _ => content.push(AssistantContent::Text {
+                        text: delta.to_string(),
+                    }),
                 }
             }
+            PromptEvent::ReasoningDelta {
+                id,
+                reasoning: delta,
+            } => {
+                let content = last_assistant_message_content(streaming);
+                match content.last_mut() {
+                    // NOTE: Reasoning looks for a block with matching reasoning ID, otherwise creates new block
+                    Some(AssistantContent::Reasoning { reasoning }) if &reasoning.id == id => {
+                        match reasoning.content.last_mut() {
+                            Some(ReasoningContent::Text { text, .. }) => text.push_str(delta),
+                            _ => reasoning.content.push(ReasoningContent::Text {
+                                text: delta.to_string(),
+                                signature: None,
+                            }),
+                        }
+                    }
+                    _ => content.push(AssistantContent::Reasoning {
+                        reasoning: Reasoning {
+                            id: id.clone(),
+                            content: vec![ReasoningContent::Text {
+                                text: delta.to_string(),
+                                signature: None,
+                            }],
+                        },
+                    }),
+                }
+            }
+            PromptEvent::ReasoningBlock { reasoning: block } => {
+                let content = last_assistant_message_content(streaming);
+                match content.last_mut() {
+                    Some(AssistantContent::Reasoning { reasoning }) if reasoning.id == block.id => {
+                        *reasoning = block.clone();
+                    }
+                    _ => content.push(AssistantContent::Reasoning {
+                        reasoning: block.clone(),
+                    }),
+                }
+            }
+            PromptEvent::ToolCallBegin {
+                id,
+                internal_call_id,
+                name,
+            } => {
+                let content = last_assistant_message_content(streaming);
+                content.push(AssistantContent::ToolCall {
+                    tool_call: ToolCall {
+                        id: id.clone(),
+                        call_id: None,
+                        function: ToolFunction {
+                            name: name.clone(),
+                            arguments: serde_json::Value::Null,
+                        },
+                        signature: None,
+                    },
+                });
+                pending_tool_calls.insert(
+                    internal_call_id.clone(),
+                    PendingToolCall {
+                        content_index: content.len() - 1,
+                        arg_buffer: String::new(),
+                    },
+                );
+            }
+            PromptEvent::ToolCallDelta {
+                id: _,
+                text,
+                internal_call_id,
+            } => {
+                if let Some(pending) = pending_tool_calls.get_mut(internal_call_id) {
+                    pending.arg_buffer.push_str(text);
+                    let content = last_assistant_message_content(streaming);
+                    if let AssistantContent::ToolCall { tool_call } =
+                        &mut content[pending.content_index]
+                    {
+                        tool_call.function.arguments =
+                            serde_json::Value::String(pending.arg_buffer.clone());
+                    }
+                }
+            }
+            PromptEvent::ToolCallEnd {
+                tool_call: final_tool_call,
+                internal_call_id,
+            } => {
+                if let Some(pending) = pending_tool_calls.remove(internal_call_id) {
+                    let content = last_assistant_message_content(streaming);
+                    if let AssistantContent::ToolCall { tool_call } =
+                        &mut content[pending.content_index]
+                    {
+                        *tool_call = final_tool_call.clone();
+                    }
+                } else {
+                    // No pending tool call, we can safely assume tool streaming is unsupported.
+                    let content = last_assistant_message_content(streaming);
+                    content.push(AssistantContent::ToolCall {
+                        tool_call: final_tool_call.clone(),
+                    });
+                }
+            }
+            PromptEvent::ToolExecution { .. } => {}
+            PromptEvent::ToolResult { tool_result, .. } => {
+                self.streaming.messages.push(Message::User {
+                    content: vec![UserContent::ToolResult {
+                        result: tool_result.clone(),
+                    }],
+                });
+            }
+            PromptEvent::EngineCommandOutput { .. } => {}
+            PromptEvent::End { .. } => {}
         }
     }
 
@@ -194,133 +346,5 @@ impl StreamingStatus {
 
     pub fn is_error(&self) -> bool {
         matches!(self, StreamingStatus::Error(..))
-    }
-}
-
-fn stream_into_transcript(event: &PromptEvent, transcript: &mut Transcript) {
-    match event {
-        PromptEvent::TextDelta { text: delta } => match transcript.messages.last_mut() {
-            Some(Message::Assistant { content, .. }) => match content.last_mut() {
-                Some(AssistantContent::Text { text }) => text.push_str(delta),
-                _ => content.push(AssistantContent::Text {
-                    text: delta.to_string(),
-                }),
-            },
-            _ => transcript.messages.push(Message::Assistant {
-                id: None,
-                content: vec![AssistantContent::Text {
-                    text: delta.to_string(),
-                }],
-            }),
-        },
-        PromptEvent::ReasoningDelta {
-            id,
-            reasoning: delta,
-        } => match transcript.messages.last_mut() {
-            Some(Message::Assistant { content, .. }) => match content.last_mut() {
-                // NOTE: Reasoning looks for a block with matching reasoning ID, otherwise creates new block
-                Some(AssistantContent::Reasoning { reasoning }) if &reasoning.id == id => {
-                    match reasoning.content.last_mut() {
-                        Some(ReasoningContent::Text { text, .. }) => text.push_str(delta),
-                        _ => reasoning.content.push(ReasoningContent::Text {
-                            text: delta.to_string(),
-                            signature: None,
-                        }),
-                    }
-                }
-                _ => content.push(AssistantContent::Reasoning {
-                    reasoning: Reasoning {
-                        id: id.clone(),
-                        content: vec![ReasoningContent::Text {
-                            text: delta.to_string(),
-                            signature: None,
-                        }],
-                    },
-                }),
-            },
-            _ => transcript.messages.push(Message::Assistant {
-                id: None,
-                content: vec![AssistantContent::Reasoning {
-                    reasoning: Reasoning {
-                        id: id.clone(),
-                        content: vec![ReasoningContent::Text {
-                            text: delta.to_string(),
-                            signature: None,
-                        }],
-                    },
-                }],
-            }),
-        },
-        PromptEvent::ReasoningBlock { reasoning: block } => match transcript.messages.last_mut() {
-            Some(Message::Assistant { content, .. }) => match content.last_mut() {
-                Some(AssistantContent::Reasoning { reasoning }) if reasoning.id == block.id => {
-                    *reasoning = block.clone();
-                }
-                _ => content.push(AssistantContent::Reasoning {
-                    reasoning: block.clone(),
-                }),
-            },
-            _ => transcript.messages.push(Message::Assistant {
-                id: None,
-                content: vec![AssistantContent::Reasoning {
-                    reasoning: block.clone(),
-                }],
-            }),
-        },
-        PromptEvent::ToolCallBegin {
-            id,
-            internal_call_id: _,
-            name,
-        } => match transcript.messages.last_mut() {
-            Some(Message::Assistant { id: _, content }) => {
-                content.push(AssistantContent::ToolCall {
-                    tool_call: ToolCall {
-                        id: id.clone(),
-                        call_id: None,
-                        function: ToolFunction {
-                            name: name.clone(),
-                            arguments: serde_json::Value::Null,
-                        },
-                        signature: None,
-                    },
-                });
-            }
-            _ => transcript.messages.push(Message::Assistant {
-                id: None,
-                content: vec![AssistantContent::ToolCall {
-                    tool_call: ToolCall {
-                        id: "id".to_string(),
-                        call_id: None,
-                        function: ToolFunction {
-                            name: name.clone(),
-                            arguments: serde_json::Value::Null,
-                        },
-                        signature: None,
-                    },
-                }],
-            }),
-        },
-        PromptEvent::ToolCallDelta {
-            id,
-            text,
-            internal_call_id,
-        } => {}
-        PromptEvent::ToolCallEnd {
-            tool_call,
-            internal_call_id,
-        } => {}
-        PromptEvent::ToolExecution {
-            tool_call,
-            internal_call_id,
-        } => {}
-        PromptEvent::ToolResult { tool_result, .. } => {
-            transcript.messages.push(Message::User {
-                content: vec![UserContent::ToolResult {
-                    result: tool_result.clone(),
-                }],
-            });
-        }
-        PromptEvent::EngineCommandOutput { .. } => {}
-        PromptEvent::End { .. } => {}
     }
 }

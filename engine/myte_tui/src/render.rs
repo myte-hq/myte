@@ -85,6 +85,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
     render_transcript(&mut all_lines, content_width, &state.streaming);
 
     if let Some(msg) = state.streaming_status.displayed_message() {
+        all_lines.push(Line::default());
         all_lines.push(Line::from(msg).fg(if state.streaming_status.is_error() {
             Color::Red
         } else {
@@ -127,7 +128,7 @@ fn render_transcript<'a>(lines: &mut Vec<Line<'a>>, width: usize, transcript: &'
                     lines.push(Line::default());
                 }
                 lines.extend(wrap_and_tint(
-                    Text::from(content.as_str()),
+                    tui_markdown::from_str(content),
                     width,
                     Style::default(),
                 ));
@@ -139,20 +140,20 @@ fn render_transcript<'a>(lines: &mut Vec<Line<'a>>, width: usize, transcript: &'
                     }
                     match item {
                         UserContent::Text { text } => {
-                            lines.extend(wrap_and_tint(
-                                Text::from(format!("> {}", text)),
+                            lines.extend(box_lines(
+                                tui_markdown::from_str(text),
                                 width,
-                                Style::default().fg(Color::Blue),
+                                Style::default().bg(Color::Black),
                             ));
                         }
                         UserContent::ToolResult { result } => {
                             for item in &result.content {
                                 match item {
                                     ToolResultContent::Text { text } => {
-                                        lines.extend(wrap_and_tint(
+                                        lines.extend(box_lines(
                                             Text::from(text.as_str()),
                                             width,
-                                            Style::default().fg(Color::Yellow),
+                                            Style::default().fg(Color::Yellow).bg(Color::Black),
                                         ));
                                     }
                                 }
@@ -169,7 +170,7 @@ fn render_transcript<'a>(lines: &mut Vec<Line<'a>>, width: usize, transcript: &'
                     match item {
                         AssistantContent::Text { text } => {
                             lines.extend(wrap_and_tint(
-                                Text::from(text.as_str()),
+                                tui_markdown::from_str(text),
                                 width,
                                 Style::default(),
                             ));
@@ -179,7 +180,7 @@ fn render_transcript<'a>(lines: &mut Vec<Line<'a>>, width: usize, transcript: &'
                                 match item {
                                     ReasoningContent::Text { text, .. } => {
                                         lines.extend(wrap_and_tint(
-                                            Text::from(text.as_str()),
+                                            tui_markdown::from_str(text),
                                             width,
                                             Style::default().fg(Color::Gray),
                                         ));
@@ -335,5 +336,30 @@ fn wrap_and_tint(text: Text, width: usize, base: Style) -> Vec<Line<'static>> {
         }
     }
 
+    result
+}
+
+fn box_lines(text: Text<'_>, width: usize, base: Style) -> Vec<Line<'static>> {
+    let inner = width.saturating_sub(2);
+    let wrapped = wrap_and_tint(text, inner, base);
+
+    let padded: Vec<Line<'static>> = wrapped
+        .into_iter()
+        .map(|mut line| {
+            let mut spans = vec![Span::styled(" ", base)];
+            spans.append(&mut line.spans);
+            let lw = 1 + line.width();
+            if lw < width {
+                spans.push(Span::styled(" ".repeat(width - lw), base));
+            }
+            Line::from(spans)
+        })
+        .collect();
+
+    let blank = Line::from(Span::styled(" ".repeat(width), base));
+    let mut result = Vec::with_capacity(padded.len() + 2);
+    result.push(blank.clone());
+    result.extend(padded);
+    result.push(blank);
     result
 }
