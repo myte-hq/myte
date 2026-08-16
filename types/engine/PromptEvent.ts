@@ -16,9 +16,19 @@ export type PromptEvent =
   | { "type": "textDelta"; text: string }
   | { "type": "reasoningDelta"; id: string | null; reasoning: string }
   | { "type": "reasoningBlock"; reasoning: Reasoning }
-  | { "type": "toolCallBegin"; name: string }
-  | { "type": "toolCallDelta"; text: string }
-  | { "type": "toolCallEnd"; name: string; args: string }
+  | {
+    "type": "toolCallBegin";
+    id: string;
+    name: string;
+    internal_call_id: string;
+  }
+  | {
+    "type": "toolCallDelta";
+    id: string;
+    text: string;
+    internal_call_id: string;
+  }
+  | { "type": "toolCallEnd"; tool_call: ToolCall; internal_call_id: string }
   | { "type": "toolExecution"; toolCall: ToolCall; internalCallId: string }
   | { "type": "toolResult"; toolResult: ToolResult; internalCallId: string }
   | { "type": "engineCommandOutput"; output: CommandOutput }
