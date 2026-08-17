@@ -1,5 +1,5 @@
 use myte_core::id::Id;
-use myte_core::lore::Character;
+use myte_core::lore::character::Character;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 

@@ -6,8 +6,8 @@ pub fn failure() -> &'static str {
     "⚠️"
 }
 
-pub fn rename() -> &'static str {
-    "📛"
+pub fn edit() -> &'static str {
+    "✏️"
 }
 
 pub fn region() -> &'static str {

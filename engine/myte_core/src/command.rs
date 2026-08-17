@@ -4,8 +4,9 @@ use std::result::Result as StdResult;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::{Campaign, RenameCampaign};
+use crate::campaign::Campaign;
 
+/// A wrapper around a campaign reference that tracks if the campaign has been modified using the guard.
 pub struct CampaignGuard<'a> {
     inner: &'a mut Campaign,
     dirty: bool,
@@ -36,14 +37,56 @@ impl<'a> CampaignGuard<'a> {
 /// Represents a named function that can be applied to a campaign by the DM (as agent tools) or by users (via registry).
 pub trait Command: Send + Sync + 'static {
     type Args: for<'de> Deserialize<'de> + Serialize + schemars::JsonSchema + Send + Sync + 'static;
+
     const NAME: &'static str;
 
+    /// Overall description for what this command does.
     fn description(&self) -> String;
+
+    /// Generate a parameter schema for this command.
+    ///
+    /// # Tool call schema caveats
+    /// Schemas that are consumed by LLM providers need careful consideration!
+    /// Not all schema properties are supported by all providers,
+    /// and our current common lowest denominator is Ollama.
+    ///
+    /// **These schema properties are fully supported**:
+    /// - `type`
+    /// - `anyOf`
+    /// - `items`
+    /// - `description`
+    /// - `enum`
+    /// - `properties`
+    /// - `required`
+    ///
+    /// **These are potentially dropped and should not be relied on:**
+    /// - `oneOf` - every tagged enum representation produces this - use untagged or another stategy.
+    /// - `allOf` - `#[serde(flatten)]` fields generate this - so avoid flattening.
+    /// - `format` - model sees only `type: "integer"` or `type: "number"` with no size hint.
+    /// - `default` - `#[serde(default)]` still removes the field from `required`, but the actual
+    /// default value is **not visible to the model**, so **document defaults in doc comments**!
+    /// - `prefixItems` - used for tuple types, so avoid tuples in args.
+    /// - `title`
+    /// - `const`
+    /// - `additionalProperties` - used for modelling `HashMap` and `BTreeMap`, so avoid these.
+    /// - **All conditional keywords** (`if` / `then` / `else` / `not`)
+    /// - **All validation keywords** (`minimum`, `maximum`, `pattern` etc.)
     fn parameters(&self) -> schemars::Schema {
-        schemars::schema_for!(Self::Args)
+        // Inlining subschemas (`$ref` etc) is unsupported by Ollama and potentially more providers,
+        // so disabling it for all schemas is a sensible default.
+        let settings =
+            schemars::generate::SchemaSettings::default().with(|s| s.inline_subschemas = true);
+        settings
+            .into_generator()
+            .into_root_schema_for::<Self::Args>()
     }
+
     fn icon(&self) -> &'static str;
+
+    /// Generate a summary for a command invocation using the given args.
     fn summary(&self, args: &Self::Args) -> String;
+
+    /// Invoke this command on a campaign, potentially modifying it.
     fn run(&self, args: Self::Args, campaign: &mut CampaignGuard<'_>) -> Result;
 }
 
@@ -123,7 +166,7 @@ impl CommandRegistry {
     /// Use `register()` to extend the registry with custom commands
     pub fn new_default() -> Self {
         let mut lib = Self::new_empty();
-        lib.register(RenameCampaign);
+        // lib.register(RenameCampaign);
         lib
     }
 

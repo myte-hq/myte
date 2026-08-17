@@ -49,7 +49,7 @@ A `Command` is a typed function that queries or modifies a campaign. Commands im
 
 ### Lorebook
 
-`Lorebook` holds typed registries for lore entries. Each `Registry<T>` is an `IndexMap` keyed by `Id<T>`. The custom serde format serializes a registry as a flat array of `{ id, ...fields }` objects.
+`Lorebook` holds typed catalogs for lore entries. Each `Catalog<T>` is an `IndexMap` keyed by `Id<T>`. The custom serde format serializes a catalog as a flat array of `{ id, ...fields }` objects.
 
 `Id<T>` is an opaque string identifier with a phantom marker type. This prevents mixing IDs across entity types at compile time. Call `Id::mint()` to generate a new 6-character nanoid.
 
@@ -57,7 +57,7 @@ A `Command` is a typed function that queries or modifies a campaign. Commands im
 
 The story structure segments what has happened so far in the campaign into roughly scene-sized chunks that can be fed into agent context at different detail levels depending on age. This is essentially long-term fuzzy memory, avoiding the need to keep full LLM transcript history for the campaign duration. The DM documents story beats and actions onto this story timeline.
 
-`Story` contains a `Registry<Chapter>`. Each `Chapter` contains a `Registry<Scene>`. The "active" chapter or scene is always the last entry in its registry. `Story::default()` creates a single placeholder "Pilot" chapter.
+`Story` contains a `Vec<Chapter>`. Each `Chapter` contains a `Vec<Scene>`. Scenes and chapters are can be looked up by index. The "active" chapter or scene is always the last entry in its registry. `Story::default()` creates a single placeholder "Pilot" chapter.
 
 ## DM harness (`myte_dm`)
 

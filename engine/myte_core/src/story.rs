@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-use crate::lore::Registry;
 use scene::Scene;
 use ts_rs::TS;
 
@@ -8,7 +7,7 @@ pub mod scene;
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct Story {
-    pub chapters: Registry<Chapter>,
+    pub chapters: Vec<Chapter>,
 }
 
 impl Story {
@@ -20,19 +19,17 @@ impl Story {
 impl Default for Story {
     fn default() -> Self {
         Story {
-            chapters: Registry::from_values(vec![Chapter::pilot()]),
+            chapters: vec![Chapter::pilot()],
         }
     }
 }
 
-/// Chapter structure to provide stages to a campaign while
-/// worldbuilding or on the fly. Used for feature-gating
-/// and as narrative flavor (current chapter surfaces its metadata)
+/// Chapter structure to let users either pre-plan the campaign timeline or make it up on the go.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
 pub struct Chapter {
-    pub title: String,
-    pub summary: String,
-    scenes: Registry<Scene>,
+    pub title: Option<String>,
+    pub summary: Option<String>,
+    scenes: Vec<Scene>,
 }
 
 impl Chapter {
@@ -40,9 +37,9 @@ impl Chapter {
     /// the user or DM can personalize later.
     pub fn pilot() -> Chapter {
         Chapter {
-            title: "Pilot".to_string(),
-            summary: "Initial chapter.".to_string(),
-            scenes: Registry::default(),
+            title: None,
+            summary: None,
+            scenes: Vec::new(), // No initial scene- start in pure worldbuilding.
         }
     }
 

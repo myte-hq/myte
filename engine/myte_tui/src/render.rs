@@ -150,6 +150,8 @@ fn render_transcript<'a>(lines: &mut Vec<Line<'a>>, width: usize, transcript: &'
                             for item in &result.content {
                                 match item {
                                     ToolResultContent::Text { text } => {
+                                        // TODO: Render a different color on error - it's not
+                                        // evident from the result content which results are errors...
                                         lines.extend(box_lines(
                                             Text::from(text.as_str()),
                                             width,

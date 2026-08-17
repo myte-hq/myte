@@ -6,9 +6,4 @@ import type { Story } from "./Story";
 /**
  * Represents the world, lore and story of an ongoing myte campaign.
  */
-export type Campaign = {
-  title: string;
-  meta: Metadata;
-  lore: Lorebook;
-  story: Story;
-};
+export type Campaign = { meta: Metadata; lore: Lorebook; story: Story };

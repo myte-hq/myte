@@ -12,10 +12,15 @@
 //! - [myte_node](../myte_node/index.html) - DM Harness as a node plugin
 //! - [myte_tui](../myte_tui/index.html) - DM Harness as a simple local TUI app
 
+/// Utilities for producing markdown "briefs" from campaign structures.
+pub mod brief;
 /// Self-contained game state snapshot
 pub mod campaign;
 /// Functions that modify campaigns
 pub mod command;
+/// Utilities for working with data fields in campaign structures.
+pub mod field;
+/// Icon (emoji) helpers for user-facing messages.
 pub mod icons;
 /// Identifier for lore registry entries
 pub mod id;

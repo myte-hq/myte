@@ -1,7 +1,8 @@
+use myte_core::meta::EditMetadata;
+
 use crate::persona::TemplateRef;
 
 use super::Persona;
-use myte_core::campaign::RenameCampaign;
 
 pub fn lore_assistant() -> Persona {
     Persona::new(
@@ -9,7 +10,7 @@ pub fn lore_assistant() -> Persona {
         "Assists in worldbuilding and lore creation.",
         TemplateRef::from("preamble/lore-assistant.md"),
     )
-    .with_cmd(RenameCampaign)
+    .with_cmd(EditMetadata)
 }
 
 pub fn action_assistant() -> Persona {
