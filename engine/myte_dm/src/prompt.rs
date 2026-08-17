@@ -30,7 +30,7 @@ impl Prompt {
 /// Input message variants - used to pick an orchestrator agent persona and thus determines what
 /// workers and instructions are available to the LLM in this agent run.
 #[derive(Clone, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum PromptInput {
     /// Prompt the loremaster assistant to inspect or edit campaign; does not advance the story.
     /// (no gameplay driving tools; worldbuilding assistant framework)

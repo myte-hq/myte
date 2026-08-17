@@ -1,7 +1,7 @@
 import { DmHarness } from "../../dist/debug/engine/index.js"
 import type { Campaign } from "@myte/types/engine/Campaign"
 import type { Transcript } from "@myte/types/engine/Transcript"
-import type { PromptMode } from "@myte/types/engine/PromptMode"
+import type { PromptInput } from "@myte/types/engine/PromptInput"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { Config } from "@myte/types/engine/Config.js"
@@ -21,10 +21,12 @@ test("harness constructs with config", async () => {
 
   const history: Transcript = { messages: [] };
   const campaign: Campaign = {} as unknown as Campaign;
-  const mode: PromptMode = "Lore";
-  const prompt = "hello world!";
+  const input: PromptInput = {
+    type: 'lore',
+    message: "hello world!"
+  };
 
-  const stream = await harness.promptStreaming(history, campaign, mode, prompt);
+  const stream = await harness.streamPrompt(input, history, campaign);
 
   for await (const event of stream) {
     console.log(event);
