@@ -60,6 +60,32 @@ app.get("/sessions/:id", async (c) => {
   }
 })
 
+//endpoint for fetching specifik bruger profil
+app.get ("/users/:id", async (c) => {
+  try {
+    const id = c.req.param("id");
+    const user = await sql`
+    SELECT 
+      u.first_name,
+      u.last_name,
+      cc.character_id,
+      s.title
+    FROM users u 
+    LEFT JOIN participants p ON p.user_id = u.id
+    LEFT JOIN sessions s ON s.id = p.session_id
+    LEFT JOIN controlled_characters cc ON cc.participant_id = p.id
+    WHERE u.id = ${id}
+    `
+    return c.json({
+        ok: true,
+        user
+      })
+    } catch (error) {
+      console.log('Error fetching session: ', error);
+      return c.json({ ok: false, error: String(error) }, 500)
+  }
+})
+
 //End point for at oprette en ny session
 app.post('/sessions', async (c) => {
   try {
@@ -84,5 +110,98 @@ app.post('/sessions', async (c) => {
     return c.json({ ok: false, error: String(error) }, 500)
   }
 });
+
+//patch for at kunne ændre game_mode
+app.patch("/sessions/:id/mode", async (c) => {
+  try {
+    const id = c.req.param("id");
+    const session = await sql`
+    UPDATE sessions
+      SET game_mode = CASE game_mode
+    WHEN 'edit' THEN 'play'
+    WHEN 'play' THEN 'edit'
+    END
+    WHERE id = ${id}
+    RETURNING *;
+    `
+    return c.json({ ok: true, session })
+  } catch (error) {
+    console.error('SQL insert failed: ', error)
+    return c.json({ ok: false, error: String(error) }, 500)
+  }
+}) 
+
+//End point til at updatere session data. Skal nok udvides med nogle joins
+app.patch("/sessions/:id", async (c) => {
+  try {
+    const id = c.req.param("id");
+    const body = await c.req.json<{
+      title?: string
+      //skal have tilføjet flere felter senere
+    }>()
+
+    const title = typeof body.title === 'string' ? body.title.trim() : ''
+    if (!title) {
+      return c.json({ ok: false, error: 'Missing title' }, 400)
+    }
+
+    const result = await sql`
+    UPDATE sessions
+    SET
+      title = COALESCE(${title}, title),
+      updated_at = now()
+    WHERE id = ${id}
+    RETURNING *;
+    `
+    if (result.length === 0) {
+      return c.json({ok: false, error: "session not found"}, 404)
+    }
+
+    return c.json({ ok: true, result })
+  } catch (error) {
+    console.error('SQL insert failed: ', error)
+    return c.json({ ok: false, error: String(error) }, 500)
+  }
+})
+
+//End point til at updatere user data. Skal nok udvides med nogle joins
+app.patch("/users/:id", async (c) => {
+  try {
+    const id = c.req.param("id");
+    const body = await c.req.json<{
+      first_name?: string,
+      last_name?: string
+      //skal have tilføjet flere felter senere
+    }>()
+
+    const first_name =
+      body.first_name !== undefined
+        ? body.first_name.trim()
+        : null
+
+    const last_name =
+      body.last_name !== undefined
+        ? body.last_name.trim()
+        : null
+
+    const result = await sql`
+    UPDATE users
+    SET
+      first_name = COALESCE(${first_name}, first_name),
+      last_name = COALESCE(${last_name}, last_name),
+      updated_at = now()
+    WHERE id = ${id}
+    RETURNING *;
+    `
+    if (result.length === 0) {
+      return c.json({ok: false, error: "User not found"}, 404)
+    }
+
+    return c.json({ ok: true, result })
+  } catch (error) {
+    console.error('SQL insert failed: ', error)
+    return c.json({ ok: false, error: String(error) }, 500)
+  }
+})
 
 export default app;
