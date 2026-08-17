@@ -1,0 +1,5 @@
+# Ignore myte_node build artefacts
+index.js
+index.d.ts
+*.node
+

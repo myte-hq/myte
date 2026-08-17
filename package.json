@@ -1,10 +1,11 @@
 {
-  "name": "myte",
+  "name": "@myte/engine",
   "private": true,
   "workspaces": [
     "types",
     "backend",
-    "frontend"
+    "frontend",
+    "engine/myte_node"
   ],
   "scripts": {
     "dev:frontend": "cd frontend && bun run dev",

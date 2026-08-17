@@ -1,12 +1,12 @@
 {
-  "name": "myte-engine",
+  "name": "@myte/engine",
   "version": "0.1.0",
   "type": "module",
   "main": "index.js",
   "types": "index.d.ts",
   "scripts": {
-    "build": "napi build --platform --esm --output-dir ../../dist/debug/engine",
-    "build:release": "napi build --platform --esm --release --output-dir ../../dist/release/engine",
+    "build": "napi build --platform --esm --output-dir .",
+    "build:release": "napi build --platform --esm --release --output-dir .",
     "test": "node --test test.ts"
   },
   "napi": {

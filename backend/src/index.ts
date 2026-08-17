@@ -1,5 +1,10 @@
 import { Hono } from "hono";
 import sql from "../db";
+import { DmHarness, DmEventStream } from "@myte/engine";
+import { Config } from "@myte/types/engine/Config";
+import { Campaign } from "@myte/types/engine/Campaign";
+import { Transcript } from "@myte/types/engine/Transcript";
+import { PromptInput } from "@myte/types/engine/PromptInput";
 
 const app = new Hono();
 
@@ -20,9 +25,9 @@ app.get("/sessions", async (c) => {
     `;
 
     return c.json({
-    ok: true,
-    sessions
-  })
+      ok: true,
+      sessions
+    })
   } catch (error) {
     console.log('Error fetching session: ', error);
     return c.json({ ok: false, error: String(error) }, 500)
@@ -46,9 +51,9 @@ app.get("/sessions/:id", async (c) => {
     `;
 
     return c.json({
-    ok: true,
-    session
-  })
+      ok: true,
+      session
+    })
   } catch (error) {
     console.log('Error fetching session: ', error);
     return c.json({ ok: false, error: String(error) }, 500)
@@ -56,7 +61,7 @@ app.get("/sessions/:id", async (c) => {
 })
 
 //End point for at oprette en ny session
-app.post('/sessions', async(c) => {
+app.post('/sessions', async (c) => {
   try {
     const body = await c.req.json<{
       title?: string
@@ -74,7 +79,7 @@ app.post('/sessions', async(c) => {
       RETURNING *
     `
     return c.json({ ok: true, session }, 201)
-    } catch (error) {
+  } catch (error) {
     console.error('SQL insert failed: ', error)
     return c.json({ ok: false, error: String(error) }, 500)
   }
