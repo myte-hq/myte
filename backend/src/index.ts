@@ -50,9 +50,8 @@ app.get("/sessions/:id", async (c) => {
       session,
     });
   } catch (error) {
-    console.log("Error fetching session:", error);
-
-    c.status(500);
+    console.log("Error fetching session: ", error);
+    return c.json({ ok: false, error: String(error) }, 500);
   }
 });
 

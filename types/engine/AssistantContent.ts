@@ -3,6 +3,6 @@ import type { Reasoning } from "./Reasoning";
 import type { ToolCall } from "./ToolCall";
 
 export type AssistantContent = { "type": "text"; text: string } | {
-  "type": "reasoning";
-  reasoning: Reasoning;
-} | { "type": "toolcall"; tool_call: ToolCall };
+  "type": "toolcall";
+  tool_call: ToolCall;
+} | { "type": "reasoning"; reasoning: Reasoning };
