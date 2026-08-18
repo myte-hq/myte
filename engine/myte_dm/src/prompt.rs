@@ -130,7 +130,7 @@ pub enum PromptEvent {
     /// The engine has executed a campaign command.
     /// These events are not part of the transcript; they are independent in order to be able to
     /// stream the commands executed by otherwise "silent" sub-agents.
-    EngineCommandOutput { output: CommandOutput },
+    EngineCommandOutput { output: CommandLogEntry },
     /// The agent is done streaming.
     /// Can be due to a critical error, in which case the error variant is emitted.
     End { result: PromptResult },
@@ -154,7 +154,7 @@ pub struct PromptOutput {
 
 /// An user-facing info dump of what happened to the campaign after a command invocation.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct CommandOutput {
+pub struct CommandLogEntry {
     /// Command name, snake_case
     pub name: String,
     /// Short description of command intent

@@ -18,7 +18,7 @@ use ts_rs::TS;
 use crate::config::Config;
 use crate::persona::PersonaRender;
 use crate::prompt::PromptOutput;
-use crate::prompt::{CommandOutput, PromptEvent, PromptStream};
+use crate::prompt::{CommandLogEntry, PromptEvent, PromptStream};
 use crate::tools::ToolContext;
 use crate::transcript::Transcript;
 
@@ -77,7 +77,7 @@ impl ProviderBackend {
         &self,
         persona: PersonaRender,
         tool_cx: ToolContext,
-        cmd_log_rx: Receiver<CommandOutput>,
+        cmd_log_rx: Receiver<CommandLogEntry>,
         config: &Config,
         input: &str,
         history: &Transcript,
@@ -127,7 +127,7 @@ impl ProviderBackend {
         client: &C,
         persona: PersonaRender,
         tool_cx: ToolContext,
-        cmd_rx: Receiver<CommandOutput>,
+        cmd_rx: Receiver<CommandLogEntry>,
         config: &Config,
         input: &str,
         history: &Transcript,

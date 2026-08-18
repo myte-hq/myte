@@ -1,23 +1,25 @@
-use crate::command::{CampaignGuard, Command, Success};
-use crate::field::{Field, Label, ListField, ListFieldUpdate, OptField, OptFieldUpdate, Text};
+use crate::campaign::Campaign;
+use crate::command::{Command, CommandResult, Output};
+use crate::crud::Patch;
+use crate::field::{Label, Text};
 use crate::icons;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct Metadata {
     /// The title of this campaign.
-    pub title: OptField<Label>,
+    pub title: Option<Label>,
     /// A short premise for the campaign; what's the hook?
-    pub premise: OptField<Label>,
+    pub premise: Option<Text>,
     /// A genre of list of genres to lean towards within the campaign world.
     /// Guides the overall campaign mood, setting and use of genre tropes.
     /// Use niche subgenres and genre combos to provoke nuance and originality.
-    pub genre: OptField<Label>,
+    pub genre: Option<Text>,
     /// Instructions for how the DM should speak; tone, humor, writing style.
-    pub voice: OptField<Text>,
+    pub voice: Option<Text>,
     /// An open set of "house rules" to uphold for the campaign.
     /// Keep each rule concrete and short to avoid overwhelming the DM.
-    pub rules: ListField<Text>,
+    pub rules: Vec<Text>,
 }
 
 pub struct EditMetadata;
@@ -26,25 +28,25 @@ pub struct EditMetadata;
 pub struct EditMetadataArgs {
     /// The title of this campaign.
     #[serde(default)]
-    title: OptFieldUpdate<Label>,
+    title: Patch<Label>,
     /// A short premise for the campaign; what's the hook?
     #[serde(default)]
-    premise: OptFieldUpdate<Label>,
+    premise: Patch<Text>,
     /// A genre of list of genres to lean towards within the campaign world.
     /// Guides the overall campaign mood, setting and use of genre tropes.
     /// Use niche subgenres and genre combos to provoke nuance and originality.
     #[serde(default)]
-    genre: OptFieldUpdate<Label>,
+    genre: Patch<Text>,
     /// Instructions for how the DM should speak; tone, humor, writing style.
     #[serde(default)]
-    voice: OptFieldUpdate<Text>,
-    #[serde(default)]
-    rules: ListFieldUpdate<Text>,
+    voice: Patch<Text>,
+    // TODO: Rules as add/remove/???
 }
 
 impl Command for EditMetadata {
     const NAME: &'static str = "edit_metadata";
     type Args = EditMetadataArgs;
+    type OutputData = ();
 
     fn description(&self) -> String {
         "Update metadata for the campaign.".to_string()
@@ -54,20 +56,17 @@ impl Command for EditMetadata {
         icons::edit()
     }
 
-    fn summary(&self, args: &Self::Args) -> String {
+    fn summary(&self, _args: &Self::Args) -> String {
         "Update campaign metadata".to_string()
     }
 
-    fn run(&self, args: Self::Args, campaign: &mut CampaignGuard<'_>) -> crate::command::Result {
-        let meta = &mut campaign.get_mut().meta;
-        meta.title.apply(args.title);
-        meta.premise.apply(args.premise);
-        meta.genre.apply(args.genre);
-        meta.voice.apply(args.voice);
-        meta.rules.apply(args.rules);
-
-        Ok(Success {
-            message: "Updated campaign metadata".to_string(),
-        })
+    fn invoke(&self, args: Self::Args, _: &Campaign) -> CommandResult<Self::OutputData> {
+        let mutation = |Campaign { meta, .. }: &mut Campaign| {
+            args.title.intent().apply(&mut meta.title);
+            args.premise.intent().apply(&mut meta.premise);
+            args.genre.intent().apply(&mut meta.genre);
+            args.voice.intent().apply(&mut meta.voice);
+        };
+        Ok(Output::message("Updated campaign metadata").and_mutate(mutation))
     }
 }

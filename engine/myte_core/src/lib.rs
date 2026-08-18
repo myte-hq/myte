@@ -1,7 +1,7 @@
 //! # Myte Core
 //!
 //! This crate takes care of central game engine structures and logic.
-//! The key modules are campaign and command; `Campaign` is a clone-able game state blob
+//! The key modules are [`crate::campaign`] and [`crate::command`]; `Campaign` is a clone-able game state blob
 //! and `Command` implementors query or modify `Campaign`s and can be called by DM or user.
 //!
 //! ## Other crates
@@ -18,9 +18,11 @@ pub mod brief;
 pub mod campaign;
 /// Functions that modify campaigns
 pub mod command;
-/// Utilities for working with data fields in campaign structures.
+/// Utilities to edit campaign data
+pub mod crud;
+/// Data field types for campaign structures
 pub mod field;
-/// Icon (emoji) helpers for user-facing messages.
+/// Icon (emoji) helpers for user-facing messages
 pub mod icons;
 /// Identifier for lore registry entries
 pub mod id;
@@ -28,5 +30,5 @@ pub mod id;
 pub mod lore;
 /// Campaign metadata to set genre, rules, voice etc.
 pub mod meta;
-/// Represents the ongoing tale in play mode taking place in a campaign
-pub mod story;
+/// Table structure used for content tables
+pub mod table;

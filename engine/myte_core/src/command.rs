@@ -1,3 +1,16 @@
+//! # Myte campaign's command pattern
+//! The overall goal of the `command` module is to provide flexible a way to define game commands that can be
+//! used by both agents and users. Here is a rough definition of what a command does:
+//!
+//! - Takes in arguments, in the form of a Rust type that can be parsed from JSON and expressed as a schema via `schemars`.
+//! - Returns either an error ([`crate::command::Error`]) or an output struct ([`crate::command::Output`]) that contains:
+//!     - Structured data that can be serialized to JSON, for agent-facing display and for programatic use.
+//!     - A plain text message, for user-facing display
+//!     - Optionally a **campaign mutation** - commands only have read access to the campaign data. If they
+//!     need to modify it they will provide one of these. The caller is responsible for applying the mutation function to the campaign.
+//!     This means commands cannot have side effects unless they are successful - the campaign mutations themselves are infallible.
+//! - Provides different kinds of text representation for user interfaces - `NAME`, `description`, `icon`, `summary`.
+
 use std::collections::HashMap;
 use std::result::Result as StdResult;
 
@@ -5,42 +18,16 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::campaign::Campaign;
-
-/// A wrapper around a campaign reference that tracks if the campaign has been modified using the guard.
-pub struct CampaignGuard<'a> {
-    inner: &'a mut Campaign,
-    dirty: bool,
-}
-
-impl<'a> CampaignGuard<'a> {
-    pub fn new(campaign: &'a mut Campaign) -> Self {
-        Self {
-            inner: campaign,
-            dirty: false,
-        }
-    }
-
-    pub fn get(&self) -> &Campaign {
-        self.inner
-    }
-
-    pub fn get_mut(&mut self) -> &mut Campaign {
-        self.dirty = true;
-        self.inner
-    }
-
-    pub fn mutated(&self) -> bool {
-        self.dirty
-    }
-}
+use crate::meta::EditMetadata;
 
 /// Represents a named function that can be applied to a campaign by the DM (as agent tools) or by users (via registry).
 pub trait Command: Send + Sync + 'static {
     type Args: for<'de> Deserialize<'de> + Serialize + schemars::JsonSchema + Send + Sync + 'static;
+    type OutputData: Serialize + Send + Sync + 'static;
 
     const NAME: &'static str;
 
-    /// Overall description for what this command does.
+    /// General description for what this command does.
     fn description(&self) -> String;
 
     /// Generate a parameter schema for this command.
@@ -64,7 +51,7 @@ pub trait Command: Send + Sync + 'static {
     /// - `allOf` - `#[serde(flatten)]` fields generate this - so avoid flattening.
     /// - `format` - model sees only `type: "integer"` or `type: "number"` with no size hint.
     /// - `default` - `#[serde(default)]` still removes the field from `required`, but the actual
-    /// default value is **not visible to the model**, so **document defaults in doc comments**!
+    ///   default value is **not visible to the model**, so **document defaults in doc comments**!
     /// - `prefixItems` - used for tuple types, so avoid tuples in args.
     /// - `title`
     /// - `const`
@@ -86,28 +73,36 @@ pub trait Command: Send + Sync + 'static {
     /// Generate a summary for a command invocation using the given args.
     fn summary(&self, args: &Self::Args) -> String;
 
-    /// Invoke this command on a campaign, potentially modifying it.
-    fn run(&self, args: Self::Args, campaign: &mut CampaignGuard<'_>) -> Result;
+    /// Invoke this command on a campaign.
+    fn invoke(&self, args: Self::Args, campaign: &Campaign) -> CommandResult<Self::OutputData>;
 }
 
 /// A type-erased version of command with the argument shape hidden; args are deserialized from JSON
-pub trait ErasedCommand: Send + Sync + 'static {
+pub trait DynCommand: Send + Sync + 'static {
     fn summary(&self, args: &serde_json::Value) -> StdResult<String, Error>;
-    fn run(&self, args: &serde_json::Value, campaign: &mut CampaignGuard<'_>) -> Result;
+    fn invoke(
+        &self,
+        args: &serde_json::Value,
+        campaign: &Campaign,
+    ) -> CommandResult<serde_json::Value>;
 }
 
 // Implementing this trait for all types implementing Command allows
-// any command to appear in a generic commandlist, e.g. `Vec<dyn ErasedCommand>`
+// any command to appear in a generic commandlist, see `CommandEntry`
 
-impl<T: Command> ErasedCommand for T {
+impl<T: Command> DynCommand for T {
     fn summary(&self, args: &serde_json::Value) -> StdResult<String, Error> {
         let args = parse_args_or_fail::<T>(args)?;
         Ok(T::summary(self, &args))
     }
 
-    fn run(&self, args: &serde_json::Value, campaign: &mut CampaignGuard<'_>) -> Result {
+    fn invoke(
+        &self,
+        args: &serde_json::Value,
+        campaign: &Campaign,
+    ) -> CommandResult<serde_json::Value> {
         let args = parse_args_or_fail::<T>(args)?;
-        T::run(self, args, campaign)
+        T::invoke(self, args, campaign).map(Output::serialize_data)
     }
 }
 
@@ -129,29 +124,23 @@ pub struct CommandRegistry {
 /// Registry entry for a campaign command.
 /// Use `run()` to execute against a campaign.
 /// Will reject any invalid args - see the parameters schema.
-#[derive(Serialize, TS)]
+#[derive(TS)]
 pub struct CommandEntry {
     pub icon: String,
     pub description: String,
     pub parameters: serde_json::Value,
-    #[serde(skip)]
-    handler: Box<dyn ErasedCommand>,
+    #[ts(skip)]
+    handler: Box<dyn DynCommand>,
 }
 
 impl CommandEntry {
-    /// Run this command on a campaign with args expressed as json.
-    /// Rejects invalid args with an error, otherwise runs the command and returns its result.
-    pub fn run(&self, args: &serde_json::Value, campaign: &mut Campaign) -> Result {
-        let snapshot = campaign.clone();
-        let mut guard = CampaignGuard::new(campaign);
-        let result = self.handler.run(args, &mut guard);
-
-        if result.is_err() {
-            // Restore campaign on error
-            *campaign = snapshot;
-        }
-
-        result
+    /// Invoke the inner command function, deserializes args
+    pub fn invoke(
+        &self,
+        args: &serde_json::Value,
+        campaign: &Campaign,
+    ) -> CommandResult<serde_json::Value> {
+        self.handler.invoke(args, campaign)
     }
 }
 
@@ -166,7 +155,7 @@ impl CommandRegistry {
     /// Use `register()` to extend the registry with custom commands
     pub fn new_default() -> Self {
         let mut lib = Self::new_empty();
-        // lib.register(RenameCampaign);
+        lib.register(EditMetadata);
         lib
     }
 
@@ -179,18 +168,15 @@ impl CommandRegistry {
 
     /// Register a type implementing Command.
     /// Usually unit structs, or with state for having varations of the same command
-    pub fn register<T>(&mut self, cmd: T)
-    where
-        T: Command,
-    {
+    pub fn register<C: Command>(&mut self, cmd: C) {
         self.registry.insert(
-            T::NAME.to_string(),
+            C::NAME.to_string(),
             CommandEntry {
                 // Anything not touching args can be stored in the registry so the erased trait stays lean.
                 description: cmd.description(),
                 icon: cmd.icon().to_string(),
                 parameters: cmd.parameters().into(),
-                // Coerce to `dyn ErasedCommand`
+                // Coerce to `DynCommand`
                 handler: Box::new(cmd),
             },
         );
@@ -208,10 +194,15 @@ impl CommandRegistry {
 
     /// Run a command by name with a set of args and a target campaign.
     /// Fails if the args do not match the command parameters shape.
-    pub fn run(&self, name: &str, args: &serde_json::Value, campaign: &mut Campaign) -> Result {
+    pub fn invoke(
+        &self,
+        name: &str,
+        args: &serde_json::Value,
+        campaign: &Campaign,
+    ) -> CommandResult<serde_json::Value> {
         self.get(name)
             .ok_or_else(|| Error::Unknown(name.to_string()))?
-            .run(args, campaign)
+            .invoke(args, campaign)
     }
 }
 
@@ -225,9 +216,85 @@ pub enum Error {
     InvalidArgs { name: String, reason: String },
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Success {
+/// Output for a command containing structured data, the data shape is variable between command types.
+/// Can be turned into `Output<serde_json::Value>` by serializing the data.
+/// The output may contain a `CampaignMutation`, it's up to the caller to apply it to a `Campaign` to commit the changes.
+pub struct Output<T> {
+    /// Agent-facing structured data output.
+    pub data: T,
+    /// User-facing message output.
     pub message: String,
+    /// Potential campaign mutation to be applied.
+    pub mutation: Option<CampaignMutation>,
 }
 
-pub type Result = std::result::Result<Success, Error>;
+impl<T: Default> Output<T> {
+    pub fn message(message: impl Into<String>) -> Self {
+        Self {
+            data: T::default(),
+            message: message.into(),
+            mutation: None,
+        }
+    }
+}
+
+impl<T> Output<T> {
+    pub fn new(data: T, message: impl Into<String>) -> Self {
+        Self {
+            data,
+            message: message.into(),
+            mutation: None,
+        }
+    }
+
+    /// New output using the display impl of the typed data.
+    pub fn display(data: T) -> Self
+    where
+        T: std::fmt::Display,
+    {
+        let message = data.to_string();
+        Self {
+            data,
+            message,
+            mutation: None,
+        }
+    }
+
+    pub fn and_mutate<F>(mut self, f: F) -> Self
+    where
+        F: FnOnce(&mut Campaign) + 'static,
+    {
+        self.mutation = Some(CampaignMutation::new(f));
+        self
+    }
+
+    pub fn serialize_data(self) -> Output<serde_json::Value>
+    where
+        T: Serialize,
+    {
+        Output {
+            data: serde_json::to_value(self.data).expect("Command out serializer should not fail"),
+            message: self.message,
+            mutation: self.mutation,
+        }
+    }
+}
+
+pub struct CampaignMutation {
+    inner: Box<dyn FnOnce(&mut Campaign)>,
+}
+
+impl CampaignMutation {
+    pub fn new<F>(f: F) -> Self
+    where
+        F: FnOnce(&mut Campaign) + 'static,
+    {
+        Self { inner: Box::new(f) }
+    }
+
+    pub fn apply(self, campaign: &mut Campaign) {
+        (self.inner)(campaign)
+    }
+}
+
+pub type CommandResult<T> = std::result::Result<Output<T>, Error>;

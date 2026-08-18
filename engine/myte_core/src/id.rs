@@ -11,6 +11,7 @@ pub struct Id<M> {
     marker: PhantomData<fn() -> M>,
 }
 
+// Manual TS impl to make it ignore the generic marker.
 impl<M> TS for Id<M> {
     type WithoutGenerics = Id<()>;
 

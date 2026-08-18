@@ -26,7 +26,7 @@ pub struct AppState {
     pub quit: bool,
 }
 
-struct PendingToolCall {
+pub struct PendingToolCall {
     /// Index into the assistant message's content Vec.
     content_index: usize,
     // Raw accumulated argument text.

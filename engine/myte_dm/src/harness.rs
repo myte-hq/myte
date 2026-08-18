@@ -1,12 +1,12 @@
 use myte_core::campaign::Campaign;
-use myte_core::command::{CommandEntry, CommandRegistry};
+use myte_core::command::{CommandEntry, CommandRegistry, CommandResult};
 use std::sync::mpsc::Sender;
 use tera::Tera;
 
 use crate::Result;
 use crate::config::Config;
 use crate::persona::PersonaRender;
-use crate::prompt::{CommandOutput, Prompt, PromptOutput, PromptStream};
+use crate::prompt::{CommandLogEntry, Prompt, PromptOutput, PromptStream};
 use crate::provider::ProviderBackend;
 use crate::tools::ToolContext;
 
@@ -51,13 +51,13 @@ impl Harness {
 
     /// Run a command by name with a set of args and a target campaign.
     /// Fails if the args do not match the command parameters shape.
-    pub fn run(
+    pub fn invoke_command(
         &self,
         name: &str,
         args: &serde_json::Value,
         campaign: &mut Campaign,
-    ) -> myte_core::command::Result {
-        self.commands.run(name, args, campaign)
+    ) -> CommandResult<serde_json::Value> {
+        self.commands.invoke(name, args, campaign)
     }
 
     /// Start prompting the DM, streaming events incrementally.
@@ -94,7 +94,7 @@ impl Harness {
     fn prepare(
         &self,
         prompt: &Prompt,
-        cmd_log_tx: Option<Sender<CommandOutput>>,
+        cmd_log_tx: Option<Sender<CommandLogEntry>>,
     ) -> Result<(PersonaRender, ToolContext)> {
         let mut tera_cx = tera::Context::new();
         tera_cx.insert("campaign", &prompt.campaign);

@@ -3,20 +3,27 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use myte_core::campaign::Campaign;
-use myte_core::command::{self, CampaignGuard, Command};
+use myte_core::command::{self, Command};
 use rig_core::tool::{Tool, ToolCallExtensions};
+use serde::Serialize;
 
-use crate::prompt::CommandOutput;
+use crate::prompt::CommandLogEntry;
 
 #[derive(Debug, Clone)]
 pub struct ToolContext {
     campaign: Arc<Mutex<Campaign>>,
     mutated: Arc<AtomicBool>,
-    cmd_log_tx: Option<Sender<CommandOutput>>,
+    cmd_log_tx: Option<Sender<CommandLogEntry>>,
+}
+
+#[derive(Serialize)]
+pub struct CmdToolOutput<T> {
+    data: T,
+    message: String,
 }
 
 impl ToolContext {
-    pub fn new(campaign: Campaign, cmd_log_tx: Option<Sender<CommandOutput>>) -> Self {
+    pub fn new(campaign: Campaign, cmd_log_tx: Option<Sender<CommandLogEntry>>) -> Self {
         Self {
             campaign: Arc::new(Mutex::new(campaign)),
             mutated: Arc::new(AtomicBool::new(false)),
@@ -24,33 +31,40 @@ impl ToolContext {
         }
     }
 
-    pub fn run<T: Command>(&self, cmd: &T, args: T::Args) -> command::Result {
+    pub fn invoke<T: Command>(
+        &self,
+        cmd: &T,
+        args: T::Args,
+    ) -> Result<CmdToolOutput<T::OutputData>, CmdToolError> {
         let summary = cmd.summary(&args);
         let mut lock = self.campaign.lock().unwrap();
-        let snapshot = lock.clone();
-        let (result, mutated) = {
-            let mut guard = CampaignGuard::new(&mut lock);
-            let result = cmd.run(args, &mut guard);
-            (result, guard.mutated())
+
+        let (result, mutation) = match cmd.invoke(args, &lock) {
+            Ok(output) => (
+                Ok(CmdToolOutput {
+                    data: output.data,
+                    message: output.message,
+                }),
+                output.mutation,
+            ),
+            Err(error) => (Err(CmdToolError::CommandFailed(error)), None),
         };
 
-        if result.is_err() && mutated {
-            // Rollback the campaign state if it was mutated through the guard
-            // and the command returned an error.
-            // This is a safeguard to prevent invalid campaign states!
-            *lock = snapshot;
-        } else if mutated {
-            self.mutated.store(true, Ordering::Relaxed);
-        }
+        let mutated = if let Some(mutation) = mutation {
+            mutation.apply(&mut lock);
+            true
+        } else {
+            false
+        };
 
         if let Some(tx) = &self.cmd_log_tx {
-            let log_entry = CommandOutput {
+            let log_entry = CommandLogEntry {
                 name: T::NAME.to_string(),
                 summary,
                 success: result.is_ok(),
-                mutated: if result.is_ok() { mutated } else { false },
+                mutated,
                 message: match &result {
-                    Ok(success) => success.message.clone(),
+                    Ok(output) => output.message.clone(),
                     Err(error) => error.to_string(),
                 },
             };
@@ -89,11 +103,9 @@ impl<T> CmdTool<T> {
 impl<T: Command> Tool for CmdTool<T> {
     const NAME: &'static str = T::NAME;
 
+    type Output = CmdToolOutput<T::OutputData>;
     type Error = CmdToolError;
-
     type Args = T::Args;
-
-    type Output = command::Success;
 
     fn description(&self) -> String {
         self.inner.description()
@@ -113,6 +125,6 @@ impl<T: Command> Tool for CmdTool<T> {
         extensions: &ToolCallExtensions,
     ) -> Result<Self::Output, Self::Error> {
         let cx: &ToolContext = extensions.get().ok_or(CmdToolError::MissingToolContext)?;
-        cx.run(&self.inner, args).map_err(CmdToolError::from)
+        cx.invoke(&self.inner, args)
     }
 }

@@ -4,14 +4,16 @@ use ts_rs::TS;
 
 use crate::id::Id;
 
+/// Stores an ordered set of entries of type `T` each element with an unique identifier `id`.
+/// In the engine this is an ordered hash map, but it (de)serializes as an array of "table rows" with ID columns.
 #[derive(Debug, Clone, ts_rs::TS)]
 #[ts(type = "Array<{ id: string } & T>")]
-pub struct Catalog<T: TS> {
+pub struct Table<T: TS> {
     pub content: IndexMap<Id<T>, T>,
     // TODO: Store in-world/offworld timestamps as sidecar data.
 }
 
-impl<T: TS> Default for Catalog<T> {
+impl<T: TS> Default for Table<T> {
     fn default() -> Self {
         Self {
             content: IndexMap::new(),
@@ -19,38 +21,19 @@ impl<T: TS> Default for Catalog<T> {
     }
 }
 
-impl<T: TS> Catalog<T> {
-    pub fn from_values(values: Vec<T>) -> Self {
-        let mut content = IndexMap::with_capacity(values.len());
-        for entry in values {
+impl<T: TS> Table<T> {
+    pub fn from_values(values: impl IntoIterator<Item = T>) -> Self {
+        let iter = values.into_iter();
+        let mut content = IndexMap::with_capacity(iter.size_hint().0);
+        for entry in iter {
             content.insert(Id::mint(), entry);
         }
-        Catalog { content }
-    }
-
-    pub fn last(&self) -> Option<&T> {
-        self.content.last().map(|(_, v)| v)
-    }
-
-    pub fn last_mut(&mut self) -> Option<&mut T> {
-        self.content.last_mut().map(|(_, v)| v)
-    }
-
-    pub fn push(&mut self, entry: T) {
-        self.content.insert(Id::mint(), entry);
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = (&Id<T>, &T)> {
-        self.content.iter()
-    }
-
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&Id<T>, &mut T)> {
-        self.content.iter_mut()
+        Table { content }
     }
 }
 
 // Custom serde impl for catalogs to serialize them as normal Javascript arrays:
-// type Catalog<T> = { id: string, ...T }[]
+// type Table<T> = { id: string, ...T }[]
 
 #[derive(Serialize)]
 struct CatalogEntryRef<'a, T> {
@@ -66,7 +49,7 @@ struct CatalogEntryOwned<T> {
     value: T,
 }
 
-impl<T: TS + Serialize> Serialize for Catalog<T> {
+impl<T: TS + Serialize> Serialize for Table<T> {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -80,7 +63,7 @@ impl<T: TS + Serialize> Serialize for Catalog<T> {
     }
 }
 
-impl<'de, T: TS + Deserialize<'de>> Deserialize<'de> for Catalog<T> {
+impl<'de, T: TS + Deserialize<'de>> Deserialize<'de> for Table<T> {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -90,6 +73,6 @@ impl<'de, T: TS + Deserialize<'de>> Deserialize<'de> for Catalog<T> {
         for entry in entries {
             content.insert(entry.id, entry.value);
         }
-        Ok(Catalog { content })
+        Ok(Table { content })
     }
 }
