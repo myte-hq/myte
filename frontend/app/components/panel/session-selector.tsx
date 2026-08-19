@@ -1,4 +1,6 @@
 import { Link, useNavigate } from "react-router";
+import { useState } from "react";
+import { FiCheck } from "react-icons/fi";
 import Panel from "~/components/container/panel";
 import ControlButton from "../button/control";
 
@@ -13,6 +15,22 @@ type SessionSelectorProps = {
 
 export default function SessionSelector({ sessions }: SessionSelectorProps) {
   const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+  const [sessionTitle, setSessionTitle] = useState("");
+  
+function handleClick() {
+  setCreating((current) => {
+    if (current) {
+      setSessionTitle("");
+    }
+
+    return !current;
+  });
+}
+
+function handleTitleChange(event: React.ChangeEvent<HTMLInputElement>) {
+  setSessionTitle(event.target.value);
+}
 
   async function createSession() {
     try {
@@ -21,7 +39,7 @@ export default function SessionSelector({ sessions }: SessionSelectorProps) {
       const response = await fetch(`${base}/sessions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "New Session" }),
+        body: JSON.stringify({ title: sessionTitle }),
       });
 
       if (!response.ok) {
@@ -32,6 +50,8 @@ export default function SessionSelector({ sessions }: SessionSelectorProps) {
       const session = body.session?.[0];
 
       if (session?.id) {
+        setSessionTitle("");
+        setCreating(false);
         navigate(`/sessions/${session.id}`);
       }
     } catch (error) {
@@ -42,8 +62,30 @@ export default function SessionSelector({ sessions }: SessionSelectorProps) {
   return (
     <Panel 
       title="Session Selector" 
-      action={<ControlButton onClick={createSession} >+</ControlButton>}
+      action={
+        <ControlButton onClick={handleClick}>
+          {creating ? "-" : "+"}
+        </ControlButton>
+      }
       className="flex flex-1 flex-col overflow-hidden">
+      {creating ? 
+        <div className="mt-2 flex items-center gap-2">
+          <input 
+            id="sessionTitle" 
+            value={sessionTitle} 
+            onChange={handleTitleChange} 
+            placeholder="Name your session"
+            className="min-w-0 flex-1"
+          />
+          <button 
+            type="button" 
+            onClick={createSession}
+            className="ml-auto flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center"
+          >
+            <FiCheck className="mx-auto" />
+          </button>
+        </div>
+      : null}
       <div className="min-h-0 flex-1 overflow-auto mt-2">
         <div className="flex flex-col gap-2">
           {sessions.map((session) => (
