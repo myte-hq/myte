@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { cors } from 'hono/cors'
 import sql from "../db";
 import { DmHarness, DmEventStream } from "@myte/engine";
 import { Config } from "@myte/types/engine/Config";
@@ -7,6 +8,15 @@ import { Transcript } from "@myte/types/engine/Transcript";
 import { PromptInput } from "@myte/types/engine/PromptInput";
 
 const app = new Hono();
+
+app.use(
+  "*",
+  cors({
+    origin: "http://localhost:5173",
+    allowHeaders: ["Content-Type"],
+    allowMethods: ["GET", "POST", "PATCH", "OPTIONS"],
+  }),
+);
 
 //Hono's indbyggede default screen
 app.get("/", (c) => {
@@ -86,6 +96,26 @@ app.get ("/users/:id", async (c) => {
   }
 })
 
+//Burde denne bare skrives sammen med session fetch?
+app.get ("/campaign/:id", async (c) => {
+  try {
+    const id = c.req.param("id");
+    const campaign = await sql`
+    SELECT
+      content
+    FROM campaigns
+    WHERE id = ${id}
+    `
+    return c.json({
+        ok: true,
+        campaign
+      })
+    } catch (error) {
+      console.log('Error fetching campaign: ', error);
+      return c.json({ ok: false, error: String(error) }, 500)
+  }
+})
+
 //End point for at oprette en ny session
 app.post('/sessions', async (c) => {
   try {
@@ -110,6 +140,37 @@ app.post('/sessions', async (c) => {
     return c.json({ ok: false, error: String(error) }, 500)
   }
 });
+
+//Endpoint for oprettelse af nye brugere
+app.post ("/users", async (c) => {
+  try {
+  const body = await c.req.json<{
+    first_name?: string
+    last_name?: string
+    //skal have tilføjet felter når vi laver dem på databasen
+  }>()
+
+  const first_name = typeof body.first_name === 'string' ? body.first_name.trim() : ''
+    if (!first_name) {
+      return c.json({ ok: false, error: 'Missing first name' }, 400)
+    }
+  const last_name = typeof body.last_name === 'string' ? body.last_name.trim() : ''
+    if (!last_name) {
+      return c.json({ ok: false, error: 'Missing last name' }, 400)
+    }
+
+    const user = await sql`
+      INSERT INTO users
+      VALUES (${first_name}, ${last_name})
+      RETURNING *;
+    `
+
+    return c.json({ ok: true, user }, 201)
+  } catch (error) {
+    console.error('SQL insert failed: ', error)
+    return c.json({ ok: false, error: String(error) }, 500)
+  }
+})
 
 //patch for at kunne ændre game_mode
 app.patch("/sessions/:id/mode", async (c) => {
