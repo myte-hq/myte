@@ -52,6 +52,7 @@ impl ToolContext {
 
         let mutated = if let Some(mutation) = mutation {
             mutation.apply(&mut lock);
+            self.mutated.store(true, Ordering::Relaxed);
             true
         } else {
             false
@@ -66,6 +67,13 @@ impl ToolContext {
                 message: match &result {
                     Ok(output) => output.message.clone(),
                     Err(error) => error.to_string(),
+                },
+                data: if let Ok(output) = &result
+                    && let Ok(json) = serde_json::to_value(&output.data)
+                {
+                    Some(json)
+                } else {
+                    None
                 },
             };
             let _ = tx.send(log_entry);

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::acting::CharacterAction;
-use crate::persona::{Persona, masters};
+use crate::persona::{Persona, masters, workers};
 use crate::tools::ToolContext;
 use crate::transcript::{Reasoning, ToolCall, ToolResult, Transcript};
 
@@ -111,7 +111,7 @@ pub enum PromptEvent {
         internal_call_id: String,
     },
     /// The agent is done constructing a tool call.
-    ToolCallEnd {
+    ToolCall {
         tool_call: ToolCall,
         internal_call_id: String,
     },
@@ -130,7 +130,7 @@ pub enum PromptEvent {
     /// The engine has executed a campaign command.
     /// These events are not part of the transcript; they are independent in order to be able to
     /// stream the commands executed by otherwise "silent" sub-agents.
-    EngineCommandOutput { output: CommandLogEntry },
+    EngineCommand { log_entry: CommandLogEntry },
     /// The agent is done streaming.
     /// Can be due to a critical error, in which case the error variant is emitted.
     End { result: PromptResult },
@@ -165,6 +165,9 @@ pub struct CommandLogEntry {
     pub mutated: bool,
     /// Short message detailing success/error reasons
     pub message: String,
+    /// On success, carries command output data as JSON
+    #[ts(type = "unknown | null")]
+    pub data: Option<serde_json::Value>,
 }
 
 /// Map a single `rig` agent stream item to a potential myte `PromptEvent`.
@@ -201,7 +204,7 @@ pub fn map_to_event<R>(
                 StreamedAssistantContent::ToolCall {
                     tool_call,
                     internal_call_id,
-                } => Some(PromptEvent::ToolCallEnd {
+                } => Some(PromptEvent::ToolCall {
                     tool_call: tool_call.into(),
                     internal_call_id,
                 }),
@@ -237,7 +240,9 @@ pub fn map_to_event<R>(
             MultiTurnStreamItem::FinalResponse(fin) => Some(PromptEvent::End {
                 result: Ok(extract_prompt_output(fin, tool_context)),
             }),
-            _ => None,
+            // Non-exhaustive enum: the match handles all current existing cases,
+            // but for future rig updates, a panic is appropirate on unknown variants.
+            _ => todo!(),
         },
         Err(error) => Some(PromptEvent::End {
             // TODO: Disambiguate bwn error types so that some errors end the stream and some don't

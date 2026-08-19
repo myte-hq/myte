@@ -34,6 +34,7 @@ pub struct Persona {
 
     pub tools: Vec<Box<dyn ToolDyn>>,
     pub workers: Vec<Persona>,
+    pub max_turns: usize,
 }
 
 /// Configuration for an agent persona with LLM context
@@ -47,6 +48,7 @@ pub struct PersonaRender {
 
     pub tools: Vec<Box<dyn ToolDyn>>,
     pub workers: Vec<PersonaRender>,
+    pub max_turns: usize,
 }
 
 impl Persona {
@@ -58,6 +60,7 @@ impl Persona {
             context: Vec::new(),
             tools: Vec::new(),
             workers: Vec::new(),
+            max_turns: 10,
         }
     }
 
@@ -109,6 +112,7 @@ impl Persona {
                 .into_iter()
                 .map(|worker| worker.render(tera, tera_cx))
                 .collect::<Result<_, _>>()?,
+            max_turns: self.max_turns,
         })
     }
 }
@@ -128,8 +132,10 @@ impl PersonaRender {
 
         let builder = client
             .agent(&config.model_id)
+            .name(self.name)
             .description(self.description)
             .tools(tools)
+            .default_max_turns(self.max_turns)
             .preamble(&self.preamble);
 
         // Submit each context document by folding the builder

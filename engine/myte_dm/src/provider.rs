@@ -163,7 +163,7 @@ impl ProviderBackend {
                         // Have to capture engine commands first and emit them before the provider events;
                         // prevents accidental cmd's after End and is safe because cmds coincide with tool result stream events from rig.
                         while let Ok(entry) = rx.lock().unwrap().try_recv() {
-                            events.push(PromptEvent::EngineCommandOutput { output: entry });
+                            events.push(PromptEvent::EngineCommand { log_entry: entry });
                         }
                         if let Some(e) = event {
                             events.push(e);

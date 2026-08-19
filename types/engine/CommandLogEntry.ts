@@ -3,7 +3,7 @@
 /**
  * An user-facing info dump of what happened to the campaign after a command invocation.
  */
-export type CommandOutput = {
+export type CommandLogEntry = {
   /**
    * Command name, snake_case
    */
@@ -24,4 +24,8 @@ export type CommandOutput = {
    * Short message detailing success/error reasons
    */
   message: string;
+  /**
+   * On success, carries command output data as JSON
+   */
+  data: unknown | null;
 };

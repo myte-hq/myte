@@ -40,12 +40,12 @@ impl Harness {
     }
 
     /// Get a command by name if it exists (snake_case)
-    pub fn get(&self, name: &str) -> Option<&CommandEntry> {
+    pub fn get_command(&self, name: &str) -> Option<&CommandEntry> {
         self.commands.get(name)
     }
 
     /// List available commands as an iterator of refs: (name, entry)
-    pub fn list(&self) -> impl Iterator<Item = (&str, &CommandEntry)> {
+    pub fn list_commands(&self) -> impl Iterator<Item = (&str, &CommandEntry)> {
         self.commands.list()
     }
 

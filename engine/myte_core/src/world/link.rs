@@ -22,6 +22,7 @@ use crate::table::Table;
 /// - `Edge`: data attached to the link, such as distance or relationship type.
 ///   Use `()` for unweighted links.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(concrete(Src = String, Dst = String))]
 pub struct LinkTable<Src: TS, Dst: TS, Edge: TS> {
     links: Table<Link<Src, Dst, Edge>>,
 }
@@ -37,6 +38,7 @@ impl<A: TS, B: TS, C: TS> Default for LinkTable<A, B, C> {
 /// A single directed link from `src` to `dst` with associated `edge` data.
 /// Stored as a row inside a `LinkTable`.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
+#[ts(concrete(Src = String, Dst = String))]
 pub struct Link<Src, Dst, Edge> {
     pub src: Src,
     pub dst: Dst,
@@ -47,12 +49,14 @@ pub struct Link<Src, Dst, Edge> {
 pub type LinkId<A, B, E> = Id<Link<Id<A>, Id<B>, E>>;
 /// The entry type stored inside a `LinkTable<Id<A>, Id<B>, E>`.
 pub type LinkEntry<A, B, E> = Link<Id<A>, Id<B>, E>;
+/// A vector of LinkId-LinkEntry pairs.
 pub type LinkVec<A, B, E> = Vec<(LinkId<A, B, E>, LinkEntry<A, B, E>)>;
 
 /// The id type used inside a symmetric `LinkTable<Id<A>, Id<A>, E>`.
 pub type SymLinkId<A, E> = Id<Link<Id<A>, Id<A>, E>>;
 /// The entry type stored inside a symmetric `LinkTable<Id<A>, Id<A>, E>`.
 pub type SymLinkEntry<A, E> = Link<Id<A>, Id<A>, E>;
+/// A vector of SymLinkId-SymLinkEntry pairs.
 pub type SymLinkVec<A, E> = Vec<(SymLinkId<A, E>, SymLinkEntry<A, E>)>;
 
 /// Query methods for `LinkTable` keyed by `Id<A>` and `Id<B>`.

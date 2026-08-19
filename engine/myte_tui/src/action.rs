@@ -5,6 +5,7 @@ pub enum UserAction {
     EraseWord,
     Clear,
     Submit,
+    Cancel,
     PageUp,
     PageDown,
     JumpUp,
@@ -13,4 +14,6 @@ pub enum UserAction {
     LineDown,
     Top,
     Bottom,
+    Copy,
+    Paste(String),
 }

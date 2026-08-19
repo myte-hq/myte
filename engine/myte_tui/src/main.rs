@@ -1,5 +1,7 @@
 use color_eyre::eyre::Result;
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+use crossterm::event::{
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+};
 use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -15,6 +17,7 @@ use walkdir::WalkDir;
 
 mod action;
 mod input;
+mod persistence;
 mod render;
 mod scroll;
 mod session;
@@ -26,25 +29,38 @@ async fn main() -> Result<()> {
     color_eyre::install()?;
     dotenvy::dotenv()?;
 
+    let load = std::env::args().any(|arg| arg == "--load");
+    let session = if load {
+        persistence::load_session().unwrap_or_default()
+    } else {
+        session::Session::default()
+    };
+
     enable_raw_mode()?;
     let mut stdout = std::io::stdout();
-    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
+    execute!(
+        stdout,
+        EnterAlternateScreen,
+        EnableMouseCapture,
+        EnableBracketedPaste
+    )?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    run(&mut terminal).await?;
+    run(&mut terminal, session).await?;
 
     disable_raw_mode()?;
     execute!(
         terminal.backend_mut(),
         LeaveAlternateScreen,
-        DisableMouseCapture
+        DisableMouseCapture,
+        DisableBracketedPaste
     )?;
 
     Ok(())
 }
 
-async fn run(terminal: &mut DefaultTerminal) -> Result<()> {
+async fn run(terminal: &mut DefaultTerminal, session: session::Session) -> Result<()> {
     let (stream_event_tx, mut stream_event_rx) = unbounded_channel();
     let mut crossterm_events = crossterm::event::EventStream::new();
 
@@ -74,7 +90,7 @@ async fn run(terminal: &mut DefaultTerminal) -> Result<()> {
         }
     }
 
-    let mut state = state::AppState::new(harness, stream_event_tx);
+    let mut state = state::AppState::with_session(harness, stream_event_tx, session);
 
     'main: loop {
         terminal.draw(|frame| render::render(frame, &mut state))?;
@@ -92,6 +108,10 @@ async fn run(terminal: &mut DefaultTerminal) -> Result<()> {
                 state.on_prompt_event(dm_event);
             }
         }
+    }
+
+    if !state.session.is_empty() {
+        persistence::save_session(&state.session)?;
     }
     Ok(())
 }

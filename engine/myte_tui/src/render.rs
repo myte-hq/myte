@@ -1,9 +1,10 @@
+use myte_dm::prompt::CommandLogEntry;
 use myte_dm::transcript::{
     AssistantContent, Message, ReasoningContent, ToolResultContent, Transcript, UserContent,
 };
 use ratatui::layout::Margin;
 use ratatui::prelude::*;
-use ratatui::widgets::{Borders, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
 use crate::state::AppState;
@@ -33,7 +34,33 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
     let status = derive_status_lines(state.session.active_campaign());
     let status_line_count = status.lines.len();
 
-    let layout = Layout::new(
+    enum LayoutMode {
+        Portrait,
+        Landscape,
+    }
+    let layout_mode = if area.width > 80 {
+        LayoutMode::Landscape
+    } else {
+        LayoutMode::Portrait
+    };
+
+    let layout = match layout_mode {
+        LayoutMode::Portrait => Layout::new(
+            Direction::Vertical,
+            [Constraint::Fill(3), Constraint::Fill(1)],
+        ),
+        LayoutMode::Landscape => Layout::new(
+            Direction::Horizontal,
+            [Constraint::Fill(2), Constraint::Fill(1)],
+        ),
+    }
+    .split(area);
+
+    let [main_area, side_area] = *layout else {
+        unreachable!()
+    };
+
+    let main_pane = Layout::new(
         Direction::Vertical,
         vec![
             Constraint::Max(2 + status_line_count as u16),
@@ -41,19 +68,37 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
             Constraint::Max(2 + input_line_count as u16),
         ],
     )
-    .split(area);
+    .split(main_area);
 
-    let [status_area, output_area, input_area] = *layout else {
+    let [status_area, output_area, input_area] = *main_pane else {
         unreachable!()
     };
 
     let status_block = Paragraph::new(status).block(
-        ratatui::widgets::Block::new()
+        Block::new()
             .borders(Borders::TOP | Borders::BOTTOM)
             .border_style(Style::default().fg(Color::Gray)),
     );
 
     frame.render_widget(status_block, status_area);
+
+    let command_log_text = render_command_log(&state.session.active_turn().command_log);
+    let log_inner = side_area.inner(Margin::new(1, 0));
+    let log_height = command_log_text.lines.len() as u16;
+    let log_scroll = log_height.saturating_sub(log_inner.height);
+
+    let command_log_block =
+        Paragraph::new(render_command_log(&state.session.active_turn().command_log))
+            .scroll((log_scroll, 0))
+            .block(
+                Block::new()
+                    .title("Command log")
+                    .borders(Borders::ALL)
+                    .border_type(BorderType::Double)
+                    .border_style(Style::default().fg(Color::Gray)),
+            );
+
+    frame.render_widget(command_log_block, side_area);
 
     let input_border_color = if state.is_streaming() {
         Color::Gray
@@ -62,7 +107,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
     };
 
     let input_block = Paragraph::new(Text::from(input_lines)).block(
-        ratatui::widgets::Block::new()
+        Block::new()
             .borders(Borders::TOP | Borders::BOTTOM)
             .border_style(Style::default().fg(input_border_color)),
     );
@@ -86,11 +131,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
 
     if let Some(msg) = state.streaming_status.displayed_message() {
         all_lines.push(Line::default());
-        all_lines.push(Line::from(msg).fg(if state.streaming_status.is_error() {
-            Color::Red
-        } else {
-            Color::Blue
-        }));
+        all_lines.push(msg);
     }
 
     if all_lines.is_empty() {
@@ -155,7 +196,7 @@ fn render_transcript<'a>(lines: &mut Vec<Line<'a>>, width: usize, transcript: &'
                                         lines.extend(box_lines(
                                             Text::from(text.as_str()),
                                             width,
-                                            Style::default().fg(Color::Yellow).bg(Color::Black),
+                                            Style::default().fg(Color::Green).bg(Color::Black),
                                         ));
                                     }
                                 }
@@ -184,33 +225,43 @@ fn render_transcript<'a>(lines: &mut Vec<Line<'a>>, width: usize, transcript: &'
                                         lines.extend(wrap_and_tint(
                                             tui_markdown::from_str(text),
                                             width,
-                                            Style::default().fg(Color::Gray),
+                                            Style::default().fg(Color::Gray).italic(),
                                         ));
                                     }
                                     ReasoningContent::Encrypted { .. } => {
                                         lines.push(
-                                            Line::from("<Encrypted thinking>").fg(Color::Gray),
+                                            Line::from("<Encrypted thinking>")
+                                                .fg(Color::Magenta)
+                                                .italic(),
                                         );
                                     }
                                     ReasoningContent::Redacted { .. } => {
                                         lines.push(
-                                            Line::from("<Redacted thinking>").fg(Color::Gray),
+                                            Line::from("<Redacted thinking>")
+                                                .fg(Color::Magenta)
+                                                .italic(),
                                         );
                                     }
                                     ReasoningContent::Summary { summary } => {
-                                        lines.push(Line::from(summary.as_str()).fg(Color::Gray));
+                                        lines.push(
+                                            Line::from(summary.as_str())
+                                                .fg(Color::Gray)
+                                                .bold()
+                                                .italic(),
+                                        );
                                     }
                                 }
                             }
                         }
                         AssistantContent::ToolCall { tool_call } => {
-                            lines.extend(wrap_and_tint(
+                            lines.extend(box_lines(
                                 Text::from(format!(
-                                    "{}: {}",
-                                    tool_call.function.name, tool_call.function.arguments
+                                    "{}:\n{}",
+                                    tool_call.function.name,
+                                    format_tool_arguments(&tool_call.function.arguments)
                                 )),
                                 width,
-                                Style::default().fg(Color::Magenta),
+                                Style::default().fg(Color::Blue).bg(Color::Black),
                             ));
                         }
                     }
@@ -222,6 +273,15 @@ fn render_transcript<'a>(lines: &mut Vec<Line<'a>>, width: usize, transcript: &'
 
 // ! AI Generated territory mostly. thread carefully
 // (accomplishes text wrapping with markdown formatting, pure magic)
+
+/// A line is a table line if it contains any Unicode box-drawing char.
+/// This catches both border rows (`┌───┬───┐`) and content rows (`│ A │ B │`).
+fn is_table_line(graphemes: &[(String, Style)]) -> bool {
+    const BOX_CHARS: &[char] = &['─', '│', '┌', '┐', '├', '┤', '└', '┴', '┘', '┬', '┼'];
+    graphemes
+        .iter()
+        .any(|(s, _)| s.chars().any(|c| BOX_CHARS.contains(&c)))
+}
 
 /// Group consecutive graphemes with the same style into styled spans.
 fn graphemes_to_spans(graphemes: &[(String, Style)]) -> Vec<Span<'static>> {
@@ -273,6 +333,14 @@ fn wrap_and_tint(text: Text, width: usize, base: Style) -> Vec<Line<'static>> {
 
         let total_width: usize = graphemes.iter().map(|(s, _)| s.width()).sum();
         if total_width <= width {
+            result.push(Line::from(graphemes_to_spans(&graphemes)));
+            continue;
+        }
+
+        // tui-markdown sizes tables to content width, not the viewport.
+        // Wrapping their box-drawing lines breaks the frame. Let Paragraph
+        // clip the overflow instead.
+        if is_table_line(&graphemes) {
             result.push(Line::from(graphemes_to_spans(&graphemes)));
             continue;
         }
@@ -341,6 +409,7 @@ fn wrap_and_tint(text: Text, width: usize, base: Style) -> Vec<Line<'static>> {
     result
 }
 
+/// Draw the background of a Text / base style as a rectangular box.
 fn box_lines(text: Text<'_>, width: usize, base: Style) -> Vec<Line<'static>> {
     let inner = width.saturating_sub(2);
     let wrapped = wrap_and_tint(text, inner, base);
@@ -364,4 +433,44 @@ fn box_lines(text: Text<'_>, width: usize, base: Style) -> Vec<Line<'static>> {
     result.extend(padded);
     result.push(blank);
     result
+}
+
+fn format_tool_arguments(args: &serde_json::Value) -> String {
+    match args {
+        // Streaming case: arguments is the raw partial buffer wrapped as a
+        // JSON string. Try to parse it as real JSON; if it parses, pretty-
+        // print. If not (partial), show the raw text so the user sees live
+        // progress instead of an empty/escaped blob.
+        serde_json::Value::String(s) => match serde_json::from_str::<serde_json::Value>(s) {
+            Ok(parsed) => format_tool_arguments(&parsed),
+            Err(_) => s.replace("\\n", "\n"),
+        },
+        serde_json::Value::Null => String::new(),
+        other => serde_json::to_string_pretty(other).unwrap_or_else(|_| other.to_string()),
+    }
+}
+
+fn render_command_log<'a>(log: &'a [CommandLogEntry]) -> Text<'a> {
+    let mut lines = Vec::new();
+    for entry in log {
+        lines.push(Line::from(std::iter::repeat_n('-', 32).collect::<String>()).fg(Color::Gray));
+        lines.push(Line::from(entry.summary.as_str()).fg(Color::Blue));
+        lines.push(
+            Line::from(vec![
+                Span::from("> ").fg(Color::Gray),
+                Span::from(entry.message.as_str()),
+            ])
+            .fg(if entry.success {
+                Color::Green
+            } else {
+                Color::Red
+            }),
+        );
+        if let Some(data) = &entry.data {
+            for line in format_tool_arguments(data).lines() {
+                lines.push(Line::from(line.to_owned()).fg(Color::Gray));
+            }
+        }
+    }
+    Text::from(lines)
 }

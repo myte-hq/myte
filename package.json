@@ -11,6 +11,7 @@
     "dev:frontend": "cd frontend && bun run dev",
     "dev:backend": "cd backend && bun run dev",
     "dev:tui": "cd engine && cargo run",
+    "dev:tui-load": "cd engine && cargo run -- --load",
     "dev:bacon": "cd engine && bacon",
     "build:engine": "cd engine/myte_node && npm run build",
     "build:engine:release": "cd engine/myte_node && npm run build:release",

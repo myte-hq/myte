@@ -1,6 +1,4 @@
-use myte_core::meta::{self, EditMetadata};
-
-use crate::persona::TemplateRef;
+use crate::persona::{TemplateRef, workers};
 
 use super::Persona;
 
@@ -10,7 +8,10 @@ pub fn lore_assistant() -> Persona {
         "Assists in worldbuilding and lore creation.",
         TemplateRef::from("preamble/lore-assistant.md"),
     )
-    .with_cmd_group(meta::commands)
+    .with_doc(TemplateRef::from("docs/engine.md"))
+    .with_doc(TemplateRef::from("docs/campaign.md"))
+    .with_doc(TemplateRef::from("docs/visible.md"))
+    .with_worker(workers::worldsmith())
 }
 
 pub fn action_assistant() -> Persona {
@@ -19,6 +20,8 @@ pub fn action_assistant() -> Persona {
         "Assists in deciding on a player action to use for resolving a turn.",
         TemplateRef::from("preamble/action-assistant.md"),
     )
+    .with_doc(TemplateRef::from("docs/engine.md"))
+    .with_doc(TemplateRef::from("docs/campaign.md"))
 }
 
 pub fn dungeon_master() -> Persona {
@@ -27,4 +30,6 @@ pub fn dungeon_master() -> Persona {
         "Determines and commits the consequences of a player action and thus resolves the current turn.",
         TemplateRef::from("preamble/dungeon-master.md"),
     )
+    .with_doc(TemplateRef::from("docs/engine.md"))
+    .with_doc(TemplateRef::from("docs/campaign.md"))
 }

@@ -11,24 +11,29 @@ pub fn on_event(event: Event, state: &AppState) -> Option<UserAction> {
             _ => None,
         },
         Event::Key(key_event) => {
-            if key_event.modifiers.contains(KeyModifiers::CONTROL) {
+            if key_event.modifiers.contains(KeyModifiers::ALT) {
+                match key_event.code {
+                    KeyCode::Enter => Some(UserAction::Input('\n')),
+                    _ => None,
+                }
+            } else if key_event.modifiers.contains(KeyModifiers::CONTROL) {
                 match key_event.code {
                     KeyCode::Esc => Some(UserAction::Quit),
-                    KeyCode::Char('c') => {
-                        if state.user_input.is_empty() {
-                            Some(UserAction::Quit)
-                        } else {
-                            Some(UserAction::Clear)
-                        }
-                    }
+                    KeyCode::Enter => Some(UserAction::Input('\n')),
+                    KeyCode::Char('c') => Some(if state.is_streaming() {
+                        UserAction::Cancel
+                    } else {
+                        UserAction::Clear
+                    }),
                     KeyCode::Char('w') => Some(UserAction::EraseWord),
-                    KeyCode::Char('j') => Some(UserAction::Input('\n')),
+                    //KeyCode::Char('j') => Some(UserAction::Input('\n')),
                     KeyCode::Char('u') => Some(UserAction::JumpUp),
                     KeyCode::Char('d') => Some(UserAction::JumpDown),
-                    KeyCode::Char('p') => Some(UserAction::LineUp),
-                    KeyCode::Char('n') => Some(UserAction::LineDown),
+                    KeyCode::Char('k') => Some(UserAction::LineUp),
+                    KeyCode::Char('j') => Some(UserAction::LineDown),
                     KeyCode::Char('t') => Some(UserAction::Top),
                     KeyCode::Char('b') => Some(UserAction::Bottom),
+                    KeyCode::Char('y') => Some(UserAction::Copy),
                     _ => None,
                 }
             } else {
@@ -46,6 +51,7 @@ pub fn on_event(event: Event, state: &AppState) -> Option<UserAction> {
                 }
             }
         }
+        Event::Paste(value) => Some(UserAction::Paste(value)),
         _ => None,
     }
 }

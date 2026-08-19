@@ -1,15 +1,17 @@
 use myte_core::campaign::Campaign;
 use myte_dm::acting::PlayerAction;
+use myte_dm::prompt::CommandLogEntry;
 use myte_dm::transcript::Transcript;
 use nonempty::NonEmpty;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
     pub mode: GameMode,
     pub rounds: NonEmpty<Round>,
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub enum GameMode {
     #[default]
     Edit,
@@ -21,7 +23,7 @@ impl Default for Session {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Round {
     pub turns: NonEmpty<Turn>,
 }
@@ -34,18 +36,20 @@ impl Round {
     }
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Turn {
     /// The campaign snapshot this turn was constructed from
     pub seed: Box<Campaign>,
     /// A snapshot with all user-initiated campaign edits made while this turn is current
     pub edited: Option<Box<Campaign>>,
-    /// History for the normal turn chat (action assistant)
+    /// History for the normal turn chat (action assistant + dungeon master)
     pub chat: Transcript,
     /// History for when edit mode is enabled (= edit context cleared every turn)
     pub edit: Transcript,
     /// Player action decision for this turn if any, used for `PromptMode::Dungeon`
     pub action: Option<PlayerAction>,
+    /// List of commands ran by DM this turn.
+    pub command_log: Vec<CommandLogEntry>,
 }
 
 impl Turn {
@@ -56,15 +60,8 @@ impl Turn {
             chat: Transcript::new(),
             edit: Transcript::new(),
             action: None,
+            command_log: Vec::new(),
         }
-    }
-
-    pub fn set_action(&mut self, action: PlayerAction) {
-        self.action = Some(action);
-    }
-
-    pub fn clear_action(&mut self) {
-        self.action = None;
     }
 }
 
@@ -74,6 +71,16 @@ impl Session {
             mode,
             rounds: nonempty::nonempty![Round::new(seed)],
         }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        let turn = self.active_turn();
+        self.rounds.len() == 1
+            && self.active_round().turns.len() == 1
+            && turn.edited.is_none()
+            && turn.chat.messages.is_empty()
+            && turn.edit.messages.is_empty()
+            && turn.command_log.is_empty()
     }
 
     pub fn active_campaign(&self) -> &Campaign {

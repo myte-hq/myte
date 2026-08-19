@@ -8,6 +8,8 @@ use myte_dm::transcript::{
     AssistantContent, Message, Reasoning, ReasoningContent, ToolCall, ToolFunction, Transcript,
     UserContent,
 };
+use ratatui::style::{Color, Stylize};
+use ratatui::text::Line;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::UserAction;
@@ -35,9 +37,17 @@ pub struct PendingToolCall {
 
 impl AppState {
     pub fn new(harness: Harness, streaming_pipe: UnboundedSender<PromptEvent>) -> Self {
+        Self::with_session(harness, streaming_pipe, Session::default())
+    }
+
+    pub fn with_session(
+        harness: Harness,
+        streaming_pipe: UnboundedSender<PromptEvent>,
+        session: Session,
+    ) -> Self {
         AppState {
             harness: Arc::new(harness),
-            session: Session::default(),
+            session,
             scroll: Scroll::default(),
             user_input: String::new(),
             streaming: Transcript::new(),
@@ -58,6 +68,7 @@ impl AppState {
     pub fn on_prompt_event(&mut self, event: PromptEvent) {
         self.update_streaming_status(&event);
         self.stream_into_transcript(&event);
+        self.stream_into_command_log(&event);
 
         if let PromptEvent::End { result } = event {
             self.on_stream_end(result);
@@ -91,6 +102,7 @@ impl AppState {
         self.streaming_status = match event {
             PromptEvent::TextDelta { .. } => StreamingStatus::Typing,
             PromptEvent::ReasoningDelta { .. } => StreamingStatus::Thinking,
+            PromptEvent::ToolCall { .. } => StreamingStatus::Waiting,
             _ => StreamingStatus::Working,
         };
     }
@@ -201,12 +213,12 @@ impl AppState {
                     if let AssistantContent::ToolCall { tool_call } =
                         &mut content[pending.content_index]
                     {
-                        tool_call.function.arguments =
-                            serde_json::Value::String(pending.arg_buffer.clone());
+                        tool_call.function.arguments = serde_json::from_str(&pending.arg_buffer)
+                            .unwrap_or(serde_json::Value::String(pending.arg_buffer.clone()))
                     }
                 }
             }
-            PromptEvent::ToolCallEnd {
+            PromptEvent::ToolCall {
                 tool_call: final_tool_call,
                 internal_call_id,
             } => {
@@ -233,8 +245,17 @@ impl AppState {
                     }],
                 });
             }
-            PromptEvent::EngineCommandOutput { .. } => {}
+            PromptEvent::EngineCommand { .. } => {}
             PromptEvent::End { .. } => {}
+        }
+    }
+
+    fn stream_into_command_log(&mut self, event: &PromptEvent) {
+        if let PromptEvent::EngineCommand { log_entry } = event {
+            self.session
+                .active_turn_mut()
+                .command_log
+                .push(log_entry.clone());
         }
     }
 
@@ -275,6 +296,18 @@ impl AppState {
             UserAction::LineDown => self.scroll.line_down(),
             UserAction::Top => self.scroll.top(),
             UserAction::Bottom => self.scroll.bottom(),
+            UserAction::Copy => {
+                use crossterm::clipboard::CopyToClipboard;
+                let yanked = &self.user_input;
+                let _ = crossterm::execute!(
+                    std::io::stdout(),
+                    CopyToClipboard::to_clipboard_from(yanked)
+                );
+            }
+            UserAction::Paste(value) => {
+                self.user_input = value;
+            }
+            UserAction::Cancel => todo!(),
         }
     }
 
@@ -330,21 +363,21 @@ pub enum StreamingStatus {
     Working,
     Thinking,
     Typing,
+    Waiting,
     Error(String),
 }
 
 impl StreamingStatus {
-    pub fn displayed_message(&self) -> Option<&str> {
+    pub fn displayed_message(&self) -> Option<Line<'_>> {
         match self {
             StreamingStatus::Ready => None,
-            StreamingStatus::Working => Some("Working..."),
-            StreamingStatus::Thinking => Some("Thinking..."),
-            StreamingStatus::Typing => None,
-            StreamingStatus::Error(error) => Some(error),
+            StreamingStatus::Working => Some(Line::from("Working...").fg(Color::Blue).italic()),
+            StreamingStatus::Thinking => Some(Line::from("Thinking...").fg(Color::Gray).italic()),
+            StreamingStatus::Typing => Some(Line::from("Typing...").fg(Color::LightBlue).italic()),
+            StreamingStatus::Waiting => {
+                Some(Line::from("Waiting...").fg(Color::LightGreen).italic())
+            }
+            StreamingStatus::Error(error) => Some(Line::from(error.as_str()).fg(Color::Red).bold()),
         }
-    }
-
-    pub fn is_error(&self) -> bool {
-        matches!(self, StreamingStatus::Error(..))
     }
 }
