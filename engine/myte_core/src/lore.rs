@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::field::Name;
+use crate::lore::item::Item;
 use crate::table::Table;
 
 use character::Character;
@@ -15,10 +16,16 @@ pub struct Lorebook {
     regions: Table<Region>,
     locations: Table<Location>,
     characters: Table<Character>,
+    items: Table<Item>,
 }
 
+pub mod character;
+pub mod item;
+pub mod location;
+pub mod region;
+
 /// Implemented for the entry type in each category of lore.
-pub trait Lore {
+pub trait Lore: TS + Sized {
     /// Name of the lore category for labels etc.
     const CATEGORY_NAME: &str;
     /// Name of the lore category in plural for listings etc.
@@ -52,6 +59,9 @@ pub trait Lore {
         self.name().to_string()
     }
 
+    /// Access the lorebook table of this lore category.
+    fn table(lorebook: &Lorebook) -> &Table<Self>;
+
     // TODO: Produce str refs of all search-able text for querying
 }
 
@@ -61,90 +71,12 @@ pub trait LoreDyn {
     fn label(&self) -> String;
 }
 
-impl<T: Lore> LoreDyn for T {
+impl<T: Lore + Serialize> LoreDyn for T {
     fn category(&self, plural: bool, title_case: bool) -> String {
         <T as Lore>::category_name(plural, title_case)
     }
 
     fn label(&self) -> String {
         Lore::label(self)
-    }
-}
-
-pub mod region {
-    use serde::{Deserialize, Serialize};
-    use ts_rs::TS;
-
-    use crate::field::Name;
-    use crate::lore::Lore;
-
-    #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-    pub struct Region {
-        pub name: Name,
-    }
-
-    impl Lore for Region {
-        const CATEGORY_NAME: &str = "region";
-        const CATEGORY_NAME_PLURAL: &str = "regions";
-
-        fn name(&self) -> &Name {
-            &self.name
-        }
-
-        fn name_mut(&mut self) -> &mut Name {
-            &mut self.name
-        }
-    }
-}
-
-pub mod location {
-    use serde::{Deserialize, Serialize};
-    use ts_rs::TS;
-
-    use crate::field::Name;
-    use crate::lore::Lore;
-
-    #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-    pub struct Location {
-        pub name: Name,
-    }
-
-    impl Lore for Location {
-        const CATEGORY_NAME: &str = "location";
-        const CATEGORY_NAME_PLURAL: &str = "locations";
-
-        fn name(&self) -> &Name {
-            &self.name
-        }
-
-        fn name_mut(&mut self) -> &mut Name {
-            &mut self.name
-        }
-    }
-}
-
-pub mod character {
-    use serde::{Deserialize, Serialize};
-    use ts_rs::TS;
-
-    use crate::field::Name;
-    use crate::lore::Lore;
-
-    #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-    pub struct Character {
-        pub name: Name,
-    }
-
-    impl Lore for Character {
-        const CATEGORY_NAME: &str = "character";
-        const CATEGORY_NAME_PLURAL: &str = "characters";
-
-        fn name(&self) -> &Name {
-            &self.name
-        }
-
-        fn name_mut(&mut self) -> &mut Name {
-            &mut self.name
-        }
     }
 }

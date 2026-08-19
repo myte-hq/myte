@@ -9,7 +9,7 @@ use crate::id::Id;
 #[derive(Debug, Clone, ts_rs::TS)]
 #[ts(type = "Array<{ id: string } & T>")]
 pub struct Table<T: TS> {
-    pub content: IndexMap<Id<T>, T>,
+    content: IndexMap<Id<T>, T>,
     // TODO: Store in-world/offworld timestamps as sidecar data.
 }
 
@@ -22,6 +22,10 @@ impl<T: TS> Default for Table<T> {
 }
 
 impl<T: TS> Table<T> {
+    pub fn new() -> Self {
+        Table::default()
+    }
+
     pub fn from_values(values: impl IntoIterator<Item = T>) -> Self {
         let iter = values.into_iter();
         let mut content = IndexMap::with_capacity(iter.size_hint().0);
@@ -30,20 +34,47 @@ impl<T: TS> Table<T> {
         }
         Table { content }
     }
+
+    pub fn get(&self, id: &Id<T>) -> Option<&T> {
+        self.content.get(id)
+    }
+
+    pub fn get_mut(&mut self, id: &Id<T>) -> Option<&mut T> {
+        self.content.get_mut(id)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&Id<T>, &T)> {
+        self.content.iter()
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&Id<T>, &mut T)> {
+        self.content.iter_mut()
+    }
+
+    pub fn insert(&mut self, entry: T) -> Id<T> {
+        let id = Id::mint();
+        self.content.insert(id.clone(), entry);
+        id
+    }
+
+    pub fn remove(&mut self, id: &Id<T>) -> Option<T> {
+        self.content.shift_remove(id)
+    }
 }
 
-// Custom serde impl for catalogs to serialize them as normal Javascript arrays:
+// Custom serde impl for tables to serialize them as normal Javascript arrays:
 // type Table<T> = { id: string, ...T }[]
+// Fast lookup on rust side, simple shape in TS
 
 #[derive(Serialize)]
-struct CatalogEntryRef<'a, T> {
+struct TableEntryRef<'a, T> {
     id: &'a Id<T>,
     #[serde(flatten)]
     value: &'a T,
 }
 
 #[derive(Deserialize)]
-struct CatalogEntryOwned<T> {
+struct TableEntryOwned<T> {
     id: Id<T>,
     #[serde(flatten)]
     value: T,
@@ -57,7 +88,7 @@ impl<T: TS + Serialize> Serialize for Table<T> {
         let entries: Vec<_> = self
             .content
             .iter()
-            .map(|(id, value)| CatalogEntryRef { id, value })
+            .map(|(id, value)| TableEntryRef { id, value })
             .collect();
         entries.serialize(serializer)
     }
@@ -68,7 +99,7 @@ impl<'de, T: TS + Deserialize<'de>> Deserialize<'de> for Table<T> {
     where
         D: serde::Deserializer<'de>,
     {
-        let entries = Vec::<CatalogEntryOwned<T>>::deserialize(deserializer)?;
+        let entries = Vec::<TableEntryOwned<T>>::deserialize(deserializer)?;
         let mut content = IndexMap::with_capacity(entries.len());
         for entry in entries {
             content.insert(entry.id, entry.value);

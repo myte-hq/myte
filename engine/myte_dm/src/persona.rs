@@ -1,4 +1,4 @@
-use myte_core::command::Command;
+use myte_core::command::{Command, CommandEntry, Register};
 use rig_core::agent::Agent;
 use rig_core::client::CompletionClient;
 use rig_core::tool::ToolDyn;
@@ -76,6 +76,14 @@ impl Persona {
         self
     }
 
+    pub fn with_cmd_group<F>(mut self, group: F) -> Self
+    where
+        F: Fn(&mut Self),
+    {
+        group(&mut self);
+        self
+    }
+
     pub fn with_worker(mut self, worker: Persona) -> Self {
         self.workers.push(worker);
         self
@@ -129,5 +137,11 @@ impl PersonaRender {
             .iter()
             .fold(builder, |builder, doc| builder.context(doc))
             .build()
+    }
+}
+
+impl myte_core::command::Register for Persona {
+    fn register<C: Command>(&mut self, cmd: C) {
+        self.tools.push(Box::new(CmdTool::new(cmd)));
     }
 }

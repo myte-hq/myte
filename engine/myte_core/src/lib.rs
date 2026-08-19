@@ -26,9 +26,11 @@ pub mod field;
 pub mod icons;
 /// Identifier for lore registry entries
 pub mod id;
-/// Lorebook; the backing "database" for user-authored worldbuilding
+/// Lorebook and its content types; the backing "database" for user-authored worldbuilding
 pub mod lore;
 /// Campaign metadata to set genre, rules, voice etc.
 pub mod meta;
 /// Table structure used for content tables
 pub mod table;
+/// Links lorebook entries together in link tables
+pub mod world;

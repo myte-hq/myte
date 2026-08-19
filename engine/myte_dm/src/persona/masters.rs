@@ -1,4 +1,4 @@
-use myte_core::meta::EditMetadata;
+use myte_core::meta::{self, EditMetadata};
 
 use crate::persona::TemplateRef;
 
@@ -10,7 +10,7 @@ pub fn lore_assistant() -> Persona {
         "Assists in worldbuilding and lore creation.",
         TemplateRef::from("preamble/lore-assistant.md"),
     )
-    .with_cmd(EditMetadata)
+    .with_cmd_group(meta::commands)
 }
 
 pub fn action_assistant() -> Persona {

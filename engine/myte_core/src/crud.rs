@@ -1,3 +1,5 @@
+use std::marker::PhantomData;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -40,3 +42,5 @@ impl<T> Intent<T> {
         }
     }
 }
+
+pub struct Create<T>(PhantomData<T>);

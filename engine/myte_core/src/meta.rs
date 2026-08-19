@@ -1,9 +1,14 @@
 use crate::campaign::Campaign;
-use crate::command::{Command, CommandResult, Output};
+use crate::command::{Command, CommandResult, Output, Register};
 use crate::crud::Patch;
 use crate::field::{Label, Text};
 use crate::icons;
 use serde::{Deserialize, Serialize};
+
+/// Metadata editing commands
+pub fn commands<T: Register>(reg: &mut T) {
+    reg.register(EditMetadata);
+}
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct Metadata {
@@ -18,6 +23,7 @@ pub struct Metadata {
     /// Instructions for how the DM should speak; tone, humor, writing style.
     pub voice: Option<Text>,
     /// An open set of "house rules" to uphold for the campaign.
+    /// These are always visible in DM agent context.
     /// Keep each rule concrete and short to avoid overwhelming the DM.
     pub rules: Vec<Text>,
 }
