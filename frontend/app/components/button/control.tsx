@@ -2,9 +2,15 @@
 /**
  * A square button for control panel items.
  */
-export default function ControlButton({ children }: { children?: React.ReactNode }) {
+
+type ControlButtonProps = {
+  children?: React.ReactNode;
+  onClick?: () => void;
+}
+
+export default function ControlButton({ children, onClick, }: ControlButtonProps) {
   return (
-    <button className="w-12 h-12 text-2xl bg-neutral hover:bg-emphasis cursor-pointer">
+    <button onClick={onClick} className="w-12 h-12 text-2xl bg-neutral hover:bg-emphasis cursor-pointer">
       {children}
     </button>
   )
