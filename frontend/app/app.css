@@ -13,6 +13,7 @@
 
   --color-void: #18262b;
   --color-panel: #26373a;
+  --color-background: #2F4333;
 
   --color-neutral: #38515f;
   --color-success: #354e38;
@@ -27,7 +28,8 @@ html,
 body {
   height: 100%;
 
-  @apply bg-void dark:bg-void;
+  @apply bg-background dark:bg-background;
+  /* @apply bg-void dark:bg-void; */
   @apply text-normal dark:text-normal;
 
   @media (prefers-color-scheme: dark) {
