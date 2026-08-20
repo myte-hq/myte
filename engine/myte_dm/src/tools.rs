@@ -1,19 +1,26 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
+use futures::StreamExt;
+use futures::channel::mpsc::UnboundedSender;
+use futures::lock::Mutex as AsyncMutex;
 use myte_core::campaign::Campaign;
 use myte_core::command::{self, Command};
+use rig_core::agent::{Agent, MultiTurnStreamItem};
+use rig_core::prelude::{CompletionModel, Prompt, PromptError, StreamingPrompt};
 use rig_core::tool::{Tool, ToolCallExtensions};
-use serde::Serialize;
+use schemars::{JsonSchema, schema_for};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
-use crate::prompt::CommandLogEntry;
+use crate::engine::{EngineEvent, EnginePromptEvent};
+use crate::prompt::{CommandLogEntry, PromptEvent};
 
 #[derive(Debug, Clone)]
 pub struct ToolContext {
     campaign: Arc<Mutex<Campaign>>,
     mutated: Arc<AtomicBool>,
-    cmd_log_tx: Option<Sender<CommandLogEntry>>,
+    event_tx: Option<UnboundedSender<EnginePromptEvent>>,
 }
 
 #[derive(Serialize)]
@@ -23,11 +30,11 @@ pub struct CmdToolOutput<T> {
 }
 
 impl ToolContext {
-    pub fn new(campaign: Campaign, cmd_log_tx: Option<Sender<CommandLogEntry>>) -> Self {
+    pub fn new(campaign: Campaign, event_tx: Option<UnboundedSender<EnginePromptEvent>>) -> Self {
         Self {
             campaign: Arc::new(Mutex::new(campaign)),
             mutated: Arc::new(AtomicBool::new(false)),
-            cmd_log_tx,
+            event_tx,
         }
     }
 
@@ -58,7 +65,7 @@ impl ToolContext {
             false
         };
 
-        if let Some(tx) = &self.cmd_log_tx {
+        if let Some(tx) = &self.event_tx {
             let log_entry = CommandLogEntry {
                 name: T::NAME.to_string(),
                 summary,
@@ -76,7 +83,7 @@ impl ToolContext {
                     None
                 },
             };
-            let _ = tx.send(log_entry);
+            let _ = tx.unbounded_send(EngineEvent::Command { log_entry }.into());
         }
 
         result
@@ -132,7 +139,129 @@ impl<T: Command> Tool for CmdTool<T> {
         args: Self::Args,
         extensions: &ToolCallExtensions,
     ) -> Result<Self::Output, Self::Error> {
-        let cx: &ToolContext = extensions.get().ok_or(CmdToolError::MissingToolContext)?;
-        cx.invoke(&self.inner, args)
+        let tool_cx: &ToolContext = extensions.get().ok_or(CmdToolError::MissingToolContext)?;
+        tool_cx.invoke(&self.inner, args)
+    }
+}
+
+pub struct WorkerTool<M: CompletionModel + 'static> {
+    agent: Agent<M>,
+    name: String,
+    description: String,
+}
+
+impl<M: CompletionModel + 'static> WorkerTool<M> {
+    pub fn new(agent: Agent<M>, name: String, description: String) -> Self {
+        Self {
+            agent,
+            name,
+            description,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerToolArgs {
+    /// The prompt for the agent to call.
+    prompt: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum WorkerToolError {
+    #[error("Missing DM tool context")]
+    MissingToolContext,
+    #[error("{0}")]
+    PromptError(#[from] PromptError),
+}
+
+static WORKER_LOCK: LazyLock<AsyncMutex<()>> = LazyLock::new(|| AsyncMutex::new(()));
+
+impl<M: CompletionModel + 'static> Tool for WorkerTool<M> {
+    const NAME: &'static str = "worker_tool";
+
+    type Error = WorkerToolError;
+    type Args = WorkerToolArgs;
+    type Output = String;
+
+    fn name(&self) -> String {
+        self.name.clone()
+    }
+
+    fn description(&self) -> String {
+        format!(
+            "
+            Prompt a specialized worker to do tasks for you.
+
+            Name: {name}
+            Description: {description}
+            ",
+            name = self.name(),
+            description = self.description.clone(),
+        )
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        json!(schema_for!(WorkerToolArgs))
+    }
+
+    async fn call(&self, _: Self::Args) -> Result<Self::Output, Self::Error> {
+        Err(WorkerToolError::MissingToolContext)
+    }
+
+    async fn call_with_extensions(
+        &self,
+        args: Self::Args,
+        extensions: &ToolCallExtensions,
+    ) -> Result<Self::Output, Self::Error> {
+        // Acquire the global worker lock first.
+        // This ensures worker tool calls are always executed sequentially, even if the model attempts parallel tool calls.
+        // Our infra currently doesn't handle parallel workers well so this is essential for safety.
+        // Lock must be kept alive for the duration of the tool call.
+        let _lock = WORKER_LOCK.lock().await;
+
+        let tool_cx: &ToolContext = extensions
+            .get()
+            .ok_or(WorkerToolError::MissingToolContext)?;
+
+        if let Some(tx) = &tool_cx.event_tx {
+            tx.unbounded_send(
+                EngineEvent::WorkerStackPush {
+                    name: self.name.clone(),
+                    prompt: args.prompt.clone(),
+                }
+                .into(),
+            )
+            .ok();
+
+            let mut stream = self
+                .agent
+                .stream_prompt(args.prompt)
+                .tool_extensions(extensions.clone())
+                .await;
+
+            let mut final_text = String::new();
+            while let Some(item) = stream.next().await {
+                // Capture final response, suppress End forwarding
+                if let Ok(MultiTurnStreamItem::FinalResponse(resp)) = &item {
+                    final_text = resp.output.clone();
+                }
+                if let Some(event) = crate::prompt::map_to_event(item, tool_cx)
+                    && !matches!(event, PromptEvent::End { .. })
+                {
+                    tx.unbounded_send(event.into()).ok();
+                }
+            }
+
+            tx.unbounded_send(EngineEvent::WorkerStackPop.into()).ok();
+
+            Ok(final_text)
+        } else {
+            // Non-streaming fallback
+            self.agent
+                .prompt(args.prompt)
+                .tool_extensions(extensions.clone())
+                .await
+                .map_err(WorkerToolError::from)
+        }
     }
 }

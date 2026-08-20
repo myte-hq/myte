@@ -1,10 +1,11 @@
-use myte_core::command::{Command, CommandEntry, Register};
+use myte_core::command::Command;
 use rig_core::agent::Agent;
 use rig_core::client::CompletionClient;
 use rig_core::tool::ToolDyn;
+use serde_json::json;
 
 use crate::config::Config;
-use crate::tools::CmdTool;
+use crate::tools::{CmdTool, WorkerTool};
 
 pub mod masters;
 pub mod workers;
@@ -126,8 +127,11 @@ impl PersonaRender {
         let mut tools = self.tools;
 
         for worker in self.workers {
+            let name = worker.name.to_string();
+            let desc = worker.description.to_string();
+
             let agent = worker.build_agent(client, config);
-            tools.push(Box::new(agent));
+            tools.push(Box::new(WorkerTool::new(agent, name, desc)));
         }
 
         let builder = client
@@ -136,6 +140,7 @@ impl PersonaRender {
             .description(self.description)
             .tools(tools)
             .default_max_turns(self.max_turns)
+            .additional_params(json!({"parallel_tool_calls": false}))
             .preamble(&self.preamble);
 
         // Submit each context document by folding the builder

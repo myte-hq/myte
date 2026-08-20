@@ -3,7 +3,7 @@ use ts_rs::TS;
 
 use crate::provider::ProviderChoice;
 
-/// Configuration for an agent harness instance.
+/// Configuration for an engine instance.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {

@@ -1849,6 +1849,7 @@ dependencies = [
  "async-stream",
  "bon",
  "color-eyre",
+ "derive_more",
  "futures",
  "myte_core",
  "napi",

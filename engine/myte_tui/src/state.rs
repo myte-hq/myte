@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use futures::StreamExt;
-use myte_dm::harness::Harness;
-use myte_dm::prompt::{Prompt, PromptEvent, PromptInput, PromptOutput};
+use myte_dm::engine::{Engine, EngineEvent, EnginePromptEvent};
+use myte_dm::prompt::{PromptEvent, PromptInput, PromptMode, PromptOutput};
 use myte_dm::transcript::{
     AssistantContent, Message, Reasoning, ReasoningContent, ToolCall, ToolFunction, Transcript,
     UserContent,
@@ -17,13 +17,13 @@ use crate::scroll::Scroll;
 use crate::session::{GameMode, Session};
 
 pub struct AppState {
-    pub harness: Arc<Harness>,
+    pub engine: Arc<Engine>,
     pub session: Session,
     pub scroll: Scroll,
     pub user_input: String,
     pub streaming: Transcript,
     pub streaming_status: StreamingStatus,
-    pub streaming_pipe: UnboundedSender<PromptEvent>,
+    pub streaming_pipe: UnboundedSender<EnginePromptEvent>,
     pub pending_tool_calls: HashMap<String, PendingToolCall>,
     pub quit: bool,
 }
@@ -36,17 +36,17 @@ pub struct PendingToolCall {
 }
 
 impl AppState {
-    pub fn new(harness: Harness, streaming_pipe: UnboundedSender<PromptEvent>) -> Self {
-        Self::with_session(harness, streaming_pipe, Session::default())
+    pub fn new(engine: Engine, streaming_pipe: UnboundedSender<EnginePromptEvent>) -> Self {
+        Self::with_session(engine, streaming_pipe, Session::default())
     }
 
     pub fn with_session(
-        harness: Harness,
-        streaming_pipe: UnboundedSender<PromptEvent>,
+        engine: Engine,
+        streaming_pipe: UnboundedSender<EnginePromptEvent>,
         session: Session,
     ) -> Self {
         AppState {
-            harness: Arc::new(harness),
+            engine: Arc::new(engine),
             session,
             scroll: Scroll::default(),
             user_input: String::new(),
@@ -65,12 +65,16 @@ impl AppState {
         )
     }
 
-    pub fn on_prompt_event(&mut self, event: PromptEvent) {
-        self.update_streaming_status(&event);
-        self.stream_into_transcript(&event);
-        self.stream_into_command_log(&event);
+    pub fn on_stream_event(&mut self, event: EnginePromptEvent) {
+        match &event {
+            EnginePromptEvent::Prompt(ev) => {
+                self.accumulate_prompt_event(ev);
+                self.update_streaming_status(ev);
+            }
+            EnginePromptEvent::Engine(ev) => self.accumulate_engine_event(ev),
+        }
 
-        if let PromptEvent::End { result } = event {
+        if let EnginePromptEvent::Prompt(PromptEvent::End { result }) = event {
             self.on_stream_end(result);
         }
     }
@@ -107,7 +111,7 @@ impl AppState {
         };
     }
 
-    fn stream_into_transcript(&mut self, event: &PromptEvent) {
+    fn accumulate_prompt_event(&mut self, event: &PromptEvent) {
         fn last_assistant_message_content(
             transcript: &mut Transcript,
         ) -> &mut Vec<AssistantContent> {
@@ -245,17 +249,20 @@ impl AppState {
                     }],
                 });
             }
-            PromptEvent::EngineCommand { .. } => {}
             PromptEvent::End { .. } => {}
         }
     }
 
-    fn stream_into_command_log(&mut self, event: &PromptEvent) {
-        if let PromptEvent::EngineCommand { log_entry } = event {
-            self.session
-                .active_turn_mut()
-                .command_log
-                .push(log_entry.clone());
+    fn accumulate_engine_event(&mut self, event: &EngineEvent) {
+        match event {
+            EngineEvent::Command { log_entry } => {
+                self.session
+                    .active_turn_mut()
+                    .command_log
+                    .push(log_entry.clone());
+            }
+            EngineEvent::WorkerStackPush { name, prompt } => {}
+            EngineEvent::WorkerStackPop => {}
         }
     }
 
@@ -317,11 +324,11 @@ impl AppState {
         }
 
         let input = self.user_input.trim().to_string();
-        let harness = self.harness.clone();
+        let engine = self.engine.clone();
 
-        let prompt = Prompt::new(
+        let prompt = PromptInput::new(
             match self.session.mode {
-                GameMode::Edit => PromptInput::Lore {
+                GameMode::Edit => PromptMode::Lore {
                     message: input.clone(),
                 },
             },
@@ -338,7 +345,7 @@ impl AppState {
         self.streaming_status = StreamingStatus::Working;
 
         tokio::spawn(async move {
-            match harness.stream_prompt(prompt).await {
+            match engine.stream_prompt(prompt).await {
                 Ok(mut stream) => {
                     while let Some(event) = stream.next().await {
                         result_sender.send(event).expect("Stream channel closed");
@@ -346,9 +353,12 @@ impl AppState {
                 }
                 Err(error) => {
                     result_sender
-                        .send(PromptEvent::End {
-                            result: Err(error.to_string()),
-                        })
+                        .send(
+                            PromptEvent::End {
+                                result: Err(error.to_string()),
+                            }
+                            .into(),
+                        )
                         .expect("Stream channel closed");
                 }
             }

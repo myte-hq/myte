@@ -8,7 +8,7 @@ use crossterm::terminal::{
 };
 use futures::StreamExt;
 use myte_dm::config::Config;
-use myte_dm::harness::Harness;
+use myte_dm::engine::Engine;
 use myte_dm::provider::ProviderChoice;
 use ratatui::backend::CrosstermBackend;
 use ratatui::{DefaultTerminal, Terminal};
@@ -64,7 +64,7 @@ async fn run(terminal: &mut DefaultTerminal, session: session::Session) -> Resul
     let (stream_event_tx, mut stream_event_rx) = unbounded_channel();
     let mut crossterm_events = crossterm::event::EventStream::new();
 
-    let harness_config = Config {
+    let engine_config = Config {
         base_url: std::env::var("BASE_URL")?,
         api_key: std::env::var("API_KEY")?,
         model_id: std::env::var("MODEL_ID")?,
@@ -75,11 +75,13 @@ async fn run(terminal: &mut DefaultTerminal, session: session::Session) -> Resul
         },
     };
 
-    let mut harness = Harness::new(harness_config)?;
+    let mut engine = Engine::new(engine_config)?;
 
+    // The TUI just registers all files under `templates/` in the working dir (usually `engine/`)
+    // A web backend would do a similar strategy but sourced from database.
     for entry in WalkDir::new("templates").into_iter().filter_map(|e| e.ok()) {
         if entry.path().is_file() {
-            harness.add_template(
+            engine.add_template(
                 entry
                     .path()
                     .to_str()
@@ -90,22 +92,24 @@ async fn run(terminal: &mut DefaultTerminal, session: session::Session) -> Resul
         }
     }
 
-    let mut state = state::AppState::with_session(harness, stream_event_tx, session);
+    let mut state = state::AppState::with_session(engine, stream_event_tx, session);
 
     'main: loop {
         terminal.draw(|frame| render::render(frame, &mut state))?;
 
         tokio::select! {
-            Some(Ok(tui_event)) = crossterm_events.next() => {
-                if let Some(action) = input::on_event(tui_event, &state) {
+            biased;
+
+            Some(Ok(ev)) = crossterm_events.next() => {
+                if let Some(action) = input::on_event(ev, &state) {
                     state.on_user_action(action);
                     if state.quit {
                         break 'main;
                     }
                 }
             }
-            Some(dm_event) = stream_event_rx.recv() => {
-                state.on_prompt_event(dm_event);
+            Some(ev) = stream_event_rx.recv() => {
+                state.on_stream_event(ev);
             }
         }
     }

@@ -8,9 +8,9 @@
 //!
 //! Use the sidebar to navigate between crates in the myte project.
 //!
-//! - [myte_dm](../myte_dm/index.html) - Game-play and campaign edits via LLM agent harness
-//! - [myte_node](../myte_node/index.html) - DM Harness as a node plugin
-//! - [myte_tui](../myte_tui/index.html) - DM Harness as a simple local TUI app
+//! - [myte_dm](../myte_dm/index.html) - Game-play and campaign edits via LLM agents
+//! - [myte_node](../myte_node/index.html) - DM Engine as a node plugin
+//! - [myte_tui](../myte_tui/index.html) - DM Engine as a simple local TUI app
 
 /// Utilities for producing markdown "briefs" from campaign structures.
 pub mod brief;

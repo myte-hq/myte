@@ -136,7 +136,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
 
     if all_lines.is_empty() {
         all_lines.push(Line::from("Loaded templates:"));
-        all_lines.extend(state.harness.list_loaded_templates().map(Line::from))
+        all_lines.extend(state.engine.list_loaded_templates().map(Line::from))
     }
 
     let combined = Text::from(all_lines);

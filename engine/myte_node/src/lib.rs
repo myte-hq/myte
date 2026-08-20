@@ -1,6 +1,6 @@
 //! # Myte Dungeon Master
 //!
-//! This crate uses [`napi`] to provide the DM harness as a node plugin for use in backend.
+//! This crate uses [`napi`] to provide the DM engine as a node plugin for use in backend.
 //! TS types exported to `@myte/types` are used at boundaries whenever possible, so most
 //! of the generated typescript functions have in fully typed objects in args and return types.
 use std::future::Future;
@@ -9,18 +9,19 @@ use std::sync::Arc;
 use futures::StreamExt;
 use futures::lock::Mutex;
 use myte_core::campaign::Campaign;
-use myte_dm::prompt::{Prompt, PromptInput, PromptStream};
+use myte_dm::engine::EnginePromptStream;
+use myte_dm::prompt::{PromptInput, PromptMode};
 use myte_dm::transcript::Transcript;
-use myte_dm::{config::Config, harness::Harness};
+use myte_dm::{config::Config, engine::Engine};
 use napi::Error;
 use napi::bindgen_prelude::AsyncGenerator;
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 
-/// Agent harness state; holds a connection to an LLM provider as well as engine-only config for a campaign session.
+/// Persistent game engine state; holds a connection to an LLM provider and various engine configuration.
 #[napi]
-pub struct DmHarness {
-    inner: Harness,
+pub struct MyteEngine {
+    inner: Engine,
 }
 
 fn from_value<T: for<'de> Deserialize<'de>>(value: serde_json::Value) -> napi::Result<T> {
@@ -32,11 +33,11 @@ fn to_value<T: Serialize>(value: T) -> napi::Result<serde_json::Value> {
 }
 
 #[napi]
-impl DmHarness {
+impl MyteEngine {
     #[napi(constructor)]
     pub fn new(#[napi(ts_arg_type = "Config")] config: serde_json::Value) -> napi::Result<Self> {
         let config: Config = from_value(config)?;
-        let inner = Harness::new(config).map_err(|e| Error::from_reason(e.to_string()))?;
+        let inner = Engine::new(config).map_err(|e| Error::from_reason(e.to_string()))?;
         Ok(Self { inner })
     }
 
@@ -47,10 +48,10 @@ impl DmHarness {
         #[napi(ts_arg_type = "Transcript")] history: serde_json::Value,
         #[napi(ts_arg_type = "Campaign")] campaign: serde_json::Value,
     ) -> napi::Result<serde_json::Value> {
-        let input: PromptInput = from_value(input)?;
+        let input: PromptMode = from_value(input)?;
         let history: Transcript = from_value(history)?;
         let campaign: Campaign = from_value(campaign)?;
-        let prompt = Prompt::new(input, history, campaign);
+        let prompt = PromptInput::new(input, history, campaign);
 
         let output = self
             .inner
@@ -68,18 +69,18 @@ impl DmHarness {
         #[napi(ts_arg_type = "PromptInput")] input: serde_json::Value,
         #[napi(ts_arg_type = "Transcript")] history: serde_json::Value,
         #[napi(ts_arg_type = "Campaign")] campaign: serde_json::Value,
-    ) -> napi::Result<DmEventStream> {
-        let input: PromptInput = from_value(input)?;
+    ) -> napi::Result<MyteStream> {
+        let input: PromptMode = from_value(input)?;
         let history: Transcript = from_value(history)?;
         let campaign: Campaign = from_value(campaign)?;
 
-        let prompt = Prompt::new(input, history, campaign);
+        let prompt = PromptInput::new(input, history, campaign);
         let stream = self
             .inner
             .stream_prompt(prompt)
             .await
             .map_err(|e| napi::Error::from_reason(e.to_string()))?;
-        Ok(DmEventStream {
+        Ok(MyteStream {
             stream: Arc::new(Mutex::new(stream)),
         })
     }
@@ -88,16 +89,19 @@ impl DmHarness {
     pub fn add_template(&mut self, name: String, content: String) {
         self.inner.add_template(&name, &content);
     }
+
+    // TODO: List templates
+    // TODO: Call, list and describe commands using the registry
 }
 
-/// A stream of LLM and game engine output created by prompting the harness.
+/// A stream of LLM and game engine output created by prompting the engine.
 #[napi(async_iterator)]
-pub struct DmEventStream {
-    stream: Arc<Mutex<PromptStream>>,
+pub struct MyteStream {
+    stream: Arc<Mutex<EnginePromptStream>>,
 }
 
 #[napi]
-impl AsyncGenerator for DmEventStream {
+impl AsyncGenerator for MyteStream {
     type Yield = serde_json::Value;
     type Next = ();
     type Return = ();

@@ -44,3 +44,4 @@ impl<T> Intent<T> {
 }
 
 pub struct Create<T>(PhantomData<T>);
+pub struct Edit<T>(PhantomData<T>);

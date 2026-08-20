@@ -10,6 +10,7 @@ pub fn lore_assistant() -> Persona {
     )
     .with_doc(TemplateRef::from("docs/engine.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
+    .with_doc(TemplateRef::from("docs/masters.md"))
     .with_doc(TemplateRef::from("docs/visible.md"))
     .with_worker(workers::worldsmith())
 }
@@ -22,6 +23,7 @@ pub fn action_assistant() -> Persona {
     )
     .with_doc(TemplateRef::from("docs/engine.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
+    .with_doc(TemplateRef::from("docs/masters.md"))
 }
 
 pub fn dungeon_master() -> Persona {
@@ -32,4 +34,5 @@ pub fn dungeon_master() -> Persona {
     )
     .with_doc(TemplateRef::from("docs/engine.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
+    .with_doc(TemplateRef::from("docs/masters.md"))
 }

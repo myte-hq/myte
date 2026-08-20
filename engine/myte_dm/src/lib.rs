@@ -1,15 +1,12 @@
 //! # Myte Dungeon Master
 //!
-//! This crate uses [`myte_core`] to build an LLM agent harness capable
-//! of driving a full gameplay loop for campaign edits and play.
+//! This crate uses [`myte_core`] to build a LLM-driven game engine
+//! capable of driving a full gameplay loop for campaign edits and play.
 //!
-//! The central type is [`harness::Harness`], a custom built dungeon master "LLM harness":
-//! - Stores a provider connection
-//! - Stores cached prompt context templates
-//! - Stores a campaign command registry for dynamic dispatch
-//! - Handles agent loop, tools, context etc via `rig`
+//! The central type is [`engine::Engine`], a custom built dungeon master "LLM harness".
+//! It handles agent loop, tools, context etc via `rig`.
 //!
-//! Its simple to use - create a `Harness` instance, fill in templates, then call `prompt(..)` or `stream_prompt(..)` and handle the output.
+//! It's simple to use - create an `Engine` instance, fill in templates, then call `prompt(..)` or `stream_prompt(..)` and handle the output.
 //!
 //! It does not track sessions, turns or anything of that kind, and instead
 //! takes in all nessecary state as arguments when prompting the LLM.
@@ -18,13 +15,13 @@ use rig_core::prelude::PromptError;
 
 /// Types related to player/character actions in gameplay
 pub mod acting;
-/// Configuration for a harness instance
+/// Configuration for DM engine instance
 pub mod config;
-/// Harness instance
-pub mod harness;
+/// DM Engine instance
+pub mod engine;
 /// Agent persona system
 pub mod persona;
-/// Input and output types for harness prompting
+/// Input and output types for LLM prompting
 pub mod prompt;
 /// Backends for supported LLM providers
 pub mod provider;
@@ -34,7 +31,7 @@ pub mod tools;
 pub mod transcript;
 
 #[derive(Debug, thiserror::Error)]
-pub enum Error {
+pub enum EngineError {
     #[error("http client error: {0}")]
     Http(#[from] rig_core::http_client::Error),
     #[error("llm streaming error: {0}")]
@@ -47,4 +44,4 @@ pub enum Error {
     Prompt(#[from] PromptError),
 }
 
-pub type Result<T> = std::result::Result<T, Error>;
+pub type EngineResult<T> = std::result::Result<T, EngineError>;

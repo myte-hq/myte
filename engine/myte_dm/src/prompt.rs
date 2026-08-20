@@ -1,4 +1,3 @@
-use futures::stream::BoxStream;
 use myte_core::campaign::Campaign;
 use rig_core::agent::{MultiTurnStreamItem, PromptResponse, StreamingError};
 use rig_core::streaming::{StreamedAssistantContent, StreamedUserContent, ToolCallDeltaContent};
@@ -6,21 +5,21 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::acting::CharacterAction;
-use crate::persona::{Persona, masters, workers};
+use crate::persona::{Persona, masters};
 use crate::tools::ToolContext;
 use crate::transcript::{Reasoning, ToolCall, ToolResult, Transcript};
 
-/// Collects data required for prompting a Harness.
-pub struct Prompt {
-    pub input: PromptInput,
+/// Collects data required for LLM prompting using the engine's custom agent loop.
+pub struct PromptInput {
+    pub mode: PromptMode,
     pub history: Transcript,
     pub campaign: Campaign,
 }
 
-impl Prompt {
-    pub fn new(input: PromptInput, history: Transcript, campaign: Campaign) -> Self {
+impl PromptInput {
+    pub fn new(mode: PromptMode, history: Transcript, campaign: Campaign) -> Self {
         Self {
-            input,
+            mode,
             history,
             campaign,
         }
@@ -31,7 +30,7 @@ impl Prompt {
 /// workers and instructions are available to the LLM in this agent run.
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
-pub enum PromptInput {
+pub enum PromptMode {
     /// Prompt the loremaster assistant to inspect or edit campaign; does not advance the story.
     /// (no gameplay driving tools; worldbuilding assistant framework)
     Lore { message: String },
@@ -51,41 +50,38 @@ pub enum PromptInput {
     CommitTurn { action: CharacterAction },
 }
 
-impl std::fmt::Display for PromptInput {
+impl std::fmt::Display for PromptMode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            PromptInput::Lore { message } => write!(f, "{}", message),
-            PromptInput::Turn { message, action } => {
+            PromptMode::Lore { message } => write!(f, "{}", message),
+            PromptMode::Turn { message, action } => {
                 if let Some(action) = action {
                     write!(f, "{} {}", message, action)
                 } else {
                     write!(f, "{}", message)
                 }
             }
-            PromptInput::CommitTurn { action } => write!(f, "{}", action),
+            PromptMode::CommitTurn { action } => write!(f, "{}", action),
         }
     }
 }
 
-impl PromptInput {
+impl PromptMode {
     pub fn persona(&self) -> Persona {
         match self {
-            PromptInput::Lore { .. } => masters::lore_assistant(),
-            PromptInput::Turn { .. } => masters::action_assistant(),
-            PromptInput::CommitTurn { .. } => masters::dungeon_master(),
+            PromptMode::Lore { .. } => masters::lore_assistant(),
+            PromptMode::Turn { .. } => masters::action_assistant(),
+            PromptMode::CommitTurn { .. } => masters::dungeon_master(),
         }
     }
 }
 
-/// A stream of LLM and game engine output created by prompting the harness.
-pub type PromptStream = BoxStream<'static, PromptEvent>;
-
-/// An union type describing one of many kinds of events emitted by the DM prompting stream.
+/// An union type expressing streaming events coming from `rig`.
 ///
 /// The events can be folded together to display agent output on the fly, but do not carry full
 /// detail. Because of this, when the End event arrives, it's best practice to drop the
 /// accumulated stream transcript and instead append what arrives in `new_messages` to the full history.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum PromptEvent {
     /// The agent has emitted normal text tokens.
@@ -127,10 +123,6 @@ pub enum PromptEvent {
         tool_result: ToolResult,
         internal_call_id: String,
     },
-    /// The engine has executed a campaign command.
-    /// These events are not part of the transcript; they are independent in order to be able to
-    /// stream the commands executed by otherwise "silent" sub-agents.
-    EngineCommand { log_entry: CommandLogEntry },
     /// The agent is done streaming.
     /// Can be due to a critical error, in which case the error variant is emitted.
     End { result: PromptResult },

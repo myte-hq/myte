@@ -1,4 +1,4 @@
-import { DmHarness } from "../../dist/debug/engine/index.js"
+import { DmEngine } from "../../dist/debug/engine/index.js"
 import type { Campaign } from "@myte/types/engine/Campaign"
 import type { Transcript } from "@myte/types/engine/Transcript"
 import type { PromptInput } from "@myte/types/engine/PromptInput"
@@ -14,10 +14,10 @@ test("harness constructs with config", async () => {
     providerChoice: "ollama",
   }
 
-  const harness = new DmHarness(config)
-  harness.addTemplate("preamble/lore_assistant", "you are a snek");
+  const engine = new DmEngine(config)
+  engine.addTemplate("preamble/lore_assistant", "you are a snek");
 
-  assert.ok(harness)
+  assert.ok(engine)
 
   const history: Transcript = { messages: [] };
   const campaign: Campaign = {} as unknown as Campaign;
@@ -26,7 +26,7 @@ test("harness constructs with config", async () => {
     message: "hello world!"
   };
 
-  const stream = await harness.streamPrompt(input, history, campaign);
+  const stream = await engine.streamPrompt(input, history, campaign);
 
   for await (const event of stream) {
     console.log(event);
