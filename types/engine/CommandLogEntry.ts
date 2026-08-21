@@ -9,6 +9,10 @@ export type CommandLogEntry = {
    */
   name: string;
   /**
+   * Command icon(s)
+   */
+  icon: string;
+  /**
    * Short description of command intent
    */
   summary: string;

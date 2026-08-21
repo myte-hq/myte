@@ -14,11 +14,11 @@ use ts_rs::TS;
 
 use crate::EngineResult;
 use crate::config::Config;
+use crate::message::Message;
 use crate::persona::PersonaRender;
 use crate::prompt::{CommandLogEntry, PromptEvent, PromptInput, PromptOutput};
 use crate::provider::ProviderBackend;
 use crate::tools::ToolContext;
-use crate::transcript::Transcript;
 
 /// Persistent engine state; holds several key assets:
 /// - engine configuration
@@ -35,7 +35,9 @@ pub struct Engine {
 /// A stream of LLM and game output created by prompting the engine.
 pub type EnginePromptStream = BoxStream<'static, EnginePromptEvent>;
 
+/// Union of events sent by the backing LLM provider and events sent by the game engine.
 #[derive(Clone, Debug, Serialize, Deserialize, TS, From)]
+#[serde(untagged)] // Collapses into a single `PromptEvent | EngineEvent` typedef in TS
 pub enum EnginePromptEvent {
     Prompt(PromptEvent),
     Engine(EngineEvent),
@@ -44,6 +46,7 @@ pub enum EnginePromptEvent {
 /// Special engine events. Used to improve UX by sharing details
 /// that would otherwise be lost or hard to parse from the `rig` event stream.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum EngineEvent {
     /// The engine has executed a campaign command.
     Command {
@@ -153,7 +156,7 @@ pub async fn stream_with<C>(
     event_rx: UnboundedReceiver<EnginePromptEvent>,
     config: &Config,
     input: &str,
-    history: &Transcript,
+    history: &Vec<Message>,
 ) -> EnginePromptStream
 where
     C: CompletionClient,
@@ -173,7 +176,7 @@ where
 
     let master_stream = agent
         .stream_prompt(input)
-        .history(history.messages.clone())
+        .history(history.clone())
         .max_turns(10)
         .tool_extensions({
             let mut exts = ToolCallExtensions::new();
@@ -213,7 +216,7 @@ pub async fn prompt_with<C>(
     tool_cx: ToolContext,
     config: &Config,
     input: &str,
-    history: &Transcript,
+    history: &Vec<Message>,
 ) -> crate::EngineResult<PromptOutput>
 where
     C: CompletionClient,
@@ -223,7 +226,7 @@ where
 
     let response = agent
         .prompt(input)
-        .history(history.messages.clone())
+        .history(history.clone())
         .max_turns(10)
         .extended_details()
         .tool_extensions({

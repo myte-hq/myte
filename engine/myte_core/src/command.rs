@@ -11,10 +11,13 @@
 //!     This means commands cannot have side effects unless they are successful - the campaign mutations themselves are infallible.
 //! - Provides different kinds of text representation for user interfaces - `NAME`, `description`, `icon`, `summary`.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::result::Result as StdResult;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use ts_rs::TS;
 
 use crate::campaign::Campaign;
@@ -24,12 +27,28 @@ pub fn all<T: Register>(reg: &mut T) {
     crate::meta::commands(reg)
 }
 
+/// Supertrait covering valid command arg schema types.
+pub trait ArgsSchema:
+    for<'de> Deserialize<'de> + Serialize + JsonSchema + Send + Sync + 'static
+{
+}
+
+impl<T> ArgsSchema for T where
+    T: for<'de> Deserialize<'de> + Serialize + JsonSchema + Send + Sync + 'static
+{
+}
+
+/// Supertrait covering valid command output types.
+pub trait OutputSchema: Serialize + Send + Sync + 'static {}
+
+impl<T> OutputSchema for T where T: Serialize + Send + Sync + 'static {}
+
 /// Represents a named function that can be applied to a campaign by the DM (as agent tools) or by users (via registry).
 pub trait Command: Send + Sync + 'static {
-    type Args: for<'de> Deserialize<'de> + Serialize + schemars::JsonSchema + Send + Sync + 'static;
-    type OutputData: Serialize + Send + Sync + 'static;
+    type Args: ArgsSchema;
+    type OutputData: OutputSchema;
 
-    const NAME: &'static str;
+    const CMD_NAME: &'static str;
 
     /// General description for what this command does.
     fn description(&self) -> String;
@@ -72,7 +91,7 @@ pub trait Command: Send + Sync + 'static {
             .into_root_schema_for::<Self::Args>()
     }
 
-    fn icon(&self) -> &'static str;
+    fn icon(&self) -> Cow<'_, str>;
 
     /// Generate a summary for a command invocation using the given args.
     fn summary(&self, args: &Self::Args) -> String;
@@ -84,12 +103,8 @@ pub trait Command: Send + Sync + 'static {
 /// A type-erased version of command with the argument shape hidden; args are deserialized from JSON
 pub trait CommandDyn: Send + Sync + 'static {
     fn name(&self) -> &'static str;
-    fn summary(&self, args: &serde_json::Value) -> StdResult<String, Error>;
-    fn invoke(
-        &self,
-        args: &serde_json::Value,
-        campaign: &Campaign,
-    ) -> CommandResult<serde_json::Value>;
+    fn summary(&self, args: &Value) -> StdResult<String, CommandError>;
+    fn invoke(&self, args: &Value, campaign: &Campaign) -> CommandResult<Value>;
 }
 
 // Implementing this trait for all types implementing Command allows
@@ -97,35 +112,32 @@ pub trait CommandDyn: Send + Sync + 'static {
 
 impl<T: Command> CommandDyn for T {
     fn name(&self) -> &'static str {
-        T::NAME
+        T::CMD_NAME
     }
 
-    fn summary(&self, args: &serde_json::Value) -> StdResult<String, Error> {
+    fn summary(&self, args: &Value) -> StdResult<String, CommandError> {
         let args = parse_args_or_fail::<T>(args)?;
         Ok(T::summary(self, &args))
     }
 
-    fn invoke(
-        &self,
-        args: &serde_json::Value,
-        campaign: &Campaign,
-    ) -> CommandResult<serde_json::Value> {
+    fn invoke(&self, args: &Value, campaign: &Campaign) -> CommandResult<Value> {
         let args = parse_args_or_fail::<T>(args)?;
         T::invoke(self, args, campaign).map(|o| {
-            o.serialize_data().map_err(|err| Error::InvalidOutputJSON {
-                name: self.name().to_string(),
-                reason: err.to_string(),
-            })
+            o.serialize_data()
+                .map_err(|err| CommandError::InvalidOutputJSON {
+                    name: self.name().to_string(),
+                    reason: err.to_string(),
+                })
         })?
     }
 }
 
-fn parse_args_or_fail<T>(args: &serde_json::Value) -> std::result::Result<T::Args, Error>
+fn parse_args_or_fail<T>(args: &Value) -> std::result::Result<T::Args, CommandError>
 where
     T: Command,
 {
-    T::Args::deserialize(args).map_err(|e| Error::InvalidArgs {
-        name: T::NAME.to_string(),
+    T::Args::deserialize(args).map_err(|e| CommandError::InvalidArgs {
+        name: T::CMD_NAME.to_string(),
         reason: e.to_string(),
     })
 }
@@ -142,18 +154,14 @@ pub struct CommandRegistry {
 pub struct CommandEntry {
     pub icon: String,
     pub description: String,
-    pub parameters: serde_json::Value,
+    pub parameters: Value,
     #[ts(skip)]
     handler: Box<dyn CommandDyn>,
 }
 
 impl CommandEntry {
     /// Invoke the inner command function, deserializes args
-    pub fn invoke(
-        &self,
-        args: &serde_json::Value,
-        campaign: &Campaign,
-    ) -> CommandResult<serde_json::Value> {
+    pub fn invoke(&self, args: &Value, campaign: &Campaign) -> CommandResult<Value> {
         self.handler.invoke(args, campaign)
     }
 }
@@ -192,18 +200,17 @@ impl CommandRegistry {
 
     /// Run a command by name with a set of args and a target campaign.
     /// Fails if the args do not match the command parameters shape.
-    pub fn invoke(
-        &self,
-        name: &str,
-        args: &serde_json::Value,
-        campaign: &Campaign,
-    ) -> CommandResult<serde_json::Value> {
+    pub fn invoke(&self, name: &str, args: &Value, campaign: &Campaign) -> CommandResult<Value> {
         self.get(name)
-            .ok_or_else(|| Error::Unknown(name.to_string()))?
+            .ok_or_else(|| CommandError::Unknown(name.to_string()))?
             .invoke(args, campaign)
     }
 }
 
+/// Abstracts over command registry. Allows registering "groups" (functions visiting `Self` as `Register`)
+/// Two use cases:
+/// - Command Registry here
+/// - DM persona builder in `myte_dm`
 pub trait Register {
     fn register<C: Command>(&mut self, cmd: C);
 
@@ -220,7 +227,7 @@ impl Register for CommandRegistry {
     /// Usually unit structs, or with state for having varations of the same command
     fn register<C: Command>(&mut self, cmd: C) {
         self.registry.insert(
-            C::NAME.to_string(),
+            C::CMD_NAME.to_string(),
             CommandEntry {
                 // Anything not touching args can be stored in the registry so the erased trait stays lean.
                 description: cmd.description(),
@@ -236,19 +243,21 @@ impl Register for CommandRegistry {
 /// Errors that can be caused when running a campaign command.
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
-pub enum Error {
+pub enum CommandError {
     #[error("Unknown command '{0}'.")]
     Unknown(String),
     #[error("Invalid args for command '{name}' ({reason}).")]
     InvalidArgs { name: String, reason: String },
     #[error("Invalid JSON produced by command '{name}' ({reason}).")]
     InvalidOutputJSON { name: String, reason: String },
+    #[error("Missing entity")]
+    MissingEntity, // TODO: more info
 }
 
 /// Output for a command containing structured data, the data shape is variable between command types.
 /// Can be turned into `Output<serde_json::Value>` by serializing the data.
 /// The output may contain a `CampaignMutation`, it's up to the caller to apply it to a `Campaign` to commit the changes.
-pub struct Output<T> {
+pub struct CommandOutput<T> {
     /// Agent-facing structured data output.
     pub data: T,
     /// User-facing message output.
@@ -257,7 +266,7 @@ pub struct Output<T> {
     pub mutation: Option<CampaignMutation>,
 }
 
-impl<T: Default> Output<T> {
+impl<T: Default> CommandOutput<T> {
     pub fn message(message: impl Into<String>) -> Self {
         Self {
             data: T::default(),
@@ -267,7 +276,7 @@ impl<T: Default> Output<T> {
     }
 }
 
-impl<T> Output<T> {
+impl<T> CommandOutput<T> {
     pub fn new(data: T, message: impl Into<String>) -> Self {
         Self {
             data,
@@ -297,12 +306,12 @@ impl<T> Output<T> {
         self
     }
 
-    pub fn serialize_data(self) -> serde_json::Result<Output<serde_json::Value>>
+    pub fn serialize_data(self) -> serde_json::Result<CommandOutput<Value>>
     where
         T: Serialize,
     {
         let data = serde_json::to_value(self.data)?;
-        Ok(Output {
+        Ok(CommandOutput {
             data,
             message: self.message,
             mutation: self.mutation,
@@ -327,4 +336,4 @@ impl CampaignMutation {
     }
 }
 
-pub type CommandResult<T> = std::result::Result<Output<T>, Error>;
+pub type CommandResult<T> = std::result::Result<CommandOutput<T>, CommandError>;

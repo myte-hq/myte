@@ -10,8 +10,8 @@ use futures::StreamExt;
 use futures::lock::Mutex;
 use myte_core::campaign::Campaign;
 use myte_dm::engine::EnginePromptStream;
+use myte_dm::message::Message;
 use myte_dm::prompt::{PromptInput, PromptMode};
-use myte_dm::transcript::Transcript;
 use myte_dm::{config::Config, engine::Engine};
 use napi::Error;
 use napi::bindgen_prelude::AsyncGenerator;
@@ -45,11 +45,11 @@ impl MyteEngine {
     pub async fn prompt(
         &self,
         #[napi(ts_arg_type = "PromptInput")] input: serde_json::Value,
-        #[napi(ts_arg_type = "Transcript")] history: serde_json::Value,
+        #[napi(ts_arg_type = "Message[]")] history: serde_json::Value,
         #[napi(ts_arg_type = "Campaign")] campaign: serde_json::Value,
     ) -> napi::Result<serde_json::Value> {
         let input: PromptMode = from_value(input)?;
-        let history: Transcript = from_value(history)?;
+        let history: Vec<Message> = from_value(history)?;
         let campaign: Campaign = from_value(campaign)?;
         let prompt = PromptInput::new(input, history, campaign);
 
@@ -67,11 +67,11 @@ impl MyteEngine {
     pub async fn stream_prompt(
         &self,
         #[napi(ts_arg_type = "PromptInput")] input: serde_json::Value,
-        #[napi(ts_arg_type = "Transcript")] history: serde_json::Value,
+        #[napi(ts_arg_type = "Message[]")] history: serde_json::Value,
         #[napi(ts_arg_type = "Campaign")] campaign: serde_json::Value,
     ) -> napi::Result<MyteStream> {
         let input: PromptMode = from_value(input)?;
-        let history: Transcript = from_value(history)?;
+        let history: Vec<Message> = from_value(history)?;
         let campaign: Campaign = from_value(campaign)?;
 
         let prompt = PromptInput::new(input, history, campaign);

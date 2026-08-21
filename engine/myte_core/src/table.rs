@@ -57,6 +57,10 @@ impl<T: TS> Table<T> {
         id
     }
 
+    pub fn insert_at(&mut self, id: Id<T>, entry: T) -> Option<T> {
+        self.content.insert(id, entry)
+    }
+
     pub fn remove(&mut self, id: &Id<T>) -> Option<T> {
         self.content.shift_remove(id)
     }

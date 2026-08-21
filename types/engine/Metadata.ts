@@ -21,10 +21,4 @@ export type Metadata = {
    * Instructions for how the DM should speak; tone, humor, writing style.
    */
   voice: Text | null;
-  /**
-   * An open set of "house rules" to uphold for the campaign.
-   * These are always visible in DM agent context.
-   * Keep each rule concrete and short to avoid overwhelming the DM.
-   */
-  rules: Array<Text>;
 };

@@ -1,7 +1,7 @@
 use myte_core::campaign::Campaign;
 use myte_dm::acting::PlayerAction;
+use myte_dm::message::Message;
 use myte_dm::prompt::CommandLogEntry;
-use myte_dm::transcript::Transcript;
 use nonempty::NonEmpty;
 use serde::{Deserialize, Serialize};
 
@@ -43,9 +43,9 @@ pub struct Turn {
     /// A snapshot with all user-initiated campaign edits made while this turn is current
     pub edited: Option<Box<Campaign>>,
     /// History for the normal turn chat (action assistant + dungeon master)
-    pub chat: Transcript,
+    pub play_chat: Vec<Message>,
     /// History for when edit mode is enabled (= edit context cleared every turn)
-    pub edit: Transcript,
+    pub edit_chat: Vec<Message>,
     /// Player action decision for this turn if any, used for `PromptMode::Dungeon`
     pub action: Option<PlayerAction>,
     /// List of commands ran by DM this turn.
@@ -57,8 +57,8 @@ impl Turn {
         Turn {
             seed,
             edited: None,
-            chat: Transcript::new(),
-            edit: Transcript::new(),
+            play_chat: Vec::new(),
+            edit_chat: Vec::new(),
             action: None,
             command_log: Vec::new(),
         }
@@ -78,8 +78,8 @@ impl Session {
         self.rounds.len() == 1
             && self.active_round().turns.len() == 1
             && turn.edited.is_none()
-            && turn.chat.messages.is_empty()
-            && turn.edit.messages.is_empty()
+            && turn.play_chat.is_empty()
+            && turn.edit_chat.is_empty()
             && turn.command_log.is_empty()
     }
 
@@ -106,33 +106,33 @@ impl Session {
         self.active_round_mut().turns.last_mut()
     }
 
-    pub fn active_chat_history(&self) -> &Transcript {
+    pub fn active_chat_history(&self) -> &Vec<Message> {
         let active_turn = self.active_turn();
         match self.mode {
-            GameMode::Edit => &active_turn.edit,
+            GameMode::Edit => &active_turn.edit_chat,
         }
     }
 
-    pub fn active_chat_history_mut(&mut self) -> &mut Transcript {
+    pub fn active_chat_history_mut(&mut self) -> &mut Vec<Message> {
         let active_turn = self.active_turn_mut();
         match self.mode {
-            GameMode::Edit => &mut active_turn.edit,
+            GameMode::Edit => &mut active_turn.edit_chat,
         }
     }
 
-    pub fn push_campaign(&mut self, campaign: Box<Campaign>) {
+    pub fn set_campaign(&mut self, campaign: Box<Campaign>) {
         let mode = match self.mode {
-            GameMode::Edit => PushCampaignMode::Edit,
+            GameMode::Edit => SetCampaignMode::Edit,
         };
         match mode {
-            PushCampaignMode::NewTurn => self.active_round_mut().turns.push(Turn::new(campaign)),
-            PushCampaignMode::NewRound => self.rounds.push(Round::new(campaign)),
-            PushCampaignMode::Edit => self.active_turn_mut().edited = Some(campaign),
+            SetCampaignMode::NewTurn => self.active_round_mut().turns.push(Turn::new(campaign)),
+            SetCampaignMode::NewRound => self.rounds.push(Round::new(campaign)),
+            SetCampaignMode::Edit => self.active_turn_mut().edited = Some(campaign),
         }
     }
 }
 
-enum PushCampaignMode {
+enum SetCampaignMode {
     NewTurn,
     NewRound,
     Edit,

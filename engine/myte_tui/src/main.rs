@@ -1,3 +1,15 @@
+//! # Myte TUI
+//!
+//! This project serves as a reference implementation of a minimal "frontend" using the Myte Engine directly.
+//! It is also intented to be used for debugging of engine behaiour on a deeper level than what would be sensible to build as a full web app.
+//!
+//! ## Features
+//!
+//! - Prompt streaming from the engine
+//! - Markdown rendering of the message history
+//! - See streaming messages from worker agents
+//! - Simple session structure to hold game sessions, auto-saves on exit.
+
 use color_eyre::eyre::Result;
 use crossterm::event::{
     DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,

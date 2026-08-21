@@ -1,13 +1,16 @@
-use crate::campaign::Campaign;
-use crate::command::{Command, CommandResult, Output, Register};
+use crate::campaign::{
+    Campaign, Entity, GetAddress, impl_singleton_address, impl_singleton_entity,
+};
+use crate::command::Register;
 use crate::crud::Patch;
+use crate::crud::edit::{Edit, EditReport, patch_edit_methods};
 use crate::field::{Label, Text};
 use crate::icons;
 use serde::{Deserialize, Serialize};
 
 /// Metadata editing commands
 pub fn commands<T: Register>(reg: &mut T) {
-    reg.register(EditMetadata);
+    reg.register(Metadata::build_edit_command());
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, ts_rs::TS)]
@@ -22,57 +25,46 @@ pub struct Metadata {
     pub genre: Option<Text>,
     /// Instructions for how the DM should speak; tone, humor, writing style.
     pub voice: Option<Text>,
-    /// An open set of "house rules" to uphold for the campaign.
-    /// These are always visible in DM agent context.
-    /// Keep each rule concrete and short to avoid overwhelming the DM.
-    pub rules: Vec<Text>,
 }
 
-pub struct EditMetadata;
+// TODO: in external table:
+// An open set of "house rules" to uphold for the campaign.
+// These are always visible in DM agent context.
+// Keep each rule concrete and short to avoid overwhelming the DM.
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct EditMetadataArgs {
     /// The title of this campaign.
     #[serde(default)]
-    title: Patch<Label>,
+    title: Patch<Option<Label>>,
     /// A short premise for the campaign; what's the hook?
     #[serde(default)]
-    premise: Patch<Text>,
+    premise: Patch<Option<Text>>,
     /// A genre of list of genres to lean towards within the campaign world.
     /// Guides the overall campaign mood, setting and use of genre tropes.
     /// Use niche subgenres and genre combos to provoke nuance and originality.
     #[serde(default)]
-    genre: Patch<Text>,
+    genre: Patch<Option<Text>>,
     /// Instructions for how the DM should speak; tone, humor, writing style.
     #[serde(default)]
-    voice: Patch<Text>,
-    // TODO: Rules as add/remove/???
+    voice: Patch<Option<Text>>,
 }
 
-impl Command for EditMetadata {
-    const NAME: &'static str = "edit_metadata";
-    type Args = EditMetadataArgs;
-    type OutputData = ();
+impl_singleton_entity!(
+    Metadata,
+    meta,
+    "metadata",
+    "metadata",
+    "the campaign",
+    icons::metadata()
+);
 
-    fn description(&self) -> String {
-        "Update metadata for the campaign.".to_string()
-    }
+impl_singleton_address!(EditMetadataArgs);
 
-    fn icon(&self) -> &'static str {
-        icons::edit()
-    }
+impl Edit for Metadata {
+    const EDIT_CMD_NAME: &'static str = "edit_metadata";
 
-    fn summary(&self, _args: &Self::Args) -> String {
-        "Update campaign metadata".to_string()
-    }
+    type EditArgs = EditMetadataArgs;
 
-    fn invoke(&self, args: Self::Args, _: &Campaign) -> CommandResult<Self::OutputData> {
-        let mutation = |Campaign { meta, .. }: &mut Campaign| {
-            args.title.intent().apply(&mut meta.title);
-            args.premise.intent().apply(&mut meta.premise);
-            args.genre.intent().apply(&mut meta.genre);
-            args.voice.intent().apply(&mut meta.voice);
-        };
-        Ok(Output::message("Updated campaign metadata").and_mutate(mutation))
-    }
+    patch_edit_methods!(self, args, [title, premise, genre, voice]);
 }

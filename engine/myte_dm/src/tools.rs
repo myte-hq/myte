@@ -43,6 +43,7 @@ impl ToolContext {
         cmd: &T,
         args: T::Args,
     ) -> Result<CmdToolOutput<T::OutputData>, CmdToolError> {
+        let icon = cmd.icon().to_string();
         let summary = cmd.summary(&args);
         let mut lock = self.campaign.lock().unwrap();
 
@@ -67,7 +68,8 @@ impl ToolContext {
 
         if let Some(tx) = &self.event_tx {
             let log_entry = CommandLogEntry {
-                name: T::NAME.to_string(),
+                name: T::CMD_NAME.to_string(),
+                icon,
                 summary,
                 success: result.is_ok(),
                 mutated,
@@ -101,7 +103,7 @@ pub enum CmdToolError {
     #[error("Missing DM tool context")]
     MissingToolContext,
     #[error("{0}")]
-    CommandFailed(#[from] command::Error),
+    CommandFailed(#[from] command::CommandError),
 }
 
 #[derive(Default)]
@@ -116,7 +118,7 @@ impl<T> CmdTool<T> {
 }
 
 impl<T: Command> Tool for CmdTool<T> {
-    const NAME: &'static str = T::NAME;
+    const NAME: &'static str = T::CMD_NAME;
 
     type Output = CmdToolOutput<T::OutputData>;
     type Error = CmdToolError;

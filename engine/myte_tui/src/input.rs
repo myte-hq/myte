@@ -26,7 +26,7 @@ pub fn on_event(event: Event, state: &AppState) -> Option<UserAction> {
                         UserAction::Clear
                     }),
                     KeyCode::Char('w') => Some(UserAction::EraseWord),
-                    //KeyCode::Char('j') => Some(UserAction::Input('\n')),
+                    KeyCode::Char('n') => Some(UserAction::Input('\n')),
                     KeyCode::Char('u') => Some(UserAction::JumpUp),
                     KeyCode::Char('d') => Some(UserAction::JumpDown),
                     KeyCode::Char('k') => Some(UserAction::LineUp),

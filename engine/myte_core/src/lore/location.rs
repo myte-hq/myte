@@ -1,27 +1,17 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::campaign::{Campaign, Entity};
 use crate::field::Name;
-use crate::lore::Lore;
+use crate::id::Id;
+use crate::lore::{Lore, impl_lore};
+use crate::table::Table;
+
+use super::Lorebook;
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct Location {
     pub name: Name,
 }
 
-impl Lore for Location {
-    const CATEGORY_NAME: &str = "location";
-    const CATEGORY_NAME_PLURAL: &str = "locations";
-
-    fn name(&self) -> &Name {
-        &self.name
-    }
-
-    fn name_mut(&mut self) -> &mut Name {
-        &mut self.name
-    }
-
-    fn table(lorebook: &super::Lorebook) -> &crate::table::Table<Self> {
-        &lorebook.locations
-    }
-}
+impl_lore!(Location, locations, name, "location", "locations");

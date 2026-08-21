@@ -5,7 +5,7 @@ import type { CharacterAction } from "./CharacterAction";
  * Input message variants - used to pick an orchestrator agent persona and thus determines what
  * workers and instructions are available to the LLM in this agent run.
  */
-export type PromptInput = { "type": "lore"; message: string } | {
+export type PromptMode = { "type": "lore"; message: string } | {
   "type": "turn";
   message: string;
   action: CharacterAction | null;

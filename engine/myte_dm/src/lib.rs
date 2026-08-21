@@ -9,7 +9,7 @@
 //! It's simple to use - create an `Engine` instance, fill in templates, then call `prompt(..)` or `stream_prompt(..)` and handle the output.
 //!
 //! It does not track sessions, turns or anything of that kind, and instead
-//! takes in all nessecary state as arguments when prompting the LLM.
+//! takes in all nessecary state as arguments in `prompt` and `stream_prompt.
 
 use rig_core::prelude::PromptError;
 
@@ -19,6 +19,8 @@ pub mod acting;
 pub mod config;
 /// DM Engine instance
 pub mod engine;
+/// LLM message history types mirrored from `rig`
+pub mod message;
 /// Agent persona system
 pub mod persona;
 /// Input and output types for LLM prompting
@@ -27,8 +29,6 @@ pub mod prompt;
 pub mod provider;
 /// Agent tools for use in personas
 pub mod tools;
-/// LLM message history types mirrored from `rig`
-pub mod transcript;
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {

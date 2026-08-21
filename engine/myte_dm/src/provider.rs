@@ -11,10 +11,10 @@ use ts_rs::TS;
 
 use crate::config::Config;
 use crate::engine::{EnginePromptEvent, EnginePromptStream};
+use crate::message::Message;
 use crate::persona::PersonaRender;
 use crate::prompt::PromptOutput;
 use crate::tools::ToolContext;
-use crate::transcript::Transcript;
 
 /// Abstracts over myte's supported LLM providers. Built from a DM Config object.
 pub enum ProviderBackend {
@@ -55,7 +55,7 @@ impl ProviderBackend {
         tool_cx: ToolContext,
         config: &Config,
         input: &str,
-        history: &Transcript,
+        history: &Vec<Message>,
     ) -> crate::EngineResult<PromptOutput> {
         match self {
             ProviderBackend::Ollama(client) => {
@@ -74,7 +74,7 @@ impl ProviderBackend {
         event_rx: UnboundedReceiver<EnginePromptEvent>,
         config: &Config,
         input: &str,
-        history: &Transcript,
+        history: &Vec<Message>,
     ) -> EnginePromptStream {
         match self {
             ProviderBackend::Ollama(client) => {

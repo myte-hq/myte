@@ -1,7 +1,7 @@
-use myte_dm::prompt::CommandLogEntry;
-use myte_dm::transcript::{
-    AssistantContent, Message, ReasoningContent, ToolResultContent, Transcript, UserContent,
+use myte_dm::message::{
+    AssistantContent, Message, ReasoningContent, ToolResultContent, UserContent,
 };
+use myte_dm::prompt::CommandLogEntry;
 use ratatui::layout::Margin;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
@@ -161,8 +161,8 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
     );
 }
 
-fn render_transcript<'a>(lines: &mut Vec<Line<'a>>, width: usize, transcript: &'a Transcript) {
-    for message in transcript.messages.iter() {
+fn render_transcript<'a>(lines: &mut Vec<Line<'a>>, width: usize, messages: &'a Vec<Message>) {
+    for message in messages.iter() {
         match message {
             Message::System { content } => {
                 if !lines.is_empty() {
@@ -454,23 +454,29 @@ fn render_command_log<'a>(log: &'a [CommandLogEntry]) -> Text<'a> {
     let mut lines = Vec::new();
     for entry in log {
         lines.push(Line::from(std::iter::repeat_n('-', 32).collect::<String>()).fg(Color::Gray));
-        lines.push(Line::from(entry.summary.as_str()).fg(Color::Blue));
         lines.push(
             Line::from(vec![
-                Span::from("> ").fg(Color::Gray),
-                Span::from(entry.message.as_str()),
+                Span::from(entry.icon.as_str()),
+                Span::from(" "),
+                Span::from(entry.summary.as_str()),
             ])
-            .fg(if entry.success {
-                Color::Green
-            } else {
-                Color::Red
-            }),
+            .bold(),
         );
-        if let Some(data) = &entry.data {
-            for line in format_tool_arguments(data).lines() {
-                lines.push(Line::from(line.to_owned()).fg(Color::Gray));
-            }
+
+        let color = if entry.success {
+            Color::default()
+        } else {
+            Color::Red
+        };
+
+        for msg_line in entry.message.lines() {
+            lines.push(Line::from(msg_line).fg(color));
         }
+        // if let Some(data) = &entry.data {
+        //     for line in format_tool_arguments(data).lines() {
+        //         lines.push(Line::from(line.to_owned()).fg(Color::Gray));
+        //     }
+        // }
     }
     Text::from(lines)
 }

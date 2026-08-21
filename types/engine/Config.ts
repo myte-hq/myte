@@ -2,7 +2,7 @@
 import type { ProviderChoice } from "./ProviderChoice";
 
 /**
- * Configuration for an agent harness instance.
+ * Configuration for an engine instance.
  */
 export type Config = {
   providerChoice: ProviderChoice;

@@ -1,3 +1,7 @@
+pub fn unknown() -> &'static str {
+    "❓"
+}
+
 pub fn success() -> &'static str {
     "✅"
 }
@@ -6,8 +10,16 @@ pub fn failure() -> &'static str {
     "⚠️"
 }
 
+pub fn create() -> &'static str {
+    "✨"
+}
+
 pub fn edit() -> &'static str {
     "✏️"
+}
+
+pub fn metadata() -> &'static str {
+    "📒"
 }
 
 pub fn region() -> &'static str {
