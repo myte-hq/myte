@@ -1,7 +1,8 @@
 use myte_core::campaign::Campaign;
 use ratatui::prelude::*;
+use ratatui::widgets::{Block, Borders, Paragraph};
 
-pub fn derive_status_lines<'a>(campaign: &'a Campaign) -> Text<'a> {
+pub fn render_status_lines<'a>(campaign: &'a Campaign) -> Text<'a> {
     let mut first_line = Vec::new();
 
     let title: String = campaign
@@ -14,4 +15,12 @@ pub fn derive_status_lines<'a>(campaign: &'a Campaign) -> Text<'a> {
     first_line.push(Span::from(title).fg(Color::Blue));
 
     Text::from(vec![Line::from(first_line)])
+}
+
+pub fn build_status_pane(status: Text<'_>) -> impl Widget {
+    Paragraph::new(status).block(
+        Block::new()
+            .borders(Borders::TOP | Borders::BOTTOM)
+            .border_style(Style::default().fg(Color::Gray)),
+    )
 }

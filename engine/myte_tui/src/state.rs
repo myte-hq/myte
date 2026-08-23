@@ -1,29 +1,38 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use futures::StreamExt;
+use indexmap::IndexMap;
 use myte_dm::engine::{Engine, EnginePromptEvent};
 use myte_dm::message::{Message, UserContent};
 use myte_dm::prompt::{PromptEvent, PromptInput, PromptMode};
+use myte_dm::tools::WorkerId;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::UserAction;
 use crate::scroll::Scroll;
 use crate::session::{GameMode, Session};
-use crate::state::streaming::StreamingStatus;
+use crate::state::streaming::{StreamingState, StreamingStatus};
+use crate::state::user_input::UserInput;
 
-mod streaming;
+pub mod streaming;
+pub mod user_input;
 
 pub struct AppState {
     pub engine: Arc<Engine>,
     pub session: Session,
     pub scroll: Scroll,
-    pub user_input: String,
-    pub streaming: Vec<Message>,
-    pub streaming_status: StreamingStatus,
-    pub streaming_pipe: UnboundedSender<EnginePromptEvent>,
-    pub pending_tool_calls: HashMap<String, streaming::PendingToolCall>,
+    pub selected_worker: Option<WorkerId>,
+    pub worker_list: IndexMap<WorkerId, WorkerNode>,
+    pub user_input: UserInput,
+    pub streaming: StreamingState,
     pub quit: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct WorkerNode {
+    pub name: String,
+    pub prompt: String,
+    pub parent: Option<WorkerId>,
 }
 
 impl AppState {
@@ -40,43 +49,27 @@ impl AppState {
             engine: Arc::new(engine),
             session,
             scroll: Scroll::default(),
-            user_input: String::new(),
-            streaming: Vec::new(),
-            streaming_status: StreamingStatus::default(),
-            streaming_pipe,
-            pending_tool_calls: HashMap::new(),
+            selected_worker: None,
+            worker_list: IndexMap::new(),
+            user_input: UserInput::new(),
+            streaming: StreamingState::new(streaming_pipe),
             quit: false,
         }
     }
 
     pub fn on_user_action(&mut self, action: UserAction) {
         match action {
-            UserAction::Quit => {
-                self.quit = true;
-            }
-            UserAction::Input(char) => {
-                self.user_input.push(char);
-            }
-            UserAction::EraseSymbol => {
-                self.user_input.pop();
-            }
-            UserAction::EraseWord => {
-                let end = self.user_input.trim_end().len();
-                let cut = self.user_input[..end]
-                    .char_indices()
-                    .rfind(|(_, c)| c.is_whitespace())
-                    .map(|(i, _)| i)
-                    .unwrap_or(0);
-                self.user_input.truncate(cut);
-            }
-            UserAction::Clear => {
-                self.user_input.clear();
-            }
-            UserAction::Submit => {
-                if !self.is_streaming() {
-                    self.handle_submit()
-                }
-            }
+            UserAction::Quit => self.quit = true,
+
+            UserAction::Submit => self.on_submit(),
+            UserAction::Cancel => self.on_cancel(),
+
+            UserAction::Input(char) => self.user_input.push_symbol(char),
+            UserAction::EraseSymbol => self.user_input.erase_symbol(),
+            UserAction::EraseWord => self.user_input.erase_word(),
+            UserAction::Clear => self.user_input.clear(),
+            UserAction::Copy => self.user_input.copy(),
+            UserAction::Paste(value) => self.user_input.paste(value),
 
             UserAction::PageUp => self.scroll.page_up(),
             UserAction::PageDown => self.scroll.page_down(),
@@ -86,48 +79,96 @@ impl AppState {
             UserAction::LineDown => self.scroll.line_down(),
             UserAction::Top => self.scroll.top(),
             UserAction::Bottom => self.scroll.bottom(),
-            UserAction::Copy => {
-                use crossterm::clipboard::CopyToClipboard;
-                let yanked = &self.user_input;
-                let _ = crossterm::execute!(
-                    std::io::stdout(),
-                    CopyToClipboard::to_clipboard_from(yanked)
-                );
-            }
-            UserAction::Paste(value) => {
-                self.user_input = value;
-            }
-            UserAction::Cancel => todo!(),
+            UserAction::Next => self.select_next_worker(),
+            UserAction::Prev => self.select_prev_worker(),
         }
     }
 
-    pub fn handle_submit(&mut self) {
-        if self.user_input.trim().is_empty() {
+    pub fn on_cancel(&mut self) {
+        // TODO: Cancel the streaming operation.
+        // Ideally using a proper cancel flow, to save LLM tokens.
+    }
+
+    fn selectable_workers(&self) -> Vec<Option<WorkerId>> {
+        let mut workers = vec![None];
+        workers.extend(self.worker_list.keys().map(|id| Some(*id)));
+        workers
+    }
+
+    pub fn select_next_worker(&mut self) {
+        let workers = self.selectable_workers();
+        if workers.len() <= 1 {
             return;
         }
 
-        let input = self.user_input.trim().to_string();
-        let engine = self.engine.clone();
+        let cur_idx = workers
+            .iter()
+            .position(|w| *w == self.selected_worker)
+            .unwrap_or(0);
+        let next_idx = if cur_idx >= workers.len() - 1 {
+            0
+        } else {
+            cur_idx + 1
+        };
+        self.selected_worker = workers[next_idx];
+    }
+
+    pub fn select_prev_worker(&mut self) {
+        let workers = self.selectable_workers();
+        if workers.len() <= 1 {
+            return;
+        }
+
+        let cur_idx = workers
+            .iter()
+            .position(|w| *w == self.selected_worker)
+            .unwrap_or(0);
+        let prev_idx = if cur_idx < 1 {
+            workers.len() - 1
+        } else {
+            cur_idx - 1
+        };
+        self.selected_worker = workers[prev_idx];
+    }
+
+    pub fn on_submit(&mut self) {
+        let input_text = self.user_input.text.trim().to_string();
+
+        if self.streaming.is_streaming() || input_text.is_empty() {
+            return;
+        }
+
+        self.user_input.clear();
 
         let prompt = PromptInput::new(
             match self.session.mode {
                 GameMode::Edit => PromptMode::Lore {
-                    message: input.clone(),
+                    message: input_text.clone(),
                 },
             },
-            self.session.active_chat_history().clone(),
+            self.session.active_chat_history(None).to_vec(),
             self.session.active_campaign().clone(),
         );
-        let result_sender = self.streaming_pipe.clone();
+        self.begin_streaming(prompt);
+    }
 
-        self.user_input.clear();
-        self.streaming.clear();
-        self.streaming.push(Message::User {
-            content: vec![UserContent::Text { text: input }],
-        });
-        self.streaming_status = StreamingStatus::Working;
+    pub fn begin_streaming(&mut self, prompt: PromptInput) {
+        let input_text = prompt.mode.as_input_text();
+        let result_sender = self.streaming.pipe.clone();
+
+        self.selected_worker = None;
+        self.streaming.active_worker = None;
+        self.streaming.messages.clear();
+        self.streaming.messages.insert(
+            None,
+            vec![Message::User {
+                content: vec![UserContent::Text { text: input_text }],
+            }],
+        );
+        self.streaming.status = StreamingStatus::Working;
 
         // Streaming runs as a detached async task and reports back to the app via a channel.
+        let engine = self.engine.clone();
         tokio::spawn(async move {
             match engine.stream_prompt(prompt).await {
                 Ok(mut stream) => {
@@ -137,12 +178,9 @@ impl AppState {
                 }
                 Err(error) => {
                     result_sender
-                        .send(
-                            PromptEvent::End {
-                                result: Err(error.to_string()),
-                            }
-                            .into(),
-                        )
+                        .send(EnginePromptEvent::master_prompt(PromptEvent::Error {
+                            message: error.to_string(),
+                        }))
                         .expect("Stream channel closed");
                 }
             }

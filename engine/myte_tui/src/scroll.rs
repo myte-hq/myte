@@ -55,4 +55,17 @@ impl Scroll {
     pub fn bottom(&mut self) {
         self.sticky = true;
     }
+
+    pub fn readjust(&mut self, viewport_height: u16, total_height: u16) {
+        let max_scroll = total_height.saturating_sub(viewport_height);
+        if self.sticky {
+            self.offset = max_scroll;
+        } else if self.offset >= max_scroll {
+            self.sticky = true;
+            self.offset = max_scroll;
+        } else {
+            self.offset = self.offset.min(max_scroll);
+        }
+        self.viewport_height = viewport_height;
+    }
 }

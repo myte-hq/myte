@@ -16,4 +16,6 @@ pub enum UserAction {
     Bottom,
     Copy,
     Paste(String),
+    Next,
+    Prev,
 }

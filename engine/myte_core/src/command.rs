@@ -142,11 +142,6 @@ where
     })
 }
 
-/// Stores a known set of campaign commands.
-pub struct CommandRegistry {
-    registry: HashMap<String, CommandEntry>,
-}
-
 /// Registry entry for a campaign command.
 /// Use `run()` to execute against a campaign.
 /// Will reject any invalid args - see the parameters schema.
@@ -164,6 +159,11 @@ impl CommandEntry {
     pub fn invoke(&self, args: &Value, campaign: &Campaign) -> CommandResult<Value> {
         self.handler.invoke(args, campaign)
     }
+}
+
+/// Stores a known set of campaign commands.
+pub struct CommandRegistry {
+    registry: HashMap<String, CommandEntry>,
 }
 
 impl Default for CommandRegistry {

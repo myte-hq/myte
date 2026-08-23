@@ -1,7 +1,9 @@
+use indexmap::IndexMap;
 use myte_core::campaign::Campaign;
 use myte_dm::acting::PlayerAction;
 use myte_dm::message::Message;
 use myte_dm::prompt::CommandLogEntry;
+use myte_dm::tools::WorkerId;
 use nonempty::NonEmpty;
 use serde::{Deserialize, Serialize};
 
@@ -43,9 +45,9 @@ pub struct Turn {
     /// A snapshot with all user-initiated campaign edits made while this turn is current
     pub edited: Option<Box<Campaign>>,
     /// History for the normal turn chat (action assistant + dungeon master)
-    pub play_chat: Vec<Message>,
+    pub play_chat: IndexMap<Option<WorkerId>, Vec<Message>>,
     /// History for when edit mode is enabled (= edit context cleared every turn)
-    pub edit_chat: Vec<Message>,
+    pub edit_chat: IndexMap<Option<WorkerId>, Vec<Message>>,
     /// Player action decision for this turn if any, used for `PromptMode::Dungeon`
     pub action: Option<PlayerAction>,
     /// List of commands ran by DM this turn.
@@ -57,8 +59,8 @@ impl Turn {
         Turn {
             seed,
             edited: None,
-            play_chat: Vec::new(),
-            edit_chat: Vec::new(),
+            play_chat: IndexMap::new(),
+            edit_chat: IndexMap::new(),
             action: None,
             command_log: Vec::new(),
         }
@@ -106,17 +108,21 @@ impl Session {
         self.active_round_mut().turns.last_mut()
     }
 
-    pub fn active_chat_history(&self) -> &Vec<Message> {
+    pub fn active_chat_history(&self, worker_id: Option<WorkerId>) -> &[Message] {
         let active_turn = self.active_turn();
         match self.mode {
-            GameMode::Edit => &active_turn.edit_chat,
+            GameMode::Edit => active_turn
+                .edit_chat
+                .get(&worker_id)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
         }
     }
 
-    pub fn active_chat_history_mut(&mut self) -> &mut Vec<Message> {
+    pub fn active_chat_history_mut(&mut self, worker_id: Option<WorkerId>) -> &mut Vec<Message> {
         let active_turn = self.active_turn_mut();
         match self.mode {
-            GameMode::Edit => &mut active_turn.edit_chat,
+            GameMode::Edit => active_turn.edit_chat.entry(worker_id).or_default(),
         }
     }
 

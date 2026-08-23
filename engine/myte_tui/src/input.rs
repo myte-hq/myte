@@ -1,57 +1,72 @@
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEventKind};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 
 use crate::action::UserAction;
-use crate::state::AppState;
 
-pub fn on_event(event: Event, state: &AppState) -> Option<UserAction> {
+pub fn on_event(event: Event) -> Option<UserAction> {
     match event {
-        Event::Mouse(mouse_ev) => match mouse_ev.kind {
-            MouseEventKind::ScrollUp => Some(UserAction::LineUp),
-            MouseEventKind::ScrollDown => Some(UserAction::LineDown),
-            _ => None,
-        },
-        Event::Key(key_event) => {
-            if key_event.modifiers.contains(KeyModifiers::ALT) {
-                match key_event.code {
-                    KeyCode::Enter => Some(UserAction::Input('\n')),
-                    _ => None,
-                }
-            } else if key_event.modifiers.contains(KeyModifiers::CONTROL) {
-                match key_event.code {
-                    KeyCode::Esc => Some(UserAction::Quit),
-                    KeyCode::Enter => Some(UserAction::Input('\n')),
-                    KeyCode::Char('c') => Some(if state.is_streaming() {
-                        UserAction::Cancel
-                    } else {
-                        UserAction::Clear
-                    }),
-                    KeyCode::Char('w') => Some(UserAction::EraseWord),
-                    KeyCode::Char('n') => Some(UserAction::Input('\n')),
-                    KeyCode::Char('u') => Some(UserAction::JumpUp),
-                    KeyCode::Char('d') => Some(UserAction::JumpDown),
-                    KeyCode::Char('k') => Some(UserAction::LineUp),
-                    KeyCode::Char('j') => Some(UserAction::LineDown),
-                    KeyCode::Char('t') => Some(UserAction::Top),
-                    KeyCode::Char('b') => Some(UserAction::Bottom),
-                    KeyCode::Char('y') => Some(UserAction::Copy),
-                    _ => None,
-                }
+        Event::Mouse(ev) => mouse_bindings(ev),
+        Event::Key(ev) => {
+            if ev.modifiers.contains(KeyModifiers::ALT) {
+                alt_bindings(ev)
+            } else if ev.modifiers.contains(KeyModifiers::CONTROL) {
+                ctrl_bindings(ev)
+            } else if ev.modifiers.contains(KeyModifiers::SHIFT) && ev.code == KeyCode::Enter {
+                Some(UserAction::Input('\n'))
             } else {
-                if let KeyCode::Char(char) = key_event.code {
-                    Some(UserAction::Input(char))
-                } else {
-                    match key_event.code {
-                        KeyCode::Esc => Some(UserAction::Quit),
-                        KeyCode::Enter => Some(UserAction::Submit),
-                        KeyCode::Backspace => Some(UserAction::EraseSymbol),
-                        KeyCode::PageUp => Some(UserAction::PageUp),
-                        KeyCode::PageDown => Some(UserAction::PageDown),
-                        _ => None,
-                    }
-                }
+                base_bindings(ev)
             }
         }
         Event::Paste(value) => Some(UserAction::Paste(value)),
+        _ => None,
+    }
+}
+
+fn mouse_bindings(ev: MouseEvent) -> Option<UserAction> {
+    match ev.kind {
+        MouseEventKind::ScrollUp => Some(UserAction::LineUp),
+        MouseEventKind::ScrollDown => Some(UserAction::LineDown),
+        _ => None,
+    }
+}
+
+fn base_bindings(ev: KeyEvent) -> Option<UserAction> {
+    if let KeyCode::Char(char) = ev.code {
+        Some(UserAction::Input(char))
+    } else {
+        match ev.code {
+            KeyCode::Esc => Some(UserAction::Quit),
+            KeyCode::Enter => Some(UserAction::Submit),
+            KeyCode::Backspace => Some(UserAction::EraseSymbol),
+            KeyCode::PageUp => Some(UserAction::PageUp),
+            KeyCode::PageDown => Some(UserAction::PageDown),
+            _ => None,
+        }
+    }
+}
+
+fn ctrl_bindings(ev: KeyEvent) -> Option<UserAction> {
+    match ev.code {
+        KeyCode::Esc => Some(UserAction::Quit),
+        KeyCode::Char(' ') => Some(UserAction::Submit),
+        KeyCode::Char('b') => Some(UserAction::Bottom),
+        KeyCode::Char('c') => Some(UserAction::Clear),
+        KeyCode::Char('d') => Some(UserAction::JumpDown),
+        KeyCode::Char('j') => Some(UserAction::LineDown),
+        KeyCode::Char('k') => Some(UserAction::LineUp),
+        KeyCode::Char('n') => Some(UserAction::Next),
+        KeyCode::Char('p') => Some(UserAction::Prev),
+        KeyCode::Char('t') => Some(UserAction::Top),
+        KeyCode::Char('u') => Some(UserAction::JumpUp),
+        KeyCode::Char('w') => Some(UserAction::EraseWord),
+        KeyCode::Char('x') => Some(UserAction::Cancel),
+        KeyCode::Char('y') => Some(UserAction::Copy),
+        _ => None,
+    }
+}
+
+fn alt_bindings(ev: KeyEvent) -> Option<UserAction> {
+    match ev.code {
+        KeyCode::Enter => Some(UserAction::Input('\n')),
         _ => None,
     }
 }

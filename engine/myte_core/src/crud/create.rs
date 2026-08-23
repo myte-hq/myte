@@ -25,6 +25,7 @@ pub trait Create: Entity + Sized + Send + Sync + 'static {
     fn create(args: Self::CreateArgs, campaign: &Campaign) -> Result<Self, CommandError>;
 
     /// Insert the given entity ID and data into the appropriate campaign structure.
+    /// If ID is none, mints a fresh ID.
     fn insert(id: Option<Id<Self>>, data: Self, campaign: &mut Campaign);
 
     fn build_create_command() -> CreateCommand<Self> {

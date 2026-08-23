@@ -1,10 +1,9 @@
-use derive_more::From;
 use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures::stream::{BoxStream, PollNext};
 use futures::{StreamExt, stream};
 use myte_core::campaign::Campaign;
 use myte_core::command::{CommandEntry, CommandRegistry, CommandResult};
-use rig_core::agent::{MultiTurnStreamItem, StreamingError};
+use rig_core::agent::PromptResponse;
 use rig_core::client::CompletionClient;
 use rig_core::prelude::{Prompt, StreamingPrompt};
 use rig_core::tool::ToolCallExtensions;
@@ -14,11 +13,13 @@ use ts_rs::TS;
 
 use crate::EngineResult;
 use crate::config::Config;
-use crate::message::Message;
+use crate::message::{Message, import_rig_messages};
 use crate::persona::PersonaRender;
-use crate::prompt::{CommandLogEntry, PromptEvent, PromptInput, PromptOutput};
+use crate::prompt::{
+    CommandLogEntry, PromptEvent, PromptInput, PromptOutput, extract_prompt_output,
+};
 use crate::provider::ProviderBackend;
-use crate::tools::ToolContext;
+use crate::tools::{ToolContext, WorkerId};
 
 /// Persistent engine state; holds several key assets:
 /// - engine configuration
@@ -36,11 +37,52 @@ pub struct Engine {
 pub type EnginePromptStream = BoxStream<'static, EnginePromptEvent>;
 
 /// Union of events sent by the backing LLM provider and events sent by the game engine.
-#[derive(Clone, Debug, Serialize, Deserialize, TS, From)]
-#[serde(untagged)] // Collapses into a single `PromptEvent | EngineEvent` typedef in TS
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(tag = "type")] // Collapses into a single `PromptEvent | EngineEvent` typedef in TS
 pub enum EnginePromptEvent {
-    Prompt(PromptEvent),
-    Engine(EngineEvent),
+    #[serde(rename_all = "camelCase")]
+    Prompt {
+        ev: PromptEvent,
+        worker_id: Option<WorkerId>,
+    },
+    Engine {
+        ev: EngineEvent,
+    },
+    End {
+        output: PromptOutput,
+    },
+}
+
+impl From<EngineEvent> for EnginePromptEvent {
+    fn from(ev: EngineEvent) -> Self {
+        Self::engine(ev)
+    }
+}
+
+impl From<PromptOutput> for EnginePromptEvent {
+    fn from(output: PromptOutput) -> Self {
+        Self::End { output }
+    }
+}
+
+impl EnginePromptEvent {
+    pub fn engine(ev: EngineEvent) -> Self {
+        Self::Engine { ev }
+    }
+
+    pub fn master_prompt(ev: PromptEvent) -> Self {
+        Self::Prompt {
+            ev,
+            worker_id: None,
+        }
+    }
+
+    pub fn worker_prompt(ev: PromptEvent, id: WorkerId) -> Self {
+        Self::Prompt {
+            ev,
+            worker_id: Some(id),
+        }
+    }
 }
 
 /// Special engine events. Used to improve UX by sharing details
@@ -53,14 +95,16 @@ pub enum EngineEvent {
         log_entry: CommandLogEntry,
         // internal_call_id: String,
     },
-    /// A worker agent has started streaming due to a tool call by master.
-    WorkerStackPush {
+    /// A worker agent has started streaming due to a tool call by its parent agent.
+    WorkerStart {
+        id: WorkerId,
+        parent_id: Option<WorkerId>,
         name: String,
         prompt: String,
         // internal_call_id: String,
     },
     /// A worker agent is done streaming.
-    WorkerStackPop,
+    WorkerEnd { id: WorkerId },
 }
 
 impl Engine {
@@ -110,7 +154,7 @@ impl Engine {
     pub async fn stream_prompt(&self, input: PromptInput) -> EngineResult<EnginePromptStream> {
         let (event_tx, event_rx) = mpsc::unbounded();
         let (persona, tool_cx) = self.prepare(&input, Some(event_tx))?;
-        let input_text = input.mode.to_string();
+        let input_text = input.mode.as_input_text();
         let stream = self
             .backend
             .stream_prompt(
@@ -130,7 +174,7 @@ impl Engine {
     /// Bad UX; but useful for testing & experimentation
     pub async fn prompt(&self, input: PromptInput) -> EngineResult<PromptOutput> {
         let (persona, tool_cx) = self.prepare(&input, None)?;
-        let input_text = input.mode.to_string();
+        let input_text = input.mode.as_input_text();
         self.backend
             .prompt(persona, tool_cx, &self.config, &input_text, &input.history)
             .await
@@ -143,7 +187,7 @@ impl Engine {
     ) -> EngineResult<(PersonaRender, ToolContext)> {
         let mut tera_cx = tera::Context::new();
         tera_cx.insert("campaign", &input.campaign);
-        let persona = input.mode.persona().render(&self.tera, &tera_cx)?;
+        let persona = input.mode.build_persona().render(&self.tera, &tera_cx)?;
         let tool_cx = ToolContext::new(input.campaign.clone(), event_tx);
         Ok((persona, tool_cx))
     }
@@ -156,7 +200,7 @@ pub async fn stream_with<C>(
     event_rx: UnboundedReceiver<EnginePromptEvent>,
     config: &Config,
     input: &str,
-    history: &Vec<Message>,
+    history: &[Message],
 ) -> EnginePromptStream
 where
     C: CompletionClient,
@@ -168,46 +212,36 @@ where
         PollNext::Left
     }
 
-    enum MergedItem<R> {
-        Master(Result<MultiTurnStreamItem<R>, StreamingError>),
-        Worker(PromptEvent),
-        Engine(EngineEvent),
-    }
-
     let master_stream = agent
         .stream_prompt(input)
-        .history(history.clone())
+        .history(history.to_vec())
         .max_turns(10)
+        .tool_concurrency(4)
         .tool_extensions({
             let mut exts = ToolCallExtensions::new();
             exts.insert(tool_cx.clone());
             exts
         })
-        .await;
+        .await
+        .filter_map(async |stream_item| {
+            crate::prompt::map_to_event(stream_item).map(EnginePromptEvent::master_prompt)
+        });
 
-    let merged_stream = stream::select_with_strategy(
-        event_rx.map(|ev| match ev {
-            EnginePromptEvent::Prompt(ev) => MergedItem::Worker(ev),
-            EnginePromptEvent::Engine(ev) => MergedItem::Engine(ev),
-        }),
-        master_stream.map(MergedItem::Master),
-        always_first,
-    );
+    let merged_stream = stream::select_with_strategy(event_rx, master_stream, always_first);
 
-    Box::pin(merged_stream.filter_map(move |item| {
-        let cx = tool_cx.clone();
-
-        async move {
-            match item {
-                MergedItem::Master(multi_turn_stream_item) => {
-                    crate::prompt::map_to_event(multi_turn_stream_item, &cx)
-                        .map(EnginePromptEvent::from)
-                }
-                MergedItem::Worker(prompt_event) => Some(prompt_event.into()),
-                MergedItem::Engine(engine_event) => Some(engine_event.into()),
+    Box::pin(
+        merged_stream.map(move |event: EnginePromptEvent| match event {
+            EnginePromptEvent::Prompt {
+                ev: PromptEvent::FinalResponse { new_messages },
+                worker_id: None,
+            } => {
+                // Map the Master Final Response (tm) to a richer type carrying full end-of-round details.
+                let output = extract_prompt_output(new_messages, &tool_cx);
+                EnginePromptEvent::End { output }
             }
-        }
-    }))
+            ev => ev,
+        }),
+    )
 }
 
 pub async fn prompt_with<C>(
@@ -216,7 +250,7 @@ pub async fn prompt_with<C>(
     tool_cx: ToolContext,
     config: &Config,
     input: &str,
-    history: &Vec<Message>,
+    history: &[Message],
 ) -> crate::EngineResult<PromptOutput>
 where
     C: CompletionClient,
@@ -224,9 +258,9 @@ where
 {
     let agent = persona.build_agent(client, config);
 
-    let response = agent
+    let response: PromptResponse = agent
         .prompt(input)
-        .history(history.clone())
+        .history(history.to_vec())
         .max_turns(10)
         .extended_details()
         .tool_extensions({
@@ -236,5 +270,8 @@ where
         })
         .await?;
 
-    Ok(crate::prompt::extract_prompt_output(response, &tool_cx))
+    Ok(extract_prompt_output(
+        import_rig_messages(response.messages.unwrap_or_default()),
+        &tool_cx,
+    ))
 }

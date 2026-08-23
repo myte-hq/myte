@@ -140,7 +140,7 @@ impl PersonaRender {
             .description(self.description)
             .tools(tools)
             .default_max_turns(self.max_turns)
-            .additional_params(json!({"parallel_tool_calls": false}))
+            // .additional_params(json!({"parallel_tool_calls": false}))
             .preamble(&self.preamble);
 
         // Submit each context document by folding the builder
