@@ -23,7 +23,7 @@ app.get("/", (c) => {
   return c.text("Hello Hono!");
 });
 
-//En lille select all sessions
+//Hent alle sessions
 app.get("/sessions", async (c) => {
   try {
     const sessions = await sql`
@@ -44,7 +44,7 @@ app.get("/sessions", async (c) => {
   }
 });
 
-//Find en specifik session og de characters/users som er connected
+//Hent en specifik session og de characters/users som er connected
 app.get("/sessions/:id", async (c) => {
   try {
     const id = c.req.param("id");
@@ -52,11 +52,13 @@ app.get("/sessions/:id", async (c) => {
     SELECT
       s.title,
       s.game_mode,
-      cc.character_id
+      cc.character_id,
+      c.content
     FROM sessions s
     LEFT JOIN participants p ON p.session_id = s.id
     LEFT JOIN users u ON u.id = p.user_id
     LEFT JOIN controlled_characters cc ON cc.participant_id = p.id
+    LEFT JOIN campaign c on c.id = s.campaign_id
     WHERE s.id = ${id}
     `;
 
@@ -70,7 +72,7 @@ app.get("/sessions/:id", async (c) => {
   }
 })
 
-//endpoint for fetching specifik bruger profil
+//Hent en specifik bruger profil
 app.get ("/users/:id", async (c) => {
   try {
     const id = c.req.param("id");
@@ -79,6 +81,7 @@ app.get ("/users/:id", async (c) => {
       u.first_name,
       u.last_name,
       cc.character_id,
+      s.id,
       s.title
     FROM users u 
     LEFT JOIN participants p ON p.user_id = u.id
@@ -96,27 +99,7 @@ app.get ("/users/:id", async (c) => {
   }
 })
 
-//Burde denne bare skrives sammen med session fetch?
-app.get ("/campaign/:id", async (c) => {
-  try {
-    const id = c.req.param("id");
-    const campaign = await sql`
-    SELECT
-      content
-    FROM campaigns
-    WHERE id = ${id}
-    `
-    return c.json({
-        ok: true,
-        campaign
-      })
-    } catch (error) {
-      console.log('Error fetching campaign: ', error);
-      return c.json({ ok: false, error: String(error) }, 500)
-  }
-})
-
-//End point for at oprette en ny session
+//Oprettelse af en ny session
 app.post('/sessions', async (c) => {
   try {
     const body = await c.req.json<{
@@ -141,12 +124,13 @@ app.post('/sessions', async (c) => {
   }
 });
 
-//Endpoint for oprettelse af nye brugere
+//Oprettelse af nye brugere
 app.post ("/users", async (c) => {
   try {
   const body = await c.req.json<{
     first_name?: string
     last_name?: string
+    username?: string
     //skal have tilføjet felter når vi laver dem på databasen
   }>()
 
@@ -158,10 +142,15 @@ app.post ("/users", async (c) => {
     if (!last_name) {
       return c.json({ ok: false, error: 'Missing last name' }, 400)
     }
+  
+  const username = typeof body.username === 'string' ? body.username.trim() : ''
+    if (!username) {
+      return c.json({ ok: false, error: 'Missing username'}, 400)
+    }
 
     const user = await sql`
       INSERT INTO users
-      VALUES (${first_name}, ${last_name})
+      VALUES (${first_name}, ${last_name}, ${username})
       RETURNING *;
     `
 
@@ -172,7 +161,7 @@ app.post ("/users", async (c) => {
   }
 })
 
-//patch for at kunne ændre game_mode
+//Ændring af game_mode
 app.patch("/sessions/:id/mode", async (c) => {
   try {
     const id = c.req.param("id");
@@ -192,7 +181,7 @@ app.patch("/sessions/:id/mode", async (c) => {
   }
 }) 
 
-//End point til at updatere session data. Skal nok udvides med nogle joins
+//Opdatering af session data. Skal nok udvides med nogle joins
 app.patch("/sessions/:id", async (c) => {
   try {
     const id = c.req.param("id");
@@ -225,13 +214,14 @@ app.patch("/sessions/:id", async (c) => {
   }
 })
 
-//End point til at updatere user data. Skal nok udvides med nogle joins
+//Opdatering af  user data. Skal nok udvides med nogle joins
 app.patch("/users/:id", async (c) => {
   try {
     const id = c.req.param("id");
     const body = await c.req.json<{
-      first_name?: string,
+      first_name?: string
       last_name?: string
+      username?: string
       //skal have tilføjet flere felter senere
     }>()
 
@@ -245,11 +235,17 @@ app.patch("/users/:id", async (c) => {
         ? body.last_name.trim()
         : null
 
+    const username = 
+      body.username !== undefined
+        ? body.username.trim()
+        : null
+
     const result = await sql`
     UPDATE users
     SET
       first_name = COALESCE(${first_name}, first_name),
       last_name = COALESCE(${last_name}, last_name),
+      username = COALESCE(${username}, username),
       updated_at = now()
     WHERE id = ${id}
     RETURNING *;
