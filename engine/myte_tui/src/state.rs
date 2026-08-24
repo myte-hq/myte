@@ -77,6 +77,8 @@ impl AppState {
             UserAction::JumpDown => self.scroll.jump_down(),
             UserAction::LineUp => self.scroll.line_up(),
             UserAction::LineDown => self.scroll.line_down(),
+            UserAction::ScrollUp => self.scroll.scroll_up(),
+            UserAction::ScrollDown => self.scroll.scroll_down(),
             UserAction::Top => self.scroll.top(),
             UserAction::Bottom => self.scroll.bottom(),
             UserAction::Next => self.select_next_worker(),
@@ -142,7 +144,7 @@ impl AppState {
 
         let prompt = PromptInput::new(
             match self.session.mode {
-                GameMode::Edit => PromptMode::Lore {
+                GameMode::Edit => PromptMode::Edit {
                     message: input_text.clone(),
                 },
             },

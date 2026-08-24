@@ -22,6 +22,8 @@ pub mod command;
 pub mod crud;
 /// Data field types for campaign structures
 pub mod field;
+/// Links lorebook entries together in link tables
+pub mod graph;
 /// Icon (emoji) helpers for user-facing messages
 pub mod icons;
 /// Identifier for lore registry entries
@@ -32,5 +34,3 @@ pub mod lore;
 pub mod meta;
 /// Table structure used for content tables
 pub mod table;
-/// Links lorebook entries together in link tables
-pub mod world;

@@ -12,6 +12,8 @@ pub enum UserAction {
     JumpDown,
     LineUp,
     LineDown,
+    ScrollUp,
+    ScrollDown,
     Top,
     Bottom,
     Copy,

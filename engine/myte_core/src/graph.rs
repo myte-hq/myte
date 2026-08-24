@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::field::Text;
+use crate::field::TextField;
 use crate::id::Id;
 use crate::lore::location::Location;
 use crate::lore::region::Region;
@@ -12,7 +12,7 @@ pub mod link;
 /// Holds all relationship data between lore entries that lives outside the
 /// lore tables themselves. This is the graph layer on top of the lore nodes.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
-pub struct World {
+pub struct WorldGraph {
     pub connected_locations: LocationLinkTable,
     pub region_map: RegionMapTable,
 }
@@ -26,10 +26,9 @@ pub type LocationLinkTable = LinkTable<Id<Location>, Id<Location>, LocationLink>
 /// `distance` is a free-text field for travel descriptions.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
 pub struct LocationLink {
-    pub distance: Text,
+    pub distance: TextField,
 }
 
 /// Tie locations to regions to group them and create kingdoms.
 /// Each location may only map to one region. Use `insert_unique_src` to enforce on insertion.
 pub type RegionMapTable = LinkTable<Id<Region>, Id<Location>, ()>;
-

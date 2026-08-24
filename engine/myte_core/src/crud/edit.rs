@@ -2,30 +2,30 @@ use std::borrow::Cow;
 use std::fmt::Display;
 use std::marker::PhantomData;
 
-use crate::campaign::{Campaign, Entity, GetAddress};
+use crate::campaign::{Campaign, Entry, GetAddress, Label};
 use crate::command::{ArgsSchema, Command, CommandError, CommandOutput, CommandResult};
 use crate::crud::FieldReport;
 use crate::icons;
 use indexmap::IndexMap;
 use serde::Serialize;
 
-/// **Abstracts over the operation of editing an entity in the campaign.**
-/// If the entity has an ID, it is assumed to be part of Args.
+/// **Abstracts over the operation of editing an entry in the campaign.**
+/// If the entry has an ID, it is assumed to be part of Args.
 /// Forces return of [`EditReport`] as convention.
 /// Seperates concerns into:
 /// - Find (fallible)
 /// - Edit (infallible)
 /// ---
 /// Any impl can be converted to a [`Command`].
-pub trait Edit: Entity + Sized + Send + Sync + 'static {
+pub trait Edit: Entry {
     const EDIT_CMD_NAME: &'static str;
 
     type EditArgs: ArgsSchema + GetAddress<Address = Self::Address>;
 
-    /// Diff args with the editable entity. Write to `EditReport`.
+    /// Diff args with the editable entry. Write to `EditReport`.
     fn diff(&self, args: &Self::EditArgs, report: &mut EditReport);
 
-    /// Apply given args to the entity.
+    /// Apply given args to the entry.
     fn apply(&mut self, args: Self::EditArgs);
 
     fn build_edit_command() -> EditCommand<Self> {
@@ -35,39 +35,44 @@ pub trait Edit: Entity + Sized + Send + Sync + 'static {
 
 pub struct EditCommand<T>(PhantomData<T>);
 
-impl<T: Edit> Command for EditCommand<T> {
+impl<T: Edit + Label> Command for EditCommand<T> {
     type Args = T::EditArgs;
     type OutputData = EditReport;
     const CMD_NAME: &'static str = T::EDIT_CMD_NAME;
 
     fn description(&self) -> String {
         let article = T::ARTICLE;
-        let entity_name = T::entity_name(false, false);
-        format!("Edit {article} {entity_name}")
+        let kind = T::kind().to_string();
+        format!("Edit {article} {kind}")
     }
 
     fn icon(&self) -> Cow<'_, str> {
         format!("{}{}", icons::edit(), T::icon()).into()
     }
 
-    fn summary(&self, _: &Self::Args) -> String {
+    fn summary(&self, args: &Self::Args) -> String {
         let article = T::ARTICLE;
-        let entity_name = T::entity_name(false, false);
-        format!("Update {article} {entity_name}")
-        // TODO: Display at least the ID of the entity to update via Args (small trait)
+        let kind = T::kind().to_string();
+        let addr = args.get_address().to_string();
+        if addr.is_empty() {
+            format!("Update {article} {kind}")
+        } else {
+            format!("Update {article} {kind} [#{addr}]")
+        }
     }
 
     fn invoke(&self, args: Self::Args, campaign: &Campaign) -> CommandResult<Self::OutputData> {
+        let kind = T::kind().to_string();
         let addr = args.get_address().clone();
-        let entity = T::find(&addr, campaign).ok_or(CommandError::MissingEntity)?;
-        let mut report = EditReport::new(T::entity_name(false, false));
-        T::diff(entity, &args, &mut report);
+        let entry = T::find(&addr, campaign).ok_or(CommandError::MissingEntry)?;
+        let mut report = EditReport::new(kind, addr.to_string(), entry.label());
+        T::diff(entry, &args, &mut report);
 
         Ok(
             CommandOutput::display(report).and_mutate(move |campaign: &mut Campaign| {
-                let entity = T::find_mut(&addr, campaign)
+                let entry = T::find_mut(&addr, campaign)
                     .expect("validated; lock held between Command::invoke and Edit::apply");
-                T::apply(entity, args)
+                T::apply(entry, args)
             }),
         )
     }
@@ -76,25 +81,18 @@ impl<T: Edit> Command for EditCommand<T> {
 /// User and agent facing consistent report shape for editing campaign data through commands.
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct EditReport {
-    #[serde(skip)]
-    id: Option<String>,
-    entity_label: String,
+    kind: String,
+    address: String,
+    label: String,
     fields: IndexMap<String, FieldReport>,
 }
 
 impl EditReport {
-    pub fn new(entity_label: String) -> Self {
+    pub fn new(kind: String, address: String, label: String) -> Self {
         Self {
-            id: None,
-            entity_label,
-            fields: IndexMap::new(),
-        }
-    }
-
-    pub fn new_with_id(id: String, entity_label: String) -> Self {
-        Self {
-            id: Some(id),
-            entity_label,
+            kind,
+            address,
+            label,
             fields: IndexMap::new(),
         }
     }
@@ -106,16 +104,7 @@ impl EditReport {
 
 impl Display for EditReport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self {
-            id,
-            entity_label,
-            fields,
-        } = self;
-        if let Some(id) = id {
-            writeln!(f, "Edited {entity_label} [ID {id}]")?;
-        } else {
-            writeln!(f, "Edited {entity_label}")?;
-        }
+        let Self { fields, .. } = self;
         for (name, report) in fields {
             let text = match report {
                 FieldReport::Unchanged => "(=)".to_string(),
@@ -129,7 +118,7 @@ impl Display for EditReport {
 
 macro_rules! patch_edit_methods {
    ($self:ident, $args:ident, [$($f:ident),* $(,)?]) => {
-       fn diff(&$self, $args: &Self::EditArgs, report: &mut EditReport) {
+       fn diff(&$self, $args: &Self::EditArgs, report: &mut crate::crud::edit::EditReport) {
            $( report.add_field(stringify!($f), $args.$f.diff(&$self.$f)); )+
        }
        fn apply(&mut $self, $args: Self::EditArgs) {

@@ -2,31 +2,28 @@ use std::borrow::Cow;
 use std::fmt::Display;
 use std::marker::PhantomData;
 
-use crate::campaign::{Campaign, Entity};
+use crate::campaign::{Campaign, Entry, Label, Mint};
 use crate::command::{ArgsSchema, Command, CommandError, CommandOutput, CommandResult};
 use crate::icons;
-use crate::id::Id;
 use serde::Serialize;
 
-/// **Abstracts over the operation of creating an entity in the campaign.**
-/// Forces return of [`EditReport`] as convention.
+/// **Abstracts over the operation of creating an entry in the campaign.**
+/// Forces return of [`CreateReport`] as convention.
 /// Seperates concerns into:
 /// - Create (fallible)
 /// - Insert (infallible)
 /// ---
 /// Any impl can be converted to a [`Command`].
-pub trait Create: Entity + Sized + Send + Sync + 'static {
+pub trait Create: Entry<Address: Mint> {
     const CREATE_CMD_NAME: &'static str;
-    const MINT_ID: bool = true;
 
     type CreateArgs: ArgsSchema;
 
-    /// Attempt to create an instance of entity T.
-    fn create(args: Self::CreateArgs, campaign: &Campaign) -> Result<Self, CommandError>;
+    /// Attempt to create an instance of entry T.
+    fn create(args: Self::CreateArgs) -> Result<Self, CommandError>;
 
-    /// Insert the given entity ID and data into the appropriate campaign structure.
-    /// If ID is none, mints a fresh ID.
-    fn insert(id: Option<Id<Self>>, data: Self, campaign: &mut Campaign);
+    /// Insert the given entry data into the appropriate campaign structure at the given address.
+    fn insert(addr: Self::Address, data: Self, campaign: &mut Campaign);
 
     fn build_create_command() -> CreateCommand<Self> {
         CreateCommand(PhantomData)
@@ -35,15 +32,16 @@ pub trait Create: Entity + Sized + Send + Sync + 'static {
 
 pub struct CreateCommand<T>(PhantomData<T>);
 
-impl<T: Create> Command for CreateCommand<T> {
+impl<T: Create<Address: Mint> + Label> Command for CreateCommand<T> {
     type Args = T::CreateArgs;
     type OutputData = CreateReport;
 
     const CMD_NAME: &'static str = T::CREATE_CMD_NAME;
 
     fn description(&self) -> String {
-        let entity_name = T::entity_name(false, false);
-        format!("Create a new {entity_name}")
+        let kind = T::kind().to_string();
+        let article = T::ARTICLE;
+        format!("Create {article} new {kind}")
     }
 
     fn icon(&self) -> Cow<'_, str> {
@@ -51,22 +49,22 @@ impl<T: Create> Command for CreateCommand<T> {
     }
 
     fn summary(&self, _: &Self::Args) -> String {
-        let entity_name = T::entity_name(false, false);
-        format!("Create {entity_name}")
+        let kind = T::kind().to_string();
+        format!("Create {kind}")
     }
 
-    fn invoke(&self, args: Self::Args, campaign: &Campaign) -> CommandResult<Self::OutputData> {
-        let id = T::MINT_ID.then_some(Id::mint());
-        let data = T::create(args, campaign)?;
-
+    fn invoke(&self, args: Self::Args, _: &Campaign) -> CommandResult<Self::OutputData> {
+        let address = T::Address::mint();
+        let entry = T::create(args)?;
         let report = CreateReport {
-            id: id.as_ref().map(ToString::to_string),
-            entity_label: T::entity_name(false, false),
+            label: entry.label(),
+            address: address.to_string(),
+            kind: T::kind().to_string(),
         };
 
         Ok(
             CommandOutput::display(report).and_mutate(|campaign: &mut Campaign| {
-                T::insert(id, data, campaign);
+                T::insert(address, entry, campaign);
             }),
         )
     }
@@ -75,17 +73,25 @@ impl<T: Create> Command for CreateCommand<T> {
 /// User and agent facing consistent report shape for creating campaign data through commands.
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct CreateReport {
-    id: Option<String>,
-    entity_label: String,
+    /// The kind of entry that was created.
+    kind: String,
+    /// The address of the new entry.
+    address: String,
+    /// The label of the new entry.
+    label: String,
 }
 
 impl Display for CreateReport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self { entity_label, id } = self;
-        if let Some(id) = id {
-            writeln!(f, "Created {entity_label} [ID {id}]")?;
+        let Self {
+            kind,
+            address,
+            label,
+        } = self;
+        if address.is_empty() {
+            writeln!(f, "Created {kind} {label}")?;
         } else {
-            writeln!(f, "Created {entity_label}")?;
+            writeln!(f, "Created {kind} {label} [#{address}]")?;
         }
         Ok(())
     }

@@ -6,6 +6,4 @@
  * Forming a template for what players can and cannot do, and gives the
  * action agent a guide on how to help players and block illegal actions.
  */
-export type PlayerAction =
-  | { "type": "do" } & string
-  | { "type": "say" } & string;
+export type PlayerAction = ({ type: "do" } & string) | ({ type: "say" } & string)

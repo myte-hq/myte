@@ -4,4 +4,4 @@
  * Stores an ordered set of entries of type `T` each element with an unique identifier `id`.
  * In the engine this is an ordered hash map, but it (de)serializes as an array of "table rows" with ID columns.
  */
-export type Table<T> = Array<{ id: string } & T>;
+export type Table<T> = Array<{ id: string } & T>

@@ -17,9 +17,10 @@
     "build:engine:release": "cd engine/myte_node && npm run build:release",
     "doc:engine": "cd engine && cargo doc --no-deps --workspace --open",
     "add:engine": "cd engine && cargo add --package",
-    "typegen": "cd engine && cargo test --test export_types"
+    "typegen": "cd engine && cargo test --test export_types && cd .. && prettier --write types/engine/*.ts"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "latest",
+    "prettier": "latest"
   }
 }

@@ -27,6 +27,15 @@ impl Scroll {
         self.offset = self.offset.saturating_add(1);
     }
 
+    pub fn scroll_up(&mut self) {
+        self.offset = self.offset.saturating_sub(3);
+        self.sticky = false;
+    }
+
+    pub fn scroll_down(&mut self) {
+        self.offset = self.offset.saturating_add(3);
+    }
+
     pub fn page_up(&mut self) {
         self.offset = self.offset.saturating_sub(self.viewport_height);
         self.sticky = false;

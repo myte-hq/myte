@@ -1,6 +1,8 @@
+use std::borrow::Cow;
 use std::fmt::Display;
 use std::marker::PhantomData;
 
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -23,6 +25,22 @@ impl<M> TS for Id<M> {
 
     fn inline(_cfg: &ts_rs::Config) -> String {
         "string".to_string()
+    }
+}
+
+impl<M> JsonSchema for Id<M> {
+    fn schema_name() -> Cow<'static, str> {
+        "Id".into()
+    }
+
+    fn schema_id() -> Cow<'static, str> {
+        concat!(module_path!(), "::Id").into()
+    }
+
+    fn json_schema(_gen: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "string"
+        })
     }
 }
 

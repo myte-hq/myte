@@ -250,8 +250,8 @@ pub enum CommandError {
     InvalidArgs { name: String, reason: String },
     #[error("Invalid JSON produced by command '{name}' ({reason}).")]
     InvalidOutputJSON { name: String, reason: String },
-    #[error("Missing entity")]
-    MissingEntity, // TODO: more info
+    #[error("Missing campaign entry")]
+    MissingEntry, // TODO: more info
 }
 
 /// Output for a command containing structured data, the data shape is variable between command types.

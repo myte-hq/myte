@@ -23,8 +23,8 @@ pub fn on_event(event: Event) -> Option<UserAction> {
 
 fn mouse_bindings(ev: MouseEvent) -> Option<UserAction> {
     match ev.kind {
-        MouseEventKind::ScrollUp => Some(UserAction::LineUp),
-        MouseEventKind::ScrollDown => Some(UserAction::LineDown),
+        MouseEventKind::ScrollUp => Some(UserAction::ScrollUp),
+        MouseEventKind::ScrollDown => Some(UserAction::ScrollDown),
         _ => None,
     }
 }

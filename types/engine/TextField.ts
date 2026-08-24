@@ -3,4 +3,4 @@
 /**
  * Standard text field for prose.
  */
-export type Text = string;
+export type TextField = string

@@ -7,9 +7,9 @@ export type ToolFunction = {
   /**
    * Tool/function name to invoke.
    */
-  name: string;
+  name: string
   /**
    * JSON arguments for the tool/function.
    */
-  arguments: unknown;
-};
+  arguments: unknown
+}

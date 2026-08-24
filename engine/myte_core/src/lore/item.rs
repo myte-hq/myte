@@ -1,15 +1,18 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::{Campaign, Entity};
-use crate::field::Name;
-use crate::id::Id;
-use crate::lore::{Lore, Lorebook, impl_lore};
-use crate::table::Table;
+use crate::field::{NameField, TextField};
+use crate::icons;
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct Item {
-    pub name: Name,
+crate::lore::lore_entry! {
+    Item, items,
+    "item", "items", icons::item(),
+    fields {
+        /// Name of this item.
+        pub name: NameField,
+        /// Short base description of essential traits.
+        pub description: Option<TextField>,
+    }
 }
 
-impl_lore!(Item, items, name, "item", "items");

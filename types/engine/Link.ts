@@ -4,4 +4,4 @@
  * A single directed link from `src` to `dst` with associated `edge` data.
  * Stored as a row inside a `LinkTable`.
  */
-export type Link<Edge> = { src: string; dst: string; edge: Edge };
+export type Link<Edge> = { src: string; dst: string; edge: Edge }

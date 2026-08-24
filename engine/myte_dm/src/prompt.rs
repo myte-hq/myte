@@ -35,13 +35,13 @@ impl PromptInput {
 pub enum PromptMode {
     /// Prompt the loremaster assistant to inspect or edit campaign; does not advance the story.
     /// (no gameplay driving tools; worldbuilding assistant framework)
-    Lore { message: String },
+    Edit { message: String },
 
     /// Open table discussion with the main intent of committing a player action for the current turn.
     /// (read-only tools + commit action; judge and helper (what *can* you do?))
     /// A `CharacterAction` can be provided to indicate to the LLM that an action has already been picked for this turn, but not yet committed.
     #[serde(rename_all = "camelCase")]
-    Turn {
+    Discuss {
         message: String,
         action: Option<CharacterAction>,
         // TODO: A decent (if not a bit vebose) place to store
@@ -49,29 +49,29 @@ pub enum PromptMode {
     },
 
     /// Resolves a player turn with the dungeon master (full DM toolkit; allowed to edit campaign and story; extensive game engine knowledge)
-    CommitTurn { action: CharacterAction },
+    Commit { action: CharacterAction },
 }
 
 impl PromptMode {
     pub fn as_input_text(&self) -> String {
         match self {
-            PromptMode::Lore { message } => message.to_string(),
-            PromptMode::Turn { message, action } => {
+            PromptMode::Edit { message } => message.to_string(),
+            PromptMode::Discuss { message, action } => {
                 if let Some(action) = action {
                     format!("{} {}", message, action)
                 } else {
                     message.to_string()
                 }
             }
-            PromptMode::CommitTurn { action } => action.to_string(),
+            PromptMode::Commit { action } => action.to_string(),
         }
     }
 
     pub fn build_persona(&self) -> Persona {
         match self {
-            PromptMode::Lore { .. } => masters::lore_assistant(),
-            PromptMode::Turn { .. } => masters::action_assistant(),
-            PromptMode::CommitTurn { .. } => masters::dungeon_master(),
+            PromptMode::Edit { .. } => masters::lore_assistant(),
+            PromptMode::Discuss { .. } => masters::action_assistant(),
+            PromptMode::Commit { .. } => masters::dungeon_master(),
         }
     }
 }

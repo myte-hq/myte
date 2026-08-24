@@ -33,3 +33,7 @@ pub fn location() -> &'static str {
 pub fn character() -> &'static str {
     "👤"
 }
+
+pub fn item() -> &'static str {
+    "🎈"
+}

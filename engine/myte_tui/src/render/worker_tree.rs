@@ -78,7 +78,7 @@ fn worker_line(
             symbol => Some(Span::from(format!("{symbol} ")).fg(status_color)),
         },
         Some(Span::from(name.to_string()).fg(color)),
-        id.map(|id| Span::from(id.to_string()).fg(Color::Gray)),
+        id.map(|id| Span::from(format!(" [{id}]")).fg(Color::Gray)),
         label.map(|label| Span::from(format!(" ({label})")).fg(status_color)),
     ]
     .into_iter()

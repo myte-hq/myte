@@ -3,4 +3,4 @@
 /**
  * One-line label field for names, etc
  */
-export type Label = string;
+export type LabelField = string

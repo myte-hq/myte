@@ -6,6 +6,7 @@
       "name": "myte",
       "devDependencies": {
         "@types/bun": "latest",
+        "prettier": "latest",
       },
     },
     "backend": {

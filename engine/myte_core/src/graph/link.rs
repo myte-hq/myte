@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::id::Id;
-use crate::lore::{Lore, Lorebook};
+use crate::lore::{LoreEntry, Lorebook};
 use crate::table::Table;
 
 // Future optimization: add a non-serialized `IndexMap<&Id<A>, Vec<&Id<Link>>>`
@@ -10,11 +10,11 @@ use crate::table::Table;
 // instead of linear scans. This requires custom serde to skip the index
 // during (de)serialization.
 
-/// A table of directed links between two entity types.
+/// A table of directed links between two entry types.
 ///
 /// Each link row stores a source id, a destination id, and edge data.
-/// The link table does not own the entities — it only stores their ids.
-/// Resolve ids to entities through a `Lorebook` reference using `neighbors`.
+/// The link table does not own the entries — it only stores their ids.
+/// Resolve ids to entries through a `Lorebook` reference using `neighbors`.
 ///
 /// Generic params:
 /// - `Src`: the source key type (usually `Id<A>`)
@@ -231,11 +231,11 @@ impl<A, E: TS + Clone> LinkTable<Id<A>, Id<A>, E> {
 
 /// Resolution layer: bridge from link ids to lore entries.
 ///
-/// These methods require both endpoint types to implement `Lore`,
-/// which gives access to the backing table through `Lore::table`.
-/// Use these when you want to work with the actual entities, not just their ids.
-impl<A: Lore, B: Lore, E: TS> LinkTable<Id<A>, Id<B>, E> {
-    /// Resolve all outgoing links from `src` into `(destination_entity, edge_data)`.
+/// These methods require both endpoint types to implement `LoreEntry`,
+/// which gives access to the backing table through `LoreEntry::table`.
+/// Use these when you want to work with the actual entries, not just their ids.
+impl<A: LoreEntry, B: LoreEntry, E: TS> LinkTable<Id<A>, Id<B>, E> {
+    /// Resolve all outgoing links from `src` into `(destination_entry, edge_data)`.
     ///
     /// Looks up each destination id in the lorebook through `B::table`.
     /// Skips links whose destination has been removed from the lorebook.
@@ -256,7 +256,7 @@ impl<A: Lore, B: Lore, E: TS> LinkTable<Id<A>, Id<B>, E> {
             .filter_map(move |(dst_id, edge)| table.get(dst_id).map(|b| (b, edge)))
     }
 
-    /// Resolve all incoming links to `dst` from `(source_entity, edge_data)`.
+    /// Resolve all incoming links to `dst` from `(source_entry, edge_data)`.
     /// AKA backlinks.
     ///
     /// Looks up each source id in the lorebook through `B::table`.

@@ -1,10 +1,8 @@
-use crate::campaign::{
-    Campaign, Entity, GetAddress, impl_singleton_address, impl_singleton_entity,
-};
+use crate::campaign::{Label, impl_singleton_address, impl_singleton_entry};
 use crate::command::Register;
 use crate::crud::Patch;
-use crate::crud::edit::{Edit, EditReport, patch_edit_methods};
-use crate::field::{Label, Text};
+use crate::crud::edit::{Edit, patch_edit_methods};
+use crate::field::{LabelField, TextField};
 use crate::icons;
 use serde::{Deserialize, Serialize};
 
@@ -16,15 +14,21 @@ pub fn commands<T: Register>(reg: &mut T) {
 #[derive(Debug, Default, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct Metadata {
     /// The title of this campaign.
-    pub title: Option<Label>,
+    pub title: Option<LabelField>,
     /// A short premise for the campaign; what's the hook?
-    pub premise: Option<Text>,
+    pub premise: Option<TextField>,
     /// A genre of list of genres to lean towards within the campaign world.
     /// Guides the overall campaign mood, setting and use of genre tropes.
     /// Use niche subgenres and genre combos to provoke nuance and originality.
-    pub genre: Option<Text>,
+    pub genre: Option<TextField>,
     /// Instructions for how the DM should speak; tone, humor, writing style.
-    pub voice: Option<Text>,
+    pub voice: Option<TextField>,
+}
+
+impl Label for Metadata {
+    fn label(&self) -> String {
+        "fields".to_string()
+    }
 }
 
 // TODO: in external table:
@@ -36,21 +40,21 @@ pub struct Metadata {
 pub struct EditMetadataArgs {
     /// The title of this campaign.
     #[serde(default)]
-    title: Patch<Option<Label>>,
+    title: Patch<Option<LabelField>>,
     /// A short premise for the campaign; what's the hook?
     #[serde(default)]
-    premise: Patch<Option<Text>>,
+    premise: Patch<Option<TextField>>,
     /// A genre of list of genres to lean towards within the campaign world.
     /// Guides the overall campaign mood, setting and use of genre tropes.
     /// Use niche subgenres and genre combos to provoke nuance and originality.
     #[serde(default)]
-    genre: Patch<Option<Text>>,
+    genre: Patch<Option<TextField>>,
     /// Instructions for how the DM should speak; tone, humor, writing style.
     #[serde(default)]
-    voice: Patch<Option<Text>>,
+    voice: Patch<Option<TextField>>,
 }
 
-impl_singleton_entity!(
+impl_singleton_entry!(
     Metadata,
     meta,
     "metadata",

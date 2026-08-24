@@ -32,7 +32,7 @@ pub fn render_command_log<'a>(
                 Some(Span::from(name).fg(color).bold()),
                 entry
                     .worker_id
-                    .map(|id| Span::from(format!(" [{id}]")).fg(color).bold()),
+                    .map(|id| Span::from(format!(" [{id}]")).fg(Color::Gray)),
                 Some(Span::from(" executed").fg(Color::Gray)),
             ]
             .into_iter()

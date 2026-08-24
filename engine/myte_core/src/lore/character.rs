@@ -1,17 +1,21 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::Campaign;
-use crate::field::Name;
-use crate::id::Id;
-use crate::lore::{Entity, Lore, impl_lore};
-use crate::table::Table;
+use crate::field::{NameField, TextField};
+use crate::icons;
 
-use super::Lorebook;
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct Character {
-    pub name: Name,
+crate::lore::lore_entry! {
+    Character, characters,
+    "character", "characters", icons::character(),
+    fields {
+        /// Name of this character. Use `alts` to track nicknames.
+        pub name: NameField,
+        /// Short base description; physical looks, key alignments, core traits.
+        pub description: Option<TextField>,
+        /// Likes, dislikes, habits, secrets.
+        pub personality: Option<TextField>,
+        /// A place, a mystery or a short punchy backstory.
+        pub background: Option<TextField>,
+    }
 }
-
-impl_lore!(Character, characters, name, "character", "characters");
