@@ -1,4 +1,4 @@
-use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use futures::channel::mpsc;
 use futures::stream::{BoxStream, PollNext};
 use futures::{StreamExt, stream};
 use myte_core::campaign::Campaign;
@@ -16,10 +16,11 @@ use crate::config::Config;
 use crate::message::{Message, import_rig_messages};
 use crate::persona::PersonaRender;
 use crate::prompt::{
-    CommandLogEntry, PromptEvent, PromptInput, PromptOutput, extract_prompt_output,
+    CommandLogEntry, PromptContext, PromptEvent, PromptInput, PromptOutput, extract_prompt_output,
 };
 use crate::provider::ProviderBackend;
-use crate::tools::{ToolContext, WorkerId};
+use crate::tools::WorkerId;
+use crate::tools::context::ToolContext;
 
 /// Persistent engine state; holds several key assets:
 /// - engine configuration
@@ -152,15 +153,13 @@ impl Engine {
     /// Start prompting the DM, streaming events incrementally.
     /// `PromptEvent::End` marks the end of the stream.
     pub async fn stream_prompt(&self, input: PromptInput) -> EngineResult<EnginePromptStream> {
-        let (event_tx, event_rx) = mpsc::unbounded();
-        let (persona, tool_cx) = self.prepare(&input, Some(event_tx))?;
+        let (persona, prompt_cx) = self.prepare(&input)?;
         let input_text = input.mode.as_input_text();
         let stream = self
             .backend
             .stream_prompt(
                 persona,
-                tool_cx,
-                event_rx,
+                prompt_cx,
                 &self.config,
                 &input_text,
                 &input.history,
@@ -173,31 +172,32 @@ impl Engine {
     /// Start prompting the DM by just awaiting the end result without streaming.
     /// Bad UX; but useful for testing & experimentation
     pub async fn prompt(&self, input: PromptInput) -> EngineResult<PromptOutput> {
-        let (persona, tool_cx) = self.prepare(&input, None)?;
+        let (persona, prompt_cx) = self.prepare(&input)?;
         let input_text = input.mode.as_input_text();
         self.backend
-            .prompt(persona, tool_cx, &self.config, &input_text, &input.history)
+            .prompt(
+                persona,
+                prompt_cx,
+                &self.config,
+                &input_text,
+                &input.history,
+            )
             .await
     }
 
-    fn prepare(
-        &self,
-        input: &PromptInput,
-        event_tx: Option<UnboundedSender<EnginePromptEvent>>,
-    ) -> EngineResult<(PersonaRender, ToolContext)> {
+    fn prepare(&self, input: &PromptInput) -> EngineResult<(PersonaRender, PromptContext)> {
         let mut tera_cx = tera::Context::new();
         tera_cx.insert("campaign", &input.campaign);
         let persona = input.mode.build_persona().render(&self.tera, &tera_cx)?;
-        let tool_cx = ToolContext::new(input.campaign.clone(), event_tx);
-        Ok((persona, tool_cx))
+        let prompt_cx = PromptContext::new(input.campaign.clone());
+        Ok((persona, prompt_cx))
     }
 }
 
 pub async fn stream_with<C>(
     client: &C,
     persona: PersonaRender,
-    tool_cx: ToolContext,
-    event_rx: UnboundedReceiver<EnginePromptEvent>,
+    prompt_cx: PromptContext,
     config: &Config,
     input: &str,
     history: &[Message],
@@ -207,6 +207,8 @@ where
     C::CompletionModel: 'static,
 {
     let agent = persona.build_agent(client, config);
+    let (event_tx, event_rx) = futures::channel::mpsc::unbounded();
+    let tool_cx = ToolContext::new(&prompt_cx, Some(event_tx));
 
     fn always_first(_: &mut ()) -> PollNext {
         PollNext::Left
@@ -236,7 +238,7 @@ where
                 worker_id: None,
             } => {
                 // Map the Master Final Response (tm) to a richer type carrying full end-of-round details.
-                let output = extract_prompt_output(new_messages, &tool_cx);
+                let output = extract_prompt_output(new_messages, &prompt_cx);
                 EnginePromptEvent::End { output }
             }
             ev => ev,
@@ -247,7 +249,7 @@ where
 pub async fn prompt_with<C>(
     client: &C,
     persona: PersonaRender,
-    tool_cx: ToolContext,
+    prompt_cx: PromptContext,
     config: &Config,
     input: &str,
     history: &[Message],
@@ -257,7 +259,7 @@ where
     C::CompletionModel: 'static,
 {
     let agent = persona.build_agent(client, config);
-
+    let tool_cx = ToolContext::new(&prompt_cx, None);
     let response: PromptResponse = agent
         .prompt(input)
         .history(history.to_vec())
@@ -265,13 +267,13 @@ where
         .extended_details()
         .tool_extensions({
             let mut exts = ToolCallExtensions::new();
-            exts.insert(tool_cx.clone());
+            exts.insert(tool_cx);
             exts
         })
         .await?;
 
     Ok(extract_prompt_output(
         import_rig_messages(response.messages.unwrap_or_default()),
-        &tool_cx,
+        &prompt_cx,
     ))
 }

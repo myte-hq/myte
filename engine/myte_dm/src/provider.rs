@@ -3,18 +3,16 @@
 /// `rig` is generic over providers, but because of how Rust generics work,
 /// each individual agent and stream needs a concrete provider type somewhere in the call stack.
 /// So we use an enum, exposing a hard coded subset of rig's supported providers.
-use futures::channel::mpsc::UnboundedReceiver;
 use rig_core::providers::copilot;
 use rig_core::providers::ollama;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::config::Config;
-use crate::engine::{EnginePromptEvent, EnginePromptStream};
+use crate::engine::EnginePromptStream;
 use crate::message::Message;
 use crate::persona::PersonaRender;
-use crate::prompt::PromptOutput;
-use crate::tools::ToolContext;
+use crate::prompt::{PromptContext, PromptOutput};
 
 /// Abstracts over myte's supported LLM providers. Built from a DM Config object.
 pub enum ProviderBackend {
@@ -52,17 +50,17 @@ impl ProviderBackend {
     pub async fn prompt(
         &self,
         persona: PersonaRender,
-        tool_cx: ToolContext,
+        prompt_cx: PromptContext,
         config: &Config,
         input: &str,
         history: &Vec<Message>,
     ) -> crate::EngineResult<PromptOutput> {
         match self {
             ProviderBackend::Ollama(client) => {
-                crate::engine::prompt_with(client, persona, tool_cx, config, input, history).await
+                crate::engine::prompt_with(client, persona, prompt_cx, config, input, history).await
             }
             ProviderBackend::Copilot(client) => {
-                crate::engine::prompt_with(client, persona, tool_cx, config, input, history).await
+                crate::engine::prompt_with(client, persona, prompt_cx, config, input, history).await
             }
         }
     }
@@ -70,24 +68,17 @@ impl ProviderBackend {
     pub async fn stream_prompt(
         &self,
         persona: PersonaRender,
-        tool_cx: ToolContext,
-        event_rx: UnboundedReceiver<EnginePromptEvent>,
+        prompt_cx: PromptContext,
         config: &Config,
         input: &str,
         history: &Vec<Message>,
     ) -> EnginePromptStream {
         match self {
             ProviderBackend::Ollama(client) => {
-                crate::engine::stream_with(
-                    client, persona, tool_cx, event_rx, config, input, history,
-                )
-                .await
+                crate::engine::stream_with(client, persona, prompt_cx, config, input, history).await
             }
             ProviderBackend::Copilot(client) => {
-                crate::engine::stream_with(
-                    client, persona, tool_cx, event_rx, config, input, history,
-                )
-                .await
+                crate::engine::stream_with(client, persona, prompt_cx, config, input, history).await
             }
         }
     }

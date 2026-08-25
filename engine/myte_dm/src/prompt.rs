@@ -1,7 +1,10 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use myte_core::campaign::Campaign;
-use rig_core::agent::{MultiTurnStreamItem, PromptResponse, StreamingError};
+use myte_core::command::{Command, CommandError, CommandResult};
+use rig_core::agent::{MultiTurnStreamItem, StreamingError};
 use rig_core::streaming::{StreamedAssistantContent, StreamedUserContent, ToolCallDeltaContent};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -9,7 +12,7 @@ use ts_rs::TS;
 use crate::acting::CharacterAction;
 use crate::message::{Message, Reasoning, ToolCall, ToolResult, import_rig_messages};
 use crate::persona::{Persona, masters};
-use crate::tools::{ToolContext, WorkerId};
+use crate::tools::WorkerId;
 
 /// Collects data required for LLM prompting using the engine's custom agent loop.
 #[derive(Clone, Serialize, Deserialize, TS)]
@@ -179,6 +182,36 @@ pub struct CommandLogEntry {
     pub data: Option<serde_json::Value>,
 }
 
+impl CommandLogEntry {
+    pub fn new<T: Serialize>(
+        name: String,
+        icon: String,
+        summary: String,
+        worker_id: Option<WorkerId>,
+        result: &CommandResult<T>,
+    ) -> Self {
+        Self {
+            worker_id,
+            name,
+            icon,
+            summary,
+            success: result.is_ok(),
+            mutated: result.as_ref().is_ok_and(|res| res.mutation.is_some()),
+            message: match &result {
+                Ok(result) => result.message.to_string(),
+                Err(error) => error.to_string(),
+            },
+            data: if let Ok(result) = &result
+                && let Ok(json) = serde_json::to_value(&result.data)
+            {
+                Some(json)
+            } else {
+                None
+            },
+        }
+    }
+}
+
 /// Map a single `rig` agent stream item to a potential myte `PromptEvent`.
 pub fn map_to_event<R>(
     stream_item: Result<MultiTurnStreamItem<R>, StreamingError>,
@@ -260,16 +293,89 @@ pub fn map_to_event<R>(
 
 pub fn extract_prompt_output(
     new_messages: Vec<Message>,
-    tool_context: &ToolContext,
+    prompt_context: &PromptContext,
 ) -> PromptOutput {
-    let campaign = tool_context.take_campaign_if_modified();
-    let command_log = tool_context.get_command_log();
-    let worker_messages = tool_context.get_worker_messages();
+    let campaign = prompt_context.take_campaign_if_modified();
+    let command_log = prompt_context.get_command_log();
+    let worker_messages = prompt_context.get_worker_messages();
     PromptOutput {
         new_messages,
         worker_messages,
         campaign: campaign.map(Box::new),
         command_log,
         action: None, // TODO
+    }
+}
+
+/// Context held alive for the full duration of a master agent prompt, for use when constructing [`crate::prompt::PromptOutput`] at the end.
+#[derive(Debug, Clone)]
+pub struct PromptContext {
+    /// The campaign that agent command tools are allowed to modify.
+    campaign: Arc<Mutex<Campaign>>,
+    /// Flag flipped to true on campaign mutation.
+    mutated: Arc<AtomicBool>,
+    /// Command log accumulator for final prompt output.
+    cmd_log_accum: Arc<Mutex<Vec<CommandLogEntry>>>,
+    /// Final text accumulator for workers, gathered from their End events.
+    worker_message_accum: Arc<Mutex<HashMap<WorkerId, Vec<Message>>>>,
+}
+
+impl PromptContext {
+    pub fn new(campaign: Campaign) -> Self {
+        Self {
+            campaign: Arc::new(Mutex::new(campaign)),
+            mutated: Arc::new(AtomicBool::new(false)),
+            cmd_log_accum: Arc::new(Mutex::new(Vec::new())),
+            worker_message_accum: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    pub fn take_campaign_if_modified(&self) -> Option<Campaign> {
+        self.mutated
+            .load(Ordering::Relaxed)
+            .then(|| self.campaign.lock().unwrap().clone())
+    }
+
+    pub fn get_command_log(&self) -> Vec<CommandLogEntry> {
+        self.cmd_log_accum.lock().unwrap().clone()
+    }
+
+    pub fn get_worker_messages(&self) -> HashMap<WorkerId, Vec<Message>> {
+        self.worker_message_accum.lock().unwrap().clone()
+    }
+
+    pub fn invoke<T: Command>(
+        &self,
+        cmd: &T,
+        args: T::Args,
+        worker_id: Option<WorkerId>,
+    ) -> (Result<T::OutputData, CommandError>, CommandLogEntry) {
+        let mut lock = self.campaign.lock().unwrap();
+
+        let icon = cmd.icon().to_string();
+        let summary = cmd.summary(&args);
+        let result = cmd.invoke(args, &lock);
+        let log_entry =
+            CommandLogEntry::new(T::CMD_NAME.to_string(), icon, summary, worker_id, &result);
+        self.cmd_log_accum.lock().unwrap().push(log_entry.clone());
+
+        let (data_or_error, mutation) = match result {
+            Ok(output) => (Ok(output.data), output.mutation),
+            Err(error) => (Err(error), None),
+        };
+
+        if let Some(mutation) = mutation {
+            mutation.apply(&mut lock);
+            self.mutated.store(true, Ordering::Relaxed);
+        }
+
+        (data_or_error, log_entry)
+    }
+
+    pub fn add_worker_messages(&self, worker_id: WorkerId, messages: Vec<Message>) {
+        self.worker_message_accum
+            .lock()
+            .unwrap()
+            .insert(worker_id, messages);
     }
 }

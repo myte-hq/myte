@@ -1,12 +1,9 @@
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use derive_more::Display;
 use futures::StreamExt;
-use futures::channel::mpsc::UnboundedSender;
 use futures::lock::Mutex as AsyncMutex;
-use myte_core::campaign::Campaign;
 use myte_core::command::{self, Command};
 use rig_core::agent::{Agent, MultiTurnStreamItem};
 use rig_core::prelude::{CompletionModel, Prompt, PromptError, StreamingPrompt};
@@ -17,119 +14,10 @@ use serde_json::json;
 use ts_rs::TS;
 
 use crate::engine::{EngineEvent, EnginePromptEvent};
-use crate::message::{Message, import_rig_messages};
-use crate::prompt::CommandLogEntry;
+use crate::message::import_rig_messages;
+use crate::tools::context::ToolContext;
 
-#[derive(Debug, Clone)]
-pub struct ToolContext {
-    /// The campaign that agent command tools are allowed to modify.
-    campaign: Arc<Mutex<Campaign>>,
-    /// Flag flipped to true on campaign mutation.
-    mutated: Arc<AtomicBool>,
-    /// Event sender for streaming.
-    event_tx: Option<UnboundedSender<EnginePromptEvent>>,
-    /// Command log accumulator for final prompt output.
-    cmd_log_accum: Arc<Mutex<Vec<CommandLogEntry>>>,
-    /// Final text accumulator for workers, gathered from their End events.
-    worker_message_accum: Arc<Mutex<HashMap<WorkerId, Vec<Message>>>>,
-    /// The worker ID of the agent that owns this tool context.
-    /// `None` for the master agent.
-    current_worker_id: Option<WorkerId>,
-}
-
-impl ToolContext {
-    pub fn new(campaign: Campaign, event_tx: Option<UnboundedSender<EnginePromptEvent>>) -> Self {
-        Self {
-            campaign: Arc::new(Mutex::new(campaign)),
-            mutated: Arc::new(AtomicBool::new(false)),
-            event_tx,
-            cmd_log_accum: Arc::new(Mutex::new(Vec::new())),
-            worker_message_accum: Arc::new(Mutex::new(HashMap::new())),
-            current_worker_id: None,
-        }
-    }
-
-    pub fn with_worker_id(mut self, id: WorkerId) -> Self {
-        self.current_worker_id = Some(id);
-        self
-    }
-
-    pub fn current_worker_id(&self) -> Option<WorkerId> {
-        self.current_worker_id
-    }
-
-    pub fn invoke<T: Command>(
-        &self,
-        cmd: &T,
-        args: T::Args,
-    ) -> Result<T::OutputData, CmdToolError> {
-        let icon = cmd.icon().to_string();
-        let summary = cmd.summary(&args);
-        let mut lock = self.campaign.lock().unwrap();
-
-        let (result, mutation) = match cmd.invoke(args, &lock) {
-            Ok(output) => (Ok((output.data, output.message)), output.mutation),
-            Err(error) => (Err(CmdToolError::CommandFailed(error)), None),
-        };
-
-        let mutated = if let Some(mutation) = mutation {
-            mutation.apply(&mut lock);
-            self.mutated.store(true, Ordering::Relaxed);
-            true
-        } else {
-            false
-        };
-
-        let log_entry = CommandLogEntry {
-            worker_id: self.current_worker_id(),
-            name: T::CMD_NAME.to_string(),
-            icon,
-            summary,
-            success: result.is_ok(),
-            mutated,
-            message: match &result {
-                Ok((_, message)) => message.to_string(),
-                Err(error) => error.to_string(),
-            },
-            data: if let Ok((data, _)) = &result
-                && let Ok(json) = serde_json::to_value(data)
-            {
-                Some(json)
-            } else {
-                None
-            },
-        };
-
-        if let Some(tx) = &self.event_tx {
-            let log_entry = log_entry.clone();
-            let _ = tx.unbounded_send(EngineEvent::Command { log_entry }.into());
-        }
-        self.cmd_log_accum.lock().unwrap().push(log_entry);
-
-        result.map(|(data, _)| data)
-    }
-
-    pub fn take_campaign_if_modified(&self) -> Option<Campaign> {
-        self.mutated
-            .load(Ordering::Relaxed)
-            .then(|| self.campaign.lock().unwrap().clone())
-    }
-
-    pub fn get_command_log(&self) -> Vec<CommandLogEntry> {
-        self.cmd_log_accum.lock().unwrap().clone()
-    }
-
-    pub fn get_worker_messages(&self) -> HashMap<WorkerId, Vec<Message>> {
-        self.worker_message_accum.lock().unwrap().clone()
-    }
-
-    pub fn add_worker_messages(&self, worker_id: WorkerId, messages: Vec<Message>) {
-        self.worker_message_accum
-            .lock()
-            .unwrap()
-            .insert(worker_id, messages);
-    }
-}
+pub mod context;
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum CmdToolError {
@@ -282,7 +170,7 @@ impl<M: CompletionModel + 'static> Tool for WorkerTool<M> {
         let mut worker_extensions = ToolCallExtensions::new();
         worker_extensions.insert(tool_cx.clone().with_worker_id(id));
 
-        if let Some(tx) = &tool_cx.event_tx {
+        if let Some(tx) = tool_cx.get_event_tx() {
             tx.unbounded_send(
                 EngineEvent::WorkerStart {
                     id,
