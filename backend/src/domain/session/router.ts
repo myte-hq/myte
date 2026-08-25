@@ -30,7 +30,7 @@ app.get("/:id", async (c) => {
     LEFT JOIN participants p ON p.session_id = s.id
     LEFT JOIN users u ON u.id = p.user_id
     LEFT JOIN controlled_characters cc ON cc.participant_id = p.id
-    LEFT JOIN campaign c on c.id = s.campaign_id
+    LEFT JOIN campaigns c on c.id = s.campaign_id
     WHERE s.id = ${id}
     `
 
