@@ -38,7 +38,7 @@ pub type EnginePromptStream = BoxStream<'static, EnginePromptEvent>;
 
 /// Union of events sent by the backing LLM provider and events sent by the game engine.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
-#[serde(tag = "type")] // Collapses into a single `PromptEvent | EngineEvent` typedef in TS
+#[serde(tag = "type", rename_all = "camelCase")] // Collapses into a single `PromptEvent | EngineEvent` typedef in TS
 pub enum EnginePromptEvent {
     #[serde(rename_all = "camelCase")]
     Prompt {

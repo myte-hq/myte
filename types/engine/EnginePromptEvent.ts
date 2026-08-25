@@ -8,6 +8,6 @@ import type { WorkerId } from "./WorkerId"
  * Union of events sent by the backing LLM provider and events sent by the game engine.
  */
 export type EnginePromptEvent =
-  | { type: "Prompt"; ev: PromptEvent; workerId: WorkerId | null }
-  | { type: "Engine"; ev: EngineEvent }
-  | { type: "End"; output: PromptOutput }
+  | { type: "prompt"; ev: PromptEvent; workerId: WorkerId | null }
+  | { type: "engine"; ev: EngineEvent }
+  | { type: "end"; output: PromptOutput }

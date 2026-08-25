@@ -18,7 +18,12 @@ use napi::bindgen_prelude::AsyncGenerator;
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 
-/// Persistent game engine state; holds a connection to an LLM provider and various engine configuration.
+/// Game engine instance; holds a connection to an LLM provider and various engine configuration.
+///
+/// **Use cases**:
+/// - For a single provider setup, just setup a singleton instance once and re-use it.
+/// - For multi provider or users supplying their own provider, use multiple instances, e.g. one per session.
+/// - Unique instances can also be used to have unique context templates loaded per-session.
 #[napi]
 pub struct MyteEngine {
     inner: Engine,
@@ -66,15 +71,15 @@ impl MyteEngine {
     #[napi]
     pub async fn stream_prompt(
         &self,
-        #[napi(ts_arg_type = "PromptInput")] input: serde_json::Value,
+        #[napi(ts_arg_type = "PromptMode")] mode: serde_json::Value,
         #[napi(ts_arg_type = "Message[]")] history: serde_json::Value,
         #[napi(ts_arg_type = "Campaign")] campaign: serde_json::Value,
     ) -> napi::Result<MyteStream> {
-        let input: PromptMode = from_value(input)?;
+        let mode: PromptMode = from_value(mode)?;
         let history: Vec<Message> = from_value(history)?;
         let campaign: Campaign = from_value(campaign)?;
 
-        let prompt = PromptInput::new(input, history, campaign);
+        let prompt = PromptInput::new(mode, history, campaign);
         let stream = self
             .inner
             .stream_prompt(prompt)
@@ -119,4 +124,10 @@ impl AsyncGenerator for MyteStream {
             }
         }
     }
+}
+
+#[napi(ts_return_type = "Campaign")]
+/// Build a campaign object using default values.
+pub fn build_default_campaign() -> napi::Result<serde_json::Value> {
+    to_value(Campaign::default())
 }

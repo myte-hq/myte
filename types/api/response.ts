@@ -15,4 +15,3 @@ export function success<T extends {}>(data: T): Success<T> {
 export function failure(error: string): Failure {
   return { ok: false, error }
 }
-

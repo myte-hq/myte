@@ -1,6 +1,9 @@
 import { Hono } from "hono"
+import { streamSSE } from "hono/streaming"
 import sql from "@/db"
-import { Api } from "@myte/types/"
+import { Api, Engine } from "@myte/types/"
+import { engine, typedStream } from "@/engine"
+import { buildDefaultCampaign } from "@myte/engine"
 
 const app = new Hono()
 
@@ -98,6 +101,37 @@ app.patch("/:id", async (c) => {
   }
 
   return c.json(Api.success(result))
+})
+
+app.post("/:id/prompt", async (c) => {
+  return streamSSE(c, async (stream) => {
+    stream.onAbort(() => {
+      console.log("LLM stream was aborted!!")
+    })
+
+    // Dummy input ...
+    const mode: Engine.PromptMode = {
+      type: "edit",
+      message: "Hello world!",
+    }
+    const history: Engine.Message[] = []
+    const campaign = buildDefaultCampaign()
+
+    const myteStream = await engine.streamPrompt(mode, history, campaign)
+    for await (const event of typedStream(myteStream)) {
+      if (event.type === "end") {
+        // TODO: Handle the End event in the backend!
+        // - How to handle depends on the prompt mode
+        // - End event should still be forwarded to the client so they get new history and campaign for immediate UI display
+      }
+
+      // Forward events to frontend using SSE streaming
+      await stream.writeSSE({
+        data: JSON.stringify(event),
+        event: event.type,
+      })
+    }
+  })
 })
 
 export default app
