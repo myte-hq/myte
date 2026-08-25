@@ -60,8 +60,10 @@ impl StreamingStatus {
     pub fn is_active(&self) -> bool {
         matches!(
             self,
-            StreamingStatus::Working | StreamingStatus::Thinking
-                | StreamingStatus::Typing | StreamingStatus::Waiting
+            StreamingStatus::Working
+                | StreamingStatus::Thinking
+                | StreamingStatus::Typing
+                | StreamingStatus::Waiting
         )
     }
 
@@ -90,9 +92,7 @@ impl StreamingStatus {
             StreamingStatus::Waiting => {
                 Some(Line::from("Waiting...").fg(Color::LightGreen).italic())
             }
-            StreamingStatus::Paused => {
-                Some(Line::from("Paused...").fg(Color::Yellow).italic())
-            }
+            StreamingStatus::Paused => Some(Line::from("Paused...").fg(Color::Yellow).italic()),
             StreamingStatus::Error(error) => Some(Line::from(error.as_str()).fg(Color::Red).bold()),
         }
     }
@@ -270,8 +270,22 @@ fn accumulate_engine_event(
         EngineEvent::Command { log_entry } => {
             session.active_turn_mut().command_log.push(log_entry);
         }
-        EngineEvent::WorkerStart { id, name, prompt, parent_id } => {
-            worker_tree.insert(id, WorkerNode { name, prompt, parent: parent_id });
+        EngineEvent::WorkerStart {
+            id,
+            name,
+            title,
+            prompt,
+            parent_id,
+        } => {
+            worker_tree.insert(
+                id,
+                WorkerNode {
+                    name,
+                    title,
+                    prompt,
+                    parent: parent_id,
+                },
+            );
         }
         EngineEvent::WorkerEnd { id } => {}
     }

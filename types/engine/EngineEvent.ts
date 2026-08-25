@@ -8,5 +8,12 @@ import type { WorkerId } from "./WorkerId"
  */
 export type EngineEvent =
   | { type: "command"; log_entry: CommandLogEntry }
-  | { type: "workerStart"; id: WorkerId; parent_id: WorkerId | null; name: string; prompt: string }
+  | {
+      type: "workerStart"
+      id: WorkerId
+      parent_id: WorkerId | null
+      name: string
+      title: string
+      prompt: string
+    }
   | { type: "workerEnd"; id: WorkerId }

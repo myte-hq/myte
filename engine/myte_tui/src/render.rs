@@ -7,7 +7,7 @@ use crate::render::command_log::{build_command_log_pane, render_command_log};
 use crate::render::input_field::{build_input_field, render_input_lines};
 use crate::render::layout::PaneLayout;
 use crate::render::status::{build_status_pane, render_status_lines};
-use crate::render::worker_tree::{build_worker_tree_pane, render_worker_tree};
+use crate::render::work_tree::{build_worker_tree_pane, render_worker_tree};
 use crate::state::AppState;
 
 mod chat_history;
@@ -15,7 +15,7 @@ mod command_log;
 mod input_field;
 mod layout;
 mod status;
-mod worker_tree;
+mod work_tree;
 mod wrap;
 
 pub fn render(frame: &mut Frame, state: &mut AppState) {

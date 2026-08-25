@@ -101,6 +101,7 @@ pub enum EngineEvent {
         id: WorkerId,
         parent_id: Option<WorkerId>,
         name: String,
+        title: String,
         prompt: String,
         // internal_call_id: String,
     },
@@ -264,6 +265,7 @@ where
         .prompt(input)
         .history(history.to_vec())
         .max_turns(10)
+        .tool_concurrency(4)
         .extended_details()
         .tool_extensions({
             let mut exts = ToolCallExtensions::new();

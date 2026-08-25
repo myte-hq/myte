@@ -31,6 +31,7 @@ pub struct AppState {
 #[derive(Clone, Debug)]
 pub struct WorkerNode {
     pub name: String,
+    pub title: String,
     pub prompt: String,
     pub parent: Option<WorkerId>,
 }

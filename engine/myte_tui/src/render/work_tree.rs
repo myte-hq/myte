@@ -14,6 +14,7 @@ pub fn render_worker_tree<'a>(state: &'a AppState) -> Text<'a> {
     let master_selected = selected.is_none();
     lines.push(worker_line(
         "<Master>",
+        None,
         Color::Yellow,
         None,
         &state.streaming.status,
@@ -41,6 +42,7 @@ fn render_children(
                 .unwrap_or(&StreamingStatus::Ready);
             lines.push(worker_line(
                 &node.name,
+                Some(&node.title),
                 Color::Cyan,
                 Some(*id),
                 status,
@@ -54,6 +56,7 @@ fn render_children(
 
 fn worker_line(
     name: &str,
+    title: Option<&str>,
     color: Color,
     id: Option<WorkerId>,
     status: &StreamingStatus,
@@ -77,7 +80,8 @@ fn worker_line(
             "" => None,
             symbol => Some(Span::from(format!("{symbol} ")).fg(status_color)),
         },
-        Some(Span::from(name.to_string()).fg(color)),
+        Some(Span::from(name.to_string()).fg(color).bold()),
+        title.map(|title| Span::from(format!(": {title}")).fg(Color::Gray)),
         id.map(|id| Span::from(format!(" [{id}]")).fg(Color::Gray)),
         label.map(|label| Span::from(format!(" ({label})")).fg(status_color)),
     ]
@@ -100,5 +104,5 @@ pub fn build_worker_tree_pane<'a>(text: Text<'a>, area: Rect) -> impl Widget {
 
     Paragraph::new(text)
         .scroll((v_scroll, 0))
-        .block(crate::render::sidebar_block("Worker tree"))
+        .block(crate::render::sidebar_block("Work tree"))
 }

@@ -108,7 +108,9 @@ impl<M: CompletionModel + 'static> WorkerTool<M> {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WorkerToolArgs {
-    /// A very short punctual instruction set for the worker agent.
+    /// An user-facing title for this task.
+    title: String,
+    /// A short punctual instruction set for the worker agent.
     prompt: String,
 }
 
@@ -176,6 +178,7 @@ impl<M: CompletionModel + 'static> Tool for WorkerTool<M> {
                     id,
                     parent_id,
                     name: self.name.clone(),
+                    title: args.title.clone(),
                     prompt: args.prompt.clone(),
                 }
                 .into(),
