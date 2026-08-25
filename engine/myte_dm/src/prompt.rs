@@ -12,6 +12,7 @@ use crate::persona::{Persona, masters};
 use crate::tools::{ToolContext, WorkerId};
 
 /// Collects data required for LLM prompting using the engine's custom agent loop.
+#[derive(Clone, Serialize, Deserialize, TS)]
 pub struct PromptInput {
     pub mode: PromptMode,
     pub history: Vec<Message>,
