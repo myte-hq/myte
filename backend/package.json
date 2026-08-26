@@ -1,7 +1,10 @@
 {
   "name": "backend",
   "scripts": {
-    "dev": "bun run --hot src/index.ts"
+    "predev": "cd ../engine/myte_node && npm run build",
+    "dev": "bun run --hot src/index.ts",
+    "prebuild": "cd ../engine/myte_node && npm run build:release",
+    "build": "echo 'add your prod build command here'"
   },
   "dependencies": {
     "hono": "^4.13.0",
