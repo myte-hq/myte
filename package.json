@@ -21,5 +21,8 @@
   "devDependencies": {
     "@types/bun": "latest",
     "prettier": "latest"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.112.4"
   }
 }
