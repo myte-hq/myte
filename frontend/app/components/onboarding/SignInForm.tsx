@@ -5,34 +5,20 @@ import InputField from "../InputField";
 export default function SignInform () {
     const [error, setError] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
-    const navigate = useNavigate();
 
     function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        setError(null);
         setIsSubmitting(true);
-    
+        setError(null);
+        
         const formData = new FormData(event.currentTarget);
 
         const email = formData.get("email")?.toString().trim();
         const password = formData.get("password")?.toString();
-        const confirmPassword = formData.get("confirmPassword")?.toString();
 
 
-        if (!email || !password || !confirmPassword) {
+        if (!email || !password) {
         setError("All fields are required");
-        setIsSubmitting(false);
-        return;
-        }
-
-        if (password !== confirmPassword) {
-        setError("Passwords do not match");
-        setIsSubmitting(false);
-        return;
-        }
-
-        if (password.length < 6) {
-        setError("Password must be at least 6 characters");
         setIsSubmitting(false);
         return;
         }
