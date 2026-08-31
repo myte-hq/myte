@@ -1,5 +1,6 @@
-import { Form, Link, redirect, useNavigate } from "react-router";
+import { Form, useNavigate } from "react-router";
 import { useState, type FormEvent } from "react";
+import { supabase } from "../../library/supabase.js";
 import InputField from "../InputField";
 
 export default function SignUpform () {
@@ -7,7 +8,7 @@ export default function SignUpform () {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const navigate = useNavigate();
 
-    function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         setError(null);
         setIsSubmitting(true);
@@ -37,9 +38,39 @@ export default function SignUpform () {
         return;
         }
 
+        try {
+        // create supabase auth user only
+
+        console.log (email, password)
+
+        const { error: authError } = await supabase.auth.signUp({
+            email,
+            password,
+        });
+        if (authError) {
+            console.log(authError);
+            if (authError.message.includes("rate limit")) {
+                setError("Too many sign-up attempts. Please wait a moment and try again.");
+            } else {
+                setError(authError.message);
+            }
+            setIsSubmitting(false);
+            return; 
+        } 
+        
+        } catch (error) {
+        console.error("Signup error:", error);
+        setError("An unexpected error occured on signup");
+        setIsSubmitting(false);
+
+        
+        }
+
         console.log({ email, password });
 
         setIsSubmitting(false);
+
+        navigate("/", { replace: true });
     }
 
     return (
@@ -101,6 +132,7 @@ export default function SignUpform () {
                         )}
                         </button>
                     </div>
+                {error && <p className="text-red-600">{error}</p>}
                 </Form>
             </div>
         </section>

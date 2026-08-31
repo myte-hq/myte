@@ -3,7 +3,7 @@ import type { MiddlewareHandler } from "hono";
 
 const supabase = createClient(
     process.env.SUPABASE_URL!,
-    process.env.SUPABASE_SECRET_KEY!
+    process.env.SUPABASE_ANON_KEY!
 );
 
 export const requireAuth: MiddlewareHandler = async (c, next) => {

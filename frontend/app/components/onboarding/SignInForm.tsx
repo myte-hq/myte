@@ -1,12 +1,14 @@
-import { Form, Link, redirect, useNavigate } from "react-router";
+import { Form, useNavigate } from "react-router";
 import { useState, type FormEvent } from "react";
+import { supabase } from "../../library/supabase.js";
 import InputField from "../InputField";
 
 export default function SignInform () {
+    const navigate = useNavigate();
     const [error, setError] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
-    function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         setIsSubmitting(true);
         setError(null);
@@ -22,10 +24,21 @@ export default function SignInform () {
         setIsSubmitting(false);
         return;
         }
+    
+        const { error: authError } = await supabase.auth.signInWithPassword({
+            email,
+            password,
+        });
+
+        if (authError) {
+            setError(authError.message);
+            setIsSubmitting(false);
+            return;
+        }
 
         console.log({ email, password });
 
-        setIsSubmitting(false);
+        navigate("/", { replace: true });
     }
 
     return (
@@ -56,10 +69,8 @@ export default function SignInform () {
                             type="password"
                             id="password"
                             name="password"
-                            label="Password"
                             required
                             placeholder="Password"
-                            minLength={6}
                         />
                     </div>
                     <div className="flex justify-center">
@@ -77,6 +88,7 @@ export default function SignInform () {
                         )}
                         </button>
                     </div>
+                {error && <p className="text-red-600">{error}</p>}
                 </Form>
             </div>
         </section>
