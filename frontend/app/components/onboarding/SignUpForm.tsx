@@ -40,10 +40,7 @@ export default function SignUpform () {
 
         try {
         // create supabase auth user only
-
-        console.log (email, password)
-
-        const { error: authError } = await supabase.auth.signUp({
+        const { data, error: authError } = await supabase.auth.signUp({
             email,
             password,
         });
@@ -57,6 +54,19 @@ export default function SignUpform () {
             setIsSubmitting(false);
             return; 
         } 
+        if (data?.user?.id) {
+            // laver en tom row med det samme når vi opretter en bruger
+            const response = await fetch("http://localhost:3000/users", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: data.user.id })
+            });
+
+            if (!response.ok) {
+                setError("Failed to create user profile");
+                return;
+            }
+        }
         
         } catch (error) {
         console.error("Signup error:", error);
@@ -70,7 +80,7 @@ export default function SignUpform () {
 
         setIsSubmitting(false);
 
-        navigate("/", { replace: true });
+        navigate("/onboarding", { replace: true });
     }
 
     return (
@@ -125,7 +135,7 @@ export default function SignUpform () {
                         >
                         {isSubmitting ? (
                             <>
-                            "..."
+                            ...
                             </>
                         ) : (
                             "Sign up"

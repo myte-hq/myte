@@ -23,36 +23,21 @@ app.get("/:id", async (c) => {
   return c.json(Api.success(user))
 })
 
-//Oprettelse af nye brugere
-app.post("/", async (c) => {
-  const body = await c.req.json<{
-    first_name?: string
-    last_name?: string
-    username?: string
-    //skal have tilføjet felter når vi laver dem på databasen
-  }>()
+//Oprettelse af tom row ved signup
+app.post("/", async (c) =>{
+  const { id } = await c.req.json();
+    
+    if (!id) {
+      return c.json({ ok: false, error: "Missing user ID" }, 400);
+    }
 
-  const first_name = typeof body.first_name === "string" ? body.first_name.trim() : ""
-  if (!first_name) {
-    return c.json(Api.failure("Missing first name"), 400)
-  }
-  const last_name = typeof body.last_name === "string" ? body.last_name.trim() : ""
-  if (!last_name) {
-    return c.json(Api.failure("Missing last name"), 400)
-  }
-
-  const username = typeof body.username === "string" ? body.username.trim() : ""
-  if (!username) {
-    return c.json(Api.failure("Missing username"), 400)
-  }
-
-  const user = await sql`
-      INSERT INTO users
-      VALUES (${first_name}, ${last_name}, ${username})
+    const user = await sql`
+      INSERT INTO users (id)
+      VALUES (${id})
       RETURNING *;
-    `
-
-  return c.json(Api.success(user), 201)
+    `;
+    
+    return c.json({ ok: true, user }, 201);
 })
 
 //Opdatering af  user data. Skal nok udvides med nogle joins

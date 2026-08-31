@@ -81,7 +81,7 @@ export default function SignInform () {
                         >
                         {isSubmitting ? (
                             <>
-                            "..."
+                            ...
                             </>
                         ) : (
                             "Sign in"

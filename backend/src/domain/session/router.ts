@@ -1,5 +1,6 @@
 import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
+import { cors } from 'hono/cors'
 import sql from "@/db"
 import { Api, Engine } from "@myte/shared/"
 import { engine, typedStream } from "@/engine"
@@ -7,6 +8,15 @@ import { buildDefaultCampaign } from "@myte/engine"
 import { conversation } from "@/domain/session/conversation"
 
 const app = new Hono()
+
+app.use(
+  "*",
+  cors({
+    origin: "http://localhost:5173",
+    allowHeaders: ["Content-Type"],
+    allowMethods: ["GET", "POST", "PATCH", "OPTIONS"],
+  }),
+);
 
 //Hent alle sessions
 app.get("/", async (c) => {
