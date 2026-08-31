@@ -47,7 +47,7 @@ export default function SignInform () {
 
     return (
         <section className="bg-white w-1/2">
-            <img src="logo.png" alt="Myte smedjen logo" className="pt-8 pl-8"/>
+            <img src="/logo.png" alt="Myte smedjen logo" className="pt-8 pl-8"/>
             <div className="flex flex-col items-center gap-10">
                 <div className="flex flex-none items-center justify-center pb-8 pt-20">
                     <h1 className="text-background text-7xl text-center">

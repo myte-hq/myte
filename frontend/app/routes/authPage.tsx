@@ -23,7 +23,7 @@ export default function AuthPage() {
         return (
             <section className="flex min-h-screen font-serif overflow-hidden">
                 <section className="w-1/2">
-                    <img src="logo.png" alt="Myte smedjen logo" className="pt-8 pl-8"/>
+                    <img src="/logo.png" alt="Myte smedjen logo" className="pt-8 pl-8"/>
                     <div className=" flex items-center">
                         <div className="flex ml-10 mt-20">
                             <img src="wizard-full.svg" alt="" className="opacity-60 w-56" />

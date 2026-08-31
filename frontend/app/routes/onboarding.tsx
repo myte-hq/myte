@@ -74,7 +74,7 @@ export default function Onboarding () {
     return (
         <section className="flex min-h-screen font-serif overflow-hidden">
             <section className="w-1/2">
-                <img src="logo.png" alt="Myte smedjen logo" className="pt-8 pl-8"/>
+                <img src="/logo.png" alt="Myte smedjen logo" className="pt-8 pl-8"/>
                 <div className="relative flex justify-center h-full">
                     <div className="flex">
                         <div className="flex flex-col items-center gap-14 ml-10 mt-38">
