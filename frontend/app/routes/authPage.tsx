@@ -10,7 +10,7 @@ export function meta({ }: Route.MetaArgs) {
   ];
 }
 
-export default function authPage() {
+export default function AuthPage() {
     const [isSignIn, setIsSignIn] = useState(false);
 
     function handleClick() {

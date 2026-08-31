@@ -25,7 +25,7 @@ export default function SignInform () {
         return;
         }
     
-        const { error: authError } = await supabase.auth.signInWithPassword({
+        const { data, error: authError } = await supabase.auth.signInWithPassword({
             email,
             password,
         });
@@ -38,7 +38,11 @@ export default function SignInform () {
 
         console.log({ email, password });
 
-        navigate("/", { replace: true });
+        const userId = data.user?.id;
+
+        if (userId) {
+            navigate(`/users/${userId}`, { replace: true });
+        }
     }
 
     return (

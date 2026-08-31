@@ -11,7 +11,7 @@ export function meta({ }: Route.MetaArgs) {
   ];
 }
 
-export default function onboarding () {
+export default function Onboarding () {
 
     const [error, setError] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -64,9 +64,8 @@ export default function onboarding () {
 
             if (user?.id) {
                 setIsSubmitting(false);
-                navigate(`/`);
-/*                 navigate(`/users/${user.id}`);
- */            }
+                navigate(`/users/${user.id}`);
+            }
             } catch (error) {
             console.error("Could not create user:", error);
         }
