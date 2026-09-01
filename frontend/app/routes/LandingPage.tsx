@@ -9,7 +9,6 @@ export function meta({ }: Route.MetaArgs) {
 }
 
 export default function App(){
-    const sessionId = "d107a096-3697-49d1-9387-a107937990fa";
     return (
     <div className="h-screen overflow-hidden font-serif">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,#021D08_0%,transparent_85%)] blur-4xl" />
@@ -41,7 +40,7 @@ export default function App(){
                             </div>
                                 </div>
                             <div className="flex flex-1 items-center justify-center">
-                            <Link to={`/sessions/${sessionId}`} className="flex flex-col items-center justify-center w-100 h-30 bg-[#54745B] border-6 rounded-4xl border-[#334C38]/80 inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer leading-none">
+                                <Link to={`/auth`} className="flex flex-col items-center justify-center w-100 h-30 bg-[#54745B] border-6 rounded-4xl border-[#334C38]/80 inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer leading-none">
                                 <div className="text-5xl">Join now!</div>
                             </Link>
                         </div>

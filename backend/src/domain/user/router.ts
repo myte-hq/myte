@@ -11,6 +11,7 @@ app.get("/:id", async (c) => {
     SELECT 
       u.first_name,
       u.last_name,
+      u.username,
       cc.character_id,
       s.id,
       s.title

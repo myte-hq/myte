@@ -13,6 +13,7 @@ export default function InputField({
     showLabel = false,
     ...rest
 }: InputFieldProps) {
+
     return (
         <>
             {label && (
@@ -28,7 +29,7 @@ export default function InputField({
                 id={id}
                 name={name}
                 {...rest}
-                className=" w-full h-10 border-3 rounded-4xl border-[#334C38]/80 inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] leading-nonep placeholder-[#54745B] p-4"
+                className=" w-full h-10 border-3 rounded-4xl border-[#334C38]/80 inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] leading-nonep placeholder-[#54745B] p-4 bg-white"
             />    
       </>
     )
