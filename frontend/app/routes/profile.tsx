@@ -44,15 +44,15 @@ export default function Profile() {
         <ProtectedRoute>
             <section className="h-full flex">
                 <ProfileSideBar activeSection="overview" userId={id}/>
-                <section className="flex justify-center items-center h-full gap-4 w-4/5">
-                    <div className=" flex flex-col text-center">
+                <section className="flex justify-center items-center h-full w-4/5">
+                    <div className=" flex flex-col text-center gap-4">
                         <h1 className="text-4xl">Userprofile med id:</h1>
                         <p className="text-4xl">{id}</p>
-                    </div>
                     <div>
                         <p>Firstname: {first_name}</p>
                         <p>Lastname: {last_name}</p>
                         <p>Username: {username}</p>
+                    </div>
                     </div>
                 </section>
             </section>

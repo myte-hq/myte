@@ -6,5 +6,6 @@ export default [
   route("auth", "routes/authPage.tsx"),
   route("onboarding", "routes/onboarding.tsx"),
   route("users/:id", "routes/profile.tsx"),
-  route("users/:id/edit", "routes/edit-profile.tsx")
+  route("users/:id/edit", "routes/edit-profile.tsx"),
+  route("users/:id/characters", "routes/user-characters.tsx")
 ] satisfies RouteConfig;

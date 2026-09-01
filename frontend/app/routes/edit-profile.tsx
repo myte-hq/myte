@@ -1,5 +1,5 @@
 import type { Route } from "./+types/edit-profile";
-import { useParams, Form, useNavigate } from "react-router";
+import { useParams, Form, useNavigate, NavLink } from "react-router";
 import { useState, type FormEvent } from "react";
 import ProtectedRoute from "~/components/ProtectedRoute"
 import ProfileSideBar from "~/components/profile/ProfileSideBar";
@@ -30,10 +30,23 @@ export default function EditProfile () {
         const last_name = formData.get("last_name")?.toString().trim();
         const username = formData.get("username")?.toString().trim();
 
-        if (!first_name && !last_name && !username) {
-        setError("Can't save with empty fields");
-        setIsSubmitting(false);
-        return;
+        const payload: Record<string, string> = {};
+
+        if (first_name !== undefined && first_name !== "") {
+        payload.first_name = first_name;
+        }
+
+        if (last_name !== undefined && last_name !== "") {
+        payload.last_name = last_name;
+        }
+
+        if (username !== undefined && username !== "") {
+        payload.username = username;
+        }
+
+        if (Object.keys(payload).length === 0) {
+            setError("Can't save with empty fields");
+            return;
         }
 
         try {
@@ -42,11 +55,7 @@ export default function EditProfile () {
             const response = await fetch(`${base}/users/${id}`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ 
-                    first_name: first_name, 
-                    last_name: last_name,
-                    username: username
-                }),
+                body: JSON.stringify(payload),
             });
 
             if (!response.ok) {
@@ -69,9 +78,9 @@ export default function EditProfile () {
         <ProtectedRoute>
                 <section className="h-full flex">
                     <ProfileSideBar activeSection="edit" userId={id}/>
-                    <div className="flex min-h-screen flex-col items-center justify-center">
+                    <section className="flex flex-col justify-center items-center h-full gap-4 w-4/5">
                         <div className="flex flex-none items-center justify-center pb-8 pt-20">
-                            <h1 className="text-background text-7xl text-center">
+                            <h1 className="text-7xl text-center">
                                 Edit info
                             </h1>
                         </div>                
@@ -83,7 +92,6 @@ export default function EditProfile () {
                                     id="first_name"
                                     name="first_name"
                                     autoComplete="first_name"
-                                    required
                                     placeholder="First name"
                                     autoFocus
                                 />
@@ -95,7 +103,6 @@ export default function EditProfile () {
                                     id="last_name"
                                     name="last_name"
                                     autoComplete="last_name"
-                                    required
                                     placeholder="Last name"
                                 />
                             </div>
@@ -105,11 +112,16 @@ export default function EditProfile () {
                                     type="username"
                                     id="username"
                                     name="username"
-                                    required
                                     placeholder="Username"
                                 />
                             </div>
-                            <div className="flex justify-center">
+                            <div className="flex justify-center gap-4">
+                                <NavLink
+                                    to={`/users/${id}`}
+                                    className="flex h-14 w-52 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#868B87] text-2xl leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer"
+                                >
+                                    Cancel
+                                </NavLink>
                                 <button
                                     className="flex h-14 w-52 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-2xl leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer"
                                     type="submit"
@@ -126,7 +138,7 @@ export default function EditProfile () {
                             </div>
                         {error && <p className="text-red-600">{error}</p>}
                         </Form>
-                    </div>
+                    </section>
             </section>
         </ProtectedRoute>
     )
