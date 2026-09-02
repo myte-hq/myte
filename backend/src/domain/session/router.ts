@@ -38,7 +38,7 @@ app.get("/:id", async (c) => {
 })
 
 //Oprettelse af en ny session
-app.post("/sessions", async (c) => {
+app.post("/", async (c) => {
   const body = await c.req.json<{
     title?: string
     game_mode?: string
@@ -58,7 +58,7 @@ app.post("/sessions", async (c) => {
 })
 
 //Ændring af game_mode
-app.patch("/sessions/:id/mode", async (c) => {
+app.patch("/:id/mode", async (c) => {
   const id = c.req.param("id")
   const session = await sql`
     UPDATE sessions
@@ -73,7 +73,7 @@ app.patch("/sessions/:id/mode", async (c) => {
 })
 
 //Opdatering af session data. Skal nok udvides med nogle joins
-app.patch("/sessions/:id", async (c) => {
+app.patch("/:id", async (c) => {
   const id = c.req.param("id")
   const body = await c.req.json<{
     title?: string
