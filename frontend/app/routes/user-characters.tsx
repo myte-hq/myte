@@ -1,4 +1,4 @@
-import type { Route } from "./+types/edit-profile";
+import type { Route } from "./+types/user-characters";
 import { useParams} from "react-router";
 import ProtectedRoute from "~/components/ProtectedRoute"
 import ProfileSideBar from "~/components/profile/ProfileSideBar";
