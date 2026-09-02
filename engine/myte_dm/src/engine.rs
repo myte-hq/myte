@@ -1,4 +1,5 @@
-use futures::channel::mpsc;
+use std::sync::Arc;
+
 use futures::stream::{BoxStream, PollNext};
 use futures::{StreamExt, stream};
 use myte_core::campaign::Campaign;
@@ -14,7 +15,7 @@ use ts_rs::TS;
 use crate::EngineResult;
 use crate::config::Config;
 use crate::message::{Message, import_rig_messages};
-use crate::persona::PersonaRender;
+use crate::persona::Persona;
 use crate::prompt::{
     CommandLogEntry, PromptContext, PromptEvent, PromptInput, PromptOutput, extract_prompt_output,
 };
@@ -30,8 +31,8 @@ use crate::tools::context::ToolContext;
 pub struct Engine {
     backend: ProviderBackend,
     commands: CommandRegistry,
-    config: Config,
-    tera: Tera,
+    config: Arc<Config>,
+    tera: Arc<Tera>,
 }
 
 /// A stream of LLM and game output created by prompting the engine.
@@ -115,14 +116,19 @@ impl Engine {
         Ok(Engine {
             backend,
             commands: CommandRegistry::default(),
-            config,
-            tera: Tera::new(),
+            config: Arc::new(config),
+            tera: Arc::new(Tera::new()),
         })
     }
 
     /// Insert (or replace) a LLM context template.
     pub fn add_template(&mut self, name: &str, content: &str) {
-        self.tera.add_raw_template(name, content).unwrap();
+        // Arc::get_mut works if this is the sole owner;
+        // otherwise use Arc<Mutex<Tera>> or load all templates before sharing.
+        Arc::get_mut(&mut self.tera)
+            .expect("templates must be loaded before prompting")
+            .add_raw_template(name, content)
+            .unwrap();
     }
 
     /// List loaded LLM context templates.
@@ -158,14 +164,8 @@ impl Engine {
         let input_text = input.mode.as_input_text();
         let stream = self
             .backend
-            .stream_prompt(
-                persona,
-                prompt_cx,
-                &self.config,
-                &input_text,
-                &input.history,
-            )
-            .await;
+            .stream_prompt(persona, prompt_cx, &input_text, &input.history)
+            .await?;
 
         Ok(stream)
     }
@@ -176,38 +176,34 @@ impl Engine {
         let (persona, prompt_cx) = self.prepare(&input)?;
         let input_text = input.mode.as_input_text();
         self.backend
-            .prompt(
-                persona,
-                prompt_cx,
-                &self.config,
-                &input_text,
-                &input.history,
-            )
+            .prompt(persona, prompt_cx, &input_text, &input.history)
             .await
     }
 
-    fn prepare(&self, input: &PromptInput) -> EngineResult<(PersonaRender, PromptContext)> {
-        let mut tera_cx = tera::Context::new();
-        tera_cx.insert("campaign", &input.campaign);
-        let persona = input.mode.build_persona().render(&self.tera, &tera_cx)?;
-        let prompt_cx = PromptContext::new(input.campaign.clone());
+    /// Prepare a persona + prompt context from input.
+    fn prepare(&self, input: &PromptInput) -> EngineResult<(Persona, PromptContext)> {
+        let persona = input.mode.build_persona();
+        let prompt_cx = PromptContext::new(
+            self.tera.clone(),
+            self.config.clone(),
+            input.campaign.clone(),
+        );
         Ok((persona, prompt_cx))
     }
 }
 
 pub async fn stream_with<C>(
-    client: &C,
-    persona: PersonaRender,
+    client: Arc<C>,
+    persona: Persona,
     prompt_cx: PromptContext,
-    config: &Config,
     input: &str,
     history: &[Message],
-) -> EnginePromptStream
+) -> EngineResult<EnginePromptStream>
 where
-    C: CompletionClient,
+    C: CompletionClient + Send + Sync + 'static,
     C::CompletionModel: 'static,
 {
-    let agent = persona.build_agent(client, config);
+    let agent = persona.build_agent(client, &prompt_cx)?;
     let (event_tx, event_rx) = futures::channel::mpsc::unbounded();
     let tool_cx = ToolContext::new(&prompt_cx, Some(event_tx));
 
@@ -232,8 +228,8 @@ where
 
     let merged_stream = stream::select_with_strategy(event_rx, master_stream, always_first);
 
-    Box::pin(
-        merged_stream.map(move |event: EnginePromptEvent| match event {
+    Ok(Box::pin(merged_stream.map(
+        move |event: EnginePromptEvent| match event {
             EnginePromptEvent::Prompt {
                 ev: PromptEvent::FinalResponse { new_messages },
                 worker_id: None,
@@ -243,23 +239,22 @@ where
                 EnginePromptEvent::End { output }
             }
             ev => ev,
-        }),
-    )
+        },
+    )))
 }
 
 pub async fn prompt_with<C>(
-    client: &C,
-    persona: PersonaRender,
+    client: Arc<C>,
+    persona: Persona,
     prompt_cx: PromptContext,
-    config: &Config,
     input: &str,
     history: &[Message],
 ) -> crate::EngineResult<PromptOutput>
 where
-    C: CompletionClient,
+    C: CompletionClient + Send + Sync + 'static,
     C::CompletionModel: 'static,
 {
-    let agent = persona.build_agent(client, config);
+    let agent = persona.build_agent(client, &prompt_cx)?;
     let tool_cx = ToolContext::new(&prompt_cx, None);
     let response: PromptResponse = agent
         .prompt(input)

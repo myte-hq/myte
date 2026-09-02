@@ -12,7 +12,7 @@ pub fn lore_assistant() -> Persona {
     .with_doc(TemplateRef::from("docs/campaign.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
     .with_doc(TemplateRef::from("docs/visible.md"))
-    .with_worker(workers::worldsmith())
+    .with_worker(workers::worldsmith)
 }
 
 pub fn action_assistant() -> Persona {

@@ -1,16 +1,22 @@
+use std::sync::Arc;
+
 use futures::channel::mpsc::UnboundedSender;
 use myte_core::command::Command;
+use rig_core::agent::Agent;
+use rig_core::client::CompletionClient;
+use rig_core::tool::Tool;
 
 use crate::engine::{EngineEvent, EnginePromptEvent};
 use crate::message::Message;
+use crate::persona::Persona;
 use crate::prompt::PromptContext;
-use crate::tools::{CmdToolError, WorkerId};
+use crate::tools::{CmdToolError, WorkerId, WorkerTool};
 
 /// Context held alive for the duration of the master agent's `rig` stream, for use in tool call context.
 /// Wraps a [`PromptContext`] carrying even more context.
 #[derive(Debug, Clone)]
 pub struct ToolContext {
-    prompt: PromptContext,
+    prompt_cx: PromptContext,
     /// Event sender used for (optional) worker agent streaming.
     /// NOTE: Must not outlive the master agent stream, otherwise the junction stream will stall.
     event_tx: Option<UnboundedSender<EnginePromptEvent>>,
@@ -25,7 +31,7 @@ impl ToolContext {
         event_tx: Option<UnboundedSender<EnginePromptEvent>>,
     ) -> Self {
         Self {
-            prompt: prompt_cx.clone(),
+            prompt_cx: prompt_cx.clone(),
             event_tx,
             current_worker_id: None,
         }
@@ -45,7 +51,7 @@ impl ToolContext {
         cmd: &T,
         args: T::Args,
     ) -> Result<T::OutputData, CmdToolError> {
-        let (result, log_entry) = self.prompt.invoke(cmd, args, self.current_worker_id);
+        let (result, log_entry) = self.prompt_cx.invoke(cmd, args, self.current_worker_id);
         if let Some(tx) = &self.event_tx {
             let _ = tx.unbounded_send(EngineEvent::Command { log_entry }.into());
         }
@@ -57,6 +63,19 @@ impl ToolContext {
     }
 
     pub fn add_worker_messages(&self, worker_id: WorkerId, messages: Vec<Message>) {
-        self.prompt.add_worker_messages(worker_id, messages);
+        self.prompt_cx.add_worker_messages(worker_id, messages);
+    }
+
+    pub fn build_agent<C>(
+        &self,
+        client: Arc<C>,
+        persona_builder: fn() -> Persona,
+    ) -> Result<Agent<C::CompletionModel>, tera::Error>
+    where
+        C: CompletionClient,
+        C::CompletionModel: 'static,
+        WorkerTool<C>: Tool + 'static,
+    {
+        persona_builder().build_agent(client, &self.prompt_cx)
     }
 }

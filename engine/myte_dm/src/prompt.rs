@@ -7,9 +7,11 @@ use myte_core::command::{Command, CommandError, CommandResult};
 use rig_core::agent::{MultiTurnStreamItem, StreamingError};
 use rig_core::streaming::{StreamedAssistantContent, StreamedUserContent, ToolCallDeltaContent};
 use serde::{Deserialize, Serialize};
+use tera::Tera;
 use ts_rs::TS;
 
 use crate::acting::CharacterAction;
+use crate::config::Config;
 use crate::message::{Message, Reasoning, ToolCall, ToolResult, import_rig_messages};
 use crate::persona::{Persona, masters};
 use crate::tools::WorkerId;
@@ -20,6 +22,13 @@ pub struct PromptInput {
     pub mode: PromptMode,
     pub history: Vec<Message>,
     pub campaign: Campaign,
+}
+
+#[derive(Clone, Debug)]
+pub struct AgentContext {
+    pub model_id: String,
+    pub preamble: String,
+    pub docs: Vec<String>,
 }
 
 impl PromptInput {
@@ -307,9 +316,17 @@ pub fn extract_prompt_output(
     }
 }
 
-/// Context held alive for the full duration of a master agent prompt, for use when constructing [`crate::prompt::PromptOutput`] at the end.
+/// Context held alive for the full duration of a master agent prompt.
+/// Use cases:
+/// - Accumulating campaign mutations from command tool calls.
+/// - Constructing a rich [`crate::prompt::PromptOutput`] at the end.
+/// - Building worker agents on-demand from most recent campaign context.
 #[derive(Debug, Clone)]
 pub struct PromptContext {
+    /// Tera instance used to generate fresh agent context on-demand.
+    tera: Arc<Tera>,
+    /// Engine config used to start this prompt.
+    config: Arc<Config>,
     /// The campaign that agent command tools are allowed to modify.
     campaign: Arc<Mutex<Campaign>>,
     /// Flag flipped to true on campaign mutation.
@@ -321,8 +338,10 @@ pub struct PromptContext {
 }
 
 impl PromptContext {
-    pub fn new(campaign: Campaign) -> Self {
+    pub fn new(tera: Arc<Tera>, config: Arc<Config>, campaign: Campaign) -> Self {
         Self {
+            tera,
+            config,
             campaign: Arc::new(Mutex::new(campaign)),
             mutated: Arc::new(AtomicBool::new(false)),
             cmd_log_accum: Arc::new(Mutex::new(Vec::new())),
@@ -330,20 +349,63 @@ impl PromptContext {
         }
     }
 
+    pub fn render_agent_context(&self, persona: &Persona) -> Result<AgentContext, tera::Error> {
+        let tera_cx = self.with_campaign(|c| {
+            let mut tera_cx = tera::Context::new();
+            tera_cx.insert("campaign", c);
+            tera_cx
+        });
+
+        let model_id = self.config.model_id.clone();
+        let preamble = self.tera.render(persona.preamble.as_ref(), &tera_cx)?;
+        let context = persona
+            .context
+            .iter()
+            .map(|doc| self.tera.render(doc.as_ref(), &tera_cx))
+            .collect::<Result<Vec<String>, _>>()?;
+
+        Ok(AgentContext {
+            model_id,
+            preamble,
+            docs: context,
+        })
+    }
+
+    pub fn tera(&self) -> &Tera {
+        &self.tera
+    }
+
+    /// Get an owned clone of the stored campaign.
+    pub fn get_campaign(&self) -> Campaign {
+        self.campaign.lock().unwrap().clone()
+    }
+
+    /// Peek at stored campaign by locking the inner mutex.
+    /// Allows extracting data from the campaign without a full clone.
+    pub fn with_campaign<T>(&self, f: impl FnOnce(&Campaign) -> T) -> T {
+        f(&self.campaign.lock().unwrap())
+    }
+
+    pub fn is_campaign_modified(&self) -> bool {
+        self.mutated.load(Ordering::Relaxed)
+    }
+
     pub fn take_campaign_if_modified(&self) -> Option<Campaign> {
-        self.mutated
-            .load(Ordering::Relaxed)
+        self.is_campaign_modified()
             .then(|| self.campaign.lock().unwrap().clone())
     }
 
+    /// Get an owned clone of the stored command log.
     pub fn get_command_log(&self) -> Vec<CommandLogEntry> {
         self.cmd_log_accum.lock().unwrap().clone()
     }
 
+    /// Get an owned clone of the stored worker message output.
     pub fn get_worker_messages(&self) -> HashMap<WorkerId, Vec<Message>> {
         self.worker_message_accum.lock().unwrap().clone()
     }
 
+    /// Invoke a command, potentially modifying the stored campaign.
     pub fn invoke<T: Command>(
         &self,
         cmd: &T,

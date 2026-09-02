@@ -244,7 +244,7 @@ impl StreamingState {
             PromptEvent::FinalResponse { .. } => {
                 // TODO: Are final responses useful for tui?
             }
-            PromptEvent::Error { message } => {
+            PromptEvent::Error { message: _ } => {
                 // TODO: What do do with errors?
                 // There is no error variant of Message or user/assistant content at all..
             }
@@ -287,7 +287,7 @@ fn accumulate_engine_event(
                 },
             );
         }
-        EngineEvent::WorkerEnd { id } => {}
+        EngineEvent::WorkerEnd { id: _ } => {}
     }
 }
 

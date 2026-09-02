@@ -1,12 +1,13 @@
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock};
 
 use derive_more::Display;
 use futures::StreamExt;
 use futures::lock::Mutex as AsyncMutex;
 use myte_core::command::{self, Command};
-use rig_core::agent::{Agent, MultiTurnStreamItem};
-use rig_core::prelude::{CompletionModel, Prompt, PromptError, StreamingPrompt};
+use rig_core::agent::MultiTurnStreamItem;
+use rig_core::client::CompletionClient;
+use rig_core::prelude::{Prompt, PromptError, StreamingPrompt};
 use rig_core::tool::{Tool, ToolCallExtensions};
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,7 @@ use ts_rs::TS;
 
 use crate::engine::{EngineEvent, EnginePromptEvent};
 use crate::message::import_rig_messages;
+use crate::persona::Persona;
 use crate::tools::context::ToolContext;
 
 pub mod context;
@@ -67,12 +69,6 @@ impl<T: Command> Tool for CmdTool<T> {
     }
 }
 
-pub struct WorkerTool<M: CompletionModel + 'static> {
-    agent: Agent<M>,
-    name: String,
-    description: String,
-}
-
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(transparent)]
 #[ts(type = "number")]
@@ -96,12 +92,19 @@ fn next_worker_id() -> u64 {
     NEXT_WORKER_ID.fetch_add(1, Ordering::Relaxed)
 }
 
-impl<M: CompletionModel + 'static> WorkerTool<M> {
-    pub fn new(agent: Agent<M>, name: String, description: String) -> Self {
+/// Rig tool representing a callable worker agent.
+/// Stores enough context to be able to construct a new agent from a persona at tool call time,
+/// so that the context docs are ensured up-to-date. Stale campaign context = bad agent decisions.
+pub struct WorkerTool<C: CompletionClient + 'static> {
+    persona_builder: fn() -> Persona,
+    client: Arc<C>,
+}
+
+impl<C: CompletionClient + 'static> WorkerTool<C> {
+    pub fn new(persona_builder: fn() -> Persona, client: Arc<C>) -> Self {
         Self {
-            agent,
-            name,
-            description,
+            persona_builder,
+            client,
         }
     }
 }
@@ -120,11 +123,16 @@ pub enum WorkerToolError {
     MissingToolContext,
     #[error("{0}")]
     PromptError(#[from] PromptError),
+    #[error("{0}")]
+    TeraError(#[from] tera::Error),
 }
 
 static WORKER_LOCK: LazyLock<AsyncMutex<()>> = LazyLock::new(|| AsyncMutex::new(()));
 
-impl<M: CompletionModel + 'static> Tool for WorkerTool<M> {
+impl<C> Tool for WorkerTool<C>
+where
+    C: CompletionClient + Send + Sync + 'static,
+{
     const NAME: &'static str = "worker_tool";
 
     type Error = WorkerToolError;
@@ -132,10 +140,11 @@ impl<M: CompletionModel + 'static> Tool for WorkerTool<M> {
     type Output = String;
 
     fn name(&self) -> String {
-        self.name.clone()
+        (self.persona_builder)().name.to_lowercase()
     }
 
     fn description(&self) -> String {
+        let persona = (self.persona_builder)();
         format!(
             "
             Prompt a specialized worker to do tasks for you.
@@ -143,8 +152,8 @@ impl<M: CompletionModel + 'static> Tool for WorkerTool<M> {
             Name: {name}
             Description: {description}
             ",
-            name = self.name(),
-            description = self.description.clone(),
+            name = persona.name,
+            description = persona.description,
         )
     }
 
@@ -161,6 +170,10 @@ impl<M: CompletionModel + 'static> Tool for WorkerTool<M> {
         args: Self::Args,
         extensions: &ToolCallExtensions,
     ) -> Result<Self::Output, Self::Error> {
+        // Parallel tool-call guard: lock a global semaphore before running worker agents.
+        // Kept alive until end of tool call.
+        let _guard = WORKER_LOCK.lock().await;
+
         let id = WorkerId::new();
 
         let tool_cx: &ToolContext = extensions
@@ -172,12 +185,14 @@ impl<M: CompletionModel + 'static> Tool for WorkerTool<M> {
         let mut worker_extensions = ToolCallExtensions::new();
         worker_extensions.insert(tool_cx.clone().with_worker_id(id));
 
+        let agent = tool_cx.build_agent(self.client.clone(), self.persona_builder)?;
+
         if let Some(tx) = tool_cx.get_event_tx() {
             tx.unbounded_send(
                 EngineEvent::WorkerStart {
                     id,
                     parent_id,
-                    name: self.name.clone(),
+                    name: self.name(),
                     title: args.title.clone(),
                     prompt: args.prompt.clone(),
                 }
@@ -185,8 +200,7 @@ impl<M: CompletionModel + 'static> Tool for WorkerTool<M> {
             )
             .ok();
 
-            let mut stream = self
-                .agent
+            let mut stream = agent
                 .stream_prompt(args.prompt)
                 .tool_extensions(worker_extensions)
                 .await;
@@ -210,7 +224,7 @@ impl<M: CompletionModel + 'static> Tool for WorkerTool<M> {
             Ok(final_text)
         } else {
             // Non-streaming fallback
-            self.agent
+            agent
                 .prompt(args.prompt)
                 .tool_extensions(extensions.clone())
                 .await

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 /// Inner provider logic of the engine; allows using it with multiple backends
 ///
 /// `rig` is generic over providers, but because of how Rust generics work,
@@ -11,13 +13,13 @@ use ts_rs::TS;
 use crate::config::Config;
 use crate::engine::EnginePromptStream;
 use crate::message::Message;
-use crate::persona::PersonaRender;
+use crate::persona::Persona;
 use crate::prompt::{PromptContext, PromptOutput};
 
 /// Abstracts over myte's supported LLM providers. Built from a DM Config object.
 pub enum ProviderBackend {
-    Ollama(rig_core::providers::ollama::Client),
-    Copilot(rig_core::providers::copilot::Client),
+    Ollama(Arc<rig_core::providers::ollama::Client>),
+    Copilot(Arc<rig_core::providers::copilot::Client>),
     // TODO: Mock backend for unit testing.
 }
 
@@ -31,54 +33,56 @@ pub enum ProviderChoice {
 impl ProviderBackend {
     pub fn new(config: &Config) -> crate::EngineResult<Self> {
         let backend = match &config.provider_choice {
-            ProviderChoice::Ollama => ProviderBackend::Ollama(
+            ProviderChoice::Ollama => ProviderBackend::Ollama(Arc::new(
                 ollama::Client::builder()
                     .base_url(config.base_url.as_str())
                     .api_key(config.api_key.as_str())
                     .build()?,
-            ),
-            ProviderChoice::Copilot => ProviderBackend::Copilot(
+            )),
+            ProviderChoice::Copilot => ProviderBackend::Copilot(Arc::new(
                 copilot::Client::builder()
                     .base_url(config.base_url.as_str())
                     .api_key(config.api_key.as_str())
                     .build()?,
-            ),
+            )),
         };
         Ok(backend)
     }
 
     pub async fn prompt(
         &self,
-        persona: PersonaRender,
+        persona: Persona,
         prompt_cx: PromptContext,
-        config: &Config,
         input: &str,
         history: &Vec<Message>,
     ) -> crate::EngineResult<PromptOutput> {
         match self {
             ProviderBackend::Ollama(client) => {
-                crate::engine::prompt_with(client, persona, prompt_cx, config, input, history).await
+                crate::engine::prompt_with(Arc::clone(client), persona, prompt_cx, input, history)
+                    .await
             }
             ProviderBackend::Copilot(client) => {
-                crate::engine::prompt_with(client, persona, prompt_cx, config, input, history).await
+                crate::engine::prompt_with(Arc::clone(client), persona, prompt_cx, input, history)
+                    .await
             }
         }
     }
 
     pub async fn stream_prompt(
         &self,
-        persona: PersonaRender,
+        persona: Persona,
         prompt_cx: PromptContext,
-        config: &Config,
         input: &str,
         history: &Vec<Message>,
-    ) -> EnginePromptStream {
+    ) -> crate::EngineResult<EnginePromptStream> {
         match self {
             ProviderBackend::Ollama(client) => {
-                crate::engine::stream_with(client, persona, prompt_cx, config, input, history).await
+                crate::engine::stream_with(Arc::clone(client), persona, prompt_cx, input, history)
+                    .await
             }
             ProviderBackend::Copilot(client) => {
-                crate::engine::stream_with(client, persona, prompt_cx, config, input, history).await
+                crate::engine::stream_with(Arc::clone(client), persona, prompt_cx, input, history)
+                    .await
             }
         }
     }

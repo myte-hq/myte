@@ -1,10 +1,11 @@
+use std::sync::Arc;
+
 use myte_core::command::Command;
 use rig_core::agent::Agent;
 use rig_core::client::CompletionClient;
-use rig_core::tool::ToolDyn;
-use serde_json::json;
+use rig_core::tool::{Tool, ToolDyn};
 
-use crate::config::Config;
+use crate::prompt::PromptContext;
 use crate::tools::{CmdTool, WorkerTool};
 
 pub mod masters;
@@ -24,8 +25,11 @@ impl AsRef<str> for TemplateRef {
     }
 }
 
-/// Configuration for an agent persona
+/// Configuration for an agent persona.
 /// Context and preamble are template names must be rendered in a tera context to be useful.
+/// ---
+/// Personas are built on-demand and consumed whenever an agent is created; prefer storing a fn pointer to a
+/// persona builder instead of storing Personas directly.
 pub struct Persona {
     pub name: &'static str,
     pub description: &'static str,
@@ -34,21 +38,7 @@ pub struct Persona {
     pub context: Vec<TemplateRef>,
 
     pub tools: Vec<Box<dyn ToolDyn>>,
-    pub workers: Vec<Persona>,
-    pub max_turns: usize,
-}
-
-/// Configuration for an agent persona with LLM context
-/// documents in rendered form, ready for building an agent
-pub struct PersonaRender {
-    pub name: &'static str,
-    pub description: &'static str,
-
-    pub preamble: String,
-    pub context: Vec<String>,
-
-    pub tools: Vec<Box<dyn ToolDyn>>,
-    pub workers: Vec<PersonaRender>,
+    pub workers: Vec<fn() -> Persona>,
     pub max_turns: usize,
 }
 
@@ -70,7 +60,7 @@ impl Persona {
         self
     }
 
-    pub fn with_tool(mut self, tool: impl Into<Box<dyn ToolDyn>>) -> Self {
+    pub fn with_tool(mut self, tool: impl Into<Box<dyn ToolDyn>> + 'static) -> Self {
         self.tools.push(tool.into());
         self
     }
@@ -88,66 +78,44 @@ impl Persona {
         self
     }
 
-    pub fn with_worker(mut self, worker: Persona) -> Self {
-        self.workers.push(worker);
+    pub fn with_worker(mut self, persona_fn: fn() -> Persona) -> Self {
+        self.workers.push(persona_fn);
         self
     }
 
-    pub fn render(
+    pub fn build_agent<C>(
         self,
-        tera: &tera::Tera,
-        tera_cx: &tera::Context,
-    ) -> Result<PersonaRender, tera::Error> {
-        Ok(PersonaRender {
-            name: self.name,
-            description: self.description,
-            preamble: tera.render(self.preamble.as_ref(), tera_cx)?,
-            context: self
-                .context
-                .into_iter()
-                .map(|doc| tera.render(doc.as_ref(), tera_cx))
-                .collect::<Result<_, _>>()?,
-            tools: self.tools,
-            workers: self
-                .workers
-                .into_iter()
-                .map(|worker| worker.render(tera, tera_cx))
-                .collect::<Result<_, _>>()?,
-            max_turns: self.max_turns,
-        })
-    }
-}
-
-impl PersonaRender {
-    pub fn build_agent<C>(self, client: &C, config: &Config) -> Agent<C::CompletionModel>
+        client: Arc<C>,
+        prompt_cx: &PromptContext,
+    ) -> Result<Agent<C::CompletionModel>, tera::Error>
     where
         C: CompletionClient,
         C::CompletionModel: 'static,
+        WorkerTool<C>: Tool + 'static,
     {
-        let mut tools = self.tools;
+        let agent_cx = prompt_cx.render_agent_context(&self)?;
 
-        for worker in self.workers {
-            let name = worker.name.to_string();
-            let desc = worker.description.to_string();
+        let mut tools: Vec<Box<dyn ToolDyn>> = self.tools;
 
-            let agent = worker.build_agent(client, config);
-            tools.push(Box::new(WorkerTool::new(agent, name, desc)));
+        for persona_builder in self.workers {
+            tools.push(Box::new(WorkerTool::new(persona_builder, client.clone())));
         }
 
         let builder = client
-            .agent(&config.model_id)
+            .agent(&agent_cx.model_id)
             .name(self.name)
             .description(self.description)
             .tools(tools)
             .default_max_turns(self.max_turns)
             // .additional_params(json!({"parallel_tool_calls": false}))
-            .preamble(&self.preamble);
+            .preamble(&agent_cx.preamble);
 
         // Submit each context document by folding the builder
-        self.context
-            .iter()
-            .fold(builder, |builder, doc| builder.context(doc))
-            .build()
+        Ok(agent_cx
+            .docs
+            .into_iter()
+            .fold(builder, |builder, doc| builder.context(&doc))
+            .build())
     }
 }
 
