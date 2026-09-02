@@ -45,13 +45,45 @@ pub struct Turn {
     /// A snapshot with all user-initiated campaign edits made while this turn is current
     pub edited: Option<Box<Campaign>>,
     /// History for the normal turn chat (action assistant + dungeon master)
-    pub play_chat: IndexMap<Option<WorkerId>, Vec<Message>>,
+    pub play_chat: ChatLog,
     /// History for when edit mode is enabled (= edit context cleared every turn)
-    pub edit_chat: IndexMap<Option<WorkerId>, Vec<Message>>,
+    pub edit_chat: ChatLog,
     /// Player action decision for this turn if any, used for `PromptMode::Dungeon`
     pub action: Option<PlayerAction>,
     /// List of commands ran by DM this turn.
     pub command_log: Vec<CommandLogEntry>,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct ChatLog {
+    pub master: Vec<Message>,
+    pub workers: IndexMap<WorkerId, Vec<Message>>,
+}
+
+impl ChatLog {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.master.is_empty() && self.workers.values().all(|chat| chat.is_empty())
+    }
+
+    pub fn messages(&self, worker_id: Option<WorkerId>) -> Option<&Vec<Message>> {
+        match worker_id {
+            Some(id) => self.workers.get(&id),
+            None => Some(&self.master),
+        }
+    }
+
+    /// Mutate chat messages for a worker (master if None).
+    /// Will insert a new message vec if one does not exist yet for the given worker ID.
+    pub fn messages_mut(&mut self, worker_id: Option<WorkerId>) -> &mut Vec<Message> {
+        match worker_id {
+            Some(id) => self.workers.entry(id).or_default(),
+            None => &mut self.master,
+        }
+    }
 }
 
 impl Turn {
@@ -59,8 +91,8 @@ impl Turn {
         Turn {
             seed,
             edited: None,
-            play_chat: IndexMap::new(),
-            edit_chat: IndexMap::new(),
+            play_chat: ChatLog::new(),
+            edit_chat: ChatLog::new(),
             action: None,
             command_log: Vec::new(),
         }
@@ -113,7 +145,7 @@ impl Session {
         match self.mode {
             GameMode::Edit => active_turn
                 .edit_chat
-                .get(&worker_id)
+                .messages(worker_id)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]),
         }
@@ -122,7 +154,7 @@ impl Session {
     pub fn active_chat_history_mut(&mut self, worker_id: Option<WorkerId>) -> &mut Vec<Message> {
         let active_turn = self.active_turn_mut();
         match self.mode {
-            GameMode::Edit => active_turn.edit_chat.entry(worker_id).or_default(),
+            GameMode::Edit => active_turn.edit_chat.messages_mut(worker_id),
         }
     }
 
