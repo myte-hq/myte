@@ -8,9 +8,11 @@ import PromptInput from "~/components/panel/prompt-input";
 import ActionButton from "~/components/button/action";
 import SessionSelector from "~/components/panel/session-selector";
 import ControlButton from "~/components/button/control";
+import testMessages from "~/utils/test-messages";
 import { useLoaderData } from "react-router";
+import type { Engine } from "@myte/types";
 
-export function meta({}: Route.MetaArgs) {
+export function meta({ }: Route.MetaArgs) {
   return [
     { title: "Myte" },
     { name: "description", content: "Myte prototype" },
@@ -44,10 +46,10 @@ export async function loader({ params }: Route.LoaderArgs) {
   const sessionBody = await sessionRes.json();
   const sessionsBody = await sessionsRes.json();
 
-const rawGameMode = sessionBody.session?.[0]?.game_mode;
-const gameModeLabel =
-  rawGameMode === "edit" ? "Editing" : "Playing";
-  
+  const rawGameMode = sessionBody.session?.[0]?.game_mode;
+  const gameModeLabel =
+    rawGameMode === "edit" ? "Editing" : "Playing";
+
 
   return {
     title: sessionBody.session?.[0]?.title ?? null,
@@ -69,7 +71,7 @@ export default function App() {
 
       <div className="flex flex-col gap-8 flex-1">
         <SessionHeader />
-        <Transcript />
+        <Transcript messages={testMessages} />
         <PromptInput />
       </div>
 

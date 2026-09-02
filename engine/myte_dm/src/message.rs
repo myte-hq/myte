@@ -62,7 +62,7 @@ pub enum ReasoningContent {
     /// Plain reasoning text with an optional provider signature.
     Text {
         text: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         signature: Option<String>,
     },
     /// Provider-encrypted reasoning payload.
@@ -88,7 +88,7 @@ pub struct ToolResult {
     /// Tool call ID that this result answers.
     pub id: String,
     /// Provider-specific call ID, when distinct from `id`.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
     /// One or more content items produced by the tool.
     pub content: Vec<ToolResultContent>,
@@ -108,6 +108,7 @@ pub struct ToolCall {
     /// Provider-supplied tool call ID.
     pub id: String,
     /// Provider-specific call ID used by some APIs for tool result correlation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
     /// Function name and JSON arguments requested by the model.
     pub function: ToolFunction,

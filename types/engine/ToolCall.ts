@@ -12,7 +12,7 @@ export type ToolCall = {
   /**
    * Provider-specific call ID used by some APIs for tool result correlation.
    */
-  callId: string | null
+  callId?: string | null
   /**
    * Function name and JSON arguments requested by the model.
    */
