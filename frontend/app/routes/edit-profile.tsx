@@ -83,61 +83,68 @@ export default function EditProfile () {
                             <h1 className="text-7xl text-center">
                                 Edit info
                             </h1>
-                        </div>                
-                        <Form method="post" onSubmit={handleSubmit} className="flex min-h-72 w-3/5 flex-col justify-evenly">
-                            {/* Firstname input */}
-                            <div className="w-full">
-                                <InputField
-                                    type="first_name"
-                                    id="first_name"
-                                    name="first_name"
-                                    autoComplete="first_name"
-                                    placeholder="First name"
-                                    autoFocus
-                                />
-                            </div>
-                            {/* Lastname input */}
-                            <div className="w-full">
-                                <InputField
-                                    type="last_name"
-                                    id="last_name"
-                                    name="last_name"
-                                    autoComplete="last_name"
-                                    placeholder="Last name"
-                                />
-                            </div>
-                            {/* Username input*/}
-                            <div className="w-full">
-                                <InputField
-                                    type="username"
-                                    id="username"
-                                    name="username"
-                                    placeholder="Username"
-                                />
-                            </div>
-                            <div className="flex justify-center gap-4">
-                                <NavLink
-                                    to={`/users/${id}`}
-                                    className="flex h-14 w-52 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#868B87] text-2xl leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer"
-                                >
-                                    Cancel
-                                </NavLink>
-                                <button
-                                    className="flex h-14 w-52 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-2xl leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer"
-                                    type="submit"
-                                    disabled={isSubmitting}
-                                >
-                                {isSubmitting ? (
-                                    <>
-                                    ...
-                                    </>
-                                ) : (
-                                    "Save info"
-                                )}
-                                </button>
-                            </div>
-                        {error && <p className="text-red-600">{error}</p>}
-                        </Form>
+                        </div>  
+                            <Form method="post" onSubmit={handleSubmit} className="flex min-h-72 w-3/5 flex-col justify-evenly">
+                                <div className="flex w-full gap-4">
+                                    <div className=" border-6 border-[#D2EBD2] rounded-full px-10 overflow-hidden h-full">
+                                        <img src="/wizard-full.svg" alt=""/>
+                                    </div>
+                                <div className="flex flex-col w-3/5 justify-evenly">
+                                    {/* Firstname input */}
+                                    <div className="w-full">
+                                        <InputField
+                                            type="first_name"
+                                            id="first_name"
+                                            name="first_name"
+                                            autoComplete="first_name"
+                                            placeholder="First name"
+                                            autoFocus
+                                        />
+                                    </div>
+                                    {/* Lastname input */}
+                                    <div className="w-full">
+                                        <InputField
+                                            type="last_name"
+                                            id="last_name"
+                                            name="last_name"
+                                            autoComplete="last_name"
+                                            placeholder="Last name"
+                                        />
+                                    </div>
+                                    {/* Username input*/}
+                                    <div className="w-full">
+                                        <InputField
+                                            type="username"
+                                            id="username"
+                                            name="username"
+                                            placeholder="Username"
+                                        />
+                                    </div>
+                                </div>
+                                    </div>
+                                <div className="flex justify-center gap-4">
+                                    <NavLink
+                                        to={`/users/${id}`}
+                                        className="flex h-14 w-52 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#868B87] text-2xl leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer"
+                                    >
+                                        Cancel
+                                    </NavLink>
+                                    <button
+                                        className="flex h-14 w-52 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-2xl leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer"
+                                        type="submit"
+                                        disabled={isSubmitting}
+                                    >
+                                    {isSubmitting ? (
+                                        <>
+                                        ...
+                                        </>
+                                    ) : (
+                                        "Save info"
+                                    )}
+                                    </button>
+                                </div>
+                            {error && <p className="text-red-600">{error}</p>}
+                            </Form>
                     </section>
             </section>
         </ProtectedRoute>

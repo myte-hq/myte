@@ -1,0 +1,55 @@
+import { NavLink } from "react-router"
+
+interface SessionCardProps {
+  session: {
+    id: string;
+    title: string;
+    image: string;
+    description: string;
+    color?: string;
+    character: string;
+  };
+}
+
+const bgColor: Record<string, string> = {
+  red: "#8B3A3A",      // Deep burgundy
+  blue: "#2C5282",     // Muted blue
+  green: "#2D5016",    // Forest green
+  purple: "#5A3E7A",   // Deep purple
+  yellow: "#C9A961",   // Gold/tan
+  black: "#1A1A1A",    // Deep black
+  white: "#E8E8E0",    // Off-white
+};
+
+export default function SessionCard ({session}: SessionCardProps) {
+    return (
+        <NavLink to={`/sessions/${session.id}`}>
+            <section 
+                style={{ backgroundColor: bgColor[session.color || "red"] }}
+                className="rounded-2xl border-12 border-black w-80 aspect-5/7 flex flex-col items-start justify-start"
+            >
+                <h1 className="w-11/12 mx-auto my-1">{session.title}</h1>
+                <div className="flex flex-col w-11/12 items-center mx-auto gap-2">
+                    <div className="border-4">
+                        <img src={session.image} alt="" />
+                    </div>
+                    <div className="flex justify-between w-full">
+                        <p className="">Session</p>
+                        <img src="/wizard.svg" alt="" className="w-12 h-6"/>
+                    </div>
+                    <div 
+                        style={{ 
+                            backgroundColor: "#4B5563",
+                            borderWidth: "8px",
+                            borderColor: "#374151" 
+                        }} 
+                        className="py-1 px-2 h-40"
+                    >
+                        <p>{session.description}</p>
+                    </div>
+                    <p className="text-l">{session.character}</p>
+                </div>
+            </section>
+        </NavLink>
+    )
+}

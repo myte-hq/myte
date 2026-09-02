@@ -2,6 +2,7 @@ import type { Route } from "./+types/profile";
 import { useParams, useLoaderData } from "react-router";
 import ProtectedRoute from "~/components/ProtectedRoute";
 import ProfileSideBar from "~/components/profile/ProfileSideBar";
+import SessionCardHolder from "~/components/profile/SessionCardHolder";
 
 export function meta({ }: Route.MetaArgs) {
   return [
@@ -9,6 +10,17 @@ export function meta({ }: Route.MetaArgs) {
     { name: "description", content: "Myte profile" },
   ];
 }
+
+const placeholderSession = [
+    {
+        id: "d107a096-3697-49d1-9387-a107937990fa",
+        title: "sonic hygger",
+        image: "https://unsplash.it/800/500",
+        description: "lorem ipsum ihihihi hihihih ihihihii iihihihih iihihihihihhii hihii ihi hihihi hiihhi",
+        color: "blue",
+        character: "Katja Kaj"
+    },
+]
 
 export async function loader({ params }: Route.LoaderArgs) {
   const id = params.id;
@@ -37,25 +49,34 @@ export async function loader({ params }: Route.LoaderArgs) {
 }
 
 export default function Profile() {
-    const { id } = useParams();
-    const { first_name, last_name, username } = useLoaderData<typeof loader>();
+  const { id } = useParams();
+  const { first_name, last_name, username } = useLoaderData<typeof loader>();
 
-    return (
-        <ProtectedRoute>
-            <section className="h-full flex">
-                <ProfileSideBar activeSection="overview" userId={id}/>
-                <section className="flex justify-center items-center h-full w-4/5">
-                    <div className=" flex flex-col text-center gap-4">
-                        <h1 className="text-4xl">Userprofile med id:</h1>
-                        <p className="text-4xl">{id}</p>
-                    <div>
-                        <p>Firstname: {first_name}</p>
-                        <p>Lastname: {last_name}</p>
-                        <p>Username: {username}</p>
-                    </div>
-                    </div>
-                </section>
+  return (
+    <ProtectedRoute>
+      <section className="h-full flex">
+        <ProfileSideBar activeSection="overview" userId={id}/>
+        <section className="flex flex-col w-4/5 h-1/4 px-8 my-8">
+          <div className="flex gap-8">
+            <div className=" border-6 border-[#D2EBD2] rounded-full px-10 overflow-hidden ">
+                <img src="/wizard-full.svg" alt=""/>
+            </div>
+            <div className="flex flex-col text-2xl justify-center gap-4">
+              <p className="text-6xl">{username}</p>
+              <p className="text-3xl">{first_name} {last_name}</p>
+            </div>
+          </div>
+          <div className="flex">
+            <section className="flex flex-col w-1/3 items-center">
+              <h2 className="text-4xl text-center pt-10">Your last session</h2>
+              <SessionCardHolder sessions={placeholderSession} />
             </section>
-        </ProtectedRoute>
-    )
+            <section className="flex w-2/3 h-full items-center justify-items-center">
+              <h2 className="text-4xl">Placeholder til vi ved hvad der skal være her</h2>
+            </section>
+          </div>
+        </section>
+      </section>
+    </ProtectedRoute>
+  )
 }
