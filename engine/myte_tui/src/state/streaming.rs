@@ -11,6 +11,7 @@ use myte_dm::tools::WorkerId;
 use ratatui::style::{Color, Stylize};
 use ratatui::text::Line;
 use tokio::sync::mpsc::UnboundedSender;
+use tokio_util::sync::CancellationToken;
 
 use crate::session::Session;
 use crate::state::WorkerNode;
@@ -22,19 +23,7 @@ pub struct StreamingState {
     pub pipe: UnboundedSender<EnginePromptEvent>,
     pub pending_tool_calls: HashMap<String, PendingToolCall>,
     pub active_worker: Option<WorkerId>,
-}
-
-impl StreamingState {
-    pub fn new(pipe: UnboundedSender<EnginePromptEvent>) -> Self {
-        Self {
-            messages: IndexMap::new(),
-            status: StreamingStatus::default(),
-            worker_status: HashMap::new(),
-            pipe,
-            pending_tool_calls: HashMap::new(),
-            active_worker: None,
-        }
-    }
+    pub cancel_token: CancellationToken,
 }
 
 pub struct PendingToolCall {
@@ -99,6 +88,28 @@ impl StreamingStatus {
 }
 
 impl StreamingState {
+    pub fn new(pipe: UnboundedSender<EnginePromptEvent>) -> Self {
+        Self {
+            messages: IndexMap::new(),
+            status: StreamingStatus::default(),
+            worker_status: HashMap::new(),
+            pipe,
+            pending_tool_calls: HashMap::new(),
+            active_worker: None,
+            cancel_token: CancellationToken::new(),
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.messages.clear();
+        self.status = StreamingStatus::Ready;
+        self.worker_status.clear();
+        self.pending_tool_calls.clear();
+        self.active_worker = None;
+        self.cancel_token.cancel();
+        self.cancel_token = CancellationToken::new();
+    }
+
     pub fn is_streaming(&self) -> bool {
         !matches!(
             self.status,
@@ -112,6 +123,11 @@ impl StreamingState {
         session: &mut Session,
         worker_tree: &mut IndexMap<WorkerId, WorkerNode>,
     ) {
+        if !self.is_streaming() {
+            // Prevent "stale" events from cancelled streams
+            return;
+        }
+
         match event {
             EnginePromptEvent::Prompt { ev, worker_id } => {
                 self.accumulate_prompt_event(&ev, worker_id);

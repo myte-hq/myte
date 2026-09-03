@@ -183,7 +183,7 @@ where
     ) -> Result<Self::Output, Self::Error> {
         // Parallel tool-call guard: lock a global semaphore before running worker agents.
         // Kept alive until end of tool call.
-        let _guard = WORKER_LOCK.lock().await;
+        // let _guard = WORKER_LOCK.lock().await;
 
         let id = WorkerId::new();
 

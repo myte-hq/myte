@@ -88,8 +88,7 @@ impl AppState {
     }
 
     pub fn on_cancel(&mut self) {
-        // TODO: Cancel the streaming operation.
-        // Ideally using a proper cancel flow, to save LLM tokens.
+        self.streaming.reset();
     }
 
     fn selectable_workers(&self) -> Vec<Option<WorkerId>> {
@@ -172,13 +171,21 @@ impl AppState {
 
         // Streaming runs as a detached async task and reports back to the app via a channel.
         let engine = self.engine.clone();
+        let cancel = self.streaming.cancel_token.clone();
         tokio::spawn(async move {
             match engine.stream_prompt(prompt).await {
-                Ok(mut stream) => {
-                    while let Some(event) = stream.next().await {
-                        result_sender.send(event).expect("Stream channel closed");
+                Ok(mut stream) => loop {
+                    tokio::select! {
+                        biased;
+                        _ = cancel.cancelled() => break,
+                        event = stream.next() => {
+                            match event {
+                                Some(ev) => {result_sender.send(ev).ok();}
+                                None => break,
+                            }
+                        }
                     }
-                }
+                },
                 Err(error) => {
                     result_sender
                         .send(EnginePromptEvent::master_prompt(PromptEvent::Error {
