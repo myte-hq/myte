@@ -72,7 +72,7 @@ export default function UserSessions () {
                 <ProfileSideBar activeSection="sessions" userId={id}/>
                 <section className="flex flex-col w-4/5">
                     <h1 className="text-center text-5xl mt-20">Choose your session!</h1>
-                    <SessionCardHolder sessions={placeholderSessions} />
+                    <SessionCardHolder sessions={placeholderSessions} hover={true}/>
                 </section>
             </section>
         </ProtectedRoute>

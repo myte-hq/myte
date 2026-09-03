@@ -56,8 +56,8 @@ export default function Profile() {
     <ProtectedRoute>
       <section className="h-full flex">
         <ProfileSideBar activeSection="overview" userId={id}/>
-        <section className="flex flex-col w-4/5 h-1/4 px-8 my-8">
-          <div className="flex gap-8">
+        <section className="flex flex-col w-4/5 px-8 my-8">
+          <div className="flex gap-8 h-1/4">
             <div className=" border-6 border-[#D2EBD2] rounded-full px-10 overflow-hidden ">
                 <img src="/wizard-full.svg" alt=""/>
             </div>
@@ -69,7 +69,7 @@ export default function Profile() {
           <div className="flex">
             <section className="flex flex-col w-1/3 items-center">
               <h2 className="text-4xl text-center pt-10">Your last session</h2>
-              <SessionCardHolder sessions={placeholderSession} />
+              <SessionCardHolder sessions={placeholderSession} hover={false}/>
             </section>
             <section className="flex w-2/3 h-full items-center justify-items-center">
               <h2 className="text-4xl">Placeholder til vi ved hvad der skal være her</h2>

@@ -8,7 +8,8 @@ interface SessionCardProps {
     description: string;
     color?: string;
     character: string;
-  };
+};
+hover: boolean;
 }
 
 const bgColor: Record<string, string> = {
@@ -21,12 +22,15 @@ const bgColor: Record<string, string> = {
   white: "#E8E8E0",    // Off-white
 };
 
-export default function SessionCard ({session}: SessionCardProps) {
+export default function SessionCard ({session, hover}: SessionCardProps) {
     return (
-        <NavLink to={`/sessions/${session.id}`}>
+        <NavLink
+            to={`/sessions/${session.id}`}
+            className={hover ? "nav-link" : ""}
+        >
             <section 
                 style={{ backgroundColor: bgColor[session.color || "red"] }}
-                className="rounded-2xl border-12 border-black w-80 aspect-5/7 flex flex-col items-start justify-start"
+                className="rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start"
             >
                 <h1 className="w-11/12 mx-auto my-1">{session.title}</h1>
                 <div className="flex flex-col w-11/12 items-center mx-auto gap-2">

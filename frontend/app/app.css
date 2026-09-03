@@ -99,3 +99,12 @@ body {
   clip-path: inset(1px);
   border: 0;
 }
+
+.navlink {
+  transition: transform 5 ease-in-out, box-shadow 0.3s ease-in-out;
+}
+
+.nav-link:hover {
+  transform: translatey(-2rem);
+  box-shadow: 0 1rem 2rem rgba(0, 0, 0, 0.2);
+}

@@ -11,13 +11,14 @@ interface Session {
 
 interface SessionCardHolderProps {
     sessions: Session[];
+    hover: boolean;
 }
 
-export default function SessionCardHolder ({sessions}: SessionCardHolderProps) {
+export default function SessionCardHolder ({sessions, hover}: SessionCardHolderProps) {
     return (
-        <div className="flex flex-wrap m-8 h-full gap-4 overflow-auto">
+        <div className="flex m-8 h-full gap-4 overflow-auto items-center">
             {sessions.map((session) => (
-                <SessionCard key={session.id} session={session} />
+                <SessionCard key={session.id} session={session} hover={hover} />
             ))}
         </div>
     )
