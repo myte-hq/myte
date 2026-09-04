@@ -49,14 +49,14 @@ impl MyteEngine {
     #[napi(ts_return_type = "Promise<PromptOutput>")]
     pub async fn prompt(
         &self,
-        #[napi(ts_arg_type = "PromptInput")] input: serde_json::Value,
+        #[napi(ts_arg_type = "PromptMode")] mode: serde_json::Value,
         #[napi(ts_arg_type = "Message[]")] history: serde_json::Value,
         #[napi(ts_arg_type = "Campaign")] campaign: serde_json::Value,
     ) -> napi::Result<serde_json::Value> {
-        let input: PromptMode = from_value(input)?;
+        let mode: PromptMode = from_value(mode)?;
         let history: Vec<Message> = from_value(history)?;
         let campaign: Campaign = from_value(campaign)?;
-        let prompt = PromptInput::new(input, history, campaign);
+        let prompt = PromptInput::new(mode, history, campaign);
 
         let output = self
             .inner
