@@ -15,10 +15,10 @@ pub fn render_command_log<'a>(
     let mut lines = Vec::new();
     for entry in log {
         // lines.push(Line::from(std::iter::repeat_n('-', 32).collect::<String>()).fg(Color::Gray));
-        let (name, color) = if let Some(worker_id) = entry.worker_id {
+        let (name, color) = if let Some(worker_id) = &entry.worker_id {
             (
                 worker_list
-                    .get(&worker_id)
+                    .get(worker_id)
                     .map(|node| node.name.as_str())
                     .unwrap_or("Worker"),
                 Color::Cyan,
@@ -32,6 +32,7 @@ pub fn render_command_log<'a>(
                 Some(Span::from(name).fg(color).bold()),
                 entry
                     .worker_id
+                    .as_ref()
                     .map(|id| Span::from(format!(" [{id}]")).fg(Color::Gray)),
                 Some(Span::from(" executed").fg(Color::Gray)),
             ]

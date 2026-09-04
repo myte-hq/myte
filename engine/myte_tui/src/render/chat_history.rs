@@ -15,7 +15,9 @@ pub fn build_chat_history_pane(state: &mut AppState, layout: &PaneLayout) -> imp
 
     let mut all_lines: Vec<Line> = Vec::new();
 
-    let stable_msgs = state.session.active_chat_history(state.selected_worker);
+    let stable_msgs = state
+        .session
+        .active_chat_history(state.selected_worker.clone());
     all_lines.extend(render_transcript(content_width, stable_msgs));
 
     let streaming_msgs = state
@@ -26,7 +28,7 @@ pub fn build_chat_history_pane(state: &mut AppState, layout: &PaneLayout) -> imp
         .unwrap_or(&[]);
     all_lines.extend(render_transcript(content_width, streaming_msgs));
 
-    let current_status = match state.selected_worker {
+    let current_status = match &state.selected_worker {
         None => &state.streaming.status,
         Some(id) => state
             .streaming

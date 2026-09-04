@@ -130,26 +130,30 @@ impl StreamingState {
 
         match event {
             EnginePromptEvent::Prompt { ev, worker_id } => {
-                self.accumulate_prompt_event(&ev, worker_id);
-                if let Some(id) = worker_id {
-                    self.worker_status.insert(id, status_from_event(&ev));
+                if let Some(id) = &worker_id {
+                    self.worker_status
+                        .insert(id.clone(), status_from_event(&ev));
                 } else {
                     self.update_streaming_status(&ev);
                 }
+                self.accumulate_prompt_event(&ev, worker_id);
             }
             EnginePromptEvent::Engine { ev } => {
                 match &ev {
                     EngineEvent::WorkerStart { id, parent_id, .. } => {
-                        self.worker_status.insert(*id, StreamingStatus::Working);
+                        self.worker_status
+                            .insert(id.clone(), StreamingStatus::Working);
                         match parent_id {
                             None => self.status = StreamingStatus::Paused,
                             Some(pid) => {
-                                self.worker_status.insert(*pid, StreamingStatus::Paused);
+                                self.worker_status
+                                    .insert(pid.clone(), StreamingStatus::Paused);
                             }
                         }
                     }
                     EngineEvent::WorkerEnd { id } => {
-                        self.worker_status.insert(*id, StreamingStatus::Ready);
+                        self.worker_status
+                            .insert(id.clone(), StreamingStatus::Ready);
                     }
                     _ => {}
                 }

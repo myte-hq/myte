@@ -93,7 +93,7 @@ impl AppState {
 
     fn selectable_workers(&self) -> Vec<Option<WorkerId>> {
         let mut workers = vec![None];
-        workers.extend(self.worker_list.keys().map(|id| Some(*id)));
+        workers.extend(self.worker_list.keys().map(|id| Some(id.clone())));
         workers
     }
 
@@ -112,7 +112,7 @@ impl AppState {
         } else {
             cur_idx + 1
         };
-        self.selected_worker = workers[next_idx];
+        self.selected_worker = workers[next_idx].clone();
     }
 
     pub fn select_prev_worker(&mut self) {
@@ -130,7 +130,7 @@ impl AppState {
         } else {
             cur_idx - 1
         };
-        self.selected_worker = workers[prev_idx];
+        self.selected_worker = workers[prev_idx].clone();
     }
 
     pub fn on_submit(&mut self) {

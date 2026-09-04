@@ -1596,6 +1596,7 @@ dependencies = [
  "derive_more",
  "futures",
  "myte_core",
+ "nanoid",
  "napi",
  "rig-core",
  "schemars",

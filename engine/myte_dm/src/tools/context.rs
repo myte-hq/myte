@@ -42,8 +42,8 @@ impl ToolContext {
         self
     }
 
-    pub fn current_worker_id(&self) -> Option<WorkerId> {
-        self.current_worker_id
+    pub fn current_worker_id(&self) -> Option<&WorkerId> {
+        self.current_worker_id.as_ref()
     }
 
     pub fn invoke<T: Command>(
@@ -51,7 +51,9 @@ impl ToolContext {
         cmd: &T,
         args: T::Args,
     ) -> Result<T::OutputData, CmdToolError> {
-        let (result, log_entry) = self.prompt_cx.invoke(cmd, args, self.current_worker_id);
+        let (result, log_entry) = self
+            .prompt_cx
+            .invoke(cmd, args, self.current_worker_id.clone());
         if let Some(tx) = &self.event_tx {
             let _ = tx.unbounded_send(EngineEvent::Command { log_entry }.into());
         }

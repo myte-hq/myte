@@ -9,7 +9,7 @@ use myte_dm::tools::WorkerId;
 
 pub fn render_worker_tree<'a>(state: &'a AppState) -> Text<'a> {
     let mut lines = Vec::new();
-    let selected = state.selected_worker;
+    let selected = state.selected_worker.as_ref();
 
     let master_selected = selected.is_none();
     lines.push(worker_line(
@@ -28,13 +28,13 @@ pub fn render_worker_tree<'a>(state: &'a AppState) -> Text<'a> {
 
 fn render_children(
     state: &AppState,
-    parent: Option<WorkerId>,
+    parent: Option<&WorkerId>,
     depth: usize,
-    selected: Option<WorkerId>,
+    selected: Option<&WorkerId>,
     lines: &mut Vec<Line<'static>>,
 ) {
     for (id, node) in &state.worker_list {
-        if node.parent == parent {
+        if node.parent.as_ref() == parent {
             let status = state
                 .streaming
                 .worker_status
@@ -44,12 +44,12 @@ fn render_children(
                 &node.name,
                 Some(&node.title),
                 Color::Cyan,
-                Some(*id),
+                Some(id),
                 status,
                 depth,
-                selected == Some(*id),
+                selected == Some(id),
             ));
-            render_children(state, Some(*id), depth + 1, selected, lines);
+            render_children(state, Some(id), depth + 1, selected, lines);
         }
     }
 }
@@ -58,7 +58,7 @@ fn worker_line(
     name: &str,
     title: Option<&str>,
     color: Color,
-    id: Option<WorkerId>,
+    id: Option<&WorkerId>,
     status: &StreamingStatus,
     depth: usize,
     selected: bool,

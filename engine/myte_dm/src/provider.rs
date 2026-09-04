@@ -54,7 +54,7 @@ impl ProviderBackend {
         persona: Persona,
         prompt_cx: PromptContext,
         input: &str,
-        history: &Vec<Message>,
+        history: &[Message],
     ) -> crate::EngineResult<PromptOutput> {
         match self {
             ProviderBackend::Ollama(client) => {
@@ -73,7 +73,7 @@ impl ProviderBackend {
         persona: Persona,
         prompt_cx: PromptContext,
         input: &str,
-        history: &Vec<Message>,
+        history: &[Message],
     ) -> crate::EngineResult<EnginePromptStream> {
         match self {
             ProviderBackend::Ollama(client) => {
