@@ -100,11 +100,33 @@ body {
   border: 0;
 }
 
-.navlink {
-  transition: transform 5 ease-in-out, box-shadow 0.3s ease-in-out;
+/* Card hover effect */
+.nav-link {
+  transition: transform .2s ease-in-out, box-shadow 0.3s ease-in-out;
 }
 
 .nav-link:hover {
   transform: translatey(-2rem);
   box-shadow: 0 1rem 2rem rgba(0, 0, 0, 0.2);
+}
+
+/* new session flip animation */
+.flipcard__click {
+  transform: rotateY(.5turn);
+}
+
+.flipcard__content {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: 1s ease-out;
+}
+
+.flipcard__front,
+.flipcard__back {
+  position: absolute;
+  backface-visibility: hidden;
+}
+
+.flipcard__back {
+  transform: rotateY(.5turn);
 }
