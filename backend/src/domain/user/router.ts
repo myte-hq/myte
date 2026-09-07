@@ -14,14 +14,16 @@ app.get("/:id", async (c) => {
       u.username,
       cc.character_id,
       s.id,
-      s.title
+      s.title,
+      c.campaign_color
     FROM users u 
     LEFT JOIN participants p ON p.user_id = u.id
     LEFT JOIN sessions s ON s.id = p.session_id
     LEFT JOIN controlled_characters cc ON cc.participant_id = p.id
+    LEFT JOIN campaigns c ON c.id = s.id
     WHERE u.id = ${id}
     `
-  return c.json(Api.success(user))
+  return c.json(Api.success({user}))
 })
 
 //Oprettelse af tom row ved signup
@@ -71,7 +73,7 @@ app.patch("/:id", async (c) => {
     return c.json(Api.failure("User not found"), 404)
   }
 
-  return c.json(Api.success(result))
+  return c.json(Api.success({result}))
 })
 
 export default app

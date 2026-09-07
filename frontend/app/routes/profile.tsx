@@ -13,8 +13,8 @@ export function meta({ }: Route.MetaArgs) {
 
 const placeholderSession = [
     {
-        id: "d107a096-3697-49d1-9387-a107937990fa",
-        title: "sonic hygger",
+        id: "2fccf9b8-76d8-4098-ae57-5f14c30696f9",
+        title: "Sonic løber en tur",
         image: "https://unsplash.it/800/500",
         description: "lorem ipsum ihihihi hihihih ihihihii iihihihih iihihihihihhii hihii ihi hihihi hiihhi",
         color: "blue",
@@ -31,9 +31,7 @@ export async function loader({ params }: Route.LoaderArgs) {
 
   const base = import.meta.env.VITE_API_BASE || "";
 
-  const [userRes] = await Promise.all([
-    fetch(`${base}/users/${id}`),
-  ]);
+  const userRes = await fetch(`${base}/users/${id}`);
 
   if (!userRes.ok) {
     throw new Response("Failed to load user", { status: userRes.status });

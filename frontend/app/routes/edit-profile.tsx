@@ -59,7 +59,7 @@ export default function EditProfile () {
             });
 
             if (!response.ok) {
-                throw new Error(`Failed to create session: ${response.status}`);
+                throw new Error(`Failed to update info: ${response.status}`);
             }
 
             const body = await response.json();
