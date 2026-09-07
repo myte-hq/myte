@@ -1,9 +1,13 @@
 @import "tailwindcss";
 
+/* Include streamdown's source in what Tailwind scans to generate classes */
+/* (Without this line, Streamdown elements would show as unstyled) */
+@source "../node_modules/streamdown/dist/*.js";
+
 @theme {
   --font-sans:
-    "Chivo", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
-    "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    "Chivo", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+    "Segoe UI Symbol", "Noto Color Emoji";
   --font-serif: "Crimson Text", ui-serif, Georgia, serif;
 
   /* Custom color palette replacing tailwind defaults */
@@ -13,7 +17,7 @@
 
   --color-void: #18262b;
   --color-panel: #26373a;
-  --color-background: #2F4333;
+  --color-background: #2f4333;
 
   --color-neutral: #38515f;
   --color-success: #354e38;
@@ -22,6 +26,14 @@
   --color-normal: #e6e3bf;
   --color-dim: #7f917a;
   --color-emphasis: #6fbddc;
+
+  /* map streamdown's shadcn tokens onto the existing palette */
+  --color-muted: var(--color-neutral);
+  --color-muted-foreground: var(--color-dim);
+  --color-border: var(--color-neutral);
+  --color-foreground: var(--color-normal);
+  --color-primary: var(--color-emphasis);
+  --color-sidebar: var(--color-panel);
 }
 
 html,

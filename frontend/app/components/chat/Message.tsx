@@ -1,5 +1,6 @@
 import type { Engine } from "@myte/types";
 import { match } from "ts-pattern";
+import MarkdownContent from "~/components/chat/MarkdownContent";
 
 /**
  * Display a single chat history message. The rendered component(s) depends on message type.
@@ -41,7 +42,9 @@ function SystemMessage({ content }: { content: string }) {
   // but they may become useful if we want to inject messages into the chat history, from the engine, e.g. "a new player has joined".
   // So they should be styled as a highlighted "system message".
   return <section className="text-emphasis">
-    {content}
+    <MarkdownContent>
+      {content}
+    </MarkdownContent>
   </section>
 }
 
@@ -71,7 +74,9 @@ function ToolResultContent({ content }: { content: Engine.ToolResultContent }) {
 function AssistantText({ content }: { content: string }) {
   // NOTE: This is plain assistant text. LLMs use markdown for formatting, tables etc, so we must render content as markdown.
   return <section>
-    {content}
+    <MarkdownContent>
+      {content}
+    </MarkdownContent>
   </section>
 }
 
@@ -93,7 +98,7 @@ function ReasoningContent({ content }: { content: Engine.ReasoningContent }) {
       .with({ type: "summary" }, (c) => <strong>{c.summary}</strong>)
       // NOTE: Reasoning text can be very long and boring to read;
       // we want an user preference that hides full reasoning, and only shows either "Thinking..." or the latest summary content block.
-      .with({ type: "text" }, (c) => c.text)
+      .with({ type: "text" }, (c) => <MarkdownContent>{c.text}</MarkdownContent>)
       .with({ type: "encrypted" }, (_) => "<encrypted>")
       .with({ type: "redacted" }, (_) => "<redacted>")
       .exhaustive()
