@@ -5,29 +5,30 @@ import { match } from "ts-pattern";
  * Display a single chat history message. The rendered component(s) depends on message type.
  */
 export default function Message({ message }: { message: Engine.Message }) {
+  // NOTE: This component is invisible to the user, it's just a "router" for the different kinds of messages in the chat history.
   return <>
     {
       match(message)
         .with({ type: "system" },
           (m) => <SystemMessage content={m.content} />)
         .with({ type: "user" },
-          (m) => m.content.map((content) =>
+          (m) => m.content.map((content, idx) =>
             match(content)
               .with({ type: "text" },
-                (m) => <UserText content={m.text} />)
+                (m) => <UserText key={idx} content={m.text} />)
               .with({ type: "toolResult" },
-                (m) => <ToolResult content={m.result} />)
+                (m) => <ToolResult key={idx} toolResult={m.result} />)
               .exhaustive()
           ))
         .with({ type: "assistant" },
-          (m) => m.content.map((content) =>
+          (m) => m.content.map((content, idx) =>
             match(content)
               .with({ type: "text" },
-                (m) => <AssistantText content={m.text} />)
+                (m) => <AssistantText key={idx} content={m.text} />)
               .with({ type: "reasoning" },
-                (m) => <AssistantReasoning reasoning={m.reasoning} />)
+                (m) => <AssistantReasoning key={idx} reasoning={m.reasoning} />)
               .with({ type: "toolCall" },
-                (m) => <AssistantToolCall content={m.toolCall} />)
+                (m) => <AssistantToolCall key={idx} content={m.toolCall} />)
               .exhaustive()
           ))
         .exhaustive()
@@ -36,49 +37,47 @@ export default function Message({ message }: { message: Engine.Message }) {
 }
 
 function SystemMessage({ content }: { content: string }) {
-  // TODO
+  // NOTE: This component is for "system messages" - these are not used in the current prototype,
+  // but they may become useful if we want to inject messages into the chat history, from the engine, e.g. "a new player has joined".
+  // So they should be styled as a highlighted "system message".
   return <section className="text-emphasis">
     {content}
   </section>
 }
 
-function UserContent({ content }: { content: Engine.UserContent }) {
-  return <>
-    {
-      match(content)
-        .with({ type: "text" },
-          (m) => <UserText content={m.text} />)
-        .with({ type: "toolResult" },
-          (m) => <ToolResult content={m.result} />)
-        .exhaustive()
-    }
-  </>
-}
-
 function UserText({ content }: { content: string }) {
-  // TODO
+  // NOTE: This is an user message, its just text, users may want to use markdown, so just like assistant text, we render the content.
   return <section className="bg-neutral p-4">
     <div className="font-bold">CoolUser123</div>
     {content}
   </section>
 }
 
-function ToolResult({ content }: { content: Engine.ToolResult }) {
-  // TODO
+function ToolResult({ toolResult }: { toolResult: Engine.ToolResult }) {
+  // NOTE: This is for showing the results of agent tool calls. For example: invoking workers, running campaign commands.
+  // Tool call results become part of the message history because the agent needs to "see" them in the next completion request.
   return <section className="bg-neutral p-4">
-    { /* TODO: Tool result content.. */}
+    {toolResult.content.map((content, idx) => <ToolResultContent key={idx} content={content} />)}
   </section>
 }
 
+function ToolResultContent({ content }: { content: Engine.ToolResultContent }) {
+  return <> {match(content)
+    .with({ type: "text" }, (c) => c.text)
+    .exhaustive()
+  }</>
+}
+
 function AssistantText({ content }: { content: string }) {
-  // TODO
+  // NOTE: This is plain assistant text. LLMs use markdown for formatting, tables etc, so we must render content as markdown.
   return <section>
     {content}
   </section>
 }
 
 function AssistantReasoning({ reasoning }: { reasoning: Engine.Reasoning }) {
-  // TODO
+  // NOTE: LLMs can send a variety of content types for reasoning, the most important being "text".
+  // Each content block should be displayed together as part of the reasoning message.
   return <section className="text-dim italic">
     {
       reasoning.content.map((content, idx) => <ReasoningContent key={idx} content={content} />)
@@ -89,7 +88,11 @@ function AssistantReasoning({ reasoning }: { reasoning: Engine.Reasoning }) {
 function ReasoningContent({ content }: { content: Engine.ReasoningContent }) {
   return <>{
     match(content)
+      // NOTE: Only some providers send "summary" blocks as part of their reasoning process.
+      // This is very useful, for displaying brief text about what the agent is thinking about.
       .with({ type: "summary" }, (c) => <strong>{c.summary}</strong>)
+      // NOTE: Reasoning text can be very long and boring to read;
+      // we want an user preference that hides full reasoning, and only shows either "Thinking..." or the latest summary content block.
       .with({ type: "text" }, (c) => c.text)
       .with({ type: "encrypted" }, (_) => "<encrypted>")
       .with({ type: "redacted" }, (_) => "<redacted>")
@@ -98,6 +101,10 @@ function ReasoningContent({ content }: { content: Engine.ReasoningContent }) {
 }
 
 function AssistantToolCall({ content }: { content: Engine.ToolCall }) {
-  // TODO
-  return <></>
+  const prettyPrintedArgs = JSON.stringify(content.function.arguments, null, 2);
+
+  return <section className="bg-neutral p-4">
+    <div className="font-bold">{content.function.name}</div>
+    {prettyPrintedArgs}
+  </section>
 }
