@@ -9,13 +9,13 @@ const bgColor: Record<string, string> = {
   purple: "#5A3E7A",   // Deep purple
   yellow: "#C9A961",   // Gold/tan
   black: "#1A1A1A",    // Deep black
-  white: "#E8E8E0",    // Off-white
+  white: "#FFEBA1",    // Off-white
 };
 
 export default function AddSessionCard () {
     const [isFlipped, setIsFlipped] = useState(true);
     const [sessionTitle, setSessionTitle] = useState("");
-    const [campaingColor, SetCampaignColor] = useState("");
+    const [campaignColor, SetCampaignColor] = useState("");
     const navigate = useNavigate();
 
     function handleClick() {
@@ -49,7 +49,7 @@ function handleColorChange(event: React.ChangeEvent<HTMLInputElement>) {
         },
         body: JSON.stringify({ 
             title: sessionTitle,
-            campaign_color: campaingColor
+            campaign_color: campaignColor
         }),
       });
 
@@ -65,6 +65,7 @@ function handleColorChange(event: React.ChangeEvent<HTMLInputElement>) {
 
       if (createdSession?.id) {
         setSessionTitle("");
+        SetCampaignColor("");
         navigate(`/sessions/${createdSession.id}`);
       }
     } catch (error) {
@@ -76,7 +77,7 @@ return(
     <div className="shrink-0 w-86 aspect-5/7 perspective-[1000px]">
         <div className={`flipcard__content ${isFlipped ? "flipcard__click" : ""}`}>
             <section 
-                style={{ backgroundColor: "red"}}
+                style={{ backgroundColor: campaignColor || "red"}}
                 className="flipcard__front rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start"
                 >
                     <div className="flex justify-between w-11/12 gap-4 ml-2">

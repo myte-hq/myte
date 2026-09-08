@@ -5,9 +5,9 @@ interface SessionCardProps {
     id: string;
     title: string;
     image: string;
-    description: string;
-    color?: string;
-    character: string;
+    content: string;
+    campaign_color?: string;
+    character_id: string;
 };
 hover: boolean;
 }
@@ -19,7 +19,7 @@ const bgColor: Record<string, string> = {
   purple: "#5A3E7A",   // Deep purple
   yellow: "#C9A961",   // Gold/tan
   black: "#1A1A1A",    // Deep black
-  white: "#E8E8E0",    // Off-white
+  white: "#FFEBA1",    // Off-white
 };
 
 export default function SessionCard ({session, hover}: SessionCardProps) {
@@ -29,7 +29,7 @@ export default function SessionCard ({session, hover}: SessionCardProps) {
             className={hover ? "nav-link" : ""}
         >
             <section 
-                style={{ backgroundColor: bgColor[session.color || "red"] }}
+                style={{ backgroundColor: bgColor[session.campaign_color || "red"] }}
                 className="rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start"
             >
                 <h1 className="w-11/12 mx-auto my-1">{session.title}</h1>
@@ -49,9 +49,9 @@ export default function SessionCard ({session, hover}: SessionCardProps) {
                         }} 
                         className="py-1 px-2 h-40 w-full"
                     >
-                        <p>{session.description ?? "Placeholder Description"}</p>
+                        <p>{session.content ?? "Placeholder Description"}</p>
                     </div>
-                    <p className="text-l">{session.character ?? "Char name"}</p>
+                    <p className="text-l">{session.character_id ?? "Char name"}</p>
                 </div>
             </section>
         </NavLink>
