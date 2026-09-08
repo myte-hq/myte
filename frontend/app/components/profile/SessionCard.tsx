@@ -35,7 +35,7 @@ export default function SessionCard ({session, hover}: SessionCardProps) {
                 <h1 className="w-11/12 mx-auto my-1">{session.title}</h1>
                 <div className="flex flex-col w-11/12 items-center mx-auto gap-2">
                     <div className="border-4">
-                        <img src={session.image} alt="" />
+                        <img src={session.image ?? "https://unsplash.it/800/500"} alt="" />
                     </div>
                     <div className="flex justify-between w-full">
                         <p className="">Session</p>
@@ -47,11 +47,11 @@ export default function SessionCard ({session, hover}: SessionCardProps) {
                             borderWidth: "8px",
                             borderColor: "#374151" 
                         }} 
-                        className="py-1 px-2 h-40"
+                        className="py-1 px-2 h-40 w-full"
                     >
-                        <p>{session.description}</p>
+                        <p>{session.description ?? "Placeholder Description"}</p>
                     </div>
-                    <p className="text-l">{session.character}</p>
+                    <p className="text-l">{session.character ?? "Char name"}</p>
                 </div>
             </section>
         </NavLink>

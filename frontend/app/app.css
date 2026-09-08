@@ -118,7 +118,7 @@ body {
 .flipcard__content {
   position: relative;
   transform-style: preserve-3d;
-  transition: 1s ease-out;
+  transition: .8s ease-out;
 }
 
 .flipcard__front,

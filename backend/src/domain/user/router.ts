@@ -9,19 +9,11 @@ app.get("/:id", async (c) => {
   const id = c.req.param("id")
   const user = await sql`
     SELECT 
-      u.first_name,
-      u.last_name,
-      u.username,
-      cc.character_id,
-      s.id,
-      s.title,
-      c.campaign_color
-    FROM users u 
-    LEFT JOIN participants p ON p.user_id = u.id
-    LEFT JOIN sessions s ON s.id = p.session_id
-    LEFT JOIN controlled_characters cc ON cc.participant_id = p.id
-    LEFT JOIN campaigns c ON c.id = s.id
-    WHERE u.id = ${id}
+      first_name,
+      last_name,
+      username
+    FROM users 
+    WHERE id = ${id}
     `
   return c.json(Api.success({user}))
 })

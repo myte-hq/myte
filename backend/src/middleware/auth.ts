@@ -1,12 +1,18 @@
-import { createClient } from "@supabase/supabase-js";
-import type { MiddlewareHandler } from "hono";
+import { createClient, type User } from "@supabase/supabase-js";
+import type { Context, MiddlewareHandler } from "hono";
 
 const supabase = createClient(
     process.env.SUPABASE_URL!,
     process.env.SUPABASE_ANON_KEY!
 );
 
-export const requireAuth: MiddlewareHandler = async (c, next) => {
+export type AppEnv = {
+  Variables: {
+    user: User
+  }
+}
+
+export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     const header = c.req.header("Authorization");
     const token = header?.startsWith("Bearer")
         ? header.slice(7)
@@ -22,6 +28,6 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
         return c.json({ error: "Invalid token"}, 401);
     }
 
-    c.set("user", data.user);
-    await next();
+    c.set("user", data.user)
+    await next()
 }

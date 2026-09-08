@@ -1,8 +1,9 @@
 import { Link, useNavigate } from "react-router";
 import { useState } from "react";
 import { FiCheck } from "react-icons/fi";
-import Panel from "~/components/container/Panel";
-import ControlButton from "../button/ControlButton";
+import Panel from "~/components/container/panel";
+import ControlButton from "../button/control";
+import { supabase } from "~/library/supabase";
 
 type Session = {
   id: string;
@@ -34,11 +35,22 @@ export default function SessionSelector({ sessions }: SessionSelectorProps) {
 
   async function createSession() {
     try {
-      const base = import.meta.env.VITE_API_BASE || "";
+    const base = import.meta.env.VITE_API_BASE || "";
+
+    const {
+      data: { session: authSession },
+    } = await supabase.auth.getSession();
+
+    if (!authSession?.access_token) {
+      throw new Response("Unauthorized", { status: 401 });
+    }
 
       const response = await fetch(`${base}/sessions`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { 
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${authSession.access_token}`,
+        },
         body: JSON.stringify({ title: sessionTitle }),
       });
 
@@ -47,12 +59,12 @@ export default function SessionSelector({ sessions }: SessionSelectorProps) {
       }
 
       const body = await response.json();
-      const session = body.session?.[0];
+      const createdSession = body.result?.session;
 
-      if (session?.id) {
+      if (createdSession?.id) {
         setSessionTitle("");
         setCreating(false);
-        navigate(`/sessions/${session.id}`);
+        navigate(`/sessions/${createdSession.id}`);
       }
     } catch (error) {
       console.error("Could not create session:", error);

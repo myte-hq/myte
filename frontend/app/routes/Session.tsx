@@ -10,6 +10,7 @@ import SessionSelector from "~/components/panel/session-selector";
 import ControlButton from "~/components/button/control";
 import { useLoaderData } from "react-router";
 import ProtectedRoute from "~/components/ProtectedRoute";
+import { supabase } from "~/library/supabase";
 
 export function meta({}: Route.MetaArgs) {
   return [
@@ -18,7 +19,7 @@ export function meta({}: Route.MetaArgs) {
   ];
 }
 
-export async function loader({ params }: Route.LoaderArgs) {
+export async function clientLoader({ params }: Route.ClientLoaderArgs) {
   const id = params.id;
 
   if (!id) {
@@ -27,9 +28,21 @@ export async function loader({ params }: Route.LoaderArgs) {
 
   const base = import.meta.env.VITE_API_BASE || "";
 
+  const {
+    data: { session: authSession },
+  } = await supabase.auth.getSession();
+
+  if (!authSession?.access_token) {
+    throw new Response("Unauthorized", { status: 401 });
+  }
+
+  const headers = {
+    Authorization: `Bearer ${authSession.access_token}`,
+  };
+
   const [sessionRes, sessionsRes] = await Promise.all([
-    fetch(`${base}/sessions/${id}`),
-    fetch(`${base}/sessions`),
+    fetch(`${base}/sessions/${id}`, { headers }),
+    fetch(`${base}/sessions`, { headers }),
   ]);
 
   if (!sessionRes.ok) {
@@ -58,7 +71,7 @@ const gameModeLabel =
 }
 
 export default function App() {
-  const { sessions } = useLoaderData<typeof loader>();
+  const { sessions } = useLoaderData<typeof clientLoader>();
 
   return (
     <ProtectedRoute>
@@ -86,7 +99,7 @@ export default function App() {
 }
 
 function SessionHeader() {
-  const { title, game_mode } = useLoaderData<typeof loader>();
+  const { title, game_mode } = useLoaderData<typeof clientLoader>();
   return (
     <nav className="mt-6 font-serif text-center text-nowrap flex flex-col justify-center">
       <h1 className="text-6xl">Myte Prototype</h1>
