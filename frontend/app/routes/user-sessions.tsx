@@ -12,58 +12,6 @@ export function meta({ }: Route.MetaArgs) {
   ];
 }
 
-const placeholderSessions = [
-    {
-        id: "2fccf9b8-76d8-4098-ae57-5f14c30696f9",
-        title: "Sonic løber en tur",
-        image: "https://unsplash.it/800/500",
-        description: "lorem ipsum ihihihi hihihih ihihihii iihihihih iihihihihihhii hihii ihi hihihi hiihhi",
-        color: "blue",
-        character: "Katja Kaj"
-    }, 
-    {
-        id: "5cc822cd-4c43-4525-97e7-1db6c610aea6",
-        title: "Mario hygger sig stadig",
-        image: "https://unsplash.it/800/501",
-        description: "lorem ipsum ihihihi hihihih ihihihii iihihihih iihihihihihhii hihii ihi hihihi hiihhi",
-        color: "red",
-        character: "Bente Bent"
-    }, 
-    {
-        id: "ae0ff705-ad85-4672-88cd-c7d8f000f128",
-        title: "Shrek på tur",
-        image: "https://unsplash.it/800/502",
-        description: "lorem ipsum ihihihi hihihih ihihihii iihihihih iihihihihihhii hihii ihi hihihi hiihhi",
-        color: "yellow",
-        character: "Katja Kaj"
-    }, 
-    {
-        id: "d107a096-3697-49d1-9387-a107937990fa",
-        title: "Det vilde eventyr",
-        image: "https://unsplash.it/800/503",
-        description: "lorem ipsum ihihihi hihihih ihihihii iihihihih iihihihihihhii hihii ihi hihihi hiihhi",
-        color: "purple",
-        character: "Bente Bent"
-    }, 
-    {
-        id: "f5a015a2-a5fc-4a6c-8818-f667d57ad846",
-        title: "Master chief goes to the market",
-        image: "https://unsplash.it/800/504",
-        description: "lorem ipsum ihihihi hihihih ihihihii iihihihih iihihihihihhii hihii ihi hihihi hiihhi",
-        color: "green",
-        character: "Katja Kaj"
-    }, 
-    {
-        id: "feb9eea7-e318-43e3-88ba-a1290bc89851",
-        title: "Steve miner løs",
-        image: "https://unsplash.it/800/505",
-        description: "lorem ipsum ihihihi hihihih ihihihii iihihihih iihihihihihhii hihii ihi hihihi hiihhi",
-        color: "black",
-        character: "Bente Bent"
-    }, 
-    
-]
-
 export async function clientLoader({ params }: Route.ClientLoaderArgs) {
   const id = params.id;
 
