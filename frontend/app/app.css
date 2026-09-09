@@ -130,3 +130,18 @@ body {
 .flipcard__back {
   transform: rotateY(.5turn);
 }
+
+/* Character badge */
+.banner {
+  position: relative;
+  top: -2rem;
+  background-image: url("/Banner.svg");
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.banner p {
+  position: relative;
+  top: .7rem;
+}

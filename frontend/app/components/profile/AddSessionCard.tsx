@@ -22,6 +22,11 @@ export default function AddSessionCard () {
 
     function handleClick() {
         setIsFlipped((current) => {
+            if(current === true) {
+                //Skal den nulstille ting når man canceller? 
+                setSessionTitle("");
+                setBackgroundColor("red");
+            }
         return !current;
         });
     }
@@ -107,7 +112,7 @@ export default function AddSessionCard () {
                                 <img src="https://unsplash.it/800/500" alt="" />
                             </div>
                             <div className="flex justify-between w-full">
-                                <p className="cursor-default">Pick color</p>
+                                <p className="cursor-default">Pick a color</p>
                                 <ColorPicker
                                     value={backgroundColor}
                                     onChange={setBackgroundColor}
