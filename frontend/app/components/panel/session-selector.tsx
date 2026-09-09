@@ -17,20 +17,20 @@ export default function SessionSelector({ sessions }: SessionSelectorProps) {
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const [sessionTitle, setSessionTitle] = useState("");
-  
-function handleClick() {
-  setCreating((current) => {
-    if (current) {
-      setSessionTitle("");
-    }
 
-    return !current;
-  });
-}
+  function handleClick() {
+    setCreating((current) => {
+      if (current) {
+        setSessionTitle("");
+      }
 
-function handleTitleChange(event: React.ChangeEvent<HTMLInputElement>) {
-  setSessionTitle(event.target.value);
-}
+      return !current;
+    });
+  }
+
+  function handleTitleChange(event: React.ChangeEvent<HTMLInputElement>) {
+    setSessionTitle(event.target.value);
+  }
 
   async function createSession() {
     try {
@@ -60,39 +60,39 @@ function handleTitleChange(event: React.ChangeEvent<HTMLInputElement>) {
   }
 
   return (
-    <Panel 
-      title="Session Selector" 
+    <Panel
+      title="Session Selector"
       action={
         <ControlButton onClick={handleClick}>
           {creating ? "-" : "+"}
         </ControlButton>
       }
       className="flex flex-1 flex-col overflow-hidden">
-      {creating ? 
+      {creating ?
         <div className="mt-2 flex items-center gap-2">
-          <input 
-            id="sessionTitle" 
-            value={sessionTitle} 
-            onChange={handleTitleChange} 
+          <input
+            id="sessionTitle"
+            value={sessionTitle}
+            onChange={handleTitleChange}
             placeholder="Name your session"
             className="min-w-0 flex-1"
           />
-          <button 
-            type="button" 
+          <button
+            type="button"
             onClick={createSession}
             className="ml-auto flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center"
           >
             <FiCheck className="mx-auto" />
           </button>
         </div>
-      : null}
+        : null}
       <div className="min-h-0 flex-1 overflow-auto mt-2">
         <div className="flex flex-col gap-2">
           {sessions.map((session) => (
             <Link
               key={session.id}
               to={`/sessions/${session.id}`}
-              className="flex flex-col p-2 rounded-md text-dim hover:bg-white/5 hover:text-white"
+              className="flex flex-col p-2 rounded-md text-muted-foreground hover:bg-white/5 hover:text-white"
             >
               <span>{session.title}</span>
               <span className="text-xs">Go to Session</span>

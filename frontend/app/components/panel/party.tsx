@@ -11,7 +11,7 @@ export default function Party() {
   return (
     <Panel title="Party" className="min-h-64">
       {party.map((member, index) => (
-        <p key={index} className="text-dim">
+        <p key={index} className="text-muted-foreground">
           {member.name} - {member.player}
         </p>
       ))}

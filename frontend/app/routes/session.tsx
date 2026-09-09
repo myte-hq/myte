@@ -111,7 +111,7 @@ function SessionActions() {
     <div className="flex items-center justify-center gap-4 p-8 pt-0">
       <ActionButton>
         <div className="font-bold text-l">Send</div>
-        <div className="text-xs text-dim">Ctrl+Enter</div>
+        <div className="text-xs text-muted-foreground">Ctrl+Enter</div>
       </ActionButton>
     </div>
   );

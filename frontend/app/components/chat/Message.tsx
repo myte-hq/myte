@@ -50,7 +50,7 @@ function SystemMessage({ content }: { content: string }) {
 
 function UserText({ content }: { content: string }) {
   // NOTE: This is an user message, its just text, users may want to use markdown, so just like assistant text, we render the content.
-  return <section className="bg-neutral p-4">
+  return <section className="bg-muted p-4">
     <div className="font-bold">CoolUser123</div>
     {content}
   </section>
@@ -59,7 +59,7 @@ function UserText({ content }: { content: string }) {
 function ToolResult({ toolResult }: { toolResult: Engine.ToolResult }) {
   // NOTE: This is for showing the results of agent tool calls. For example: invoking workers, running campaign commands.
   // Tool call results become part of the message history because the agent needs to "see" them in the next completion request.
-  return <section className="bg-neutral p-4">
+  return <section className="bg-muted p-4">
     {toolResult.content.map((content, idx) => <ToolResultContent key={idx} content={content} />)}
   </section>
 }
@@ -83,7 +83,7 @@ function AssistantText({ content }: { content: string }) {
 function AssistantReasoning({ reasoning }: { reasoning: Engine.Reasoning }) {
   // NOTE: LLMs can send a variety of content types for reasoning, the most important being "text".
   // Each content block should be displayed together as part of the reasoning message.
-  return <section className="text-dim italic">
+  return <section className="text-muted-foreground italic">
     {
       reasoning.content.map((content, idx) => <ReasoningContent key={idx} content={content} />)
     }
@@ -108,7 +108,7 @@ function ReasoningContent({ content }: { content: Engine.ReasoningContent }) {
 function AssistantToolCall({ content }: { content: Engine.ToolCall }) {
   const prettyPrintedArgs = JSON.stringify(content.function.arguments, null, 2);
 
-  return <section className="bg-neutral p-4">
+  return <section className="bg-muted p-4">
     <div className="font-bold">{content.function.name}</div>
     {prettyPrintedArgs}
   </section>

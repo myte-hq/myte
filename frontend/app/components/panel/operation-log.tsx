@@ -17,7 +17,7 @@ export default function OperationLog() {
   return (
     <Panel title="Operation Log" className="flex-1">
       {operationLog.map((entry, index) => (
-        <p key={index} className="text-dim">
+        <p key={index} className="text-muted-foreground">
           {entry.action}: {entry.description}
         </p>
       ))}

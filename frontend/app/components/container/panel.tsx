@@ -12,7 +12,7 @@ export default function Panel({
   children?: React.ReactNode;
 }) {
   return (
-    <section className={twMerge("min-w-0 min-h-0 bg-panel p-4", className)}>
+    <section className={twMerge("min-w-0 min-h-0 bg-card p-4", className)}>
       {title ? (
         <div className="flex items-center justify-between">
           <h3 className="font-medium text-l">{title}</h3>
