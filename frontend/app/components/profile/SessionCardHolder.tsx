@@ -5,9 +5,9 @@ interface Session {
     id: string;
     title: string;
     image: string;
-    description: string;
-    color?: string;
-    character: string;
+    content: string;
+    campaign_color?: string;
+    character_id: string;
 }
 
 interface SessionCardHolderProps {
@@ -19,14 +19,21 @@ interface SessionCardHolderProps {
 export default function SessionCardHolder ({
     sessions, 
     hover,
-    showAddSession = true,
+    showAddSession = false,
 }: SessionCardHolderProps) {
+      const shouldShowAddSession = showAddSession || sessions.length === 0;
+
+
     return (
         <div className="flex m-8 h-full gap-4 overflow-auto items-center">
             {sessions.map((session) => (
-                <SessionCard key={session.id} session={session} hover={hover} />
+                <SessionCard 
+                    key={session.id} 
+                    session={session} 
+                    hover={hover} 
+                />
             ))}
-            {showAddSession && <AddSessionCard />}
+            {shouldShowAddSession && <AddSessionCard />}
         </div>
     )
 }

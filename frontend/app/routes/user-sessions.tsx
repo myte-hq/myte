@@ -51,14 +51,14 @@ export default function UserSessions () {
     const { sessions } = useLoaderData<typeof clientLoader>();
 
     return (
-        <ProtectedRoute>
-            <section className="h-full flex">
-                <ProfileSideBar activeSection="sessions" userId={id}/>
-                <section className="flex flex-col w-4/5">
-                    <h1 className="text-center text-5xl mt-20">Choose your session!</h1>
-                    <SessionCardHolder sessions={sessions} hover={true}/>
-                </section>
-            </section>
-        </ProtectedRoute>
+      <ProtectedRoute>
+          <section className="h-full flex">
+              <ProfileSideBar activeSection="sessions" userId={id}/>
+              <section className="flex flex-col w-4/5">
+                  <h1 className="text-center text-5xl mt-20">Choose your session!</h1>
+                  <SessionCardHolder sessions={sessions} hover={true} showAddSession={true}/>
+              </section>
+          </section>
+      </ProtectedRoute>
     )
 }

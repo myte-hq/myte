@@ -1,4 +1,5 @@
 import { NavLink } from "react-router"
+import type { Color } from "./ColorPicker";
 
 interface SessionCardProps {
   session: {
@@ -12,24 +13,33 @@ interface SessionCardProps {
 hover: boolean;
 }
 
-const bgColor: Record<string, string> = {
-  red: "#8B3A3A",      // Deep burgundy
-  blue: "#2C5282",     // Muted blue
-  green: "#2D5016",    // Forest green
-  purple: "#5A3E7A",   // Deep purple
-  yellow: "#C9A961",   // Gold/tan
-  black: "#1A1A1A",    // Deep black
-  white: "#FFEBA1",    // Off-white
+const COLOR_VALUES: Record<Color, string> = {
+    red: "#8B3A3A",      // Deep burgundy
+    blue: "#2C5282",     // Muted blue
+    green: "#4E5B49",    // Forest green
+    purple: "#5A3E7A",   // Deep purple
+    yellow: "#C9A961",   // Gold/tan
+    black: "#1A1A1A",    // Deep black
 };
 
+function isColor(value: string | undefined): value is Color {
+    return value !== undefined && value in COLOR_VALUES;
+}
+
+
+
 export default function SessionCard ({session, hover}: SessionCardProps) {
+    const sessionColor = isColor(session.campaign_color)
+        ? session.campaign_color
+        : "red";
+
     return (
         <NavLink
             to={`/sessions/${session.id}`}
             className={hover ? "nav-link" : ""}
         >
             <section 
-                style={{ backgroundColor: bgColor[session.campaign_color || "red"] }}
+                style={{ backgroundColor: COLOR_VALUES[sessionColor] }}
                 className="rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start"
             >
                 <h1 className="w-11/12 mx-auto my-1">{session.title}</h1>
