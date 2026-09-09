@@ -1,5 +1,6 @@
 import type { Engine } from "@myte/types";
 import { match } from "ts-pattern";
+import JsonContent from "~/components/chat/JsonContent";
 import MarkdownContent from "~/components/chat/MarkdownContent";
 
 /**
@@ -59,14 +60,18 @@ function UserText({ content }: { content: string }) {
 function ToolResult({ toolResult }: { toolResult: Engine.ToolResult }) {
   // NOTE: This is for showing the results of agent tool calls. For example: invoking workers, running campaign commands.
   // Tool call results become part of the message history because the agent needs to "see" them in the next completion request.
+  // In the case of worker agent results, the text may contain markdown.
   return <section className="bg-muted p-4">
+    <div className="text-center">
+      DM tool result
+    </div>
     {toolResult.content.map((content, idx) => <ToolResultContent key={idx} content={content} />)}
   </section>
 }
 
 function ToolResultContent({ content }: { content: Engine.ToolResultContent }) {
   return <> {match(content)
-    .with({ type: "text" }, (c) => c.text)
+    .with({ type: "text" }, (c) => <MarkdownContent>{c.text}</MarkdownContent>)
     .exhaustive()
   }</>
 }
@@ -106,10 +111,10 @@ function ReasoningContent({ content }: { content: Engine.ReasoningContent }) {
 }
 
 function AssistantToolCall({ content }: { content: Engine.ToolCall }) {
-  const prettyPrintedArgs = JSON.stringify(content.function.arguments, null, 2);
-
   return <section className="bg-muted p-4">
-    <div className="font-bold">{content.function.name}</div>
-    {prettyPrintedArgs}
+    <div className="text-center">
+      DM tool call: <span className="font-bold">{content.function.name}</span>
+    </div>
+    <JsonContent source={content.function.arguments} />
   </section>
 }
