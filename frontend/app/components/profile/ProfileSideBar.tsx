@@ -3,7 +3,7 @@ import { useNavigate, NavLink } from "react-router";
 import { supabase } from "~/library/supabase";
 
 type ProfileSideBarProps = {
-  activeSection?: "overview" |"sessions" | "characters" | "edit";
+  activeSection?: "overview" |"sessions" | "characters" | "edit profile";
   userId?: string;
 };
 
@@ -59,11 +59,11 @@ export default function ProfileSideBar ({
                                 </NavLink>
                             )}
 
-                            {activeSection === "edit" ? (
-                                <span className="text-4xl underline underline-offset-8">Edit</span>
+                            {activeSection === "edit profile" ? (
+                                <span className="text-4xl underline underline-offset-8">Edit Profile</span>
                             ) : (
                                 <NavLink to={`${base}/edit`} className="text-4xl">
-                                Edit
+                                Edit Profile
                                 </NavLink>
                             )}
                         </div>

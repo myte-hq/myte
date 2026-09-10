@@ -77,7 +77,7 @@ export default function EditProfile () {
     return (
         <ProtectedRoute>
                 <section className="h-full flex">
-                    <ProfileSideBar activeSection="edit" userId={id}/>
+                    <ProfileSideBar activeSection="edit profile" userId={id}/>
                     <section className="flex flex-col justify-center items-center h-full gap-4 w-4/5">
                         <div className="flex flex-none items-center justify-center pb-8 pt-20">
                             <h1 className="text-7xl text-center">

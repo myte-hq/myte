@@ -22,7 +22,7 @@ app.use(
 
 app.use("*", requireAuth)
 
-//Hent alle sessions der hører til en bruger
+//Hent alt data der hører til en bruger
 app.get("/", async (c) => {
 
   const user = c.get("user")
