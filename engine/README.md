@@ -56,5 +56,5 @@ npm run build:release
 
 Engine types derive `ts_rs::TS` to generate TypeScript bindings. Each crate has a `tests/export_types.rs` file that calls `export_all()` on the public types. Running `cargo test` writes `.ts` files to the output directory configured by `TS_RS_EXPORT_DIR` (set in the environment or `.cargo/config.toml`).
 
-The generated files land in `types/engine/` and are consumed by the `@myte/types` package so that up-to-date types are available in all dependants.
+The generated files land in `shared/engine/` and are consumed by the `@myte/shared` package so that up-to-date types are available in all dependants.
 Use `bun typegen` workspace command to generate types. They are checked into source control.

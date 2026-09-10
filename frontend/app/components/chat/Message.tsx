@@ -1,4 +1,4 @@
-import type { Engine } from "@myte/types";
+import type { Engine } from "@myte/shared";
 import { match } from "ts-pattern";
 import JsonContent from "~/components/chat/JsonContent";
 import MarkdownContent from "~/components/chat/MarkdownContent";

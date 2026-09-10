@@ -9,9 +9,7 @@
   "dependencies": {
     "hono": "^4.13.0",
     "postgres": "^3.4.9",
-    "@myte/engine": "workspace:*"
-  },
-  "devDependencies": {
-    "@myte/types": "workspace:*"
+    "@myte/engine": "workspace:*",
+    "@myte/shared": "workspace:*"
   }
 }

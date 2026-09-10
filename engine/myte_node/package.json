@@ -16,6 +16,6 @@
   "devDependencies": {
     "@napi-rs/cli": "^3",
     "@types/node": "^26.1.2",
-    "@myte/types": "file:../../types"
+    "@myte/shared": "file:../../shared"
   }
 }

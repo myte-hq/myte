@@ -1,7 +1,7 @@
 //! # Myte Dungeon Master
 //!
 //! This crate uses [`napi`] to provide the DM engine as a node plugin for use in backend.
-//! TS types exported to `@myte/types` are used at boundaries whenever possible, so most
+//! TS types exported to `@myte/shared` are used at boundaries whenever possible, so most
 //! of the generated typescript functions have in fully typed objects in args and return types.
 use std::future::Future;
 use std::sync::Arc;

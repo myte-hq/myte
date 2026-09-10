@@ -1,5 +1,5 @@
 import { Hono } from "hono"
-import { Api } from "@myte/types"
+import { Api } from "@myte/shared"
 import { cors } from "hono/cors"
 import sessions from "@/domain/session/router"
 import users from "@/domain/user/router"

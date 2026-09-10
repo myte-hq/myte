@@ -1,12 +1,12 @@
 import { readdir } from "node:fs/promises"
 
-// Domain subdirectories under types/ that contain type files.
+// Domain subdirectories under shared/ that contain type files.
 // Add new domains here when they get exports.
 const domains = ["engine", "api"]
 
-// Generate a per-domain barrel: types/<domain>/index.ts
+// Generate a per-domain barrel: shared/<domain>/index.ts
 for (const dir of domains) {
-  const files = (await readdir(`./types/${dir}`))
+  const files = (await readdir(`./shared/${dir}`))
     .filter((f) => f.endsWith(".ts") && f !== "index.ts")
     .sort()
     .map((f) => `export * from "./${f.slice(0, -3)}"`)
@@ -17,11 +17,11 @@ for (const dir of domains) {
     "",
   ]
 
-  await Bun.write(`./types/${dir}/index.ts`, header.join("\n") + files.join("\n") + "\n")
-  console.log(`Wrote ${files.length} exports to types/${dir}/index.ts`)
+  await Bun.write(`./shared/${dir}/index.ts`, header.join("\n") + files.join("\n") + "\n")
+  console.log(`Wrote ${files.length} exports to shared/${dir}/index.ts`)
 }
 
-// Generate root barrel: types/index.ts with namespaced exports
+// Generate root barrel: shared/index.ts with namespaced exports
 const pascal = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 const rootLines = [
@@ -31,5 +31,5 @@ const rootLines = [
   ...domains.map((d) => `export * as ${pascal(d)} from "./${d}"`),
 ]
 
-await Bun.write("./types/index.ts", rootLines.join("\n") + "\n")
-console.log(`Wrote ${domains.length} namespace exports to types/index.ts`)
+await Bun.write("./shared/index.ts", rootLines.join("\n") + "\n")
+console.log(`Wrote ${domains.length} namespace exports to shared/index.ts`)

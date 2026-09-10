@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import sql from "@/db"
-import { Api } from "@myte/types/"
+import { Api } from "@myte/shared/"
 
 const app = new Hono()
 

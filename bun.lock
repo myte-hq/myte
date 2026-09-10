@@ -13,18 +13,16 @@
       "name": "backend",
       "dependencies": {
         "@myte/engine": "workspace:*",
+        "@myte/shared": "workspace:*",
         "hono": "^4.13.0",
         "postgres": "^3.4.9",
-      },
-      "devDependencies": {
-        "@myte/types": "workspace:*",
       },
     },
     "engine/myte_node": {
       "name": "@myte/engine",
       "version": "0.1.0",
       "devDependencies": {
-        "@myte/types": "file:../../types",
+        "@myte/shared": "file:../../shared",
         "@napi-rs/cli": "^3",
         "@types/node": "^26.1.2",
       },
@@ -32,6 +30,7 @@
     "frontend": {
       "name": "frontend",
       "dependencies": {
+        "@myte/shared": "workspace:*",
         "@react-router/node": "^8",
         "@react-router/serve": "^8",
         "isbot": "^5.1.36",
@@ -44,7 +43,6 @@
         "ts-pattern": "^5.9.0",
       },
       "devDependencies": {
-        "@myte/types": "workspace:*",
         "@react-router/dev": "^8",
         "@tailwindcss/vite": "^4.2.2",
         "@types/node": "^22",
@@ -55,8 +53,8 @@
         "vite": "^8.0.3",
       },
     },
-    "types": {
-      "name": "@myte/types",
+    "shared": {
+      "name": "@myte/shared",
       "peerDependencies": {
         "typescript": "^5",
       },
@@ -169,7 +167,7 @@
 
     "@myte/engine": ["@myte/engine@workspace:engine/myte_node"],
 
-    "@myte/types": ["@myte/types@workspace:types"],
+    "@myte/shared": ["@myte/shared@workspace:shared"],
 
     "@napi-rs/cli": ["@napi-rs/cli@3.8.6", "", { "dependencies": { "@inquirer/prompts": "^8.5.2", "@napi-rs/cross-toolchain": "^1.0.3", "@napi-rs/wasm-tools": "^1.1.0", "@octokit/rest": "^22.0.1", "clipanion": "^4.0.0-rc.4", "colorette": "^2.0.20", "es-toolkit": "^1.47.0", "js-yaml": "^4.2.0", "obug": "^2.1.2", "semver": "^7.8.2", "typanion": "^3.14.0", "typescript": "^6.0.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || ^2.0.0-alpha.4", "@emnapi/runtime": "^1.7.1 || ^2.0.0-alpha.4", "emnapi": "^1.7.1 || ^2.0.0-alpha.4" }, "optionalPeers": ["@emnapi/core", "@emnapi/runtime", "emnapi"], "bin": { "napi": "dist/cli.js", "napi-raw": "cli.mjs" } }, "sha512-FnJ9fghsV9Q4zh2aJGPSvQiUlJRC27B6KhzAXcIW2rlSD8keak3mhXw4tJYa3KJkP9whETfsPwqp/DJRnQg5ng=="],
 
@@ -950,8 +948,6 @@
     "@babel/helper-compilation-targets/semver": ["semver@6.3.1", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA=="],
 
     "@babel/helper-create-class-features-plugin/semver": ["semver@6.3.1", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA=="],
-
-    "@myte/engine/@myte/types": ["@myte/types@file:types", { "peerDependencies": { "typescript": "^5" } }],
 
     "@napi-rs/cli/typescript": ["typescript@6.0.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 

@@ -1,10 +1,10 @@
 import { DmEngine } from "../../dist/debug/engine/index.js"
-import type { Campaign } from "@myte/types/engine/Campaign"
-import type { Transcript } from "@myte/types/engine/Transcript"
-import type { PromptInput } from "@myte/types/engine/PromptInput"
+import type { Campaign } from "@myte/shared/engine/Campaign"
+import type { Transcript } from "@myte/shared/engine/Transcript"
+import type { PromptInput } from "@myte/shared/engine/PromptInput"
 import assert from "node:assert/strict"
 import test from "node:test"
-import { Config } from "@myte/types/engine/Config.js"
+import { Config } from "@myte/shared/engine/Config.js"
 
 test("harness constructs with config", async () => {
   const config: Config = {

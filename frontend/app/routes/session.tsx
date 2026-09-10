@@ -10,7 +10,7 @@ import SessionSelector from "~/components/panel/session-selector";
 import ControlButton from "~/components/button/control";
 import testMessages from "~/utils/test-messages";
 import { useLoaderData } from "react-router";
-import type { Engine } from "@myte/types";
+import type { Engine } from "@myte/shared";
 
 export function meta({ }: Route.MetaArgs) {
   return [

@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import sql from "@/db"
-import { Api, Engine } from "@myte/types/"
+import { Api, Engine } from "@myte/shared/"
 import { engine, typedStream } from "@/engine"
 import { buildDefaultCampaign } from "@myte/engine"
 

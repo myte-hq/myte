@@ -1,4 +1,4 @@
-import type { Engine } from "@myte/types"
+import type { Engine } from "@myte/shared"
 
 // Test messages extracted from a myte_tui session save file.
 // Matches 1:1 real Message output format of the engine.

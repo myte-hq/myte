@@ -1,5 +1,5 @@
 import { MyteEngine } from "@myte/engine"
-import { Api, Engine } from "@myte/types/"
+import { Api, Engine } from "@myte/shared/"
 import { readdirSync, readFileSync } from "fs"
 import { join } from "path"
 

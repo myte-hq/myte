@@ -1,5 +1,5 @@
 {
-  "name": "@myte/types",
+  "name": "@myte/shared",
   "module": "index.ts",
   "type": "module",
   "private": true,
