@@ -10,7 +10,7 @@ import SessionSelector from "~/components/panel/SessionSelector";
 import ControlButton from "~/components/button/ControlButton";
 import testMessages from "~/utils/test-messages";
 import { useLoaderData } from "react-router";
-import type { Engine } from "@myte/shared";
+import { useState } from "react";
 
 export function meta({ }: Route.MetaArgs) {
   return [
@@ -58,8 +58,18 @@ export async function loader({ params }: Route.LoaderArgs) {
   };
 }
 
-export default function App() {
+export default function Session() {
   const { sessions } = useLoaderData<typeof loader>();
+  const [prompt, setPrompt] = useState("");
+
+  function send() {
+    console.log("send start!");
+    const text = prompt.trim();
+    if (!text) return;
+    console.log("sent!");
+    // TODO: Real testing send; stream from backend.
+    setPrompt(""); // TODO: Only clear when send is accepted by backend.
+  }
 
   return (
     <main className="h-full gap-8 flex max-lg:flex-col p-4">
@@ -72,13 +82,13 @@ export default function App() {
       <div className="flex flex-col gap-8 flex-1">
         <SessionHeader />
         <Transcript messages={testMessages} />
-        <PromptInput />
+        <PromptInput value={prompt} onChange={setPrompt} onSend={send} />
       </div>
 
       <div className="flex flex-col gap-8 w-[320px] max-lg:w-full max-lg:order-2">
         <DungeonMaster />
         <OperationLog />
-        <SessionActions />
+        <SessionActions onSend={send} />
       </div>
     </main>
   );
@@ -106,10 +116,10 @@ function SessionControls() {
   );
 }
 
-function SessionActions() {
+function SessionActions({ onSend }: { onSend: () => void }) {
   return (
     <div className="flex items-center justify-center gap-4 p-8 pt-0">
-      <ActionButton>
+      <ActionButton onClick={onSend}>
         <div className="font-bold text-l">Send</div>
         <div className="text-xs text-muted-foreground">Ctrl+Enter</div>
       </ActionButton>
