@@ -1,4 +1,4 @@
-import Panel from "~/components/container/panel";
+import Panel from "~/components/container/Panel";
 import { Engine } from "@myte/shared";
 import Message from "~/components/chat/Message";
 

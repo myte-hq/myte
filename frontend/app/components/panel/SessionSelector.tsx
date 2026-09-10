@@ -1,8 +1,8 @@
 import { Link, useNavigate } from "react-router";
 import { useState } from "react";
 import { FiCheck } from "react-icons/fi";
-import Panel from "~/components/container/panel";
-import ControlButton from "../button/control";
+import Panel from "~/components/container/Panel";
+import ControlButton from "../button/ControlButton";
 
 type Session = {
   id: string;

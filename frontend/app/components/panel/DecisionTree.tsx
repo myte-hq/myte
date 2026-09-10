@@ -1,4 +1,4 @@
-import Panel from "~/components/container/panel";
+import Panel from "~/components/container/Panel";
 
 const decisionTree = [{ description: "Group went south" }];
 

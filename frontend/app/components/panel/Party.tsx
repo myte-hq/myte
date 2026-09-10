@@ -1,4 +1,4 @@
-import Panel from "~/components/container/panel";
+import Panel from "~/components/container/Panel";
 
 // Hardcoded party members. Semi prep for party fetch.
 const party = [
