@@ -55,6 +55,9 @@
     },
     "shared": {
       "name": "@myte/shared",
+      "dependencies": {
+        "ts-pattern": "^5.9.0",
+      },
       "peerDependencies": {
         "typescript": "^5",
       },
