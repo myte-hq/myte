@@ -7,7 +7,7 @@ import Message from "~/components/chat/Message";
  */
 export default function Transcript({ messages }: { messages: Engine.Message[] }) {
   return (
-    <Panel className="flex flex-col gap-4 flex-1 overflow-y-scroll">
+    <Panel className="flex-1" bodyClassName="flex flex-col gap-4" scrollable stickToBottom>
       {messages.map((message, idx) => <Message key={idx} message={message} />)}
     </Panel>
   )

@@ -123,10 +123,15 @@ app.post("/:id/prompt", async (c) => {
   try {
     const stream = await engine.streamPrompt(mode, conversation.history(), conversation.campaign())
     return streamSSE(c, async (s) => {
+      const keepalive = setInterval(() => void s.writeSSE({ event: "ping", data: "" }), 5_000)
+
       // TODO: The engine stream should be dropped on abort to save compute.
       // Current simplistic abort behaviour:
       // convo marked as ended, stream is ignored, but will carry on to completion in the background...
-      s.onAbort(() => conversation.end())
+      s.onAbort(() => {
+        conversation.end()
+        clearInterval(keepalive)
+      })
 
       for await (const event of typedStream(stream)) {
         if (event.type === "end") {
@@ -138,6 +143,8 @@ app.post("/:id/prompt", async (c) => {
           event: event.type,
         })
       }
+
+      clearInterval(keepalive)
     })
   } catch (err) {
     throw err
