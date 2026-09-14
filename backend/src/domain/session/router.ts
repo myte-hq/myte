@@ -4,6 +4,7 @@ import sql from "@/db"
 import { Api, Engine } from "@myte/shared/"
 import { engine, typedStream } from "@/engine"
 import { buildDefaultCampaign } from "@myte/engine"
+import { conversation } from "@/domain/session/conversation"
 
 const app = new Hono()
 
@@ -103,35 +104,47 @@ app.patch("/:id", async (c) => {
   return c.json(Api.success(result))
 })
 
+// NOTE: Not tied to sessions yet, uses global singleton.
+app.get("/:id/history", async (c) => c.json(Api.success({ messages: conversation.history() })))
+
 app.post("/:id/prompt", async (c) => {
-  return streamSSE(c, async (stream) => {
-    stream.onAbort(() => {
-      console.log("LLM stream was aborted!!")
-    })
+  const body = await c.req.json<{ message?: string }>()
+  const message = body.message?.trim()
+  if (!message) return c.json(Api.failure("Missing message"), 400)
 
-    // Dummy input ...
-    const mode: Engine.PromptMode = {
-      type: "edit",
-      message: "Hello world!",
-    }
-    const history: Engine.Message[] = []
-    const campaign = buildDefaultCampaign()
+  // Safety guard: in case of e.g. two browser tabs on the same session,
+  // block new prompts while a stream is ongoing.
+  if (!conversation.begin()) return c.json(Api.failure("Prompt already streaming"), 409) // 409: Conflict
 
-    const myteStream = await engine.streamPrompt(mode, history, campaign)
-    for await (const event of typedStream(myteStream)) {
-      if (event.type === "end") {
-        // TODO: Handle the End event in the backend!
-        // - How to handle depends on the prompt mode
-        // - End event should still be forwarded to the client so they get new history and campaign for immediate UI display
+  const mode: Engine.PromptMode = {
+    type: "edit",
+    message,
+  }
+  try {
+    const stream = await engine.streamPrompt(mode, conversation.history(), conversation.campaign())
+    return streamSSE(c, async (s) => {
+      // TODO: The engine stream should be dropped on abort to save compute.
+      // Current simplistic abort behaviour:
+      // convo marked as ended, stream is ignored, but will carry on to completion in the background...
+      s.onAbort(() => conversation.end())
+
+      for await (const event of typedStream(stream)) {
+        if (event.type === "end") {
+          conversation.commit(event.output.newMessages, event.output.campaign)
+        }
+
+        await s.writeSSE({
+          data: JSON.stringify(event),
+          event: event.type,
+        })
       }
-
-      // Forward events to frontend using SSE streaming
-      await stream.writeSSE({
-        data: JSON.stringify(event),
-        event: event.type,
-      })
-    }
-  })
+    })
+  } catch (err) {
+    throw err
+  } finally {
+    // Ensure the conversation is marked as ended, always
+    conversation.end()
+  }
 })
 
 export default app

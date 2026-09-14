@@ -11,6 +11,8 @@ import ControlButton from "~/components/button/ControlButton";
 import testMessages from "~/utils/test-messages";
 import { useLoaderData } from "react-router";
 import { useState } from "react";
+import { usePromptStream } from "~/hooks/usePromptStream";
+import { match } from "ts-pattern";
 
 export function meta({ }: Route.MetaArgs) {
   return [
@@ -61,14 +63,13 @@ export async function loader({ params }: Route.LoaderArgs) {
 export default function Session() {
   const { sessions } = useLoaderData<typeof loader>();
   const [prompt, setPrompt] = useState("");
+  const { store, send: sendPrompt, isStreaming }
+    = usePromptStream("d107a096-3697-49d1-9387-a107937990fa")
 
   function send() {
-    console.log("send start!");
     const text = prompt.trim();
-    if (!text) return;
-    console.log("sent!");
-    // TODO: Real testing send; stream from backend.
-    setPrompt(""); // TODO: Only clear when send is accepted by backend.
+    if (!text || isStreaming) return;
+    if (sendPrompt(text)) setPrompt("")
   }
 
   return (
@@ -81,14 +82,22 @@ export default function Session() {
 
       <div className="flex flex-col gap-8 flex-1">
         <SessionHeader />
-        <Transcript messages={testMessages} />
+        <Transcript messages={store.view()} />
         <PromptInput value={prompt} onChange={setPrompt} onSend={send} />
+        <div>
+          {
+            match(store.status)
+              .with({ type: "error" }, ({ message }) => <>{message}</>)
+              .otherwise(() => <></>)
+
+          }
+        </div>
       </div>
 
       <div className="flex flex-col gap-8 w-[320px] max-lg:w-full max-lg:order-2">
         <DungeonMaster />
         <OperationLog />
-        <SessionActions onSend={send} />
+        <SessionActions onSend={send} isStreaming={isStreaming} />
       </div>
     </main>
   );
@@ -116,10 +125,10 @@ function SessionControls() {
   );
 }
 
-function SessionActions({ onSend }: { onSend: () => void }) {
+function SessionActions({ onSend, isStreaming }: { onSend: () => void, isStreaming: boolean }) {
   return (
     <div className="flex items-center justify-center gap-4 p-8 pt-0">
-      <ActionButton onClick={onSend}>
+      <ActionButton disabled={isStreaming} onClick={onSend}>
         <div className="font-bold text-l">Send</div>
         <div className="text-xs text-muted-foreground">Ctrl+Enter</div>
       </ActionButton>
