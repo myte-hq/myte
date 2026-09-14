@@ -10,11 +10,13 @@ type Character = {
 
 interface CharacterBadgeHolderProps {
     characters: Character[];
+    selectedCharacterId: string | null;
     onCharacterClick: (character: Character) => void;
 }
 
 export default function CharacterBadgeHolder ({
     characters,
+    selectedCharacterId,
     onCharacterClick,
 }: CharacterBadgeHolderProps) {
 
@@ -30,6 +32,7 @@ export default function CharacterBadgeHolder ({
                     <CharacterBadge 
                         key={character.id} 
                         character={character} 
+                        isSelected={character.id === selectedCharacterId}
                         onCharacterClick={onCharacterClick}
                     />
                 ))}

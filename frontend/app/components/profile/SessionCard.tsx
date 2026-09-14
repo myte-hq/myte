@@ -1,16 +1,13 @@
 import { NavLink } from "react-router"
 import type { Color } from "./ColorPicker";
+import type { Session } from "./SessionCardHolder";
+import { useEffect, useState } from "react";
 
 interface SessionCardProps {
-  session: {
-    id: string;
-    title: string;
-    image: string;
-    content: string;
-    campaign_color?: string;
-    character_id: string;
-};
-hover: boolean;
+    session: Session;
+    isLink: boolean;
+    isSelected: boolean;
+    onSessionClick?: (session: Session) => void;
 }
 
 const COLOR_VALUES: Record<Color, string> = {
@@ -28,21 +25,26 @@ function isColor(value: string | undefined): value is Color {
 
 
 
-export default function SessionCard ({session, hover}: SessionCardProps) {
+export default function SessionCard ({session, isLink, isSelected, onSessionClick}: SessionCardProps) {
     const sessionColor = isColor(session.campaign_color)
         ? session.campaign_color
         : "red";
 
-    return (
-        <NavLink
-            to={`/sessions/${session.id}`}
-            className={hover ? "nav-link" : ""}
-        >
+    const [actionsOpen, setActionsOpen] = useState(false)
+
+    useEffect(() => {
+        if (!isSelected) {
+            setActionsOpen(false);
+        }
+    }, [isSelected]);
+
+    const cardContent = (
+        
             <section 
                 style={{ backgroundColor: COLOR_VALUES[sessionColor] }}
                 className="rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start"
             >
-                <h1 className="w-11/12 mx-auto my-1">{session.title}</h1>
+                <h1 className="w-11/12 self-center text-left my-1">{session.title}</h1>
                 <div className="flex flex-col w-11/12 items-center mx-auto gap-2">
                     <div className="border-4">
                         <img src={session.image ?? "https://unsplash.it/800/500"} alt="" />
@@ -57,13 +59,54 @@ export default function SessionCard ({session, hover}: SessionCardProps) {
                             borderWidth: "8px",
                             borderColor: "#374151" 
                         }} 
-                        className="py-1 px-2 h-40 w-full"
+                        className="py-1 px-2 h-40 w-full text-left"
                     >
-                        <p>{session.content ?? "Placeholder Description"}</p>
+                        <p className="text-left">{session.content ?? "Placeholder Description"}</p>
                     </div>
-                    <p className="text-l">{session.character_id ?? "Char name"}</p>
+                    <p className="text-l">{session.character_id ?? ""}</p>
                 </div>
             </section>
-        </NavLink>
+    )
+
+    if (isLink) {
+        return (
+            <NavLink
+            to={`/sessions/${session.id}`}
+            >
+                {cardContent}
+            </NavLink>
+        )
+    }
+    return (
+        <div className="group relative flex flex-col">
+            <div className="relative z-10">
+                <button
+                    type="button"
+                    onClick={() => { 
+                        setActionsOpen((open) => !open)
+                        onSessionClick?.(session)}}
+                    aria-pressed={isSelected}
+                    aria-expanded={actionsOpen}
+                    className={`session-card ${isSelected ? "selected" : ""}`}>
+                    {cardContent}
+                </button>
+            </div>
+
+            <div 
+                className={`absolute top-[85%] left-0 z-0 flex w-full justify-between px-2
+                transition-all duration-200
+                ${
+                actionsOpen
+                    ? "z-20 translate-y-0 opacity-100 pointer-events-auto"
+                    : "z-0 -translate-y-4 opacity-0 pointer-events-none"
+                }`}>
+                <NavLink to={`/sessions/${session.id}`} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
+                    Go to session
+                </NavLink>
+                <button type="button" className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
+                    Edit session
+                </button>
+            </div>
+        </div>
     )
 }

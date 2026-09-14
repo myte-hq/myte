@@ -80,8 +80,9 @@ export default function Profile() {
               <h2 className="text-4xl text-center pt-10">Your last session</h2>
               <SessionCardHolder 
                 sessions={sessions.length > 0 ? [sessions[0]] : []} 
-                hover={false} 
-                showAddSession={false}/>
+                isLink={true} 
+                showAddSession={false}
+                />
             </section>
             <section className="flex w-2/3 h-full items-center justify-items-center">
               <h2 className="text-4xl">Placeholder til vi ved hvad der skal være her</h2>

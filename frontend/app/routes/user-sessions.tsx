@@ -4,6 +4,9 @@ import ProtectedRoute from "~/components/ProtectedRoute"
 import ProfileSideBar from "~/components/profile/ProfileSideBar";
 import SessionCardHolder from "~/components/profile/SessionCardHolder";
 import { supabase } from "~/library/supabase";
+import { useState } from "react";
+import type { Session } from "~/components/profile/SessionCardHolder";
+
 
 export function meta({ }: Route.MetaArgs) {
   return [
@@ -49,6 +52,8 @@ export async function clientLoader({ params }: Route.ClientLoaderArgs) {
 export default function UserSessions () {
     const { id } = useParams();
     const { sessions } = useLoaderData<typeof clientLoader>();
+    const [ selectedSession, setSelectedSession] = useState<Session | null>(null);
+    
 
     return (
       <ProtectedRoute>
@@ -56,7 +61,12 @@ export default function UserSessions () {
               <ProfileSideBar activeSection="sessions" userId={id}/>
               <section className="flex flex-col w-4/5">
                   <h1 className="text-center text-5xl mt-20">Choose your session!</h1>
-                  <SessionCardHolder sessions={sessions} hover={true} showAddSession={true}/>
+                  <SessionCardHolder 
+                    sessions={sessions} 
+                    selectedSessionId={selectedSession?.id ?? null}
+                    onSessionClick={(session) => setSelectedSession(session)}
+                    isLink={false} 
+                    showAddSession={true}/>
               </section>
           </section>
       </ProtectedRoute>

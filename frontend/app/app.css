@@ -100,13 +100,13 @@ body {
   border: 0;
 }
 
-/* Card hover effect */
-.nav-link {
+/* Session card lift effect */
+.session-card {
   transition: transform .2s ease-in-out, box-shadow 0.3s ease-in-out;
 }
 
-.nav-link:hover {
-  transform: translatey(-2rem);
+.session-card.selected {
+  transform: translatey(-5rem);
   box-shadow: 0 1rem 2rem rgba(0, 0, 0, 0.2);
 }
 
@@ -144,4 +144,34 @@ body {
 .banner p {
   position: relative;
   top: .7rem;
+}
+
+.character-image {
+  transition: transform 180ms ease;
+}
+
+.character-badge.selected {
+  & .character-image {
+  transform: scale(1.15);
+  }
+
+  & p {
+    text-decoration: underline;
+  }
+}
+
+.character-badge:not(.selected):hover {
+  cursor: pointer;
+  & img {
+  animation:wobble 0.3s ease-in-out infinite;
+  }
+}
+
+@keyframes wobble {
+  33% {
+    transform: rotate(1deg);
+  }
+  66% {
+    transform: rotate(-1deg);
+  }
 }

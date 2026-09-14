@@ -69,22 +69,13 @@ export default function UserCharacters () {
                 <section className="flex flex-col items-center w-4/5 mt-2">
                     <CharacterBadgeHolder 
                         characters={sessions} 
+                        selectedCharacterId={selectedCharacter?.id ?? null}
                         onCharacterClick={(character) => setSelectedCharacter(character)}
                     />
                     {selectedCharacter && (
                         <section className="flex gap-4">
                             <img src={selectedCharacter.image ?? "/wizard-full.svg"} alt="" />
-                            {/* <section className="flex flex-col">
-                                <div className="flex items-center justify-evenly gap-4">
-                                    <h1 className="text-4xl">Character Name:</h1>
-                                    <p className="text-3xl"> {selectedCharacter.character_id}</p>
-                                </div>
-                                <div className="flex items-center justify-evenly gap-4">
-                                    <h1 className="text-4xl">Session Name:</h1>
-                                    <p className="text-3xl"> {selectedCharacter.title}</p>
-                                </div>
-                            </section> */}
-                            <section className="grid grid-cols-[max-content_1fr] items-center gap-x-6 gap-y-3">
+                            <section className="grid grid-cols-2 items-center gap-x-6 gap-y-3">
                                 <h2 className="text-4xl">Character Name:</h2>
                                 <p className="text-3xl">{selectedCharacter.character_id}</p>
 
