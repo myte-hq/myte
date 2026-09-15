@@ -6,12 +6,12 @@ import MarkdownContent from "~/components/chat/MarkdownContent"
 /**
  * Display a single chat history message. The rendered component(s) depends on message type.
  */
-export default function Message({ message }: { message: Engine.Message }) {
+export default function Message({ message, isStreaming }: { message: Engine.Message, isStreaming?: boolean }) {
   // NOTE: This component is invisible to the user, it's just a "router" for the different kinds of messages in the chat history.
   return (
     <>
       {match(message)
-        .with({ type: "system" }, (m) => <SystemMessage content={m.content} />)
+        .with({ type: "system" }, (m) => <SystemMessage content={m.content} isStreaming={isStreaming} />)
         .with({ type: "user" }, (m) =>
           m.content.map((content, idx) =>
             match(content)
@@ -21,30 +21,32 @@ export default function Message({ message }: { message: Engine.Message }) {
           ),
         )
         .with({ type: "assistant" }, (m) =>
-          m.content.map((content, idx) =>
-            match(content)
-              .with({ type: "text" }, (m) => <AssistantText key={idx} content={m.text} />)
-              .with({ type: "reasoning" }, (m) => (
-                <AssistantReasoning key={idx} reasoning={m.reasoning} />
+          m.content.map((content, idx) => {
+            // Stream deltas only ever land in the tail block; earlier blocks are done.
+            const blockStreaming = isStreaming && idx === m.content.length - 1
+            return match(content)
+              .with({ type: "text" }, (c) => <AssistantText key={idx} content={c.text} isStreaming={blockStreaming} />)
+              .with({ type: "reasoning" }, (c) => (
+                <AssistantReasoning key={idx} reasoning={c.reasoning} isStreaming={blockStreaming} />
               ))
-              .with({ type: "toolCall" }, (m) => (
-                <AssistantToolCall key={idx} content={m.toolCall} />
+              .with({ type: "toolCall" }, (c) => (
+                <AssistantToolCall key={idx} content={c.toolCall} />
               ))
-              .exhaustive(),
-          ),
+              .exhaustive()
+          }),
         )
         .exhaustive()}
     </>
   )
 }
 
-function SystemMessage({ content }: { content: string }) {
+function SystemMessage({ content, isStreaming }: { content: string, isStreaming?: boolean }) {
   // NOTE: This component is for "system messages" - these are not used in the current prototype,
   // but they may become useful if we want to inject messages into the chat history, from the engine, e.g. "a new player has joined".
   // So they should be styled as a highlighted "system message".
   return (
     <section className="text-emphasis">
-      <MarkdownContent>{content}</MarkdownContent>
+      <MarkdownContent isStreaming={isStreaming}>{content}</MarkdownContent>
     </section>
   )
 }
@@ -84,28 +86,33 @@ function ToolResultContent({ content }: { content: Engine.ToolResultContent }) {
   )
 }
 
-function AssistantText({ content }: { content: string }) {
+function AssistantText({ content, isStreaming }: { content: string, isStreaming?: boolean }) {
   // NOTE: This is plain assistant text. LLMs use markdown for formatting, tables etc, so we must render content as markdown.
   return (
     <section>
-      <MarkdownContent>{content}</MarkdownContent>
+      <MarkdownContent isStreaming={isStreaming}>{content}</MarkdownContent>
     </section>
   )
 }
 
-function AssistantReasoning({ reasoning }: { reasoning: Engine.Reasoning }) {
+function AssistantReasoning({ reasoning, isStreaming }: { reasoning: Engine.Reasoning, isStreaming?: boolean }) {
   // NOTE: LLMs can send a variety of content types for reasoning, the most important being "text".
   // Each content block should be displayed together as part of the reasoning message.
   return (
     <section className="text-muted-foreground italic">
       {reasoning.content.map((content, idx) => (
-        <ReasoningContent key={idx} content={content} />
+        <ReasoningContent
+          key={idx}
+          content={content}
+          // Reasoning deltas also land in the tail sub-block; earlier sub-blocks are done.
+          isStreaming={isStreaming && idx === reasoning.content.length - 1}
+        />
       ))}
     </section>
   )
 }
 
-function ReasoningContent({ content }: { content: Engine.ReasoningContent }) {
+function ReasoningContent({ content, isStreaming }: { content: Engine.ReasoningContent, isStreaming?: boolean }) {
   return (
     <>
       {match(content)
@@ -114,7 +121,7 @@ function ReasoningContent({ content }: { content: Engine.ReasoningContent }) {
         .with({ type: "summary" }, (c) => <strong>{c.summary}</strong>)
         // NOTE: Reasoning text can be very long and boring to read;
         // we want an user preference that hides full reasoning, and only shows either "Thinking..." or the latest summary content block.
-        .with({ type: "text" }, (c) => <MarkdownContent>{c.text}</MarkdownContent>)
+        .with({ type: "text" }, (c) => <MarkdownContent isStreaming={isStreaming}>{c.text}</MarkdownContent>)
         .with({ type: "encrypted" }, (_) => "<encrypted>")
         .with({ type: "redacted" }, (_) => "<redacted>")
         .exhaustive()}

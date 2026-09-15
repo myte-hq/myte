@@ -105,7 +105,7 @@ export default function Session() {
           <SessionHeader />
         </div>
 
-        <Transcript messages={store.view()} />
+        <Transcript messages={store.view()} isStreaming={isStreaming} />
         <PromptInput value={prompt} onChange={setPrompt} onSend={send} onCancel={cancel} isStreaming={isStreaming} />
 
         {match(store.status)
