@@ -42,7 +42,7 @@ export default function SessionCard ({session, isLink, isSelected, onSessionClic
         
             <section 
                 style={{ backgroundColor: COLOR_VALUES[sessionColor] }}
-                className="rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start"
+                className="rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start cursor-pointer"
             >
                 <h1 className="w-11/12 self-center text-left my-1">{session.title}</h1>
                 <div className="flex flex-col w-11/12 items-center mx-auto gap-2">
@@ -87,7 +87,10 @@ export default function SessionCard ({session, isLink, isSelected, onSessionClic
                         onSessionClick?.(session)}}
                     aria-pressed={isSelected}
                     aria-expanded={actionsOpen}
-                    className={`session-card ${isSelected ? "selected" : ""}`}>
+                    className={`session-card ${actionsOpen 
+                        ? "selected"
+                        : ""
+                    }`}>
                     {cardContent}
                 </button>
             </div>
@@ -103,7 +106,7 @@ export default function SessionCard ({session, isLink, isSelected, onSessionClic
                 <NavLink to={`/sessions/${session.id}`} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
                     Go to session
                 </NavLink>
-                <button type="button" className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
+                <button type="button" className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#C45142] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
                     Edit session
                 </button>
             </div>
