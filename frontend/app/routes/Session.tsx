@@ -68,6 +68,7 @@ export default function Session() {
   const {
     store,
     send: sendPrompt,
+    cancel: cancelPrompt,
     isStreaming,
   } = usePromptStream("d107a096-3697-49d1-9387-a107937990fa")
 
@@ -75,6 +76,10 @@ export default function Session() {
     const text = prompt.trim()
     if (!text || isStreaming) return
     if (sendPrompt(text)) setPrompt("")
+  }
+
+  function cancel() {
+    cancelPrompt()
   }
 
   return (
@@ -101,7 +106,7 @@ export default function Session() {
         </div>
 
         <Transcript messages={store.view()} />
-        <PromptInput value={prompt} onChange={setPrompt} onSend={send} isStreaming={isStreaming} />
+        <PromptInput value={prompt} onChange={setPrompt} onSend={send} onCancel={cancel} isStreaming={isStreaming} />
 
         {match(store.status)
           .with({ type: "error" }, ({ message }) => <>{message}</>)

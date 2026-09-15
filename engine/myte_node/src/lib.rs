@@ -4,8 +4,10 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use futures::StreamExt;
+use futures::channel::oneshot;
+use futures::future::Shared;
 use futures::lock::Mutex;
+use futures::{FutureExt, StreamExt, pin_mut, select};
 use myte_core::campaign::Campaign;
 use myte_dm::engine::EnginePromptStream;
 use myte_dm::message::Message;
@@ -86,8 +88,12 @@ impl MyteEngine {
             .stream_prompt(prompt)
             .await
             .map_err(|e| napi::Error::from_reason(e.to_string()))?;
+
+        let (tx, rx) = oneshot::channel::<()>();
         Ok(MyteStream {
-            stream: Arc::new(Mutex::new(stream)),
+            stream: Arc::new(Mutex::new(Some(stream))),
+            cancel_tx: std::sync::Mutex::new(Some(tx)),
+            cancelled: rx.shared(),
         })
     }
 
@@ -105,7 +111,10 @@ impl MyteEngine {
 /// A stream of LLM and game engine output created by prompting the engine.
 #[napi(async_iterator)]
 pub struct MyteStream {
-    stream: Arc<Mutex<EnginePromptStream>>,
+    // NOTE: The inner steam is an `Option` because the provider connection is only closed on drop.
+    stream: Arc<Mutex<Option<EnginePromptStream>>>,
+    cancel_tx: std::sync::Mutex<Option<oneshot::Sender<()>>>,
+    cancelled: Shared<oneshot::Receiver<()>>,
 }
 
 #[napi]
@@ -119,12 +128,48 @@ impl AsyncGenerator for MyteStream {
         _value: Option<Self::Next>,
     ) -> impl Future<Output = napi::Result<Option<Self::Yield>>> + Send + 'static {
         let stream = Arc::clone(&self.stream);
+        let cancelled = self.cancelled.clone();
+
         async move {
-            let mut guard = stream.lock().await;
-            match guard.next().await {
-                None => Ok(None),
-                Some(ev) => Ok(Some(to_value(&ev)?)),
+            // Fail fast if cancelled; don't even try to poll more events.
+            if cancelled.peek().is_some() {
+                return Ok(None);
             }
+
+            let mut guard = stream.lock().await;
+            let Some(engine_stream) = guard.as_mut() else {
+                return Ok(None);
+            };
+
+            let out = {
+                // Race the engine stream against the cancel signal
+                let next_poll = engine_stream.next().fuse();
+                let cancel_wait = cancelled.clone().fuse();
+                pin_mut!(next_poll, cancel_wait);
+                select! {
+                    value = next_poll => match value {
+                        Some(ev) => Some(to_value(&ev)?),
+                        None => None
+                    },
+                    _sig = cancel_wait => None
+                }
+            };
+
+            // If cancelled, drop the stream and thus the provider connection.
+            if cancelled.peek().is_some() || out.is_none() {
+                *guard = None;
+            }
+            Ok(out)
+        }
+    }
+}
+
+#[napi]
+impl MyteStream {
+    #[napi]
+    pub fn cancel(&self) {
+        if let Some(tx) = self.cancel_tx.lock().unwrap().take() {
+            drop(tx);
         }
     }
 }

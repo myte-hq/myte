@@ -48,6 +48,7 @@ export function usePromptStream(sessionId: string) {
 
   const cancel = useCallback(() => {
     abortRef.current?.abort()
+    store.cancel()
   }, [])
 
   return { store, send, cancel, isStreaming: store.isStreaming() }

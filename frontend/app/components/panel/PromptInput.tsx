@@ -5,15 +5,23 @@ type Props = {
   value: string
   onChange: (text: string) => void
   onSend: () => void
+  onCancel: () => void
   isStreaming: boolean
 }
 
-export default function PromptInput({ value, onChange, onSend, isStreaming }: Props) {
+export default function PromptInput({ value, onChange, onSend, onCancel, isStreaming }: Props) {
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     // ctrlKey || metaKey: accept Cmd on macOS, Ctrl elsewhere
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault() // never let this become a newline
-      onSend()
+    if (isStreaming) {
+      if (e.key === "c" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault()
+        onCancel()
+      }
+    } else {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault() // never let this become a newline
+        onSend()
+      }
     }
   }
 
