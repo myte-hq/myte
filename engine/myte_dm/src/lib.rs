@@ -1,5 +1,3 @@
-//! # Myte Dungeon Master
-//!
 //! This crate uses [`myte_core`] to build a LLM-driven game engine
 //! capable of driving a full gameplay loop for campaign edits and play.
 //!

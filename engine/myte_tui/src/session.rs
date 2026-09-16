@@ -48,7 +48,7 @@ pub struct Turn {
     pub play_chat: ChatLog,
     /// History for when edit mode is enabled (= edit context cleared every turn)
     pub edit_chat: ChatLog,
-    /// Player action decision for this turn if any, used for `PromptMode::Dungeon`
+    /// Player action decision for this turn if any, used for [`myte_dm::prompt::PromptMode::Commit`]
     pub action: Option<PlayerAction>,
     /// List of commands ran by DM this turn.
     pub command_log: Vec<CommandLogEntry>,

@@ -12,12 +12,11 @@
     "dev:backend": "cd backend && bun run dev",
     "dev:tui": "cd engine && cargo run",
     "dev:tui-load": "cd engine && cargo run -- --load",
-    "dev:bacon": "cd engine && bacon",
     "build:engine": "cd engine/myte_node && npm run build",
     "build:engine:release": "cd engine/myte_node && npm run build:release",
-    "doc:engine": "cd engine && cargo doc --no-deps --workspace --open",
-    "add:engine": "cd engine && cargo add --package",
-    "typegen": "cd engine && cargo test --test export_types && cd .. && bun run scripts/gen-barrels.ts && prettier --write shared/**/*.ts"
+    "docs": "cd engine && cargo doc --no-deps --workspace --open",
+    "typegen": "cd engine && cargo test --test export_types && cd .. && bun run scripts/gen-barrels.ts && prettier --write shared/**/*.ts",
+    "bacon": "cd engine && bacon"
   },
   "devDependencies": {
     "@types/bun": "latest",

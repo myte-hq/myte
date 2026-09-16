@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["myte_core", "myte_dm", "myte_node", "myte_tui"]
+members = ["myte_core", "myte_dm", "myte_docs", "myte_node", "myte_tui"]
 
 [workspace.package]
 version = "0.0.1"

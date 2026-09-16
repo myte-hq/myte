@@ -19,7 +19,7 @@ use crate::persona::Persona;
 use crate::prompt::{
     CommandLogEntry, PromptContext, PromptEvent, PromptInput, PromptOutput, extract_prompt_output,
 };
-use crate::provider::ProviderBackend;
+use crate::provider::ProviderClient;
 use crate::tools::WorkerId;
 use crate::tools::context::ToolContext;
 
@@ -29,7 +29,7 @@ use crate::tools::context::ToolContext;
 /// - a command registry for running commands on campaigns
 /// - a templating engine (`tera`) where templates are cached
 pub struct Engine {
-    backend: ProviderBackend,
+    client: ProviderClient,
     commands: CommandRegistry,
     config: Arc<Config>,
     tera: Arc<Tera>,
@@ -112,9 +112,9 @@ pub enum EngineEvent {
 
 impl Engine {
     pub fn new(config: Config) -> EngineResult<Self> {
-        let backend = ProviderBackend::new(&config)?;
+        let client = ProviderClient::new(&config)?;
         Ok(Engine {
-            backend,
+            client,
             commands: CommandRegistry::default(),
             config: Arc::new(config),
             tera: Arc::new(Tera::new()),
@@ -163,7 +163,7 @@ impl Engine {
         let (persona, prompt_cx) = self.prepare(&input)?;
         let input_text = input.mode.as_input_text();
         let stream = self
-            .backend
+            .client
             .stream_prompt(persona, prompt_cx, &input_text, &input.history)
             .await?;
 
@@ -175,7 +175,7 @@ impl Engine {
     pub async fn prompt(&self, input: PromptInput) -> EngineResult<PromptOutput> {
         let (persona, prompt_cx) = self.prepare(&input)?;
         let input_text = input.mode.as_input_text();
-        self.backend
+        self.client
             .prompt(persona, prompt_cx, &input_text, &input.history)
             .await
     }

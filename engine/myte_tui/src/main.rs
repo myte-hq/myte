@@ -1,5 +1,3 @@
-//! # Myte TUI
-//!
 //! This project serves as a reference implementation of a minimal "frontend" using the Myte Engine directly.
 //! It is also intented to be used for debugging of engine behaiour on a deeper level than what would be sensible to build as a full web app.
 //!

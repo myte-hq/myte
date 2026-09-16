@@ -15,42 +15,14 @@ myte_dm     LLM driven game engine built on rig
     └── myte_tui    terminal UI for local testing
 ```
 
-`myte_core` defines game state and the command system.
-`myte_dm` wraps that state in an LLM-driven game engine that can read and modify campaigns via tool calls.
-`myte_node` and `myte_tui` are two frontends for the same engine.
+## Crates
 
-## Workspace map
-
-| Package | Type | Summary |
+| Crate | Type | Summary |
 | ------- | ---- | ------- |
 | `myte_core` | Library | Campaign state, commands and game logic |
 | `myte_dm` | Library | LLM-driven dungeon master built on `rig` |
-| `myte_node` | Library | napi bindings for Node.js backend |
+| `myte_node` | Node-compatible cdylib | napi bindings for Node.js backend |
 | `myte_tui` | Binary | Terminal UI for local testing |
-
-## Building
-
-Command shorthands are also available in the project-level [package.json](../package.json).
-
-```bash
-# Build all crates
-cargo build
-
-# Generate rustdoc for project crates
-# (`--no-deps` avoids clutter in the doc sidebar)
-cargo doc --no-deps --workspace --open
-
-# Run the TUI (requires env vars: BASE_URL, API_KEY, MODEL_ID, PROVIDER)
-cargo run -p myte_tui
-```
-
-### Node bindings
-
-```bash
-cd myte_node
-npm run build  
-npm run build:release
-```
 
 ## Exporting types
 

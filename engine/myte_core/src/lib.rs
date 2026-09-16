@@ -1,16 +1,8 @@
 //! # Myte Core
 //!
-//! This crate takes care of central game engine structures and logic.
-//! The key modules are [`crate::campaign`] and [`crate::command`]; `Campaign` is a clone-able game state blob
-//! and `Command` implementors query or modify `Campaign`s and can be called by DM or user.
-//!
-//! ## Other crates
-//!
-//! Use the sidebar to navigate between crates in the myte project.
-//!
-//! - [myte_dm](../myte_dm/index.html) - Game-play and campaign edits via LLM agents
-//! - [myte_node](../myte_node/index.html) - DM Engine as a node plugin
-//! - [myte_tui](../myte_tui/index.html) - DM Engine as a simple local TUI app
+//! Central game engine structures and logic.
+//! The key modules are [`campaign`] and [`command`]; [`Campaign`](campaign::Campaign) is a clone-able game state blob
+//! and [`Command`](command::Command) implementors query or modify campaigns and can be called by DM or user.
 
 /// Utilities for producing markdown "briefs" from campaign structures.
 pub mod brief;

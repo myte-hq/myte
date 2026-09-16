@@ -1608,6 +1608,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "myte_docs"
+version = "0.0.1"
+dependencies = [
+ "myte_core",
+ "myte_dm",
+]
+
+[[package]]
 name = "myte_node"
 version = "0.0.1"
 dependencies = [

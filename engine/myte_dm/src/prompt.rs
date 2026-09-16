@@ -46,7 +46,7 @@ impl PromptInput {
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum PromptMode {
-    /// Prompt the loremaster assistant to inspect or edit campaign; does not advance the story.
+    /// Prompt the lore assistant to inspect or edit campaign; does not advance the story.
     /// (no gameplay driving tools; worldbuilding assistant framework)
     Edit { message: String },
 
