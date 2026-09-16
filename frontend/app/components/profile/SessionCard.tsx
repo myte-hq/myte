@@ -1,6 +1,7 @@
 import { NavLink } from "react-router"
 import type { Color } from "./ColorPicker";
 import type { Session } from "./SessionCardHolder";
+import EditSessionCard from "./EditSessionCard";
 import { useEffect, useState } from "react";
 
 interface SessionCardProps {
@@ -23,14 +24,14 @@ function isColor(value: string | undefined): value is Color {
     return value !== undefined && value in COLOR_VALUES;
 }
 
-
-
 export default function SessionCard ({session, isLink, isSelected, onSessionClick}: SessionCardProps) {
     const sessionColor = isColor(session.campaign_color)
         ? session.campaign_color
         : "red";
 
     const [actionsOpen, setActionsOpen] = useState(false)
+    const [swapped, setSwapped] = useState(false);
+    const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
         if (!isSelected) {
@@ -78,37 +79,70 @@ export default function SessionCard ({session, isLink, isSelected, onSessionClic
         )
     }
     return (
-        <div className="group relative flex flex-col">
-            <div className="relative z-10">
-                <button
-                    type="button"
-                    onClick={() => { 
-                        setActionsOpen((open) => !open)
-                        onSessionClick?.(session)}}
-                    aria-pressed={isSelected}
-                    aria-expanded={actionsOpen}
-                    className={`session-card ${actionsOpen 
-                        ? "selected"
-                        : ""
+        <div className="group relative w-86 shrink-0 aspect-5/7">
+            <div className="relative h-full w-full">
+                <div className={`shuffle-card relative z-1
+                    ${actionsOpen ? "selected" : ""}
+                    ${swapped ? "is-swapped" : ""}
+                `}>
+                    <div className="absolute inset-0 card-wrapper card-a-wrapper">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setActionsOpen((open) => !open)
+                                onSessionClick?.(session)}}
+                                aria-pressed={isSelected}
+                                aria-expanded={actionsOpen}
+                                className={`session-card ${actionsOpen
+                                    ? "selected"
+                                    : ""
+                                }`}
+                        >
+                            {cardContent}
+                        </button>
+                    </div>
+                
+                    <div className="absolute inset-0 card-wrapper card-b-wrapper">
+                        <EditSessionCard 
+                            session={session} 
+                            onCancel={() => setSwapped(false)}
+                            onSaved={() => setSwapped(false)}
+                            />
+                    </div>
+                </div>
+                <div
+                    className={`card-actions absolute top-[85%] left-0 flex w-full justify-between px-2
+                    transition-all duration-500 ease-out
+                    ${
+                        actionsOpen && swapped
+                        ? "translate-y-0 pointer-events-auto show-buttons"
+                        : "-translate-y-4 pointer-events-none hide-buttons"
                     }`}>
-                    {cardContent}
-                </button>
-            </div>
-
-            <div 
-                className={`absolute top-[85%] left-0 z-0 flex w-full justify-between px-2
-                transition-all duration-200
-                ${
-                actionsOpen
-                    ? "z-20 translate-y-0 opacity-100 pointer-events-auto"
-                    : "z-0 -translate-y-4 opacity-0 pointer-events-none"
-                }`}>
-                <NavLink to={`/sessions/${session.id}`} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
-                    Go to session
-                </NavLink>
-                <button type="button" className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#C45142] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
-                    Edit session
-                </button>
+                    <button 
+                    type="submit"
+                    form={`edit-session-${session.id}`}
+                    className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
+                        Save
+                    </button>
+                    <button type="button" onClick={() => setSwapped(false)} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#C45142] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
+                        Cancel
+                    </button>
+                </div>
+                <div
+                    className={`card-actions absolute top-[85%] left-0 flex w-full justify-between px-2
+                    transition-all duration-500 ease-out
+                    ${
+                        actionsOpen && !swapped
+                            ? "translate-y-0 pointer-events-auto show-buttons"
+                            : "-translate-y-4 pointer-events-none hide-buttons"
+                    }`}>
+                    <NavLink to={`/sessions/${session.id}`} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
+                        Go to session
+                    </NavLink>
+                    <button type="button" onClick={() => setSwapped(true)} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#C45142] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
+                        Edit session
+                    </button>
+                </div> 
             </div>
         </div>
     )

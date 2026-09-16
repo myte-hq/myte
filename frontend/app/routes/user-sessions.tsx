@@ -61,6 +61,7 @@ export default function UserSessions () {
               <ProfileSideBar activeSection="sessions" userId={id}/>
               <section className="flex flex-col w-4/5">
                   <h1 className="text-center text-5xl mt-20">Choose your session!</h1>
+                  <h3 className="italic text-center text-2xl m-2">Interact with a card</h3>
                   <SessionCardHolder 
                     sessions={sessions} 
                     selectedSessionId={selectedSession?.id ?? null}

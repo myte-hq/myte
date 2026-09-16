@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { supabase } from "~/library/supabase";
-import { ColorPicker} from "./ColorPicker";
 import type {Color} from "./ColorPicker";
+import SessionEditor from "./SessionEditor";
 
 const COLOR_VALUES: Record<Color, string> = {
   red: "#8B3A3A",      // Deep burgundy
@@ -31,9 +31,9 @@ export default function AddSessionCard () {
         });
     }
 
-    function handleTitleChange(event: React.ChangeEvent<HTMLInputElement>) {
+    /* function handleTitleChange(event: React.ChangeEvent<HTMLInputElement>) {
         setSessionTitle(event.target.value);
-    }
+    } */
 
     async function createSession() {
         try {
@@ -93,45 +93,35 @@ export default function AddSessionCard () {
         <div className="shrink-0 w-86 aspect-5/7 perspective-[1000px]">
             <div className={`flipcard__content ${isFlipped ? "flipcard__click" : ""}`}>
                 <section 
-                    style={{ backgroundColor: COLOR_VALUES[backgroundColor] }}
-                    className="flipcard__front rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start"
-                    >
-                        <div className="flex justify-between w-11/12 gap-4 ml-2">
-                            <input
-                                id="sessionTitle"
-                                value={sessionTitle}
-                                onChange={handleTitleChange}
-                                placeholder="Name your session"
-                                required
-                                className="h-11/12 flex-1 self-center p-2"
-                            />
-                            <button onClick={handleClick} className="cursor-pointer">X</button>
-                        </div>
-                        <div className="flex flex-col w-11/12 items-center mx-auto gap-2">
-                            <div className="border-4">
-                                <img src="https://unsplash.it/800/500" alt="" />
-                            </div>
-                            <div className="flex justify-between w-full">
-                                <p className="cursor-default">Pick a color</p>
-                                <ColorPicker
-                                    value={backgroundColor}
-                                    onChange={setBackgroundColor}
-                                />
-                            </div>
-                                <button 
-                                    type="button" 
-                                    onClick={createSession}
-                                    style={{ 
-                                    backgroundColor: "#4B5563",
-                                    borderWidth: "8px",
-                                    borderColor: "#374151" 
-                                }} 
-                                className="h-40 w-full text-2xl cursor-pointer">
-                                    Create New Session
-                                </button>
-                                {error ? ( <p className="text-red-600">{error}</p>) 
-                                    : ( <p className="cursor-default">New Session</p> )}
-                        </div>
+                style={{ backgroundColor: COLOR_VALUES[backgroundColor] }}
+                className="flipcard__front rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start"
+                >
+                    <div className="mb-2 w-full">
+                        <SessionEditor
+                            sessionTitle={sessionTitle}
+                            backgroundColor={backgroundColor}
+                            onTitleChange={setSessionTitle}
+                            onBackgroundColorChange={setBackgroundColor}
+                            showCloseButton={true}
+                            requiredTitle={true}
+                            onClose={handleClick}
+                        />
+                    </div>
+                    <div className="flex flex-col w-11/12 items-center mx-auto gap-2">
+                            <button 
+                                type="button" 
+                                onClick={createSession}
+                                style={{ 
+                                backgroundColor: "#4B5563",
+                                borderWidth: "8px",
+                                borderColor: "#374151" 
+                            }} 
+                            className="h-40 w-full text-2xl cursor-pointer">
+                                Create New Session
+                            </button>
+                            {error ? ( <p className="text-red-600">{error}</p>) 
+                                : ( <p className="cursor-default">New Session</p> )}
+                    </div>
                 </section>
                 <button type="button" onClick={handleClick} className="flipcard__back cursor-pointer">
                     <section 

@@ -28,7 +28,7 @@ export default function SessionCardHolder ({
       const shouldShowAddSession = showAddSession || sessions.length === 0;
 
     return (
-        <div className="flex m-8 h-full gap-4 overflow-auto items-center">
+        <div className="flex m-8 h-full gap-4 overflow-y-auto items-center">
             {sessions.map((session) => (
                 <SessionCard 
                     key={session.id} 
