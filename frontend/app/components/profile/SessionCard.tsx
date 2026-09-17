@@ -8,7 +8,13 @@ interface SessionCardProps {
     session: Session;
     isLink: boolean;
     isSelected: boolean;
+    isEditing: boolean;
+    isAnotherCardEditing: boolean;
+
+    onEdit: () => void;
+    onCancel: () => void;
     onSessionClick?: (session: Session) => void;
+    onSessionUpdated?: (updatedSession: Session) => void;
 }
 
 const COLOR_VALUES: Record<Color, string> = {
@@ -24,18 +30,20 @@ function isColor(value: string | undefined): value is Color {
     return value !== undefined && value in COLOR_VALUES;
 }
 
-export default function SessionCard ({session, isLink, isSelected, onSessionClick}: SessionCardProps) {
+export default function SessionCard ({session, isLink, isSelected, isEditing, isAnotherCardEditing, onSessionUpdated, onEdit, onCancel, onSessionClick}: SessionCardProps) {
     const sessionColor = isColor(session.campaign_color)
         ? session.campaign_color
         : "red";
 
     const [actionsOpen, setActionsOpen] = useState(false)
     const [swapped, setSwapped] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [initialOpen, setInitialOpen] = useState(true);
+    const [isAnimating, setIsAnimating] = useState(false);
 
     useEffect(() => {
         if (!isSelected) {
             setActionsOpen(false);
+            setIsAnimating(false);
         }
     }, [isSelected]);
 
@@ -43,7 +51,7 @@ export default function SessionCard ({session, isLink, isSelected, onSessionClic
         
             <section 
                 style={{ backgroundColor: COLOR_VALUES[sessionColor] }}
-                className="rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start cursor-pointer"
+                className={`rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start cursor-pointer`}
             >
                 <h1 className="w-11/12 self-center text-left my-1">{session.title}</h1>
                 <div className="flex flex-col w-11/12 items-center mx-auto gap-2">
@@ -84,19 +92,25 @@ export default function SessionCard ({session, isLink, isSelected, onSessionClic
                 <div className={`shuffle-card relative z-1
                     ${actionsOpen ? "selected" : ""}
                     ${swapped ? "is-swapped" : ""}
+                    ${isAnimating ? "is-animating" : ""}
+                    
                 `}>
                     <div className="absolute inset-0 card-wrapper card-a-wrapper">
                         <button
                             type="button"
                             onClick={() => {
+                                if (isAnotherCardEditing) return;
+                                
                                 setActionsOpen((open) => !open)
-                                onSessionClick?.(session)}}
+                                onSessionClick?.(session);
+                                }}
                                 aria-pressed={isSelected}
                                 aria-expanded={actionsOpen}
                                 className={`session-card ${actionsOpen
                                     ? "selected"
                                     : ""
-                                }`}
+                                }
+                            `}
                         >
                             {cardContent}
                         </button>
@@ -106,17 +120,23 @@ export default function SessionCard ({session, isLink, isSelected, onSessionClic
                         <EditSessionCard 
                             session={session} 
                             onCancel={() => setSwapped(false)}
-                            onSaved={() => setSwapped(false)}
+                            onSaved={(updatedSession) => {
+                            setSwapped(false);
+                            onSessionUpdated?.(updatedSession);
+                        }}
                             />
                     </div>
                 </div>
                 <div
                     className={`card-actions absolute top-[85%] left-0 flex w-full justify-between px-2
-                    transition-all duration-500 ease-out
+                    transition-all duration-100 ease-out
                     ${
-                        actionsOpen && swapped
-                        ? "translate-y-0 pointer-events-auto show-buttons"
-                        : "-translate-y-4 pointer-events-none hide-buttons"
+                        actionsOpen && initialOpen
+                        ?
+                            actionsOpen && swapped
+                            ? "pointer-events-auto show-buttons"
+                            : "pointer-events-none hide-buttons"
+                        :"show-button-first"
                     }`}>
                     <button 
                     type="submit"
@@ -124,22 +144,26 @@ export default function SessionCard ({session, isLink, isSelected, onSessionClic
                     className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
                         Save
                     </button>
-                    <button type="button" onClick={() => setSwapped(false)} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#C45142] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
+                    <button type="button" onClick={() => {setSwapped(false); onCancel()}} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#C45142] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
                         Cancel
                     </button>
                 </div>
                 <div
                     className={`card-actions absolute top-[85%] left-0 flex w-full justify-between px-2
-                    transition-all duration-500 ease-out
+                    transition-all duration-100 ease-out
                     ${
-                        actionsOpen && !swapped
-                            ? "translate-y-0 pointer-events-auto show-buttons"
-                            : "-translate-y-4 pointer-events-none hide-buttons"
+                        actionsOpen && initialOpen
+                            ? "show-buttons-first"
+                            : 
+                                actionsOpen && !swapped
+                                ? "pointer-events-auto show-buttons"
+                                : "pointer-events-none hide-buttons"
+                            
                     }`}>
                     <NavLink to={`/sessions/${session.id}`} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
                         Go to session
                     </NavLink>
-                    <button type="button" onClick={() => setSwapped(true)} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#C45142] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
+                    <button type="button" onClick={() => {setSwapped(true); onEdit(); setIsAnimating(true)}} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#C45142] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
                         Edit session
                     </button>
                 </div> 

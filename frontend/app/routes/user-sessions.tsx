@@ -51,8 +51,11 @@ export async function clientLoader({ params }: Route.ClientLoaderArgs) {
 
 export default function UserSessions () {
     const { id } = useParams();
-    const { sessions } = useLoaderData<typeof clientLoader>();
-    const [ selectedSession, setSelectedSession] = useState<Session | null>(null);
+    const { sessions: loadedSessions } = useLoaderData<typeof clientLoader>();
+
+    const [sessions, setSessions] = useState<Session[]>(loadedSessions);
+
+    const [selectedSession, setSelectedSession] = useState<Session | null>(null);
     
 
     return (
@@ -62,12 +65,22 @@ export default function UserSessions () {
               <section className="flex flex-col w-4/5">
                   <h1 className="text-center text-5xl mt-20">Choose your session!</h1>
                   <h3 className="italic text-center text-2xl m-2">Interact with a card</h3>
-                  <SessionCardHolder 
-                    sessions={sessions} 
+                  <SessionCardHolder
+                    sessions={sessions}
                     selectedSessionId={selectedSession?.id ?? null}
                     onSessionClick={(session) => setSelectedSession(session)}
-                    isLink={false} 
-                    showAddSession={true}/>
+                    onSessionUpdated={(updatedSession) => {
+                      setSessions((prev) =>
+                        prev.map((s) =>
+                          s.id === updatedSession.id
+                            ? updatedSession
+                            : s
+                        )
+                      );
+                    }}
+                    isLink={false}
+                    showAddSession={true}
+                  />
               </section>
           </section>
       </ProtectedRoute>

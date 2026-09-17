@@ -225,23 +225,37 @@ body {
 }
 
 .shuffle-card .card-a-wrapper {
-  animation: shuffle-front 1s ease-in-out;
   z-index: 20;
 }
 
 .shuffle-card .card-b-wrapper {
-  animation: shuffle 1s ease-in-out;
   z-index: 10;
 }
 
 .shuffle-card.is-swapped .card-a-wrapper {
-  animation: shuffle 1s ease-in-out;
   z-index: 10;
 }
 
 .shuffle-card.is-swapped .card-b-wrapper {
-  animation: shuffle-front 1s ease-in-out;
   z-index: 20;
+}
+
+
+/* Animation only */
+.shuffle-card.is-animating:not(.is-swapped) .card-a-wrapper {
+  animation: shuffle-front 1s ease-in-out;
+}
+
+.shuffle-card.is-animating:not(.is-swapped) .card-b-wrapper {
+  animation: shuffle 1s ease-in-out;
+}
+
+.shuffle-card.is-animating.is-swapped .card-a-wrapper {
+  animation: shuffle 1s ease-in-out;
+}
+
+.shuffle-card.is-animating.is-swapped .card-b-wrapper {
+  animation: shuffle-front 1s ease-in-out;
 }
 
 .card-actions {
@@ -250,17 +264,21 @@ body {
 }
 
 .hide-buttons {
-  animation: hideButtons 0.2s ease forwards;
+  animation: hideButtons 0.85s ease forwards;
 }
 
 .show-buttons {
-  animation: showButtons 0.9s ease forwards;
+  animation: showButtons 0.85s ease forwards;
+}
+
+.show-buttons-first {
+  opacity: 1;
 }
 
 @keyframes hideButtons {
   0% {
     opacity: 1;
-    z-index: 30;
+    z-index: 0;
   }
 
   100% {
@@ -275,7 +293,7 @@ body {
     z-index: 0;
   }
 
-  90% {
+  95% {
     opacity: .2;
     z-index: 0;
   }

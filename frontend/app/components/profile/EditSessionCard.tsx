@@ -8,7 +8,7 @@ import SessionEditor from "./SessionEditor";
 interface EditSessionCardProps {
     session: Session;
     onCancel: () => void;
-    onSaved?: () => void;
+    onSaved?: (updatedSession: Session) => void;
 }
 
 const COLOR_VALUES: Record<Color, string> = {
@@ -71,15 +71,11 @@ export default function EditSessionCard ({
             );
         }
 
-        const body = await response.json();
-        const editedSession = body.result?.session;
-
-        if (!editedSession?.id) {
-            throw new Error("The server did not return a session ID");
-        }
-
-        setSessionTitle("");
-        onSaved?.();
+        onSaved?.({
+            ...session,
+            title,
+            campaign_color: backgroundColor,
+        });
 
         } catch (error) {
             const message =
@@ -97,7 +93,7 @@ export default function EditSessionCard ({
             event.preventDefault();
             void EditSession();
             }}
-            style={{ backgroundColor: COLOR_VALUES[sessionColor] }}
+            style={{ backgroundColor: COLOR_VALUES[backgroundColor] }}
             className="rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start"
             >
             <div className="mb-2 w-full">
