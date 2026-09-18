@@ -1,19 +1,20 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { twMerge } from "tailwind-merge";
+import { useEffect, useLayoutEffect, useRef } from "react"
+import { twMerge } from "tailwind-merge"
 
 type Props = {
-  title?: string;
-  action?: React.ReactNode;
-  className?: string;
-  bodyClassName?: string;
-  scrollable?: boolean,
-  stickToBottom?: boolean,
-  children?: React.ReactNode;
+  title?: string
+  icon?: string
+  action?: React.ReactNode
+  className?: string
+  bodyClassName?: string
+  scrollable?: boolean
+  stickToBottom?: boolean
+  children?: React.ReactNode
 }
-
 
 export default function Panel({
   title,
+  icon,
   action,
   className,
   bodyClassName,
@@ -30,9 +31,7 @@ export default function Panel({
     if (!stickToBottom) return
     const el = sentinelRef.current
     if (!el) return
-    const obs = new IntersectionObserver(
-      ([entry]) => (pinnedRef.current = entry.isIntersecting)
-    )
+    const obs = new IntersectionObserver(([entry]) => (pinnedRef.current = entry.isIntersecting))
     obs.observe(el)
     return () => obs.disconnect()
   }, [stickToBottom])
@@ -46,15 +45,17 @@ export default function Panel({
   return (
     <section
       className={twMerge(
-        "min-w-0 min-h-0 bg-card p-4",
+        "min-w-0 min-h-0 bg-card sm:p-3 lg:p-3 rounded-2xl bg-transcript border-border-secondary border-[3px] flex-shrink-0",
         hasScroller && "flex flex-col",
-        className
+        className,
       )}
-
     >
       {title ? (
         <div className="flex items-center justify-between">
-          <h3 className="font-medium text-l">{title}</h3>
+          <div className="flex min-w-0 items-center gap-2">
+            {icon ? <img src={icon} alt="" className="panel-icon size-6 object-contain" /> : null}
+            <h3 className="min-w-0 font-medium text-l">{title}</h3>
+          </div>
           {action}
         </div>
       ) : null}
@@ -68,5 +69,5 @@ export default function Panel({
         children
       )}
     </section>
-  );
+  )
 }

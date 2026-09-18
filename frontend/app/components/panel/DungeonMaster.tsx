@@ -1,11 +1,28 @@
-import Panel from "~/components/container/Panel";
+import { FiStar } from "react-icons/fi"
 
-const dungeonMaster = [{ dmName: "John doe" }];
+type DungeonMasterProps = {
+  avatar?: string | null
+}
 
-export default function DungeonMaster() {
+export default function DungeonMaster({
+  avatar = "/images/dungeon-master.png",
+}: DungeonMasterProps) {
   return (
-    <Panel title="Dungeon Master" className="h-64">
-      <span className="text-muted-foreground">{dungeonMaster[0].dmName}</span>
-    </Panel>
-  );
+    <div className="flex-none">
+      <div className="flex flex-col">
+        <h2 className="font-serif text-2xl text-center">Dungeon Master</h2>
+        <div className="flex justify-center">
+          <div className="h-25 w-25 overflow-hidden rounded-full bg-muted-foreground">
+            {avatar ? (
+              <img src={avatar} alt="Dungeon Master" className="h-full w-full object-cover" />
+            ) : (
+              <div className="h-full w-full bg-muted" />
+            )}
+          </div>
+        </div>
+
+        <p className="text-center font-serif text-lg">Your storytelling Assistant</p>
+      </div>
+    </div>
+  )
 }

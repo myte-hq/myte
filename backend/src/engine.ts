@@ -24,7 +24,9 @@ export const engine = new MyteEngine(config)
 const templatesDir = join(import.meta.dir, "../../engine/templates")
 for (const path of readdirSync(templatesDir, { recursive: true })) {
   if (typeof path !== "string" || !path.endsWith(".md")) continue
-  engine.addTemplate(path, readFileSync(join(templatesDir, path), "utf-8"))
+
+  const templateName = path.replaceAll("\\", "/")
+  engine.addTemplate(templateName, readFileSync(join(templatesDir, path), "utf-8"))
 }
 
 function isPromptEvent(v: unknown): v is Engine.EnginePromptEvent {
