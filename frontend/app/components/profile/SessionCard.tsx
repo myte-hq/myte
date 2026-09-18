@@ -51,7 +51,7 @@ export default function SessionCard ({session, isLink, isSelected, isEditing, is
         
             <section 
                 style={{ backgroundColor: COLOR_VALUES[sessionColor] }}
-                className={`rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start cursor-pointer`}
+                className={`rounded-2xl border-12 border-black w-86 aspect-5/7 flex flex-col items-start justify-start ${isAnotherCardEditing ? "cursor-default" : "cursor-pointer"}`}
             >
                 <h1 className="w-11/12 self-center text-left my-1">{session.title}</h1>
                 <div className="flex flex-col w-11/12 items-center mx-auto gap-2">
@@ -93,7 +93,6 @@ export default function SessionCard ({session, isLink, isSelected, isEditing, is
                     ${actionsOpen ? "selected" : ""}
                     ${swapped ? "is-swapped" : ""}
                     ${isAnimating ? "is-animating" : ""}
-                    
                 `}>
                     <div className="absolute inset-0 card-wrapper card-a-wrapper">
                         <button
@@ -123,6 +122,8 @@ export default function SessionCard ({session, isLink, isSelected, isEditing, is
                             onSaved={(updatedSession) => {
                             setSwapped(false);
                             onSessionUpdated?.(updatedSession);
+                            // nok ikke den pæneste måde at gøre det, men det er min metode til at sætte mit editingId = null
+                            onCancel();
                         }}
                             />
                     </div>
