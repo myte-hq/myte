@@ -1,5 +1,5 @@
 import Party from "~/components/panel/Party"
-import type { Route } from "./+types/Session"
+import type { Route } from "./+types/session"
 import OperationLog from "~/components/panel/OperationLog"
 import DungeonMaster from "~/components/panel/DungeonMaster"
 import Inventory from "~/components/panel/Inventory"
@@ -17,12 +17,14 @@ import CharacterTitle from "~/components/panel/CharacterTitle"
 import SkillsAbilities from "~/components/panel/SkillsAbilities"
 import QuirksTraits from "~/components/panel/QuirksPersonality"
 import Background from "~/components/panel/Background"
+import ProtectedRoute from "~/components/ProtectedRoute";
+import { supabase } from "~/library/supabase";
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Myte" }, { name: "description", content: "Myte prototype" }]
 }
 
-export async function loader({ params }: Route.LoaderArgs) {
+export async function clientLoader({ params }: Route.ClientLoaderArgs) {
   const id = params.id
 
   if (!id) {
@@ -31,10 +33,22 @@ export async function loader({ params }: Route.LoaderArgs) {
 
   const base = import.meta.env.VITE_API_BASE || ""
 
+   const {
+    data: { session: authSession },
+  } = await supabase.auth.getSession();
+
+  if (!authSession?.access_token) {
+    throw new Response("Unauthorized", { status: 401 });
+  }
+
+  const headers = {
+    Authorization: `Bearer ${authSession.access_token}`,
+  };
+
   const [sessionRes, sessionsRes] = await Promise.all([
-    fetch(`${base}/sessions/${id}`),
-    fetch(`${base}/sessions`),
-  ])
+    fetch(`${base}/sessions/${id}`, { headers }),
+    fetch(`${base}/sessions`, { headers }),
+  ]);
 
   if (!sessionRes.ok) {
     throw new Response("Failed to load session", { status: sessionRes.status })
@@ -60,7 +74,7 @@ export async function loader({ params }: Route.LoaderArgs) {
 }
 
 export default function Session() {
-  const { sessions } = useLoaderData<typeof loader>()
+  const { sessions } = useLoaderData<typeof clientLoader>()
   const [prompt, setPrompt] = useState("")
   const [leftOpen, setLeftOpen] = useState(true)
   const [rightOpen, setRightOpen] = useState(true)
@@ -69,7 +83,7 @@ export default function Session() {
     store,
     send: sendPrompt,
     isStreaming,
-  } = usePromptStream("d107a096-3697-49d1-9387-a107937990fa")
+  } = usePromptStream(`${sessions.id}`)
 
   function send() {
     const text = prompt.trim()
@@ -122,7 +136,7 @@ export default function Session() {
 }
 
 function SessionHeader() {
-  const { title, game_mode } = useLoaderData<typeof loader>()
+  const { title, game_mode } = useLoaderData<typeof clientLoader>()
   return (
     <nav className="text-primary-foreground flex min-w-0 flex-col justify-center text-center font-serif">
       <h1 className="text-2xl sm:text-2xl lg:text-4xl">Myte Prototype</h1>

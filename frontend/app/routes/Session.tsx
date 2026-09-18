@@ -1,34 +1,39 @@
-import Party from "~/components/panel/party";
-import type { Route } from "./+types/session";
-import OperationLog from "~/components/panel/operation-log";
-import DungeonMaster from "~/components/panel/dungeon-master";
-import DecisionTree from "~/components/panel/decision-tree";
-import Transcript from "~/components/panel/transcript";
-import PromptInput from "~/components/panel/prompt-input";
-import ActionButton from "~/components/button/action";
-import SessionSelector from "~/components/panel/session-selector";
-import ControlButton from "~/components/button/control";
-import { useLoaderData } from "react-router";
+import Party from "~/components/panel/Party"
+import type { Route } from "./+types/session"
+import OperationLog from "~/components/panel/OperationLog"
+import DungeonMaster from "~/components/panel/DungeonMaster"
+import Inventory from "~/components/panel/Inventory"
+import Transcript from "~/components/panel/Transcript"
+import PromptInput from "~/components/panel/PromptInput"
+import SessionSelector from "~/components/panel/SessionSelector"
+import ControlButton from "~/components/button/ControlButton"
+import PanelContainer from "~/components/container/PanelContainer"
+import testMessages from "~/utils/test-messages"
+import { useLoaderData } from "react-router"
+import { useState } from "react"
+import { usePromptStream } from "~/hooks/usePromptStream"
+import { match } from "ts-pattern"
+import CharacterTitle from "~/components/panel/CharacterTitle"
+import SkillsAbilities from "~/components/panel/SkillsAbilities"
+import QuirksTraits from "~/components/panel/QuirksPersonality"
+import Background from "~/components/panel/Background"
 import ProtectedRoute from "~/components/ProtectedRoute";
 import { supabase } from "~/library/supabase";
 
 export function meta({}: Route.MetaArgs) {
-  return [
-    { title: "Myte" },
-    { name: "description", content: "Myte prototype" },
-  ];
+  return [{ title: "Myte" }, { name: "description", content: "Myte prototype" }]
 }
 
 export async function clientLoader({ params }: Route.ClientLoaderArgs) {
-  const id = params.id;
+  const id = params.id
 
   if (!id) {
-    throw new Response("Missing session id", { status: 400 });
+    throw new Response("Missing session id", { status: 400 })
   }
 
-  const base = import.meta.env.VITE_API_BASE || "";
+  const base = import.meta.env.VITE_API_BASE || ""
 
-  const {
+   const {
     data: { session: authSession },
   } = await supabase.auth.getSession();
 
@@ -46,67 +51,100 @@ export async function clientLoader({ params }: Route.ClientLoaderArgs) {
   ]);
 
   if (!sessionRes.ok) {
-    throw new Response("Failed to load session", { status: sessionRes.status });
+    throw new Response("Failed to load session", { status: sessionRes.status })
   }
 
   if (!sessionsRes.ok) {
     throw new Response("Failed to load sessions", {
       status: sessionsRes.status,
-    });
+    })
   }
 
-  const sessionBody = await sessionRes.json();
-  const sessionsBody = await sessionsRes.json();
+  const sessionBody = await sessionRes.json()
+  const sessionsBody = await sessionsRes.json()
 
-const rawGameMode = sessionBody.session?.[0]?.game_mode;
-const gameModeLabel =
-  rawGameMode === "edit" ? "Editing" : "Playing";
-  
+  const rawGameMode = sessionBody.session?.[0]?.game_mode
+  const gameModeLabel = rawGameMode === "edit" ? "Editing" : "Playing"
 
   return {
     title: sessionBody.session?.[0]?.title ?? null,
     game_mode: gameModeLabel,
     sessions: sessionsBody.sessions ?? [],
-  };
+  }
 }
 
-export default function App() {
-  const { sessions } = useLoaderData<typeof clientLoader>();
+export default function Session() {
+  const { sessions } = useLoaderData<typeof clientLoader>()
+  const [prompt, setPrompt] = useState("")
+  const [leftOpen, setLeftOpen] = useState(true)
+  const [rightOpen, setRightOpen] = useState(true)
+
+  const {
+    store,
+    send: sendPrompt,
+    isStreaming,
+  } = usePromptStream(`${sessions.id}`)
+
+  function send() {
+    const text = prompt.trim()
+    if (!text || isStreaming) return
+    if (sendPrompt(text)) setPrompt("")
+  }
 
   return (
-    <ProtectedRoute>
-      <main className="h-full gap-8 flex max-lg:flex-col p-4">
-        <div className="flex flex-col gap-8 w-[320px] max-lg:w-full max-lg:order-1">
-          <Party />
-          <DecisionTree />
-          <SessionSelector sessions={sessions} />
-        </div>
+    <main
+      className="flex h-full min-h-0 min-w-0 flex-col gap-4 overflow-y-auto py-2 sm:gap-6 lg:flex-row lg:gap-4 lg:overflow-hidden"
+      style={{ backgroundColor: "var(--session-background)" }}
+    >
+      <PanelContainer
+        side="left"
+        open={leftOpen}
+        onToggle={() => setLeftOpen((open) => !open)}
+        className="order-2 lg:order-0"
+      >
+        <CharacterTitle characterName="Alice" avatar="/avatar-leader.png" />
+        <Inventory />
+        <SkillsAbilities />
+        <QuirksTraits />
+        <Background />
+      </PanelContainer>
 
-        <div className="flex flex-col gap-8 flex-1">
+      <section className="order-1 flex min-h-112 min-w-0 flex-1 flex-col gap-4 lg:order-0 lg:min-h-0">
+        <div className="flex min-w-0 items-center justify-between gap-4">
           <SessionHeader />
-          <Transcript />
-          <PromptInput />
         </div>
 
-        <div className="flex flex-col gap-8 w-[320px] max-lg:w-full max-lg:order-2">
-          <DungeonMaster />
-          <OperationLog />
-          <SessionActions />
-        </div>
-      </main>
-    </ProtectedRoute>
-  );
+        <Transcript messages={store.view()} />
+        <PromptInput value={prompt} onChange={setPrompt} onSend={send} isStreaming={isStreaming} />
+
+        {match(store.status)
+          .with({ type: "error" }, ({ message }) => <>{message}</>)
+          .otherwise(() => null)}
+      </section>
+
+      <PanelContainer
+        side="right"
+        open={rightOpen}
+        onToggle={() => setRightOpen((open) => !open)}
+        className="order-3 lg:order-0"
+      >
+        <DungeonMaster avatar="/wizard.svg" />
+        <Party />
+      </PanelContainer>
+    </main>
+  )
 }
 
 function SessionHeader() {
-  const { title, game_mode } = useLoaderData<typeof clientLoader>();
+  const { title, game_mode } = useLoaderData<typeof clientLoader>()
   return (
-    <nav className="mt-6 font-serif text-center text-nowrap flex flex-col justify-center">
-      <h1 className="text-6xl">Myte Prototype</h1>
-      <h2 className="text-2xl">{title ?? "[session name]"} • {game_mode ?? "Editing"}
+    <nav className="text-primary-foreground flex min-w-0 flex-col justify-center text-center font-serif">
+      <h1 className="text-2xl sm:text-2xl lg:text-4xl">Myte Prototype</h1>
+      <h2 className="text-lg sm:text-xl lg:text-1xl">
+        {title ?? "[session name]"} • {game_mode ?? "Editing"}
       </h2>
     </nav>
-  );
+  )
 }
 
 function SessionControls() {
@@ -117,16 +155,5 @@ function SessionControls() {
       <ControlButton>🐎</ControlButton>
       <ControlButton>🍸</ControlButton>
     </div>
-  );
-}
-
-function SessionActions() {
-  return (
-    <div className="flex items-center justify-center gap-4 p-8 pt-0">
-      <ActionButton>
-        <div className="font-bold text-l">Send</div>
-        <div className="text-xs text-dim">Ctrl+Enter</div>
-      </ActionButton>
-    </div>
-  );
+  )
 }
