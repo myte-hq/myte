@@ -88,7 +88,7 @@ export default function Session() {
         onToggle={() => setLeftOpen((open) => !open)}
         className="order-2 lg:order-0"
       >
-        <CharacterTitle characterName="Alice" avatar="/public/avatar-leader.png" />
+        <CharacterTitle characterName="Alice" avatar="/avatar-leader.png" />
         <Inventory />
         <SkillsAbilities />
         <QuirksTraits />
@@ -114,7 +114,7 @@ export default function Session() {
         onToggle={() => setRightOpen((open) => !open)}
         className="order-3 lg:order-0"
       >
-        <DungeonMaster avatar="/public/wizard.svg" />
+        <DungeonMaster avatar="/wizard.svg" />
         <Party />
       </PanelContainer>
     </main>
