@@ -39,6 +39,7 @@ export default function SessionCard ({session, isLink, isSelected, isEditing, is
     const [swapped, setSwapped] = useState(false);
     const [initialOpen, setInitialOpen] = useState(true);
     const [isAnimating, setIsAnimating] = useState(false);
+    const [isLockedAnimating, setIsLockedAnimating] = useState(false);
 
     useEffect(() => {
         if (!isSelected) {
@@ -46,6 +47,20 @@ export default function SessionCard ({session, isLink, isSelected, isEditing, is
             setIsAnimating(false);
         }
     }, [isSelected]);
+
+    const handleClick = () => {
+        if (isAnotherCardEditing) {
+            setIsLockedAnimating(true);
+
+            window.setTimeout(() => {
+            setIsLockedAnimating(false);
+            }, 350);
+
+            return;
+        }
+
+        onSessionClick?.(session);
+    };
 
     const cardContent = (
         
@@ -93,11 +108,13 @@ export default function SessionCard ({session, isLink, isSelected, isEditing, is
                     ${actionsOpen ? "selected" : ""}
                     ${swapped ? "is-swapped" : ""}
                     ${isAnimating ? "is-animating" : ""}
+                    ${isLockedAnimating ? "card-locked" : ""}
                 `}>
                     <div className="absolute inset-0 card-wrapper card-a-wrapper">
                         <button
                             type="button"
                             onClick={() => {
+                                handleClick();
                                 if (isAnotherCardEditing) return;
                                 
                                 setActionsOpen((open) => !open)

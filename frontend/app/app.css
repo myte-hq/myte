@@ -275,6 +275,10 @@ body {
   opacity: 1;
 }
 
+.shuffle-card.card-locked {
+  animation: wobble 0.3s ease-in-out;
+}
+
 @keyframes hideButtons {
   0% {
     opacity: 1;
