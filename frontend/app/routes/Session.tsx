@@ -2,17 +2,21 @@ import Party from "~/components/panel/Party"
 import type { Route } from "./+types/Session"
 import OperationLog from "~/components/panel/OperationLog"
 import DungeonMaster from "~/components/panel/DungeonMaster"
-import DecisionTree from "~/components/panel/DecisionTree"
+import Inventory from "~/components/panel/Inventory"
 import Transcript from "~/components/panel/Transcript"
 import PromptInput from "~/components/panel/PromptInput"
-import ActionButton from "~/components/button/ActionButton"
 import SessionSelector from "~/components/panel/SessionSelector"
 import ControlButton from "~/components/button/ControlButton"
+import PanelContainer from "~/components/container/PanelContainer"
 import testMessages from "~/utils/test-messages"
 import { useLoaderData } from "react-router"
 import { useState } from "react"
 import { usePromptStream } from "~/hooks/usePromptStream"
 import { match } from "ts-pattern"
+import CharacterTitle from "~/components/panel/CharacterTitle"
+import SkillsAbilities from "~/components/panel/SkillsAbilities"
+import QuirksTraits from "~/components/panel/QuirksPersonality"
+import Background from "~/components/panel/Background"
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Myte" }, { name: "description", content: "Myte prototype" }]
@@ -58,6 +62,9 @@ export async function loader({ params }: Route.LoaderArgs) {
 export default function Session() {
   const { sessions } = useLoaderData<typeof loader>()
   const [prompt, setPrompt] = useState("")
+  const [leftOpen, setLeftOpen] = useState(true)
+  const [rightOpen, setRightOpen] = useState(true)
+
   const {
     store,
     send: sendPrompt,
@@ -71,31 +78,45 @@ export default function Session() {
   }
 
   return (
-    <main className="h-full gap-8 flex max-lg:flex-col p-4">
-      <div className="flex flex-col gap-8 w-[320px] max-lg:w-full max-lg:order-1">
-        <Party />
-        <DecisionTree />
-        <SessionSelector sessions={sessions} />
-      </div>
+    <main
+      className="flex h-full min-h-0 min-w-0 flex-col gap-4 overflow-y-auto py-2 sm:gap-6 lg:flex-row lg:gap-4 lg:overflow-hidden"
+      style={{ backgroundColor: "var(--session-background)" }}
+    >
+      <PanelContainer
+        side="left"
+        open={leftOpen}
+        onToggle={() => setLeftOpen((open) => !open)}
+        className="order-2 lg:order-0"
+      >
+        <CharacterTitle characterName="Alice" avatar="/public/avatar-leader.png" />
+        <Inventory />
+        <SkillsAbilities />
+        <QuirksTraits />
+        <Background />
+      </PanelContainer>
 
-      <div className="flex flex-col gap-8 flex-1">
-        <SessionHeader />
-        <Transcript messages={testMessages} />
-        <PromptInput value={prompt} onChange={setPrompt} onSend={send} />
-        <div>
-          {match(store.status)
-            .with({ type: "error" }, ({ message }) => <>{message}</>)
-            .otherwise(() => (
-              <></>
-            ))}
+      <section className="order-1 flex min-h-112 min-w-0 flex-1 flex-col gap-4 lg:order-0 lg:min-h-0">
+        <div className="flex min-w-0 items-center justify-between gap-4">
+          <SessionHeader />
         </div>
-      </div>
 
-      <div className="flex flex-col gap-8 w-[320px] max-lg:w-full max-lg:order-2">
-        <DungeonMaster />
-        <OperationLog />
-        <SessionActions onSend={send} isStreaming={isStreaming} />
-      </div>
+        <Transcript messages={store.view()} />
+        <PromptInput value={prompt} onChange={setPrompt} onSend={send} isStreaming={isStreaming} />
+
+        {match(store.status)
+          .with({ type: "error" }, ({ message }) => <>{message}</>)
+          .otherwise(() => null)}
+      </section>
+
+      <PanelContainer
+        side="right"
+        open={rightOpen}
+        onToggle={() => setRightOpen((open) => !open)}
+        className="order-3 lg:order-0"
+      >
+        <DungeonMaster avatar="/public/wizard.svg" />
+        <Party />
+      </PanelContainer>
     </main>
   )
 }
@@ -103,9 +124,9 @@ export default function Session() {
 function SessionHeader() {
   const { title, game_mode } = useLoaderData<typeof loader>()
   return (
-    <nav className="mt-6 font-serif text-center text-nowrap flex flex-col justify-center">
-      <h1 className="text-6xl">Myte Prototype</h1>
-      <h2 className="text-2xl">
+    <nav className="text-primary-foreground flex min-w-0 flex-col justify-center text-center font-serif">
+      <h1 className="text-2xl sm:text-2xl lg:text-4xl">Myte Prototype</h1>
+      <h2 className="text-lg sm:text-xl lg:text-1xl">
         {title ?? "[session name]"} • {game_mode ?? "Editing"}
       </h2>
     </nav>
@@ -119,17 +140,6 @@ function SessionControls() {
       <ControlButton>❓</ControlButton>
       <ControlButton>🐎</ControlButton>
       <ControlButton>🍸</ControlButton>
-    </div>
-  )
-}
-
-function SessionActions({ onSend, isStreaming }: { onSend: () => void; isStreaming: boolean }) {
-  return (
-    <div className="flex items-center justify-center gap-4 p-8 pt-0">
-      <ActionButton disabled={isStreaming} onClick={onSend}>
-        <div className="font-bold text-l">Send</div>
-        <div className="text-xs text-muted-foreground">Ctrl+Enter</div>
-      </ActionButton>
     </div>
   )
 }

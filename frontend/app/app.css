@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+:root {
+  --session-background: #d2ebd2;
+}
+
 /* Include streamdown's source in what Tailwind scans to generate classes */
 /* (Without this line, Streamdown elements would show as unstyled) */
 @source "../node_modules/streamdown/dist/*.js";
@@ -17,9 +21,13 @@
   /* shadcn-conforming palette */
   --color-background: #2f4333;
   --color-foreground: #e6e3bf;
+  --color-border-panel: #f1e3a4;
+  --color-border-secondary: #4e5b49;
+  --color-transcript: #323c30;
   --color-muted: #38515f;
   --color-muted-foreground: #7f917a;
   --color-card: #26373a;
+  --color-panel: #394736;
   --color-sidebar: #18262b;
   --color-primary: #6fbddc;
   --color-primary-foreground: #18262b;
@@ -30,6 +38,40 @@
   /* domain palette palette */
   --color-success: #354e38;
   --color-error: #5f3838;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #7f917a transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #7f917a;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.scrollbar-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-hidden::-webkit-scrollbar {
+  display: none;
+}
+
+.panel-icon {
+  filter: brightness(0) saturate(100%) invert(88%) sepia(21%) saturate(570%) hue-rotate(8deg)
+    brightness(104%) contrast(91%);
 }
 
 html,
