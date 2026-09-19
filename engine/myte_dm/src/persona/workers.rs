@@ -1,5 +1,4 @@
-use myte_core::lore;
-use myte_core::meta;
+use myte_core::{graph, lore, meta};
 
 use crate::persona::{Persona, TemplateRef};
 
@@ -14,6 +13,7 @@ pub fn worldsmith() -> Persona {
     .with_doc(TemplateRef::from("docs/workers.md"))
     .with_cmd_group(meta::commands)
     .with_cmd_group(lore::commands)
+    .with_cmd_group(graph::commands)
 }
 
 pub fn director() -> Persona {

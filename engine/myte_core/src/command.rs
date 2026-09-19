@@ -3,7 +3,7 @@
 //! used by both agents and users. Here is a rough definition of what a command does:
 //!
 //! - Takes in arguments, in the form of a Rust type that can be parsed from JSON and expressed as a schema via `schemars`.
-//! - Returns either an error ([`crate::command::Error`]) or an output struct ([`crate::command::Output`]) that contains:
+//! - Returns either a [`CommandError`] or [`CommandOutput`] that contains:
 //!     - Structured data that can be serialized to JSON, for agent-facing display and for programatic use.
 //!     - A plain text message, for user-facing display
 //!     - Optionally a **campaign mutation** - commands only have read access to the campaign data. If they
@@ -21,10 +21,13 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::campaign::Campaign;
+use crate::{graph, lore, meta};
 
 /// Register *all* commands.
 pub fn all<T: Register>(reg: &mut T) {
-    crate::meta::commands(reg)
+    reg.register_group(meta::commands);
+    reg.register_group(lore::commands);
+    reg.register_group(graph::commands);
 }
 
 /// Supertrait covering valid command arg schema types.
@@ -91,6 +94,7 @@ pub trait Command: Send + Sync + 'static {
             .into_root_schema_for::<Self::Args>()
     }
 
+    /// Icon (emoji) to show in UI to represent this command.
     fn icon(&self) -> Cow<'_, str>;
 
     /// Generate a summary for a command invocation using the given args.
@@ -207,7 +211,7 @@ impl CommandRegistry {
     }
 }
 
-/// Abstracts over command registry. Allows registering "groups" (functions visiting `Self` as `Register`)
+/// Abstracts over command registry. Allows registering "groups" (functions visiting `Self` as `Register`, for example [`all`])
 /// Two use cases:
 /// - Command Registry here
 /// - DM persona builder in `myte_dm`

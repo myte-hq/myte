@@ -40,6 +40,12 @@
 //! The graph keeps relationship data out of the lore tables. Link tables store ids only.
 //! Resolve ids to entries through the lorebook.
 //!
+//! This may come across as over engineering compared to just storing foreign keys
+//! or nested data in the lorebook models. The two big non-obvious advantages are
+//! **connections as a separate layer**: lore entries themselves stay 100% independent from each other,
+//! and **atomic link editing**: each edit operation does one thing only and only has a few error
+//! cases; the alternative approach of assigning and validating foreign keys in lore editing commands would result in high per-command complexity.
+//!
 //! - `connected_locations`: symmetric adjacency between locations. The edge carries a
 //!   free-text `distance`. The writer inserts both directions, so neighbor lookup needs
 //!   no reverse scan.

@@ -14,16 +14,12 @@ use item::Item;
 use location::Location;
 use region::Region;
 
-/// Lorebook editing commands
+/// Full set of lorebook editing commands.
 pub fn commands<T: Register>(reg: &mut T) {
-    reg.register(Region::build_create_command());
-    reg.register(Region::build_edit_command());
-    reg.register(Location::build_create_command());
-    reg.register(Location::build_edit_command());
-    reg.register(Character::build_create_command());
-    reg.register(Character::build_edit_command());
-    reg.register(Item::build_create_command());
-    reg.register(Item::build_edit_command());
+    reg.register_group(region::commands);
+    reg.register_group(location::commands);
+    reg.register_group(character::commands);
+    reg.register_group(item::commands);
 }
 
 /// A collection of registries making up the backing lore of a campaign.

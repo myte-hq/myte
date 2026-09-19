@@ -5,15 +5,22 @@ use crate::id::Id;
 use crate::lore::{LoreEntry, Lorebook};
 use crate::table::Table;
 
+pub mod adjacency;
+pub mod one_to_many;
+pub mod one_to_one;
+pub mod relation;
+
+pub use {adjacency::Adjacency, one_to_many::OneToMany, one_to_one::OneToOne, relation::Relation};
+
 // Future optimization: add a non-serialized `IndexMap<&Id<A>, Vec<&Id<Link>>>`
 // as a secondary index so that `links_from` and `links_to` are O(1) lookups
 // instead of linear scans. This requires custom serde to skip the index
-// during (de)serialization.
+// when serializing, and build it while deserializing.
 
 /// A table of directed links between two entry types.
 ///
 /// Each link row stores a source id, a destination id, and edge data.
-/// The link table does not own the entries — it only stores their ids.
+/// The link table does not own the entries - it only stores their ids.
 /// Resolve ids to entries through a `Lorebook` reference using `neighbors`.
 ///
 /// Generic params:
@@ -21,6 +28,9 @@ use crate::table::Table;
 /// - `Dst`: the destination key type (usually `Id<B>`)
 /// - `Edge`: data attached to the link, such as distance or relationship type.
 ///   Use `()` for unweighted links.
+///
+/// Note: In the generated TS bindings, `Src` and `Dst` are fixed as strings, since
+/// the `Id` type is always represented as a plain string outside of Rust.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(concrete(Src = String, Dst = String))]
 pub struct LinkTable<Src: TS, Dst: TS, Edge: TS> {
@@ -84,7 +94,7 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
     /// on creation so this method returns all neighbors.
     /// For directed links, this returns only the outgoing direction.
     ///
-    /// For many-to-one links (e.g. character→location), this returns
+    /// For one-to-many links (e.g. location→region), this returns
     /// at most one entry — the write layer should enforce that.
     pub fn links_from(&self, src: &Id<A>) -> impl Iterator<Item = (&Id<B>, &E)> {
         self.links
@@ -160,6 +170,23 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
         removed
     }
 
+    pub fn remove_links_between(&mut self, src: &Id<A>, dst: &Id<B>) -> LinkVec<A, B, E> {
+        let mut to_remove = Vec::new();
+        for (id, link) in self.iter() {
+            if &link.src == src && &link.dst == dst {
+                to_remove.push(id.clone());
+            }
+        }
+
+        let mut removed = Vec::new();
+        for id in to_remove {
+            if let Some(entry) = self.remove(&id) {
+                removed.push((id, entry));
+            }
+        }
+        removed
+    }
+
     pub fn insert_unique_dst(
         &mut self,
         src: Id<A>,
@@ -183,49 +210,31 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
     }
 }
 
+// Symmetric link management unlocks when both key types in the link table match.
 impl<A, E: TS + Clone> LinkTable<Id<A>, Id<A>, E> {
-    pub fn connect(
-        &mut self,
-        left: Id<A>,
-        right: Id<A>,
-        edge: E,
-    ) -> (SymLinkId<A, E>, SymLinkId<A, E>) {
+    /// Establish a symmetric connection between two entries.
+    /// This creates two links, one each way, and clones `E` once into the first link.
+    pub fn connect(&mut self, a: Id<A>, b: Id<A>, edge: E) -> (SymLinkId<A, E>, SymLinkId<A, E>) {
+        self.remove_links_between(&a, &b);
+        self.remove_links_between(&b, &a);
         (
             self.links.insert(Link {
-                src: left.clone(),
-                dst: right.clone(),
+                src: a.clone(),
+                dst: b.clone(),
                 edge: edge.clone(),
             }),
             self.links.insert(Link {
-                src: right,
-                dst: left,
+                src: b,
+                dst: a,
                 edge,
             }),
         )
     }
 
-    pub fn disconnect(&mut self, link_id: &SymLinkId<A, E>) -> SymLinkVec<A, E> {
-        if let Some(link) = self.links.get(link_id) {
-            let a = &link.src;
-            let b = &link.dst;
-
-            let mut to_remove = Vec::new();
-            for (id, link) in self.iter() {
-                if (&link.src == a && &link.dst == b) || (&link.src == b && &link.dst == a) {
-                    to_remove.push(id.clone());
-                }
-            }
-
-            let mut removed = Vec::new();
-            for id in to_remove {
-                if let Some(entry) = self.remove(&id) {
-                    removed.push((id, entry));
-                }
-            }
-            removed
-        } else {
-            Vec::new()
-        }
+    pub fn disconnect(&mut self, a: &Id<A>, b: &Id<A>) -> SymLinkVec<A, E> {
+        let mut removed = self.remove_links_between(a, b);
+        removed.extend(self.remove_links_between(b, a));
+        removed
     }
 }
 
@@ -233,7 +242,6 @@ impl<A, E: TS + Clone> LinkTable<Id<A>, Id<A>, E> {
 ///
 /// These methods require both endpoint types to implement `LoreEntry`,
 /// which gives access to the backing table through `LoreEntry::table`.
-/// Use these when you want to work with the actual entries, not just their ids.
 impl<A: LoreEntry, B: LoreEntry, E: TS> LinkTable<Id<A>, Id<B>, E> {
     /// Resolve all outgoing links from `src` into `(destination_entry, edge_data)`.
     ///

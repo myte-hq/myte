@@ -1,0 +1,40 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::graph::link::LinkTable;
+use crate::id::Id;
+
+/// Symmetric many-to-many connections between entries of the same type.
+/// All connections are bidirectional; all lookups check both directions.
+/// Example use: Connected locations
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(transparent)]
+pub struct Adjacency<A: TS, E: TS> {
+    table: LinkTable<Id<A>, Id<A>, E>,
+}
+
+impl<A: TS, E: TS> Default for Adjacency<A, E> {
+    fn default() -> Self {
+        Self {
+            table: Default::default(),
+        }
+    }
+}
+
+impl<A: TS, E: TS + Clone> Adjacency<A, E> {
+    pub fn connect(&mut self, a: Id<A>, b: Id<A>, edge: E) {
+        self.table.connect(a, b, edge);
+    }
+
+    pub fn disconnect(&mut self, a: &Id<A>, b: &Id<A>) {
+        self.table.disconnect(a, b);
+    }
+
+    pub fn neighbors(&self, id: &Id<A>) -> impl Iterator<Item = (&Id<A>, &E)> {
+        self.table.links_from(id)
+    }
+
+    pub fn edge(&self, a: &Id<A>, b: &Id<A>) -> Option<&E> {
+        self.table.edge(a, b)
+    }
+}

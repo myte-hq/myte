@@ -14,7 +14,7 @@
     "dev:tui-load": "cd engine && cargo run -- --load",
     "build:engine": "cd engine/myte_node && npm run build",
     "build:engine:release": "cd engine/myte_node && npm run build:release",
-    "docs": "cd engine && cargo doc --no-deps -p myte_docs --open",
+    "docs": "cd engine && cargo doc --workspace --no-deps && cargo doc --no-deps -p myte_docs --open",
     "typegen": "cd engine && cargo test --test export_types && cd .. && bun run scripts/gen-barrels.ts && prettier --write shared/**/*.ts",
     "bacon": "cd engine && bacon"
   },

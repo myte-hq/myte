@@ -6,7 +6,7 @@ import type { Table } from "./Table"
  * A table of directed links between two entry types.
  *
  * Each link row stores a source id, a destination id, and edge data.
- * The link table does not own the entries — it only stores their ids.
+ * The link table does not own the entries - it only stores their ids.
  * Resolve ids to entries through a `Lorebook` reference using `neighbors`.
  *
  * Generic params:
@@ -14,5 +14,8 @@ import type { Table } from "./Table"
  * - `Dst`: the destination key type (usually `Id<B>`)
  * - `Edge`: data attached to the link, such as distance or relationship type.
  *   Use `()` for unweighted links.
+ *
+ * Note: In the generated TS bindings, `Src` and `Dst` are fixed as strings, since
+ * the `Id` type is always represented as a plain string outside of Rust.
  */
 export type LinkTable<Edge> = { links: Table<Link<Edge>> }

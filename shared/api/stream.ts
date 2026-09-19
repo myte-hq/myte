@@ -1,12 +1,6 @@
 import { match } from "ts-pattern"
 import type { Engine } from ".."
-import type {
-  AssistantContent,
-  Message,
-  Reasoning,
-  ToolCall,
-  ToolResult,
-} from "../engine"
+import type { AssistantContent, Message, Reasoning, ToolCall, ToolResult } from "../engine"
 
 /**
  * Scratch state for one in-flight streamed tool call.
@@ -53,9 +47,7 @@ export function accumulatePromptEvent(
     .with({ type: "reasoningDelta" }, ({ id, reasoning }) =>
       pushReasoningDelta(id, reasoning, content),
     )
-    .with({ type: "reasoningBlock" }, ({ reasoning }) =>
-      pushReasoningBlock(reasoning, content),
-    )
+    .with({ type: "reasoningBlock" }, ({ reasoning }) => pushReasoningBlock(reasoning, content))
     .with({ type: "toolCallBegin" }, ({ id, name, internal_call_id }) => {
       pushToolCallBegin(id, name, content)
       pending.set(internal_call_id, {
@@ -74,9 +66,7 @@ export function accumulatePromptEvent(
       pushToolCall(call, tool_call, content)
     })
     .with({ type: "toolExecution" }, () => {})
-    .with({ type: "toolResult" }, ({ toolResult }) =>
-      pushToolResult(toolResult, target),
-    )
+    .with({ type: "toolResult" }, ({ toolResult }) => pushToolResult(toolResult, target))
     .with({ type: "finalResponse" }, () => {
       // TODO: Are final responses useful while streaming?
     })
@@ -109,11 +99,7 @@ function pushTextDelta(delta: string, content: AssistantContent[]) {
   else content.push({ type: "text", text: delta })
 }
 
-function pushReasoningDelta(
-  id: string | null,
-  delta: string,
-  content: AssistantContent[],
-) {
+function pushReasoningDelta(id: string | null, delta: string, content: AssistantContent[]) {
   const last = content.at(-1)
   // NOTE: Reasoning looks for a block with matching reasoning ID, otherwise creates new block.
   if (last?.type === "reasoning" && last.reasoning.id === id) {
