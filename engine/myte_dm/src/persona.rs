@@ -83,6 +83,10 @@ impl Persona {
         self
     }
 
+    pub fn is_master(&self) -> bool {
+        !self.workers.is_empty()
+    }
+
     pub fn build_agent<C>(
         self,
         client: Arc<C>,

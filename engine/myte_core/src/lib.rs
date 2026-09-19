@@ -6,23 +6,23 @@
 
 /// Utilities for producing markdown "briefs" from campaign structures.
 pub mod brief;
-/// Self-contained game state snapshot
+/// Self-contained game state snapshot.
 pub mod campaign;
-/// Functions that modify campaigns
+/// Functions that modify campaigns.
 pub mod command;
-/// Utilities to edit campaign data
+/// Utilities to edit campaign data.
 pub mod crud;
-/// Data field types for campaign structures
+/// Data field types for campaign structures.
 pub mod field;
-/// Links lorebook entries together in link tables
+/// Links lorebook entries together in link tables.
 pub mod graph;
-/// Icon (emoji) helpers for user-facing messages
+/// Icon (emoji) helpers for user-facing messages.
 pub mod icons;
-/// Identifier for lore registry entries
+/// Identifier for lore registry entries.
 pub mod id;
-/// Lorebook and its content types; the backing "database" for user-authored worldbuilding
+/// Lorebook and its content types; the backing "database" for user-authored worldbuilding.
 pub mod lore;
 /// Campaign metadata to set genre, rules, voice etc.
 pub mod meta;
-/// Table structure used for content tables
+/// Table structure used for content tables.
 pub mod table;

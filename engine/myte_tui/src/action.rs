@@ -20,4 +20,6 @@ pub enum UserAction {
     Paste(String),
     Next,
     Prev,
+    /// Show (or hide) reasoning
+    ShowReasoning,
 }

@@ -3,17 +3,20 @@ import { Api, Engine } from "@myte/shared/"
 import { readdirSync, readFileSync } from "fs"
 import { join } from "path"
 
-function env(key: string): string {
-  const v = process.env[key]
-  if (v === undefined) throw new Error(`Missing env var: ${key}`)
-  return v
+function env(...keys: string[]): string {
+  for (const key of keys) {
+    const v = process.env[key]
+    if (v !== undefined) return v
+  }
+  throw new Error(`Missing env var: none of [${keys.join(", ")}] is set`)
 }
 
 const config: Engine.Config = {
   providerChoice: env("PROVIDER") as Engine.ProviderChoice,
-  baseUrl: env("PROVIDER_BASE_URL"),
-  apiKey: env("PROVIDER_API_KEY"),
-  modelId: env("PROVIDER_MODEL_ID"),
+  baseUrl: env("PROVIDER_BASE_URL", "BASE_URL"),
+  apiKey: env("PROVIDER_API_KEY", "API_KEY"),
+  masterModelId: env("PROVIDER_MASTER_MODEL_ID", "MASTER_MODEL_ID", "PROVIDER_MODEL_ID", "MODEL_ID"),
+  workerModelId: env("PROVIDER_WORKER_MODEL_ID", "WORKER_MODEL_ID", "PROVIDER_MODEL_ID", "MODEL_ID"),
 }
 
 export const engine = new MyteEngine(config)

@@ -356,7 +356,12 @@ impl PromptContext {
             tera_cx
         });
 
-        let model_id = self.config.model_id.clone();
+        let model_id = if persona.is_master() {
+            &self.config.master_model_id
+        } else {
+            &self.config.worker_model_id
+        }
+        .clone();
         let preamble = self.tera.render(persona.preamble.as_ref(), &tera_cx)?;
         let context = persona
             .context

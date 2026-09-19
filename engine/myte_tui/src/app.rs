@@ -61,7 +61,8 @@ fn build_config() -> Result<Config> {
     Ok(Config {
         base_url: std::env::var("BASE_URL")?,
         api_key: std::env::var("API_KEY")?,
-        model_id: std::env::var("MODEL_ID")?,
+        master_model_id: std::env::var("MASTER_MODEL_ID").or(std::env::var("MODEL_ID"))?,
+        worker_model_id: std::env::var("WORKER_MODEL_ID").or(std::env::var("MODEL_ID"))?,
         provider_choice: match std::env::var("PROVIDER").as_deref() {
             Ok("ollama") => ProviderChoice::Ollama,
             // Use the cultural norm as a default

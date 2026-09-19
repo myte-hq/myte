@@ -1,3 +1,14 @@
+//! # Campaign state
+//! The campaign state is a large, interlinked representation of a
+//! snapshot in time of a myte session. The campaign can be easily
+//! duplicated, is fully JSON-compatible and exports its full
+//! type tree into @myte/shared for use in frontend and backend.
+//!
+//! The [`Lorebook`] acts as a central database, recording
+//! the canon lore of the play session as text and numbers
+//! that can be looked up from the frontend via TS bindings
+//! or from within the engine via inspection commands (TODO!).
+
 use std::fmt::Display;
 use std::marker::PhantomData;
 

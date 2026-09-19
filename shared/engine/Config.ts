@@ -8,5 +8,6 @@ export type Config = {
   providerChoice: ProviderChoice
   baseUrl: string
   apiKey: string
-  modelId: string
+  masterModelId: string
+  workerModelId: string
 }

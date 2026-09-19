@@ -26,6 +26,7 @@ pub struct AppState {
     pub user_input: UserInput,
     pub streaming: StreamingState,
     pub quit: bool,
+    pub show_reasoning: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -55,6 +56,7 @@ impl AppState {
             user_input: UserInput::new(),
             streaming: StreamingState::new(streaming_pipe),
             quit: false,
+            show_reasoning: false,
         }
     }
 
@@ -84,6 +86,7 @@ impl AppState {
             UserAction::Bottom => self.scroll.bottom(),
             UserAction::Next => self.select_next_worker(),
             UserAction::Prev => self.select_prev_worker(),
+            UserAction::ShowReasoning => self.show_reasoning = !self.show_reasoning,
         }
     }
 

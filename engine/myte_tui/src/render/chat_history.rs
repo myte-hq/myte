@@ -18,7 +18,11 @@ pub fn build_chat_history_pane(state: &mut AppState, layout: &PaneLayout) -> imp
     let stable_msgs = state
         .session
         .active_chat_history(state.selected_worker.clone());
-    all_lines.extend(render_transcript(content_width, stable_msgs));
+    all_lines.extend(render_transcript(
+        content_width,
+        stable_msgs,
+        state.show_reasoning,
+    ));
 
     let streaming_msgs = state
         .streaming
@@ -26,20 +30,27 @@ pub fn build_chat_history_pane(state: &mut AppState, layout: &PaneLayout) -> imp
         .get(&state.selected_worker)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    all_lines.extend(render_transcript(content_width, streaming_msgs));
+    all_lines.extend(render_transcript(
+        content_width,
+        streaming_msgs,
+        state.show_reasoning,
+    ));
 
-    let current_status = match &state.selected_worker {
-        None => &state.streaming.status,
-        Some(id) => state
-            .streaming
-            .worker_status
-            .get(&id)
-            .unwrap_or(&state.streaming.status),
-    };
-    if let Some(msg) = current_status.displayed_message() {
-        all_lines.push(Line::default());
-        all_lines.push(msg);
-    }
+    // NOTE: Status at bottom of chat is turned off, not good UX, duplicates "Thinking..." text when show_reasoning == false
+
+    // let current_status = match &state.selected_worker {
+    //     None => &state.streaming.status,
+    //     Some(id) => state
+    //         .streaming
+    //         .worker_status
+    //         .get(id)
+    //         .unwrap_or(&state.streaming.status),
+    // };
+
+    // if let Some(msg) = current_status.displayed_message() {
+    //     all_lines.push(Line::default());
+    //     all_lines.push(msg);
+    // }
 
     if all_lines.is_empty() {
         all_lines.push(Line::from("Loaded templates:").bold());
@@ -55,7 +66,11 @@ pub fn build_chat_history_pane(state: &mut AppState, layout: &PaneLayout) -> imp
     Paragraph::new(combined).scroll((state.scroll.offset, 0))
 }
 
-pub fn render_transcript<'a>(width: usize, messages: &'a [Message]) -> Vec<Line<'a>> {
+pub fn render_transcript<'a>(
+    width: usize,
+    messages: &'a [Message],
+    show_reasoning: bool,
+) -> Vec<Line<'a>> {
     let mut lines = Vec::new();
     for message in messages.iter() {
         match message {
@@ -114,38 +129,42 @@ pub fn render_transcript<'a>(width: usize, messages: &'a [Message]) -> Vec<Line<
                             ));
                         }
                         AssistantContent::Reasoning { reasoning } => {
-                            for item in &reasoning.content {
-                                match item {
-                                    ReasoningContent::Text { text, .. } => {
-                                        lines.extend(wrap_and_tint(
-                                            tui_markdown::from_str(text),
-                                            width,
-                                            Style::default().fg(Color::Gray).italic(),
-                                        ));
-                                    }
-                                    ReasoningContent::Encrypted { .. } => {
-                                        lines.push(
-                                            Line::from("<Encrypted thinking>")
-                                                .fg(Color::Magenta)
-                                                .italic(),
-                                        );
-                                    }
-                                    ReasoningContent::Redacted { .. } => {
-                                        lines.push(
-                                            Line::from("<Redacted thinking>")
-                                                .fg(Color::Magenta)
-                                                .italic(),
-                                        );
-                                    }
-                                    ReasoningContent::Summary { summary } => {
-                                        lines.push(
-                                            Line::from(summary.as_str())
-                                                .fg(Color::Gray)
-                                                .bold()
-                                                .italic(),
-                                        );
+                            if show_reasoning {
+                                for item in &reasoning.content {
+                                    match item {
+                                        ReasoningContent::Text { text, .. } => {
+                                            lines.extend(wrap_and_tint(
+                                                tui_markdown::from_str(text),
+                                                width,
+                                                Style::default().fg(Color::Gray).italic(),
+                                            ));
+                                        }
+                                        ReasoningContent::Encrypted { .. } => {
+                                            lines.push(
+                                                Line::from("<Encrypted thinking>")
+                                                    .fg(Color::Magenta)
+                                                    .italic(),
+                                            );
+                                        }
+                                        ReasoningContent::Redacted { .. } => {
+                                            lines.push(
+                                                Line::from("<Redacted thinking>")
+                                                    .fg(Color::Magenta)
+                                                    .italic(),
+                                            );
+                                        }
+                                        ReasoningContent::Summary { summary } => {
+                                            lines.push(
+                                                Line::from(summary.as_str())
+                                                    .fg(Color::Gray)
+                                                    .bold()
+                                                    .italic(),
+                                            );
+                                        }
                                     }
                                 }
+                            } else {
+                                lines.push(Line::from("Thinking...").fg(Color::Gray).italic());
                             }
                         }
                         AssistantContent::ToolCall { tool_call } => {
