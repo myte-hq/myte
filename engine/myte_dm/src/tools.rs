@@ -1,3 +1,5 @@
+//! Agent tools for use in personas
+
 use std::sync::Arc;
 
 use derive_more::Display;

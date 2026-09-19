@@ -8,7 +8,7 @@ use crate::id::Id;
 /// All connections are bidirectional; all lookups check both directions.
 /// Example use: Connected locations
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(transparent)]
+#[ts(concrete(A = String))]
 pub struct Adjacency<A: TS, E: TS> {
     table: LinkTable<Id<A>, Id<A>, E>,
 }

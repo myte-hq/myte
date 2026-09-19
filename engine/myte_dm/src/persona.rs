@@ -1,3 +1,5 @@
+//! Agent persona system
+
 use std::sync::Arc;
 
 use myte_core::command::Command;

@@ -1,3 +1,5 @@
+use myte_core::meta;
+
 use crate::persona::{TemplateRef, workers};
 
 use super::Persona;
@@ -12,6 +14,9 @@ pub fn lore_assistant() -> Persona {
     .with_doc(TemplateRef::from("docs/campaign.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
     .with_doc(TemplateRef::from("docs/visible.md"))
+    // Allow the loremaster himself to edit metadata.
+    .with_cmd_group(meta::commands)
+    // ... and evoke worldsmith(s) for creating or editing lore
     .with_worker(workers::worldsmith)
 }
 

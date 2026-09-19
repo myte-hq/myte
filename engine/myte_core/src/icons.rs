@@ -1,3 +1,5 @@
+//! Icon (emoji) helpers for user-facing messages.
+
 pub fn unknown() -> &'static str {
     "❓"
 }
@@ -36,4 +38,8 @@ pub fn character() -> &'static str {
 
 pub fn item() -> &'static str {
     "🎈"
+}
+
+pub fn rules() -> &'static str {
+    "📜"
 }

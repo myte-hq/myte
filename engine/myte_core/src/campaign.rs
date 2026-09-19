@@ -1,13 +1,31 @@
+//! Self-contained game state snapshot.
+//!
 //! # Campaign state
 //! The campaign state is a large, interlinked representation of a
 //! snapshot in time of a myte session. The campaign can be easily
 //! duplicated, is fully JSON-compatible and exports its full
 //! type tree into @myte/shared for use in frontend and backend.
 //!
+//! [`Metadata`] groups text fields that set the overall tone and
+//! direction of the campaign. Its sibling table of [`HouseRule`] entires
+//! stores any expanded ruleset the DM and players should (try to)
+//! uphold during the campaign.
+//!
 //! The [`Lorebook`] acts as a central database, recording
 //! the canon lore of the play session as text and numbers
 //! that can be looked up from the frontend via TS bindings
 //! or from within the engine via inspection commands (TODO!).
+//!
+//! The [`WorldGraph`] holds all connections *between* lore entries
+//! and any data related to these connections. The graph can be pruned to
+//! discard any invalid links.
+//!
+//! ## Campaign component co-dependencies
+//!
+//! - [`WorldGraph`] stores references to entries in [`Lorebook`].
+//! - Scene (TODO) stores references to entries in [`Lorebook`] and **needs [`WorldGraph`] to resolve the
+//!   expanded scene view for context rendering** - pulling in all lore entries with links to stuff in
+//!   the scene, curating a relevant subset of the full campaign state to avoid polluting agent context.
 
 use std::fmt::Display;
 use std::marker::PhantomData;
@@ -19,12 +37,14 @@ use crate::graph::WorldGraph;
 use crate::icons;
 use crate::id::Id;
 use crate::lore::Lorebook;
-use crate::meta::Metadata;
+use crate::meta::{HouseRule, Metadata};
+use crate::table::Table;
 
 /// Represents the world, lore and story of an ongoing myte campaign.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
 pub struct Campaign {
     pub meta: Metadata,
+    pub rules: Table<HouseRule>,
     pub lore: Lorebook,
     pub graph: WorldGraph,
 }
@@ -58,6 +78,13 @@ pub trait Entry:
 
     /// Format a string with the name of this kind of entry.
     /// Returns `Kind` that implements `Display` and can be converted to different casings and form for alternate `Display` impl's.
+    ///
+    /// ```
+    /// use crate::myte_core::lore::character::Character;
+    /// use crate::myte_core::campaign::Entry;
+    /// let k = Character::kind().title_case().plural().to_string();
+    /// assert_eq!(k, "Characters");
+    /// ```
     fn kind() -> Kind<Self, Lowercase, Singular> {
         Kind::new()
     }

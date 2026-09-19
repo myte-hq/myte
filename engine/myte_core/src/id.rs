@@ -1,3 +1,5 @@
+//! Identifier for lore registry entries.
+
 use std::borrow::Cow;
 use std::fmt::Display;
 use std::marker::PhantomData;

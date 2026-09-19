@@ -1,3 +1,5 @@
+//! Utilities for producing markdown "briefs" from campaign structures.
+
 /// A structured "brief" object. Serves as an intermediate representation
 /// of some source data that can be rendered as markdown.
 pub struct Brief {

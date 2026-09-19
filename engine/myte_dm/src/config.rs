@@ -1,3 +1,5 @@
+//! Configuration for DM engine instance
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 

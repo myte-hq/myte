@@ -1,3 +1,5 @@
+//! LLM message history types mirrored from `rig`
+//!
 //! ---
 //! Mirror of `rig` message module types with minor tweaks and TS export.
 //! Converting from `rig` messages is lossy. Only text content is kept - for simplicity, can be implemented later.

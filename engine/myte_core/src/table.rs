@@ -1,3 +1,5 @@
+//! Table structure used for content tables.
+
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

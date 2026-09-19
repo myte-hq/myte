@@ -1,3 +1,5 @@
+//! Types related to player/character actions in gameplay
+
 use myte_core::id::Id;
 use myte_core::lore::character::Character;
 use serde::{Deserialize, Serialize};

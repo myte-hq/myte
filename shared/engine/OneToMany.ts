@@ -5,4 +5,4 @@ import type { LinkTable } from "./LinkTable"
  * One-to-many links; works exactly as if a foreign key was stored on the `B` side.
  * Example use: Faction members, region locations
  */
-export type OneToMany<A, B, E> = { table: LinkTable<E> }
+export type OneToMany<E> = { table: LinkTable<E> }

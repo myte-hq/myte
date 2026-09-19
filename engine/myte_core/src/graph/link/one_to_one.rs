@@ -7,7 +7,7 @@ use crate::id::Id;
 /// One-to-one links; each A links to at most one B, and vice versa.
 /// Example use: Assuming items are unique: items linked to locations (present in scene) or characters (present in inventory)
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(transparent)]
+#[ts(concrete(A = String, B = String))]
 pub struct OneToOne<A: TS, B: TS, E: TS> {
     table: LinkTable<Id<A>, Id<B>, E>,
 }

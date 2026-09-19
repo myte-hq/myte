@@ -7,7 +7,7 @@ use crate::id::Id;
 /// Directed many-to-many, supporting two independent edges between the same ID pair.
 /// Example use: "Subjective" character relationships (like Tomodachi Life)
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(transparent)]
+#[ts(concrete(A = String, B = String))]
 pub struct Relation<A: TS, B: TS, E: TS> {
     table: LinkTable<Id<A>, Id<B>, E>,
 }

@@ -6,4 +6,4 @@ import type { LinkTable } from "./LinkTable"
  * All connections are bidirectional; all lookups check both directions.
  * Example use: Connected locations
  */
-export type Adjacency<A, E> = { table: LinkTable<E> }
+export type Adjacency<E> = { table: LinkTable<E> }

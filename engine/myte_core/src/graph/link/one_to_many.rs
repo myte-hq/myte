@@ -7,7 +7,7 @@ use crate::id::Id;
 /// One-to-many links; works exactly as if a foreign key was stored on the `B` side.
 /// Example use: Faction members, region locations
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(transparent)]
+#[ts(concrete(A = String, B = String))]
 pub struct OneToMany<A: TS, B: TS, E: TS> {
     table: LinkTable<Id<B>, Id<A>, E>,
 }

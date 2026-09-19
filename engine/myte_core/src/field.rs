@@ -1,3 +1,5 @@
+//! Data field types for campaign structures.
+
 use derive_more::Display;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

@@ -1,3 +1,5 @@
+//! Lorebook and its content types; the backing "database" for user-authored worldbuilding.
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 

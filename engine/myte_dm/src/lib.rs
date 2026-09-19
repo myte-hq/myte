@@ -11,21 +11,13 @@
 
 use rig_core::prelude::PromptError;
 
-/// Types related to player/character actions in gameplay
 pub mod acting;
-/// Configuration for DM engine instance
 pub mod config;
-/// DM Engine instance
 pub mod engine;
-/// LLM message history types mirrored from `rig`
 pub mod message;
-/// Agent persona system
 pub mod persona;
-/// Input and output types for LLM prompting
 pub mod prompt;
-/// Backends for supported LLM providers
 pub mod provider;
-/// Agent tools for use in personas
 pub mod tools;
 
 #[derive(Debug, thiserror::Error)]

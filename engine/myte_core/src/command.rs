@@ -1,3 +1,5 @@
+//! Functions that modify campaigns.
+//!
 //! # Myte campaign's command pattern
 //! The overall goal of the `command` module is to provide flexible a way to define game commands that can be
 //! used by both agents and users. Here is a rough definition of what a command does:
@@ -7,8 +9,8 @@
 //!     - Structured data that can be serialized to JSON, for agent-facing display and for programatic use.
 //!     - A plain text message, for user-facing display
 //!     - Optionally a **campaign mutation** - commands only have read access to the campaign data. If they
-//!     need to modify it they will provide one of these. The caller is responsible for applying the mutation function to the campaign.
-//!     This means commands cannot have side effects unless they are successful - the campaign mutations themselves are infallible.
+//!       need to modify it they will provide one of these. The caller is responsible for applying the mutation function to the campaign.
+//!       This means commands cannot have side effects unless they are successful - the campaign mutations themselves are infallible.
 //! - Provides different kinds of text representation for user interfaces - `NAME`, `description`, `icon`, `summary`.
 
 use std::borrow::Cow;

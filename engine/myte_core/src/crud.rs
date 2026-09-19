@@ -1,3 +1,5 @@
+//! Utilities to edit campaign data.
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -8,7 +10,7 @@ fn to_value<T: Serialize>(input: &T) -> serde_json::Value {
     serde_json::to_value(input).unwrap_or_default()
 }
 
-/// Patch for optional fields (Option<T>).
+/// Patch for optional fields (`Option<T>`).
 /// Omit to keep. null to clear. Set to replace.
 /// Keep / Clear / Set — three states.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]

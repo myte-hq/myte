@@ -1,3 +1,5 @@
+//! Backends for supported LLM providers
+
 use std::sync::Arc;
 
 /// Inner provider logic of the engine; allows using it with many providers using [`ProviderChoice`].

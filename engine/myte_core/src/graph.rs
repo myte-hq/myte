@@ -1,3 +1,5 @@
+//! Links lorebook entries together in link tables.
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -11,7 +13,7 @@ use crate::lore::region::Region;
 pub mod link;
 
 /// Full set of world graph editing commands.
-pub fn commands<T: Register>(reg: &mut T) {}
+pub fn commands<T: Register>(_reg: &mut T) {}
 
 /// Holds all relationship data between lore entries that lives outside the
 /// lore tables themselves. This is the graph layer on top of the lore nodes.
@@ -34,5 +36,5 @@ pub struct LocationLink {
 }
 
 /// Tie locations to regions to group them and create kingdoms.
-/// Each location may only map to one region. Use `insert_unique_src` to enforce on insertion.
+/// Each location may only map to one region.
 pub type RegionMapTable = OneToMany<Region, Location, ()>;

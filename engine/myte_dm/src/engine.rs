@@ -1,3 +1,5 @@
+//! DM Engine instance
+
 use std::sync::Arc;
 
 use futures::stream::{BoxStream, PollNext};
