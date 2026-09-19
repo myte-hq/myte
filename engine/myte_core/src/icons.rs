@@ -43,3 +43,11 @@ pub fn item() -> &'static str {
 pub fn rules() -> &'static str {
     "📜"
 }
+
+pub fn link() -> &'static str {
+    "🔗"
+}
+
+pub fn unlink() -> &'static str {
+    "⛓️‍💥"
+}
