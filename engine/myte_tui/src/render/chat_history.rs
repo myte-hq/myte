@@ -30,11 +30,15 @@ pub fn build_chat_history_pane(state: &mut AppState, layout: &PaneLayout) -> imp
         .get(&state.selected_worker)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    all_lines.extend(render_transcript(
-        content_width,
-        streaming_msgs,
-        state.show_reasoning,
-    ));
+
+    // render_transcript only separates items within one call - its blank-line
+    // check sees a fresh vec each time. Insert the separator at the batch
+    // seam so a streaming user message does not touch the last stable line.
+    let streaming_lines = render_transcript(content_width, streaming_msgs, state.show_reasoning);
+    if !all_lines.is_empty() && !streaming_lines.is_empty() {
+        all_lines.push(Line::default());
+    }
+    all_lines.extend(streaming_lines);
 
     // NOTE: Status at bottom of chat is turned off, not good UX, duplicates "Thinking..." text when show_reasoning == false
 

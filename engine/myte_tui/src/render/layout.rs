@@ -11,34 +11,51 @@ pub struct PaneLayout {
     pub command_log: Rect,
 }
 
+#[derive(Clone, Copy)]
+enum LayoutMode {
+    Portrait,
+    Landscape,
+}
+
+/// Single source of truth for the column split. Depends only on `area`,
+/// so it is safe to call before input/status line counts are known.
+/// Returns the layout mode and `[main_area, side_area]`.
+fn split_columns(area: Rect) -> (LayoutMode, [Rect; 2]) {
+    let layout_mode = if area.width > 80 {
+        LayoutMode::Landscape
+    } else {
+        LayoutMode::Portrait
+    };
+
+    let layout = match layout_mode {
+        LayoutMode::Portrait => Layout::new(
+            Direction::Vertical,
+            [Constraint::Fill(3), Constraint::Fill(1)],
+        ),
+        LayoutMode::Landscape => Layout::new(
+            Direction::Horizontal,
+            [Constraint::Fill(2), Constraint::Fill(1)],
+        ),
+    }
+    .split(area);
+
+    let [main_area, side_area] = *layout else {
+        unreachable!()
+    };
+
+    (layout_mode, [main_area, side_area])
+}
+
 impl PaneLayout {
+    /// Width of the main column. Text wrapping for panes in the main column
+    /// must use this width, not the full frame width - in landscape the
+    /// sidebar takes a third of the frame.
+    pub fn main_width(area: Rect) -> u16 {
+        split_columns(area).1[0].width
+    }
+
     pub fn new(area: Rect, input_line_count: usize, status_line_count: usize) -> Self {
-        enum LayoutMode {
-            Portrait,
-            Landscape,
-        }
-
-        let layout_mode = if area.width > 80 {
-            LayoutMode::Landscape
-        } else {
-            LayoutMode::Portrait
-        };
-
-        let layout = match layout_mode {
-            LayoutMode::Portrait => Layout::new(
-                Direction::Vertical,
-                [Constraint::Fill(3), Constraint::Fill(1)],
-            ),
-            LayoutMode::Landscape => Layout::new(
-                Direction::Horizontal,
-                [Constraint::Fill(2), Constraint::Fill(1)],
-            ),
-        }
-        .split(area);
-
-        let [main_area, side_area] = *layout else {
-            unreachable!()
-        };
+        let (layout_mode, [main_area, side_area]) = split_columns(area);
 
         let main_pane = Layout::new(
             Direction::Vertical,

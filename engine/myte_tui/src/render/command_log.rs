@@ -1,11 +1,12 @@
 use indexmap::IndexMap;
 use myte_dm::prompt::CommandLogEntry;
 use myte_dm::tools::WorkerId;
-use ratatui::layout::{Margin, Rect};
-use ratatui::style::{Color, Stylize};
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Widget};
 
+use crate::render::wrap::wrap_and_tint;
 use crate::state::WorkerNode;
 
 pub fn render_command_log<'a>(
@@ -69,11 +70,21 @@ pub fn render_command_log<'a>(
 }
 
 pub fn build_command_log_pane<'a>(text: Text<'a>, area: Rect) -> impl Widget {
-    let log_inner = area.inner(Margin::new(1, 0));
-    let log_height = text.lines.len() as u16;
-    let log_scroll = log_height.saturating_sub(log_inner.height);
+    let block = crate::render::sidebar_block("Command log");
 
-    Paragraph::new(text)
+    // Derive the inner rect from the block itself: its TOP border eats one
+    // row from the text area, so scroll math based on the raw `area` height
+    // lands one short of the tail and hides the newest line.
+    let inner = block.inner(area);
+
+    // Wrap before the scroll math: the wrapped line count is the true text
+    // height. A plain Paragraph clips lines at the widget edge instead.
+    let lines = wrap_and_tint(text, inner.width as usize, Style::default());
+
+    // Pin the scroll offset to the tail of the log.
+    let log_scroll = (lines.len() as u16).saturating_sub(inner.height);
+
+    Paragraph::new(lines)
         .scroll((log_scroll, 0))
-        .block(crate::render::sidebar_block("Command log"))
+        .block(block)
 }

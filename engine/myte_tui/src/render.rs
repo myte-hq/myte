@@ -20,7 +20,11 @@ mod wrap;
 
 pub fn render(frame: &mut Frame, state: &mut AppState) {
     let area = frame.area();
-    let line_width = area.width.saturating_sub(2) as usize;
+
+    // Wrap to the main column's width, not the full frame width.
+    // In landscape the sidebar takes a third of the frame, and a wider
+    // wrap width makes lines overflow into it and get clipped.
+    let line_width = PaneLayout::main_width(area).saturating_sub(2) as usize;
 
     // Build the pane layout - affected by status + input line count, so they are rendered first.
     let input_lines = render_input_lines(&state.user_input.text, line_width);

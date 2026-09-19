@@ -70,7 +70,7 @@ pub struct ConnectLocations;
 impl Command for ConnectLocations {
     type Args = ConnectLocationArgs;
 
-    type OutputData = ();
+    type OutputData = String;
 
     const CMD_NAME: &'static str = "connect_locations";
 
@@ -83,10 +83,7 @@ impl Command for ConnectLocations {
     }
 
     fn summary(&self, args: &Self::Args) -> String {
-        format!(
-            "Link locations {0} and {1} (Distance {2})",
-            args.left, args.right, args.distance
-        )
+        format!("Link locations {0} and {1}", args.left, args.right)
     }
 
     fn invoke(
@@ -95,15 +92,17 @@ impl Command for ConnectLocations {
         _: &crate::campaign::Campaign,
     ) -> crate::command::CommandResult<Self::OutputData> {
         // TODO: Check first, print a message if an existing link was overwritten
-        Ok(CommandOutput::new((), "OK").and_mutate(move |c| {
-            c.graph.location_links.connect(
-                args.left,
-                args.right,
-                LocationLink {
-                    distance: args.distance,
-                },
-            );
-        }))
+        Ok(
+            CommandOutput::display(format!("📏 {}", args.distance)).and_mutate(move |c| {
+                c.graph.location_links.connect(
+                    args.left,
+                    args.right,
+                    LocationLink {
+                        distance: args.distance,
+                    },
+                );
+            }),
+        )
     }
 }
 
@@ -111,7 +110,7 @@ pub struct DisconnectLocations;
 impl Command for DisconnectLocations {
     type Args = DisconnectLocationArgs;
 
-    type OutputData = ();
+    type OutputData = String;
 
     const CMD_NAME: &'static str = "disconnect_locations";
 
@@ -133,8 +132,10 @@ impl Command for DisconnectLocations {
         _: &crate::campaign::Campaign,
     ) -> crate::command::CommandResult<Self::OutputData> {
         // TODO: Check first, print a nice message if no link was found.
-        Ok(CommandOutput::new((), "OK").and_mutate(move |c| {
-            c.graph.location_links.disconnect(&args.left, &args.right);
-        }))
+        Ok(
+            CommandOutput::display("Unlinked".to_string()).and_mutate(move |c| {
+                c.graph.location_links.disconnect(&args.left, &args.right);
+            }),
+        )
     }
 }
