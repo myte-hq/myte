@@ -6,7 +6,7 @@ pub fn render_status_lines<'a>(campaign: &'a Campaign) -> Text<'a> {
     let mut first_line = Vec::new();
 
     let title: String = campaign
-        .meta
+        .directives
         .title
         .as_ref()
         .map(ToString::to_string)

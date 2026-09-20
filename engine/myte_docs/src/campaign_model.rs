@@ -7,15 +7,15 @@
 //!
 //! A campaign is a clone-able snapshot with three parts:
 //!
-//! - [`Metadata`](myte_core::meta::Metadata) - campaign-level settings.
+//! - [`Directives`](myte_core::directive::Directives) - campaign-level settings.
 //! - [`Lorebook`](myte_core::lore::Lorebook) - the authored world content.
 //! - [`WorldGraph`](myte_core::graph::WorldGraph) - links between lore entries.
 //!
 //! The whole blob is serde- and TS-compatible. A backend stores and restores it as one value.
 //!
-//! ## Metadata
+//! ## Directives
 //!
-//! [`Metadata`](myte_core::meta::Metadata) holds four optional fields: `title`,
+//! [`Directives`](myte_core::directive::Directives) holds four optional fields: `title`,
 //! `premise`, `genre`, `voice`. It is a *singleton* entry: there is exactly one
 //! per campaign, addressed by [`Singleton`](myte_core::campaign::Singleton) instead of an id.
 //!
@@ -46,20 +46,21 @@
 //! and **atomic link editing**: each edit operation does one thing only and only has a few error
 //! cases; the alternative approach of assigning and validating foreign keys in lore editing commands would result in high per-command complexity.
 //!
-//! - `connected_locations`: symmetric adjacency between locations. The edge carries a
+//! - `location_links`: symmetric adjacency between locations. The edge carries a
 //!   free-text `distance`. The writer inserts both directions, so neighbor lookup needs
 //!   no reverse scan.
-//! - `region_map`: ties a location to at most one region. Insertion with
+//! - `region_map`: ties a location to at most one region. The edge carries an optional
+//!   `role` label, a map marker on the region. Insertion with
 //!   `insert_unique_src` enforces this.
 //!
 //! ## Entries and addresses
 //!
-//! Generic command code talks about lore and metadata through the
+//! Generic command code talks about lore and directives through the
 //! [`Entry`](myte_core::campaign::Entry) trait. An entry declares:
 //!
 //! - Display data: `SINGULAR` / `PLURAL` names, an `ARTICLE`, an emoji `icon`.
 //! - An `Address` type used to find the entry in a campaign.
-//!   Lore entries use [`Id<T>`](myte_core::id::Id). Metadata uses the singleton marker.
+//!   Lore entries use [`Id<T>`](myte_core::id::Id). Directives uses the singleton marker.
 //! - `find` / `find_mut` to resolve an address against a campaign.
 //!
 //! Two helper traits complete the picture. [`Label`](myte_core::campaign::Label) gives an
@@ -102,7 +103,7 @@
 //!   entry and applies the patches.
 //!
 //! Current command set: `create_` and `edit_` for character, item, location and region,
-//! plus `edit_metadata`. Note the split in registration: the engine's default registry
-//! (`CommandRegistry::default`) holds only the metadata commands today. The lore commands
-//! reach agents through worker personas. The worldsmith registers `meta::commands` and
+//! plus `edit_directives`. Note the split in registration: the engine's default registry
+//! (`CommandRegistry::default`) holds only the directives commands today. The lore commands
+//! reach agents through worker personas. The worldsmith registers `directive::commands` and
 //! `lore::commands` as its tool set.

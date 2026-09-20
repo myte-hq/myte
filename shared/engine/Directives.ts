@@ -2,7 +2,7 @@
 import type { LabelField } from "./LabelField"
 import type { TextField } from "./TextField"
 
-export type Metadata = {
+export type Directives = {
   /**
    * The title of this campaign.
    */

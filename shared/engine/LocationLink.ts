@@ -3,6 +3,10 @@ import type { TextField } from "./TextField"
 
 /**
  * Edge data for location-to-location links.
- * `distance` is a free-text field for travel descriptions.
  */
-export type LocationLink = { distance: TextField }
+export type LocationLink = {
+  /**
+   * Distance narration for travel descriptions.
+   */
+  distance: TextField
+}

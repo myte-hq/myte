@@ -1,4 +1,4 @@
-use myte_core::meta;
+use myte_core::{directive, rule};
 
 use crate::persona::{TemplateRef, workers};
 
@@ -14,8 +14,9 @@ pub fn lore_assistant() -> Persona {
     .with_doc(TemplateRef::from("docs/campaign.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
     .with_doc(TemplateRef::from("docs/visible.md"))
-    // Allow the loremaster himself to edit metadata.
-    .with_cmd_group(meta::commands)
+    // Allow the loremaster himself to edit directives and rules.
+    .with_cmd_group(directive::commands)
+    .with_cmd_group(rule::commands)
     // ... and evoke worldsmith(s) for creating or editing lore
     .with_worker(workers::worldsmith)
 }

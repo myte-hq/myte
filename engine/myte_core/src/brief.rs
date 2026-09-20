@@ -1,5 +1,7 @@
 //! Utilities for producing markdown "briefs" from campaign structures.
 
+use crate::campaign::Campaign;
+
 /// A structured "brief" object. Serves as an intermediate representation
 /// of some source data that can be rendered as markdown.
 pub struct Brief {
@@ -24,11 +26,11 @@ impl Brief {
                 Block::List { items } => {
                     let mut first = true;
                     for item in items {
-                        output.push_str("- ");
-                        output.push_str(item);
                         if !first {
                             output.push('\n');
                         }
+                        output.push_str("- ");
+                        output.push_str(item);
                         first = false;
                     }
                 }
@@ -52,4 +54,20 @@ pub enum Block {
     List { items: Vec<String> },
     /// A list of nested blocks.
     Nested { brief: Brief },
+}
+
+pub trait IntoBrief {
+    fn into_brief(self) -> Brief;
+}
+
+impl IntoBrief for Brief {
+    fn into_brief(self) -> Brief {
+        self
+    }
+}
+
+pub trait Resolve {
+    type Resolved<'a>: IntoBrief;
+
+    fn resolve<'a>(self, campaign: &'a Campaign) -> Self::Resolved<'a>;
 }

@@ -23,11 +23,12 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::campaign::Campaign;
-use crate::{graph, lore, meta};
+use crate::{directive, graph, lore, rule};
 
 /// Register *all* commands.
 pub fn all<T: Register>(reg: &mut T) {
-    reg.register_group(meta::commands);
+    reg.register_group(directive::commands);
+    reg.register_group(rule::commands);
     reg.register_group(lore::commands);
     reg.register_group(graph::commands);
 }

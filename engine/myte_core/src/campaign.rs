@@ -6,7 +6,7 @@
 //! duplicated, is fully JSON-compatible and exports its full
 //! type tree into @myte/shared for use in frontend and backend.
 //!
-//! [`Metadata`] groups text fields that set the overall tone and
+//! [`Directives`] groups text fields that set the overall tone and
 //! direction of the campaign. Its sibling table of [`HouseRule`] entires
 //! stores any expanded ruleset the DM and players should (try to)
 //! uphold during the campaign.
@@ -33,17 +33,18 @@ use std::marker::PhantomData;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::directive::Directives;
 use crate::graph::WorldGraph;
 use crate::icons;
 use crate::id::Id;
 use crate::lore::Lorebook;
-use crate::meta::{HouseRule, Metadata};
+use crate::rule::HouseRule;
 use crate::table::Table;
 
 /// Represents the world, lore and story of an ongoing myte campaign.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
 pub struct Campaign {
-    pub meta: Metadata,
+    pub directives: Directives,
     pub rules: Table<HouseRule>,
     pub lore: Lorebook,
     pub graph: WorldGraph,

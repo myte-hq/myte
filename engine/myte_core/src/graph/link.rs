@@ -250,7 +250,7 @@ impl<A: LoreEntry, B: LoreEntry, E: TS> LinkTable<Id<A>, Id<B>, E> {
     ///
     /// Example: get all adjacent locations with their distance data:
     /// ```ignore
-    /// for (neighbor, edge) in world.connected_locations.neighbors(&lore, &loc_id) {
+    /// for (neighbor, edge) in world.location_links.outgoing(&lore, &loc_id) {
     ///     println!("{} is {} away", neighbor.name(), edge.distance);
     /// }
     /// ```

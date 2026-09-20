@@ -20,10 +20,6 @@ pub fn edit() -> &'static str {
     "✏️"
 }
 
-pub fn metadata() -> &'static str {
-    "📒"
-}
-
 pub fn region() -> &'static str {
     "⛰️"
 }
@@ -38,6 +34,10 @@ pub fn character() -> &'static str {
 
 pub fn item() -> &'static str {
     "🎈"
+}
+
+pub fn directive() -> &'static str {
+    "📋"
 }
 
 pub fn rules() -> &'static str {

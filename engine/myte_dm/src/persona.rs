@@ -13,6 +13,9 @@ use crate::tools::{CmdTool, WorkerTool};
 pub mod masters;
 pub mod workers;
 
+/// A static text slice interpreted as a template reference path.
+/// An external tool cal walk all TemplateRef::from(..) calls in the codebase
+/// and build a list of templates the engine expects, so one doesn't have to guess or rely on a central registy.
 pub struct TemplateRef(&'static str);
 
 impl From<&'static str> for TemplateRef {
@@ -30,8 +33,7 @@ impl AsRef<str> for TemplateRef {
 /// Configuration for an agent persona.
 /// Context and preamble are template names must be rendered in a tera context to be useful.
 /// ---
-/// Personas are built on-demand and consumed whenever an agent is created; prefer storing a fn pointer to a
-/// persona builder instead of storing Personas directly.
+/// Personas are built on-demand and consumed whenever an agent is created; prefer storing `fn() -> Persona` instead of storing Personas directly.
 pub struct Persona {
     pub name: &'static str,
     pub description: &'static str,
