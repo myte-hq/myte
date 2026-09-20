@@ -38,7 +38,7 @@ use crate::graph::WorldGraph;
 use crate::icons;
 use crate::id::Id;
 use crate::lore::Lorebook;
-use crate::meta::MetaTable;
+use crate::meta::Metadata;
 use crate::rule::HouseRule;
 use crate::table::Table;
 
@@ -53,8 +53,8 @@ pub struct Campaign {
     pub lore: Lorebook,
     /// Links between lore entries. See [`WorldGraph`].
     pub graph: WorldGraph,
-    /// Structured metadata for lorebook entries. See [`MetaTable`].
-    pub meta: MetaTable,
+    /// Structured metadata for lorebook entries. See [`Metadata`].
+    pub meta: Metadata,
 }
 
 /// General purpose "campaign entry" trait for types that represent some category of entry in the campaign.

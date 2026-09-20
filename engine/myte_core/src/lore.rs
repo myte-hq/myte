@@ -26,7 +26,9 @@ pub fn commands<T: Register>(reg: &mut T) {
 }
 
 /// Type that discriminates between all known lore categories.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, TS, PartialEq, Eq, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema, TS,
+)]
 pub enum LoreCategory {
     // NOTE: The `impl_lore_entry` macro expects these to match the struct names of each lore item.
     Region,

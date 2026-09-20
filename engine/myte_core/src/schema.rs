@@ -18,6 +18,7 @@ pub struct SchemaField {
 
 /// Type that selects a field kind without specifying value.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
 pub enum FieldKind {
     Text,
     Number,
@@ -27,20 +28,21 @@ pub enum FieldKind {
 
 /// Type that can hold any kind of field value.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]
-pub enum Field {
+#[serde(rename_all = "camelCase")]
+pub enum FieldValue {
     Text { value: String },
     Number { value: f32 },
     Integer { value: i32 },
     Boolean { value: bool },
 }
 
-impl Field {
+impl FieldValue {
     pub fn kind(&self) -> FieldKind {
         match self {
-            Field::Text { .. } => FieldKind::Text,
-            Field::Number { .. } => FieldKind::Number,
-            Field::Integer { .. } => FieldKind::Integer,
-            Field::Boolean { .. } => FieldKind::Boolean,
+            FieldValue::Text { .. } => FieldKind::Text,
+            FieldValue::Number { .. } => FieldKind::Number,
+            FieldValue::Integer { .. } => FieldKind::Integer,
+            FieldValue::Boolean { .. } => FieldKind::Boolean,
         }
     }
 }

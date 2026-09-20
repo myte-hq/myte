@@ -2,6 +2,7 @@
 import type { Directives } from "./Directives"
 import type { HouseRule } from "./HouseRule"
 import type { Lorebook } from "./Lorebook"
+import type { Metadata } from "./Metadata"
 import type { Table } from "./Table"
 import type { WorldGraph } from "./WorldGraph"
 
@@ -25,4 +26,8 @@ export type Campaign = {
    * Links between lore entries. See [`WorldGraph`].
    */
   graph: WorldGraph
+  /**
+   * Structured metadata for lorebook entries. See [`Metadata`].
+   */
+  meta: Metadata
 }

@@ -1,23 +1,27 @@
 //! Identifier for lore registry entries.
 
-use std::borrow::Cow;
+use std::borrow::{Borrow, Cow};
 use std::fmt::Display;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+/// ID that could point to any type of entry.
+pub type AnyId = Id<()>;
+
 /// An opaque, domain-typed identifier.
 #[derive(Debug)]
 pub struct Id<M> {
-    inner: String,
+    inner: Arc<str>,
     marker: PhantomData<fn() -> M>,
 }
 
 // Manual TS impl to make it ignore the generic marker.
 impl<M> TS for Id<M> {
-    type WithoutGenerics = Id<()>;
+    type WithoutGenerics = AnyId;
 
     type OptionInnerType = Self;
 
@@ -52,16 +56,28 @@ impl<M> Id<M> {
     /// Mint a fresh unique identifier (a 6 character nanoid).
     pub fn mint() -> Id<M> {
         Id {
-            inner: nanoid::nanoid!(6),
+            inner: nanoid::nanoid!(6).into(),
             marker: PhantomData,
         }
+    }
+
+    /// Erase the generic type of this identifier.
+    pub fn without_generics(&self) -> Id<()> {
+        Id {
+            inner: Arc::clone(&self.inner),
+            marker: PhantomData,
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.inner
     }
 }
 
 impl<M> Clone for Id<M> {
     fn clone(&self) -> Self {
         Self {
-            inner: self.inner.clone(),
+            inner: Arc::clone(&self.inner),
             marker: PhantomData,
         }
     }
@@ -72,9 +88,8 @@ impl<M> Serialize for Id<M> {
     where
         S: serde::Serializer,
     {
-        // Using an explicit `String` here to ensure
-        // the serializer and deserializer types always match.
-        String::serialize(&self.inner, serializer)
+        // Wire stability: explicitly use str serializer.
+        str::serialize(&self.inner, serializer)
     }
 }
 
@@ -83,9 +98,10 @@ impl<'de, M> Deserialize<'de> for Id<M> {
     where
         D: serde::Deserializer<'de>,
     {
+        // Explicit String, same reason as above.
         let inner = String::deserialize(deserializer)?;
         Ok(Self {
-            inner,
+            inner: inner.into(),
             marker: PhantomData,
         })
     }
@@ -99,6 +115,18 @@ impl<M> PartialEq for Id<M> {
 
 impl<M> Eq for Id<M> {}
 
+impl<M> PartialOrd for Id<M> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl<M> Ord for Id<M> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.inner.cmp(&other.inner)
+    }
+}
+
 impl<M> std::hash::Hash for Id<M> {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.inner.hash(state);
@@ -108,5 +136,17 @@ impl<M> std::hash::Hash for Id<M> {
 impl<M> Display for Id<M> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.inner)
+    }
+}
+
+impl<M> Borrow<str> for Id<M> {
+    fn borrow(&self) -> &str {
+        &self.inner
+    }
+}
+
+impl<M> AsRef<str> for Id<M> {
+    fn as_ref(&self) -> &str {
+        &self.inner
     }
 }
