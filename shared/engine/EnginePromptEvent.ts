@@ -8,6 +8,29 @@ import type { WorkerId } from "./WorkerId"
  * Union of events sent by the backing LLM provider and events sent by the game engine.
  */
 export type EnginePromptEvent =
-  | { type: "prompt"; ev: PromptEvent; workerId: WorkerId | null }
-  | { type: "engine"; ev: EngineEvent }
-  | { type: "end"; output: PromptOutput }
+  | {
+      type: "prompt"
+      /**
+       * The underlying provider stream event.
+       */
+      ev: PromptEvent
+      /**
+       * The [`WorkerId`] of the worker agent that emitted this event.
+       * `None` marks the master agent.
+       */
+      workerId: WorkerId | null
+    }
+  | {
+      type: "engine"
+      /**
+       * The engine event payload.
+       */
+      ev: EngineEvent
+    }
+  | {
+      type: "end"
+      /**
+       * The final, authoritative output of the agent round.
+       */
+      output: PromptOutput
+    }

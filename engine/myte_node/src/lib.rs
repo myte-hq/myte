@@ -37,6 +37,7 @@ fn to_value<T: Serialize>(value: T) -> napi::Result<serde_json::Value> {
 
 #[napi]
 impl MyteEngine {
+    /// Create the engine from a JS `Config` object (see the `@myte/shared` types).
     #[napi(constructor)]
     pub fn new(#[napi(ts_arg_type = "Config")] config: serde_json::Value) -> napi::Result<Self> {
         let config: Config = from_value(config)?;
@@ -44,6 +45,8 @@ impl MyteEngine {
         Ok(Self { inner })
     }
 
+    /// Prompt the DM, awaiting only the final `PromptOutput`.
+    /// For interactive use, prefer `streamPrompt`, which streams events incrementally.
     #[napi(ts_return_type = "Promise<PromptOutput>")]
     pub async fn prompt(
         &self,
@@ -88,6 +91,8 @@ impl MyteEngine {
         })
     }
 
+    /// Insert (or replace) an LLM context template.
+    /// All templates must be registered before prompting.
     #[napi]
     pub fn add_template(&mut self, name: String, content: String) {
         self.inner.add_template(&name, &content);

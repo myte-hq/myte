@@ -1,23 +1,20 @@
 //! Campaign directives - guidelines for the DM
 
-use crate::campaign::{
-    Campaign, Entry, Label, impl_address, impl_singleton_address, impl_singleton_entry,
-};
-use crate::command::{CommandError, Register};
+use crate::campaign::{Label, impl_singleton_address, impl_singleton_entry};
+use crate::command::Register;
 use crate::crud::Patch;
-use crate::crud::create::Create;
 use crate::crud::edit::{Edit, patch_edit_methods};
-use crate::field::{LabelField, NameField, TextField};
+use crate::field::{LabelField, TextField};
 use crate::icons;
-use crate::id::Id;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 /// Directive editing commands
 pub fn commands<T: Register>(reg: &mut T) {
     reg.register(Directives::build_edit_command());
 }
 
+/// Campaign-level direction and tone: title, premise, genre and voice.
+/// A singleton [`Entry`] of the campaign, edited through the `edit_directives` command.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct Directives {
     /// The title of this campaign.
@@ -38,6 +35,9 @@ impl Label for Directives {
     }
 }
 
+/// Args for the `edit_directives` command.
+/// All fields are [`Patch`]es; omit a field to keep its current value.
+/// See the defaults caveat in [`Command::parameters`](crate::command::Command::parameters).
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct EditDirectivesArgs {
     /// The title of this campaign.

@@ -1,3 +1,7 @@
+//! Region lore entries: the large territories of a campaign world.
+//!
+//! Regions group locations through the [`RegionMapTable`](crate::graph::RegionMapTable).
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

@@ -21,20 +21,28 @@ use crate::tools::context::ToolContext;
 
 pub mod context;
 
+/// Errors from [`CmdTool`] calls.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum CmdToolError {
+    /// The tool ran without a [`ToolContext`] extension. The engine always provides one.
     #[error("Missing DM tool context")]
     MissingToolContext,
+    /// The wrapped campaign [`Command`] failed.
     #[error("{0}")]
     CommandFailed(#[from] command::CommandError),
 }
 
+/// Adapter that exposes a campaign [`Command`] as a `rig` tool.
+///
+/// Commands are added to personas with [`Persona::with_cmd`](crate::persona::Persona::with_cmd).
+/// Invocation runs through the [`ToolContext`] supplied at call time.
 #[derive(Default)]
 pub struct CmdTool<T> {
     inner: T,
 }
 
 impl<T> CmdTool<T> {
+    /// Wrap a command as a tool.
     pub fn new(cmd: T) -> Self {
         Self { inner: cmd }
     }
@@ -69,6 +77,8 @@ impl<T: Command> Tool for CmdTool<T> {
     }
 }
 
+/// Unique identifier of a single worker agent run.
+/// Serialized as a plain string in TypeScript bindings.
 #[derive(Debug, Display, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(transparent)]
 #[ts(type = "string")]
@@ -97,6 +107,8 @@ pub struct WorkerTool<C: CompletionClient + 'static> {
 }
 
 impl<C: CompletionClient + 'static> WorkerTool<C> {
+    /// New worker tool from a persona builder function.
+    /// Builds the persona once to capture its name and description.
     pub fn new(persona_builder: fn() -> Persona, client: Arc<C>) -> Self {
         let persona = persona_builder();
         Self {
@@ -108,6 +120,7 @@ impl<C: CompletionClient + 'static> WorkerTool<C> {
     }
 }
 
+/// Args for [`WorkerTool`]; written by the calling master agent.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WorkerToolArgs {
     /// An user-facing title for this task.
@@ -116,12 +129,16 @@ pub struct WorkerToolArgs {
     prompt: String,
 }
 
+/// Errors from [`WorkerTool`] calls.
 #[derive(Debug, thiserror::Error)]
 pub enum WorkerToolError {
+    /// The tool ran without a [`ToolContext`] extension. The engine always provides one.
     #[error("Missing DM tool context")]
     MissingToolContext,
+    /// The worker agent prompt failed.
     #[error("{0}")]
     PromptError(#[from] PromptError),
+    /// Rendering the context templates of the worker failed.
     #[error("{0}")]
     TeraError(#[from] tera::Error),
 }

@@ -2,6 +2,10 @@
 import type { LabelField } from "./LabelField"
 import type { TextField } from "./TextField"
 
+/**
+ * Campaign-level direction and tone: title, premise, genre and voice.
+ * A singleton [`Entry`] of the campaign, edited through the `edit_directives` command.
+ */
 export type Directives = {
   /**
    * The title of this campaign.

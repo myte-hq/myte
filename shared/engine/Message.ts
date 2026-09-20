@@ -6,13 +6,28 @@ import type { UserContent } from "./UserContent"
  * A provider-agnostic chat message.
  */
 export type Message =
-  | { type: "system"; content: string }
-  | { type: "user"; content: Array<UserContent> }
+  | {
+      type: "system"
+      /**
+       * The instruction text.
+       */
+      content: string
+    }
+  | {
+      type: "user"
+      /**
+       * The user content items.
+       */
+      content: Array<UserContent>
+    }
   | {
       type: "assistant"
       /**
        * Provider-assigned assistant message ID, when available.
        */
       id: string | null
+      /**
+       * The assistant content items.
+       */
       content: Array<AssistantContent>
     }

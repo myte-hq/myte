@@ -12,7 +12,9 @@ use ts_rs::TS;
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum PlayerAction {
+    /// A physical action attempted by the character.
     Do(String),
+    /// Something the character says out loud.
     Say(String),
 }
 

@@ -1,3 +1,5 @@
+//! Directed many-to-many relations between two entry types: [`Relation`].
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -21,11 +23,14 @@ impl<A: TS, B: TS, E: TS> Default for Relation<A, B, E> {
 }
 
 impl<A: TS, B: TS, E: TS> Relation<A, B, E> {
+    /// Point `a` at `b`, replacing any existing edge in that direction.
+    /// The reverse direction is untouched.
     pub fn link(&mut self, a: Id<A>, b: Id<B>, edge: E) {
         self.table.remove_links_between(&a, &b);
         self.table.insert(a, b, edge);
     }
 
+    /// Remove the directed edge from `a` to `b`, if it exists.
     pub fn unlink(&mut self, a: &Id<A>, b: &Id<B>) {
         self.table.remove_links_between(a, b);
     }

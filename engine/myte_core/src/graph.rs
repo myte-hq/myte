@@ -24,7 +24,9 @@ pub fn commands<T: Register>(reg: &mut T) {
 /// lore tables themselves. This is the graph layer on top of the lore nodes.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
 pub struct WorldGraph {
+    /// Adjacency links between [`Location`]s, carrying travel distance. See [`LocationLinkTable`].
     pub location_links: LocationLinkTable,
+    /// Assignment of locations to regions, carrying map marker data. See [`RegionMapTable`].
     pub region_map: RegionMapTable,
 }
 
@@ -47,9 +49,11 @@ pub type RegionMapTable = OneToMany<Region, Location, MapMarker>;
 /// Edge data for locations linked to regions, decorating the region with "map markers".
 #[derive(Debug, Default, Clone, Serialize, Deserialize, schemars::JsonSchema, TS)]
 pub struct MapMarker {
+    /// Role of the location within the region, for example "capital".
     pub role: Option<LabelField>,
 }
 
+/// Args for the `connect_locations` command. See [`ConnectLocations`].
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ConnectLocationArgs {
     /// Left location ID.
@@ -60,12 +64,17 @@ pub struct ConnectLocationArgs {
     distance: TextField,
 }
 
+/// Args for the `disconnect_locations` command. See [`DisconnectLocations`].
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DisconnectLocationArgs {
+    /// Left location ID.
     left: Id<Location>,
+    /// Right location ID.
     right: Id<Location>,
 }
 
+/// Command: connect two locations with a travel distance.
+/// Writes both directions of the [`LocationLinkTable`].
 pub struct ConnectLocations;
 impl Command for ConnectLocations {
     type Args = ConnectLocationArgs;
@@ -106,6 +115,8 @@ impl Command for ConnectLocations {
     }
 }
 
+/// Command: break the link between two locations, in both directions.
+/// Removes the pair from the [`LocationLinkTable`].
 pub struct DisconnectLocations;
 impl Command for DisconnectLocations {
     type Args = DisconnectLocationArgs;

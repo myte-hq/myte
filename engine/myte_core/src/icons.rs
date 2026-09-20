@@ -1,53 +1,66 @@
 //! Icon (emoji) helpers for user-facing messages.
 
-pub fn unknown() -> &'static str {
+/// Icon for an unknown or unclassified entry kind: `"❓"`.
+pub const fn unknown() -> &'static str {
     "❓"
 }
 
-pub fn success() -> &'static str {
+/// Icon for successful operations: `"✅"`.
+pub const fn success() -> &'static str {
     "✅"
 }
 
-pub fn failure() -> &'static str {
+/// Icon for failed operations: `"⚠️"`.
+pub const fn failure() -> &'static str {
     "⚠️"
 }
 
-pub fn create() -> &'static str {
+/// Icon prefix for create commands: `"✨"`.
+pub const fn create() -> &'static str {
     "✨"
 }
 
-pub fn edit() -> &'static str {
+/// Icon prefix for edit commands: `"✏️"`.
+pub const fn edit() -> &'static str {
     "✏️"
 }
 
-pub fn region() -> &'static str {
+/// Icon for [`Region`](crate::lore::region::Region) entries: `"⛰️"`.
+pub const fn region() -> &'static str {
     "⛰️"
 }
 
-pub fn location() -> &'static str {
+/// Icon for [`Location`](crate::lore::location::Location) entries: `"🏠"`.
+pub const fn location() -> &'static str {
     "🏠"
 }
 
-pub fn character() -> &'static str {
+/// Icon for [`Character`](crate::lore::character::Character) entries: `"👤"`.
+pub const fn character() -> &'static str {
     "👤"
 }
 
-pub fn item() -> &'static str {
+/// Icon for [`Item`](crate::lore::item::Item) entries: `"🎈"`.
+pub const fn item() -> &'static str {
     "🎈"
 }
 
-pub fn directive() -> &'static str {
+/// Icon for [`Directives`](crate::directive::Directives): `"📋"`.
+pub const fn directive() -> &'static str {
     "📋"
 }
 
-pub fn rules() -> &'static str {
+/// Icon for [`HouseRule`](crate::rule::HouseRule) entries: `"📜"`.
+pub const fn rules() -> &'static str {
     "📜"
 }
 
-pub fn link() -> &'static str {
+/// Icon for link and connect operations: `"🔗"`.
+pub const fn link() -> &'static str {
     "🔗"
 }
 
-pub fn unlink() -> &'static str {
+/// Icon for unlink and disconnect operations: `"⛓️‍💥"`.
+pub const fn unlink() -> &'static str {
     "⛓️‍💥"
 }

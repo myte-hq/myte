@@ -35,18 +35,27 @@ impl AsRef<str> for TemplateRef {
 /// ---
 /// Personas are built on-demand and consumed whenever an agent is created; prefer storing `fn() -> Persona` instead of storing Personas directly.
 pub struct Persona {
+    /// Display name of the persona. Also used as the worker tool name.
     pub name: &'static str,
+    /// Short description of what the persona does. Shown when delegating to workers.
     pub description: &'static str,
 
+    /// Preamble (system prompt) template reference.
     pub preamble: TemplateRef,
+    /// Context document template references, rendered into the knowledge of the agent.
     pub context: Vec<TemplateRef>,
 
+    /// Tools available to the agent of this persona.
     pub tools: Vec<Box<dyn ToolDyn>>,
+    /// Worker personas this persona can delegate to, exposed as tools. See [`WorkerTool`].
     pub workers: Vec<fn() -> Persona>,
+    /// Cap on agent loop turns per prompt.
     pub max_turns: usize,
 }
 
 impl Persona {
+    /// New persona with a name, description and preamble template.
+    /// Starts with no context docs, no tools, no workers and a default of 10 max turns.
     pub fn new(name: &'static str, description: &'static str, preamble: TemplateRef) -> Self {
         Self {
             name,
@@ -59,21 +68,26 @@ impl Persona {
         }
     }
 
+    /// Add a context document template.
     pub fn with_doc(mut self, doc: TemplateRef) -> Self {
         self.context.push(doc);
         self
     }
 
+    /// Add a raw `rig` tool.
     pub fn with_tool(mut self, tool: impl Into<Box<dyn ToolDyn>> + 'static) -> Self {
         self.tools.push(tool.into());
         self
     }
 
+    /// Add a campaign [`Command`] as a tool. See [`CmdTool`].
     pub fn with_cmd<T: Command>(mut self, cmd: T) -> Self {
         self.tools.push(Box::new(CmdTool::new(cmd)));
         self
     }
 
+    /// Add a group of campaign commands via a visitor function,
+    /// for example [`lore::commands`](myte_core::lore::commands).
     pub fn with_cmd_group<F>(mut self, group: F) -> Self
     where
         F: Fn(&mut Self),
@@ -82,15 +96,21 @@ impl Persona {
         self
     }
 
+    /// Add a worker persona this persona can delegate to, by builder function.
     pub fn with_worker(mut self, persona_fn: fn() -> Persona) -> Self {
         self.workers.push(persona_fn);
         self
     }
 
+    /// Whether this persona can delegate to worker personas.
     pub fn is_master(&self) -> bool {
         !self.workers.is_empty()
     }
 
+    /// Build a ready `rig` agent for this persona.
+    ///
+    /// Renders the persona templates against the current campaign in `prompt_cx`,
+    /// then wires up the persona tools plus one [`WorkerTool`] per worker persona.
     pub fn build_agent<C>(
         self,
         client: Arc<C>,

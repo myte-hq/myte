@@ -1,7 +1,13 @@
+//! Worker personas: specialist agents that master personas delegate tasks to.
+//!
+//! Workers are exposed to masters as tools through [`WorkerTool`](crate::tools::WorkerTool).
+
 use myte_core::{graph, lore};
 
 use crate::persona::{Persona, TemplateRef};
 
+/// Worker persona for worldbuilding: creates and edits lore entries
+/// and links them together in the [`WorldGraph`](myte_core::graph::WorldGraph).
 pub fn worldsmith() -> Persona {
     Persona::new(
         "Worldsmith",
@@ -15,29 +21,34 @@ pub fn worldsmith() -> Persona {
     .with_cmd_group(graph::commands)
 }
 
+/// Worker persona for modifying entry metadata or per-category schemas. Planned; not implemented yet.
+pub fn bookkeeper() -> Persona {
+    todo!()
+}
+
+/// Worker persona for scene direction. Planned; not implemented yet.
 pub fn director() -> Persona {
     todo!()
 }
 
+/// Worker persona for judging the legality of player actions. Planned; not implemented yet.
 pub fn judge() -> Persona {
     todo!()
 }
 
+/// Worker persona for moving entities between locations. Planned; not implemented yet.
 pub fn porter() -> Persona {
     todo!()
 }
 
+/// Worker persona for chapter, scene and combat log tasks. Planned; not implemented yet.
 pub fn storywriter() -> Persona {
     todo!()
 }
 
-pub fn timekeeper() -> Persona {
-    todo!()
-}
-
+/// Experimental worker persona: digs through lore and returns a deeper insight.
+/// Idea: usable as a tool by other workers when a deeper look is needed.
 pub fn insight() -> Persona {
-    // Meh idea: tool available to other workers or something,
-    // used to go deeper when needed.
     Persona::new(
         "Insight",
         "Deep dive into lore and come up with an insight from beyond.",

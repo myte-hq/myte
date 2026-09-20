@@ -7,13 +7,41 @@ import type { WorkerId } from "./WorkerId"
  * that would otherwise be lost or hard to parse from the `rig` event stream.
  */
 export type EngineEvent =
-  | { type: "command"; log_entry: CommandLogEntry }
+  | {
+      type: "command"
+      /**
+       * A user-inspectable record of the executed command.
+       */
+      log_entry: CommandLogEntry
+    }
   | {
       type: "workerStart"
+      /**
+       * Unique id of the worker agent that started.
+       */
       id: WorkerId
+      /**
+       * Id of the worker that spawned this worker, if any.
+       * `None` marks a worker spawned by the master agent.
+       */
       parent_id: WorkerId | null
+      /**
+       * Name of the worker persona.
+       */
       name: string
+      /**
+       * User-facing title of the task given to the worker.
+       */
       title: string
+      /**
+       * Instruction text given to the worker.
+       */
       prompt: string
     }
-  | { type: "workerEnd"; id: WorkerId }
+  | {
+      type: "workerEnd"
+      /**
+       * Unique id of the worker agent that finished.
+       */
+      id: WorkerId
+    }

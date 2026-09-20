@@ -1,3 +1,5 @@
+//! Tool call context: the engine state handed to tools during an agent run.
+
 use std::sync::Arc;
 
 use futures::channel::mpsc::UnboundedSender;
@@ -26,6 +28,8 @@ pub struct ToolContext {
 }
 
 impl ToolContext {
+    /// New tool context over a prompt context.
+    /// Pass an event sender to enable worker streaming and command events.
     pub fn new(
         prompt_cx: &PromptContext,
         event_tx: Option<UnboundedSender<EnginePromptEvent>>,
@@ -37,15 +41,19 @@ impl ToolContext {
         }
     }
 
+    /// Return a copy of this context owned by the worker with the given id.
     pub fn with_worker_id(mut self, id: WorkerId) -> Self {
         self.current_worker_id = Some(id);
         self
     }
 
+    /// Id of the worker agent that owns this context; `None` for the master agent.
     pub fn current_worker_id(&self) -> Option<&WorkerId> {
         self.current_worker_id.as_ref()
     }
 
+    /// Invoke a campaign command against the prompt context, applying its mutation
+    /// and logging it. Emits an [`EngineEvent::Command`] if an event sender is set.
     pub fn invoke<T: Command>(
         &self,
         cmd: &T,
@@ -60,14 +68,18 @@ impl ToolContext {
         result.map_err(CmdToolError::from)
     }
 
+    /// The event sender used for worker streaming and command events, if set.
     pub fn get_event_tx(&self) -> Option<&UnboundedSender<EnginePromptEvent>> {
         self.event_tx.as_ref()
     }
 
+    /// Store the transcript of a finished worker agent in the prompt context.
     pub fn add_worker_messages(&self, worker_id: WorkerId, messages: Vec<Message>) {
         self.prompt_cx.add_worker_messages(worker_id, messages);
     }
 
+    /// Build an agent from a persona builder, rendering its context templates
+    /// against the current campaign in the prompt context.
     pub fn build_agent<C>(
         &self,
         client: Arc<C>,

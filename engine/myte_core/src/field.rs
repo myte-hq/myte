@@ -10,6 +10,7 @@ use ts_rs::TS;
 #[serde(transparent)]
 #[ts(type = "string")]
 pub struct TextField {
+    /// The text content.
     pub value: String,
 }
 
@@ -18,6 +19,7 @@ pub struct TextField {
 #[serde(transparent)]
 #[ts(type = "string")]
 pub struct LabelField {
+    /// The label content.
     pub value: String,
 }
 
@@ -31,6 +33,7 @@ pub struct NameField {
 }
 
 impl NameField {
+    /// New name field with only a base name and no alternative names.
     pub fn new(base: String) -> Self {
         NameField {
             base,
@@ -38,6 +41,7 @@ impl NameField {
         }
     }
 
+    /// Add an alternative name.
     pub fn with_alt(mut self, alt_name: String) -> Self {
         self.alts.push(alt_name);
         self

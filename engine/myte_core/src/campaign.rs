@@ -44,9 +44,13 @@ use crate::table::Table;
 /// Represents the world, lore and story of an ongoing myte campaign.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
 pub struct Campaign {
+    /// Campaign-wide direction and tone settings. See [`Directives`].
     pub directives: Directives,
+    /// House rules the DM and players should uphold. See [`HouseRule`].
     pub rules: Table<HouseRule>,
+    /// The authored world content. See [`Lorebook`].
     pub lore: Lorebook,
+    /// Links between lore entries. See [`WorldGraph`].
     pub graph: WorldGraph,
 }
 
@@ -91,6 +95,9 @@ pub trait Entry:
     }
 }
 
+/// Types that can produce a short display label.
+/// Used for user-facing and agent-facing text, for example in
+/// [`EditReport`](crate::crud::edit::EditReport).
 pub trait Label {
     /// Produce a text label for this type.
     fn label(&self) -> String;
@@ -104,6 +111,7 @@ pub struct Kind<T, U, V> {
 }
 
 impl<T, U, V> Kind<T, U, V> {
+    /// Create a new kind name formatter; starts as lowercase and singular.
     pub fn new() -> Self {
         Self {
             entry: PhantomData,
@@ -120,6 +128,7 @@ impl<T, U, V> Default for Kind<T, U, V> {
 }
 
 impl<T, U> Kind<T, Lowercase, U> {
+    /// Switch to title case: `character` becomes `Character`.
     pub fn title_case(self) -> Kind<T, TitleCase, U> {
         let Self {
             entry,
@@ -136,6 +145,7 @@ impl<T, U> Kind<T, Lowercase, U> {
 }
 
 impl<T, U> Kind<T, U, Singular> {
+    /// Switch to plural form: `character` becomes `characters`.
     pub fn plural(self) -> Kind<T, U, Plural> {
         let Self {
             entry,
@@ -186,9 +196,13 @@ impl<T: Entry, C: Casing, N: Number> Display for Kind<T, C, N> {
     }
 }
 
+/// Casing marker for [`Kind`]: renders the entry kind name in lowercase.
 pub struct Lowercase;
+/// Casing marker for [`Kind`]: renders the entry kind name in title case.
 pub struct TitleCase;
+/// Number marker for [`Kind`]: renders the entry kind name in singular form.
 pub struct Singular;
+/// Number marker for [`Kind`]: renders the entry kind name in plural form.
 pub struct Plural;
 
 /// Marker for entry types with only a single address.
@@ -203,6 +217,7 @@ impl Display for Singleton {
 
 /// Trait for address types that can be "minted" (generated as fresh unique value)
 pub trait Mint {
+    /// Mint a fresh, unique address value.
     fn mint() -> Self;
 }
 
@@ -214,8 +229,10 @@ impl<T> Mint for Id<T> {
 
 /// Small helper trait for types that carry an entry address.
 pub trait GetAddress {
+    /// The kind of [`Entry::Address`] this value carries.
     type Address: Display + Clone + Send + Sync + 'static;
 
+    /// Get the campaign address carried by this value.
     fn get_address(&self) -> &Self::Address;
 }
 

@@ -1,3 +1,5 @@
+//! Item lore entries: the notable objects of a campaign world.
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

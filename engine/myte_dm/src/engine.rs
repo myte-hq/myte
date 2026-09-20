@@ -44,15 +44,24 @@ pub type EnginePromptStream = BoxStream<'static, EnginePromptEvent>;
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")] // Collapses into a single `PromptEvent | EngineEvent` typedef in TS
 pub enum EnginePromptEvent {
+    /// An event from an LLM agent, tagged with the agent it came from.
     #[serde(rename_all = "camelCase")]
     Prompt {
+        /// The underlying provider stream event.
         ev: PromptEvent,
+        /// The [`WorkerId`] of the worker agent that emitted this event.
+        /// `None` marks the master agent.
         worker_id: Option<WorkerId>,
     },
+    /// An event emitted by the game engine itself. See [`EngineEvent`].
     Engine {
+        /// The engine event payload.
         ev: EngineEvent,
     },
+    /// Marks the end of the stream; carries the authoritative output of the round.
+    /// Consumers should drop their accumulated delta state in favor of this payload.
     End {
+        /// The final, authoritative output of the agent round.
         output: PromptOutput,
     },
 }
@@ -70,10 +79,12 @@ impl From<PromptOutput> for EnginePromptEvent {
 }
 
 impl EnginePromptEvent {
+    /// Wrap an [`EngineEvent`] as a stream event.
     pub fn engine(ev: EngineEvent) -> Self {
         Self::Engine { ev }
     }
 
+    /// Wrap a [`PromptEvent`] emitted by the master agent.
     pub fn master_prompt(ev: PromptEvent) -> Self {
         Self::Prompt {
             ev,
@@ -81,6 +92,7 @@ impl EnginePromptEvent {
         }
     }
 
+    /// Wrap a [`PromptEvent`] emitted by a worker agent, tagged by its [`WorkerId`].
     pub fn worker_prompt(ev: PromptEvent, id: WorkerId) -> Self {
         Self::Prompt {
             ev,
@@ -96,23 +108,35 @@ impl EnginePromptEvent {
 pub enum EngineEvent {
     /// The engine has executed a campaign command.
     Command {
+        /// A user-inspectable record of the executed command.
         log_entry: CommandLogEntry,
         // internal_call_id: String,
     },
     /// A worker agent has started streaming due to a tool call by its parent agent.
     WorkerStart {
+        /// Unique id of the worker agent that started.
         id: WorkerId,
+        /// Id of the worker that spawned this worker, if any.
+        /// `None` marks a worker spawned by the master agent.
         parent_id: Option<WorkerId>,
+        /// Name of the worker persona.
         name: String,
+        /// User-facing title of the task given to the worker.
         title: String,
+        /// Instruction text given to the worker.
         prompt: String,
         // internal_call_id: String,
     },
     /// A worker agent is done streaming.
-    WorkerEnd { id: WorkerId },
+    WorkerEnd {
+        /// Unique id of the worker agent that finished.
+        id: WorkerId,
+    },
 }
 
 impl Engine {
+    /// Create an engine from a [`Config`], connecting to the configured LLM provider.
+    /// Templates must be loaded with [`Engine::add_template`] before prompting.
     pub fn new(config: Config) -> EngineResult<Self> {
         let client = ProviderClient::new(&config)?;
         Ok(Engine {
@@ -194,6 +218,11 @@ impl Engine {
     }
 }
 
+/// Run a prompt through any concrete `rig` client, streaming events incrementally.
+///
+/// Shared machinery behind [`ProviderClient::stream_prompt`].
+/// Builds the master agent, merges its stream with worker events from the tool
+/// context channel, and maps the master final response to [`EnginePromptEvent::End`].
 pub async fn stream_with<C>(
     client: Arc<C>,
     persona: Persona,
@@ -245,6 +274,9 @@ where
     )))
 }
 
+/// Run a prompt through any concrete `rig` client, awaiting only the final output.
+///
+/// Shared machinery behind [`ProviderClient::prompt`].
 pub async fn prompt_with<C>(
     client: Arc<C>,
     persona: Persona,

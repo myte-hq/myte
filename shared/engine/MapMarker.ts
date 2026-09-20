@@ -4,4 +4,9 @@ import type { LabelField } from "./LabelField"
 /**
  * Edge data for locations linked to regions, decorating the region with "map markers".
  */
-export type MapMarker = { role: LabelField | null }
+export type MapMarker = {
+  /**
+   * Role of the location within the region, for example "capital".
+   */
+  role: LabelField | null
+}

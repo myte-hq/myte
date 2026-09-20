@@ -49,6 +49,7 @@ impl<M> JsonSchema for Id<M> {
 // ! All impls are manual to make them fully generic over M since it's just a marker
 
 impl<M> Id<M> {
+    /// Mint a fresh unique identifier (a 6 character nanoid).
     pub fn mint() -> Id<M> {
         Id {
             inner: nanoid::nanoid!(6),

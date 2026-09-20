@@ -1,3 +1,6 @@
+//! The edit half of CRUD: the [`Edit`] trait, its generated [`EditCommand`]
+//! and the [`EditReport`] they produce.
+
 use std::borrow::Cow;
 use std::fmt::Display;
 use std::marker::PhantomData;
@@ -18,8 +21,10 @@ use serde::Serialize;
 /// ---
 /// Any impl can be converted to a [`Command`].
 pub trait Edit: Entry {
+    /// Command name for the generated edit command, for example `edit_house_rule`.
     const EDIT_CMD_NAME: &'static str;
 
+    /// Argument type of the edit command. Carries the target [`Entry::Address`].
     type EditArgs: ArgsSchema + GetAddress<Address = Self::Address>;
 
     /// Diff args with the editable entry. Write to `EditReport`.
@@ -28,11 +33,14 @@ pub trait Edit: Entry {
     /// Apply given args to the entry.
     fn apply(&mut self, args: Self::EditArgs);
 
+    /// Build the [`Command`] that edits entries of this type in a [`Campaign`].
     fn build_edit_command() -> EditCommand<Self> {
         EditCommand(PhantomData)
     }
 }
 
+/// A generated [`Command`] that finds and edits an entry of type `T`.
+/// Produced by [`Edit::build_edit_command`].
 pub struct EditCommand<T>(PhantomData<T>);
 
 impl<T: Edit + Label> Command for EditCommand<T> {
@@ -88,6 +96,7 @@ pub struct EditReport {
 }
 
 impl EditReport {
+    /// New empty report for an edit of a `kind` entry at `address` with `label`.
     pub fn new(kind: String, address: String, label: String) -> Self {
         Self {
             kind,
@@ -97,6 +106,7 @@ impl EditReport {
         }
     }
 
+    /// Record the [`FieldReport`] of one field in this edit.
     pub fn add_field(&mut self, field: impl Into<String>, report: FieldReport) {
         self.fields.insert(field.into(), report);
     }

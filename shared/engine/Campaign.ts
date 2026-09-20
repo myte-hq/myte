@@ -9,8 +9,20 @@ import type { WorldGraph } from "./WorldGraph"
  * Represents the world, lore and story of an ongoing myte campaign.
  */
 export type Campaign = {
+  /**
+   * Campaign-wide direction and tone settings. See [`Directives`].
+   */
   directives: Directives
+  /**
+   * House rules the DM and players should uphold. See [`HouseRule`].
+   */
   rules: Table<HouseRule>
+  /**
+   * The authored world content. See [`Lorebook`].
+   */
   lore: Lorebook
+  /**
+   * Links between lore entries. See [`WorldGraph`].
+   */
   graph: WorldGraph
 }

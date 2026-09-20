@@ -97,10 +97,16 @@ macro_rules! impl_lore_entry {
 }
 pub(crate) use impl_lore_entry;
 
+/// Creation logic for a [`LoreEntry`] category.
+/// Implement this trait to get the generic [`Create`] implementation for free.
 pub trait CreateLoreEntry: LoreEntry {
+    /// Command name of the create command for this lore category.
     const CREATE_CMD_NAME: &'static str;
+    /// Args accepted when creating an entry of this lore category.
     type CreateArgs: ArgsSchema;
 
+    /// Create an entry from create command args.
+    /// Fallible; insertion into the [`Lorebook`] is separate.
     fn create(args: Self::CreateArgs) -> Result<Self, CommandError>;
 }
 
@@ -117,12 +123,19 @@ impl<T: CreateLoreEntry> Create for T {
     }
 }
 
+/// Edit logic for a [`LoreEntry`] category.
+/// Implement this trait to get the generic [`Edit`] implementation for free.
 pub trait EditLoreEntry: LoreEntry {
+    /// Command name of the edit command for this lore category.
     const EDIT_CMD_NAME: &'static str;
+    /// Args accepted when editing an entry of this lore category.
+    /// Carries the target [`Id`] of the entry to edit.
     type EditArgs: ArgsSchema + GetAddress<Address = Self::Address>;
 
+    /// Compare edit args with the current entry, writing an [`EditReport`].
     fn diff(&self, args: &Self::EditArgs, report: &mut EditReport);
 
+    /// Apply edit args to this entry. Infallible; the entry is found first.
     fn apply(&mut self, args: Self::EditArgs);
 }
 
@@ -150,6 +163,8 @@ macro_rules! lore_entry {
             ),* $(,)?
         }
     ) => {
+        #[doc = concat!("A ", $singular, " entry in the [`Lorebook`](crate::lore::Lorebook), ",
+            "addressed by its [`Id`](crate::id::Id).")]
         #[derive(Debug, Clone, Serialize, Deserialize, TS)]
         pub struct $entry {
             $(
@@ -169,6 +184,8 @@ macro_rules! lore_entry {
         );
 
         ::paste::paste! {
+            #[doc = concat!("Args for the generated `", stringify!([<create_ $entry:lower>]),
+                "` command; creates a new [`", stringify!($entry), "`].")]
             #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
             pub struct [<Create $entry Args>] {
                 $(
@@ -190,6 +207,10 @@ macro_rules! lore_entry {
                 }
             }
 
+            #[doc = concat!("Args for the generated `", stringify!([<edit_ $entry:lower>]),
+                "` command; edits fields of [`", stringify!($entry), "`]. ",
+                "All fields are [`Patch`](crate::crud::Patch)es; omit a field to keep its current value. ",
+                "See the defaults caveat in [`Command::parameters`](crate::command::Command::parameters).")]
             #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
             pub struct [<Edit $entry Args>] {
                 /// ID to edit.

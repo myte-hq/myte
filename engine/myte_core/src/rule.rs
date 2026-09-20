@@ -1,8 +1,6 @@
 //! Campaign house rules - customize how the DM drives gameplay
 
-use crate::campaign::{
-    Campaign, Entry, Label, impl_address, impl_singleton_address, impl_singleton_entry,
-};
+use crate::campaign::{Campaign, Entry, Label, impl_address};
 use crate::command::{CommandError, Register};
 use crate::crud::Patch;
 use crate::crud::create::Create;
@@ -57,6 +55,7 @@ impl Entry for HouseRule {
     }
 }
 
+/// Args for the `create_house_rule` command.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreateHouseRuleArgs {
     /// Uniquely identifies this rule.
@@ -85,6 +84,9 @@ impl Create for HouseRule {
     }
 }
 
+/// Args for the `edit_house_rule` command.
+/// All fields are [`Patch`]es; omit a field to keep its current value.
+/// See the defaults caveat in [`Command::parameters`](crate::command::Command::parameters).
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct EditHouseRuleArgs {
     /// ID of the house rule to edit.

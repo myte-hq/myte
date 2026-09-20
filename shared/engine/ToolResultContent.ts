@@ -3,4 +3,10 @@
 /**
  * Describes the content of a tool result.
  */
-export type ToolResultContent = { type: "text"; text: string }
+export type ToolResultContent = {
+  type: "text"
+  /**
+   * The text content.
+   */
+  text: string
+}

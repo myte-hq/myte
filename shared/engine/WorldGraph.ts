@@ -9,6 +9,12 @@ import type { OneToMany } from "./OneToMany"
  * lore tables themselves. This is the graph layer on top of the lore nodes.
  */
 export type WorldGraph = {
+  /**
+   * Adjacency links between [`Location`]s, carrying travel distance. See [`LocationLinkTable`].
+   */
   location_links: Adjacency<LocationLink>
+  /**
+   * Assignment of locations to regions, carrying map marker data. See [`RegionMapTable`].
+   */
   region_map: OneToMany<MapMarker>
 }

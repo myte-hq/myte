@@ -9,9 +9,16 @@ use crate::provider::ProviderChoice;
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {
+    /// Which LLM provider backend to use. See [`ProviderChoice`].
     pub provider_choice: ProviderChoice,
+    /// Base URL of the provider API.
     pub base_url: String,
+    /// API key for the provider.
     pub api_key: String,
+    /// Model used for master personas (the orchestrator agents).
+    /// See [`masters`](crate::persona::masters).
     pub master_model_id: String,
+    /// Model used for worker personas (the specialist agents).
+    /// See [`workers`](crate::persona::workers).
     pub worker_model_id: String,
 }

@@ -21,19 +21,28 @@ use crate::tools::WorkerId;
 /// Collects data required for LLM prompting using the engine's custom agent loop.
 #[derive(Clone, Serialize, Deserialize, TS)]
 pub struct PromptInput {
+    /// Game mode of this prompt; picks the master persona. See [`PromptMode`].
     pub mode: PromptMode,
+    /// Completed chat history. Pass only finished messages, never a partial stream transcript.
     pub history: Vec<Message>,
+    /// Campaign snapshot the prompt operates on.
     pub campaign: Campaign,
 }
 
+/// Rendered agent context: model id, preamble and context documents.
+/// Produced by [`PromptContext::render_agent_context`].
 #[derive(Clone, Debug)]
 pub struct AgentContext {
+    /// Model to run this agent on.
     pub model_id: String,
+    /// Rendered preamble (system prompt) text.
     pub preamble: String,
+    /// Rendered context documents.
     pub docs: Vec<String>,
 }
 
 impl PromptInput {
+    /// New prompt input from a mode, a chat history and a campaign snapshot.
     pub fn new(mode: PromptMode, history: Vec<Message>, campaign: Campaign) -> Self {
         Self {
             mode,
@@ -50,24 +59,33 @@ impl PromptInput {
 pub enum PromptMode {
     /// Prompt the lore assistant to inspect or edit campaign; does not advance the story.
     /// (no gameplay driving tools; worldbuilding assistant framework)
-    Edit { message: String },
+    Edit {
+        /// Message from the user to the lore assistant.
+        message: String,
+    },
 
     /// Open table discussion with the main intent of committing a player action for the current turn.
     /// (read-only tools + commit action; judge and helper (what *can* you do?))
     /// A `CharacterAction` can be provided to indicate to the LLM that an action has already been picked for this turn, but not yet committed.
     #[serde(rename_all = "camelCase")]
     Discuss {
+        /// Message from the user to the action assistant.
         message: String,
+        /// A player action already picked for this turn, but not yet committed.
         action: Option<CharacterAction>,
         // TODO: A decent (if not a bit vebose) place to store
         // session-known relevant details like player-character links and turn order.
     },
 
     /// Resolves a player turn with the dungeon master (full DM toolkit; allowed to edit campaign and story; extensive game engine knowledge)
-    Commit { action: CharacterAction },
+    Commit {
+        /// The player action to resolve this turn with.
+        action: CharacterAction,
+    },
 }
 
 impl PromptMode {
+    /// Plain text form of this prompt input, as sent to the master agent.
     pub fn as_input_text(&self) -> String {
         match self {
             PromptMode::Edit { message } => message.to_string(),
@@ -82,6 +100,7 @@ impl PromptMode {
         }
     }
 
+    /// Build the master persona that orchestrates this prompt mode. See [`masters`].
     pub fn build_persona(&self) -> Persona {
         match self {
             PromptMode::Edit { .. } => masters::lore_assistant(),
@@ -101,57 +120,78 @@ impl PromptMode {
 pub enum PromptEvent {
     /// The agent has emitted normal text tokens.
     TextDelta {
+        /// The emitted text fragment.
         text: String,
     },
     /// The agent has emitted reasoning tokens, i.e. "thinking".
     ReasoningDelta {
+        /// Provider reasoning identifier, when supplied.
         id: Option<String>,
+        /// The reasoning fragment.
         reasoning: String,
     },
     /// The agent has emitted a full reasoning block, carrying full
     /// structured reasoning content that deltas can't reconstruct.
     ReasoningBlock {
+        /// The full reasoning block.
         reasoning: Reasoning,
     },
     /// The agent has started constructing a tool call.
     ToolCallBegin {
+        /// Provider-supplied tool call ID.
         id: String,
+        /// Name of the tool being called.
         name: String,
+        /// Engine-internal ID for correlating tool call events.
         internal_call_id: String,
     },
     /// The agent is filling in tool call args.
     ToolCallDelta {
+        /// Provider-supplied tool call ID.
         id: String,
+        /// The arg JSON fragment.
         text: String,
+        /// Engine-internal ID for correlating tool call events.
         internal_call_id: String,
     },
     /// The agent is done constructing a tool call.
     ToolCall {
+        /// The finished tool call.
         tool_call: ToolCall,
+        /// Engine-internal ID for correlating tool call events.
         internal_call_id: String,
     },
     /// The engine has executed a tool call.
     #[serde(rename_all = "camelCase")]
     ToolExecution {
+        /// The tool call being executed.
         tool_call: ToolCall,
+        /// Engine-internal ID for correlating tool call events.
         internal_call_id: String,
     },
     /// The engine is done running a tool call.
     #[serde(rename_all = "camelCase")]
     ToolResult {
+        /// The result of the tool call.
         tool_result: ToolResult,
+        /// Engine-internal ID for correlating tool call events.
         internal_call_id: String,
     },
+    /// The provider or the agent loop reported an error.
     Error {
+        /// Error description.
         message: String,
     },
     /// The agent is done streaming.
     #[serde(rename_all = "camelCase")]
     FinalResponse {
+        /// Transcript of all messages from this agent run.
+        /// Authoritative over the folded delta events.
         new_messages: Vec<Message>,
     },
 }
 
+/// Result of a prompt round. Errors are plain text for now.
 pub type PromptResult = std::result::Result<PromptOutput, String>;
 
 /// Final response emitted when a prompt has successfully completed.
@@ -194,6 +234,8 @@ pub struct CommandLogEntry {
 }
 
 impl CommandLogEntry {
+    /// Build a log entry from the name, icon and summary of a command
+    /// and the result of its invocation.
     pub fn new<T: Serialize>(
         name: String,
         icon: String,
@@ -302,6 +344,9 @@ pub fn map_to_event<R>(
     }
 }
 
+/// Collect the authoritative end-of-round output: the message transcript,
+/// worker transcripts, the modified campaign (if the agent changed it)
+/// and the command log, all taken from the [`PromptContext`].
 pub fn extract_prompt_output(
     new_messages: Vec<Message>,
     prompt_context: &PromptContext,
@@ -340,6 +385,7 @@ pub struct PromptContext {
 }
 
 impl PromptContext {
+    /// New prompt context over a campaign snapshot, a template engine and the engine config.
     pub fn new(tera: Arc<Tera>, config: Arc<Config>, campaign: Campaign) -> Self {
         Self {
             tera,
@@ -351,6 +397,8 @@ impl PromptContext {
         }
     }
 
+    /// Render the preamble and context documents of a persona against the current campaign.
+    /// Picks `master_model_id` or `worker_model_id` from the config based on the persona.
     pub fn render_agent_context(&self, persona: &Persona) -> Result<AgentContext, tera::Error> {
         let tera_cx = self.with_campaign(|c| {
             let mut tera_cx = tera::Context::new();
@@ -378,6 +426,7 @@ impl PromptContext {
         })
     }
 
+    /// The template engine of this prompt.
     pub fn tera(&self) -> &Tera {
         &self.tera
     }
@@ -393,10 +442,12 @@ impl PromptContext {
         f(&self.campaign.lock().unwrap())
     }
 
+    /// Whether any executed command has mutated the stored campaign.
     pub fn is_campaign_modified(&self) -> bool {
         self.mutated.load(Ordering::Relaxed)
     }
 
+    /// Return a clone of the stored campaign if any command mutated it; `None` otherwise.
     pub fn take_campaign_if_modified(&self) -> Option<Campaign> {
         self.is_campaign_modified()
             .then(|| self.campaign.lock().unwrap().clone())
@@ -441,6 +492,7 @@ impl PromptContext {
         (data_or_error, log_entry)
     }
 
+    /// Store the transcript of a finished worker agent, for inclusion in [`PromptOutput`].
     pub fn add_worker_messages(&self, worker_id: WorkerId, messages: Vec<Message>) {
         self.worker_message_accum
             .lock()

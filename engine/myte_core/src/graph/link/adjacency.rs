@@ -1,3 +1,7 @@
+//! Symmetric links between entries of the same type: [`Adjacency`].
+//!
+//! Example within the engine: [`LocationLinkTable`](crate::graph::LocationLinkTable).
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -22,18 +26,22 @@ impl<A: TS, E: TS> Default for Adjacency<A, E> {
 }
 
 impl<A: TS, E: TS + Clone> Adjacency<A, E> {
+    /// Connect two entries in both directions, replacing any existing link between them.
     pub fn connect(&mut self, a: Id<A>, b: Id<A>, edge: E) {
         self.table.connect(a, b, edge);
     }
 
+    /// Break the connection between two entries, in both directions.
     pub fn disconnect(&mut self, a: &Id<A>, b: &Id<A>) {
         self.table.disconnect(a, b);
     }
 
+    /// All entries connected to `id`, with their edge data.
     pub fn neighbors(&self, id: &Id<A>) -> impl Iterator<Item = (&Id<A>, &E)> {
         self.table.links_from(id)
     }
 
+    /// The edge data of the link between `a` and `b`, if they are connected.
     pub fn edge(&self, a: &Id<A>, b: &Id<A>) -> Option<&E> {
         self.table.edge(a, b)
     }

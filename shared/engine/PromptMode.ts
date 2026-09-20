@@ -6,6 +6,28 @@ import type { CharacterAction } from "./CharacterAction"
  * workers and instructions are available to the LLM in this agent run. This is the "game mode" lever for the DM
  */
 export type PromptMode =
-  | { type: "edit"; message: string }
-  | { type: "discuss"; message: string; action: CharacterAction | null }
-  | { type: "commit"; action: CharacterAction }
+  | {
+      type: "edit"
+      /**
+       * Message from the user to the lore assistant.
+       */
+      message: string
+    }
+  | {
+      type: "discuss"
+      /**
+       * Message from the user to the action assistant.
+       */
+      message: string
+      /**
+       * A player action already picked for this turn, but not yet committed.
+       */
+      action: CharacterAction | null
+    }
+  | {
+      type: "commit"
+      /**
+       * The player action to resolve this turn with.
+       */
+      action: CharacterAction
+    }

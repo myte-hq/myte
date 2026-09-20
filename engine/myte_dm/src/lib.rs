@@ -20,18 +20,25 @@ pub mod prompt;
 pub mod provider;
 pub mod tools;
 
+/// Error type for [`Engine`](crate::engine::Engine) operations.
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
+    /// HTTP client error from the LLM provider.
     #[error("http client error: {0}")]
     Http(#[from] rig_core::http_client::Error),
+    /// Error from the streaming agent loop.
     #[error("llm streaming error: {0}")]
     Streaming(#[from] rig_core::agent::StreamingError),
+    /// JSON (de)serialization failure.
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
+    /// Template rendering failure.
     #[error("template engine error: {0}")]
     Template(#[from] tera::Error),
+    /// Prompt failure from the non-streaming agent loop.
     #[error("prompt error: {0}")]
     Prompt(#[from] PromptError),
 }
 
+/// Result type for [`Engine`](crate::engine::Engine) operations.
 pub type EngineResult<T> = std::result::Result<T, EngineError>;

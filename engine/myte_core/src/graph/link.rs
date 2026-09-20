@@ -1,3 +1,9 @@
+//! Generic link tables used by the [`WorldGraph`](crate::graph::WorldGraph).
+//!
+//! [`LinkTable`] is the raw directed table. The wrapping types
+//! [`Adjacency`], [`OneToMany`], [`OneToOne`] and [`Relation`]
+//! enforce common relationship shapes on top of it.
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -50,8 +56,11 @@ impl<A: TS, B: TS, C: TS> Default for LinkTable<A, B, C> {
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
 #[ts(concrete(Src = String, Dst = String))]
 pub struct Link<Src, Dst, Edge> {
+    /// Source key of this directed link.
     pub src: Src,
+    /// Destination key of this directed link.
     pub dst: Dst,
+    /// Data attached to this link, such as distance or relationship type.
     pub edge: Edge,
 }
 
@@ -124,18 +133,22 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
             .find_map(|(_, link)| (&link.src == src && &link.dst == dst).then_some(&link.edge))
     }
 
+    /// Check whether a link exists for a specific `src → dst` pair.
     pub fn has_link(&self, src: &Id<A>, dst: &Id<B>) -> bool {
         self.edge(src, dst).is_some()
     }
 
+    /// Insert a new link and return its id.
     pub fn insert(&mut self, src: Id<A>, dst: Id<B>, edge: E) -> LinkId<A, B, E> {
         self.links.insert(Link { src, dst, edge })
     }
 
+    /// Remove a link by id; returns the removed entry if it existed.
     pub fn remove(&mut self, link_id: &LinkId<A, B, E>) -> Option<LinkEntry<A, B, E>> {
         self.links.remove(link_id)
     }
 
+    /// Remove all links pointing at `dst`; returns the removed links.
     pub fn remove_links_to(&mut self, dst: &Id<B>) -> LinkVec<A, B, E> {
         let mut to_remove = Vec::new();
         for (id, link) in self.iter() {
@@ -153,6 +166,7 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
         removed
     }
 
+    /// Remove all links starting at `src`; returns the removed links.
     pub fn remove_links_from(&mut self, src: &Id<A>) -> LinkVec<A, B, E> {
         let mut to_remove = Vec::new();
         for (id, link) in self.iter() {
@@ -170,6 +184,7 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
         removed
     }
 
+    /// Remove all links from `src` to `dst`; returns the removed links.
     pub fn remove_links_between(&mut self, src: &Id<A>, dst: &Id<B>) -> LinkVec<A, B, E> {
         let mut to_remove = Vec::new();
         for (id, link) in self.iter() {
@@ -187,6 +202,10 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
         removed
     }
 
+    /// Insert a link, first evicting all existing links that point at `dst`.
+    /// Returns the id of the new link and the evicted links.
+    ///
+    /// This is the write layer for one-to-many shapes; see [`OneToMany`].
     pub fn insert_unique_dst(
         &mut self,
         src: Id<A>,
@@ -198,6 +217,11 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
         (inserted, removed)
     }
 
+    /// Insert a link, first evicting all existing links that start at `src`.
+    /// Returns the id of the new link and the evicted links.
+    ///
+    /// This is the write layer for one-to-one and one-to-many shapes;
+    /// see [`OneToOne`] and [`OneToMany`].
     pub fn insert_unique_src(
         &mut self,
         src: Id<A>,
@@ -231,6 +255,8 @@ impl<A, E: TS + Clone> LinkTable<Id<A>, Id<A>, E> {
         )
     }
 
+    /// Break a symmetric connection, removing both directions.
+    /// Returns all removed links.
     pub fn disconnect(&mut self, a: &Id<A>, b: &Id<A>) -> SymLinkVec<A, E> {
         let mut removed = self.remove_links_between(a, b);
         removed.extend(self.remove_links_between(b, a));

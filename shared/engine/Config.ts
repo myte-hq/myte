@@ -5,9 +5,26 @@ import type { ProviderChoice } from "./ProviderChoice"
  * Configuration for an engine instance.
  */
 export type Config = {
+  /**
+   * Which LLM provider backend to use. See [`ProviderChoice`].
+   */
   providerChoice: ProviderChoice
+  /**
+   * Base URL of the provider API.
+   */
   baseUrl: string
+  /**
+   * API key for the provider.
+   */
   apiKey: string
+  /**
+   * Model used for master personas (the orchestrator agents).
+   * See [`masters`](crate::persona::masters).
+   */
   masterModelId: string
+  /**
+   * Model used for worker personas (the specialist agents).
+   * See [`workers`](crate::persona::workers).
+   */
   workerModelId: string
 }

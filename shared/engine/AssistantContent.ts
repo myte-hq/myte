@@ -2,7 +2,28 @@
 import type { Reasoning } from "./Reasoning"
 import type { ToolCall } from "./ToolCall"
 
+/**
+ * Describes the content of a message sent by the assistant (= the model).
+ */
 export type AssistantContent =
-  | { type: "text"; text: string }
-  | { type: "toolCall"; toolCall: ToolCall }
-  | { type: "reasoning"; reasoning: Reasoning }
+  | {
+      type: "text"
+      /**
+       * The text content.
+       */
+      text: string
+    }
+  | {
+      type: "toolCall"
+      /**
+       * The requested tool call.
+       */
+      toolCall: ToolCall
+    }
+  | {
+      type: "reasoning"
+      /**
+       * The reasoning content.
+       */
+      reasoning: Reasoning
+    }

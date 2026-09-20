@@ -9,10 +9,14 @@ use rig_core::{OneOrMany, message as rig};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+/// Convert `rig` history messages into myte [`Message`]s.
+/// Lossy: non-text content such as images, audio and documents is dropped.
 pub fn import_rig_messages(messages: Vec<rig::Message>) -> Vec<Message> {
     messages.into_iter().map(Message::from).collect()
 }
 
+/// Convert myte [`Message`]s back into `rig` messages,
+/// ready to feed into a follow-up prompt.
 pub fn export_rig_messages(messages: Vec<Message>) -> Vec<rig::Message> {
     messages.into_iter().map(rig::Message::from).collect()
 }
@@ -25,13 +29,20 @@ pub fn export_rig_messages(messages: Vec<Message>) -> Vec<rig::Message> {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Message {
     /// System message containing instruction text.
-    System { content: String },
+    System {
+        /// The instruction text.
+        content: String,
+    },
     /// User message containing one or more content types defined by `UserContent`.
-    User { content: Vec<UserContent> },
+    User {
+        /// The user content items.
+        content: Vec<UserContent>,
+    },
     /// Assistant message containing one or more content types defined by `AssistantContent`.
     Assistant {
         /// Provider-assigned assistant message ID, when available.
         id: Option<String>,
+        /// The assistant content items.
         content: Vec<AssistantContent>,
     },
 }
@@ -41,40 +52,69 @@ pub enum Message {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum UserContent {
     /// Plain text user content.
-    Text { text: String },
+    Text {
+        /// The text content.
+        text: String,
+    },
     /// Result of a tool call returned as user-visible context to the model.
-    ToolResult { result: ToolResult },
+    ToolResult {
+        /// The tool result.
+        result: ToolResult,
+    },
 }
 
+/// Describes the content of a message sent by the assistant (= the model).
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AssistantContent {
     /// Plain assistant text.
-    Text { text: String },
+    Text {
+        /// The text content.
+        text: String,
+    },
     /// Tool call requested by the assistant.
     #[serde(rename_all = "camelCase")]
-    ToolCall { tool_call: ToolCall },
+    ToolCall {
+        /// The requested tool call.
+        tool_call: ToolCall,
+    },
     /// Structured reasoning emitted by the assistant.
-    Reasoning { reasoning: Reasoning },
+    Reasoning {
+        /// The reasoning content.
+        reasoning: Reasoning,
+    },
 }
 
+/// A single block of structured reasoning content.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ReasoningContent {
     /// Plain reasoning text with an optional provider signature.
     Text {
+        /// The reasoning text.
         text: String,
+        /// Provider signature for the reasoning text, when supplied.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         signature: Option<String>,
     },
     /// Provider-encrypted reasoning payload.
-    Encrypted { data: String },
+    Encrypted {
+        /// The opaque encrypted payload.
+        data: String,
+    },
     /// Redacted reasoning payload preserved as opaque data.
-    Redacted { data: String },
+    Redacted {
+        /// The opaque redacted payload.
+        data: String,
+    },
     /// Provider-generated reasoning summary text.
-    Summary { summary: String },
+    Summary {
+        /// The summary text.
+        summary: String,
+    },
 }
 
+/// Structured reasoning ("thinking") emitted by a model, as a list of content blocks.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 pub struct Reasoning {
     /// Provider reasoning identifier, when supplied by the upstream API.
@@ -100,7 +140,11 @@ pub struct ToolResult {
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ToolResultContent {
-    Text { text: String },
+    /// Plain text tool output.
+    Text {
+        /// The text content.
+        text: String,
+    },
 }
 
 /// Describes a tool call with an id and function to call, generally produced by a provider.
@@ -317,55 +361,3 @@ fn assistant_content_outbound(content: AssistantContent) -> rig::AssistantConten
         }
     }
 }
-
-// NOTE: Old fn's related to streaming and the legacy simpler transcript type; kept as reference for
-// new implementations (delete later)
-
-// impl Transcript {
-//     pub fn append_from_stream(&mut self, event: &StreamEvent) {
-//         todo!();
-//         match event {
-//             StreamEvent::TextDelta { text } => match self.blocks.last_mut() {
-//                 Some(Block::Text { text: buffer }) => buffer.push_str(text),
-//                 _ => self.blocks.push(Block::Text { text: text.clone() }),
-//             },
-//             StreamEvent::ReasoningDelta { text } => match self.blocks.last_mut() {
-//                 Some(Block::Reasoning { reasoning: buffer }) => buffer.push_str(text),
-//                 _ => self.blocks.push(Block::Reasoning {
-//                     reasoning: text.clone(),
-//                 }),
-//             },
-//             StreamEvent::ToolCallBegin { name } => {
-//                 self.blocks.push(Block::ToolCall {
-//                     name: name.clone(),
-//                     args: String::new(),
-//                 });
-//             }
-//             StreamEvent::ToolCallDelta { text } => {
-//                 if let Some(Block::ToolCall { args, .. }) = self.blocks.last_mut() {
-//                     args.push_str(text);
-//                 }
-//             }
-//             StreamEvent::ToolCallEnd { name, args } => match self.blocks.last_mut() {
-//                 // The final call from the provider is authoritative.
-//                 Some(Block::ToolCall { args: buffer, .. }) => *buffer = args.clone(),
-//                 // No ToolCallBegin was seen for this call.
-//                 _ => self.blocks.push(Block::ToolCall {
-//                     name: name.clone(),
-//                     args: args.clone(),
-//                 }),
-//             },
-//             StreamEvent::OpLog { .. } => {
-//                 // Logged commands are not considered part of the exchange
-//                 // as it's not present in rig's Vec<Message> and would be pruned
-//                 // on stream end
-//             }
-//             StreamEvent::End { result } => match result {
-//                 Ok(_) => {}
-//                 Err(error) => self.blocks.push(Block::Error {
-//                     error: error.to_string(),
-//                 }),
-//             },
-//         }
-//     }
-// }

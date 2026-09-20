@@ -18,6 +18,7 @@ fn to_value<T: Serialize>(input: &T) -> serde_json::Value {
 pub struct Patch<T>(pub Option<T>);
 
 impl<T> Patch<T> {
+    /// Apply the patch to a target value. `None` keeps the current value.
     pub fn apply(self, target: &mut T) {
         match self.0 {
             None => {}
@@ -27,6 +28,7 @@ impl<T> Patch<T> {
         }
     }
 
+    /// Compare the patch against the current value, producing a [`FieldReport`].
     pub fn diff(&self, from: &T) -> FieldReport
     where
         T: Serialize,
@@ -47,12 +49,17 @@ impl<T> Patch<T> {
     }
 }
 
+/// Per-field change report, collected into an [`EditReport`](crate::crud::edit::EditReport).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FieldReport {
+    /// The field value did not change.
     Unchanged,
+    /// The field value changed.
     Changed {
+        /// Previous value as JSON.
         from: serde_json::Value,
+        /// New value as JSON.
         to: serde_json::Value,
     },
 }

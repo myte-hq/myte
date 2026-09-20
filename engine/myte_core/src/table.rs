@@ -24,10 +24,12 @@ impl<T: TS> Default for Table<T> {
 }
 
 impl<T: TS> Table<T> {
+    /// New empty table.
     pub fn new() -> Self {
         Table::default()
     }
 
+    /// New table from an iterator of values; each value gets a freshly minted [`Id`].
     pub fn from_values(values: impl IntoIterator<Item = T>) -> Self {
         let iter = values.into_iter();
         let mut content = IndexMap::with_capacity(iter.size_hint().0);
@@ -37,32 +39,40 @@ impl<T: TS> Table<T> {
         Table { content }
     }
 
+    /// Get an entry by id.
     pub fn get(&self, id: &Id<T>) -> Option<&T> {
         self.content.get(id)
     }
 
+    /// Get a mutable reference to an entry by id.
     pub fn get_mut(&mut self, id: &Id<T>) -> Option<&mut T> {
         self.content.get_mut(id)
     }
 
+    /// Iterate entries as `(id, entry)` pairs, in insertion order.
     pub fn iter(&self) -> impl Iterator<Item = (&Id<T>, &T)> {
         self.content.iter()
     }
 
+    /// Mutably iterate entries as `(id, entry)` pairs, in insertion order.
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (&Id<T>, &mut T)> {
         self.content.iter_mut()
     }
 
+    /// Insert an entry under a freshly minted [`Id`]; returns the new id.
     pub fn insert(&mut self, entry: T) -> Id<T> {
         let id = Id::mint();
         self.content.insert(id.clone(), entry);
         id
     }
 
+    /// Insert an entry under a given id; returns the previous entry if the id was taken.
     pub fn insert_at(&mut self, id: Id<T>, entry: T) -> Option<T> {
         self.content.insert(id, entry)
     }
 
+    /// Remove an entry by id, preserving the order of the rest.
+    /// Returns the removed entry if it existed.
     pub fn remove(&mut self, id: &Id<T>) -> Option<T> {
         self.content.shift_remove(id)
     }

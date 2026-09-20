@@ -2,6 +2,9 @@
 import type { NameField } from "./NameField"
 import type { TextField } from "./TextField"
 
+/**
+ *A region entry in the [`Lorebook`](crate::lore::Lorebook), addressed by its [`Id`](crate::id::Id).
+ */
 export type Region = {
   /**
    * Known names of this region.

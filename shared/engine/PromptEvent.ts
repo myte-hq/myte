@@ -12,13 +12,106 @@ import type { ToolResult } from "./ToolResult"
  * accumulated stream transcript and instead append what arrives in `new_messages` to the full history.
  */
 export type PromptEvent =
-  | { type: "textDelta"; text: string }
-  | { type: "reasoningDelta"; id: string | null; reasoning: string }
-  | { type: "reasoningBlock"; reasoning: Reasoning }
-  | { type: "toolCallBegin"; id: string; name: string; internal_call_id: string }
-  | { type: "toolCallDelta"; id: string; text: string; internal_call_id: string }
-  | { type: "toolCall"; tool_call: ToolCall; internal_call_id: string }
-  | { type: "toolExecution"; toolCall: ToolCall; internalCallId: string }
-  | { type: "toolResult"; toolResult: ToolResult; internalCallId: string }
-  | { type: "error"; message: string }
-  | { type: "finalResponse"; newMessages: Array<Message> }
+  | {
+      type: "textDelta"
+      /**
+       * The emitted text fragment.
+       */
+      text: string
+    }
+  | {
+      type: "reasoningDelta"
+      /**
+       * Provider reasoning identifier, when supplied.
+       */
+      id: string | null
+      /**
+       * The reasoning fragment.
+       */
+      reasoning: string
+    }
+  | {
+      type: "reasoningBlock"
+      /**
+       * The full reasoning block.
+       */
+      reasoning: Reasoning
+    }
+  | {
+      type: "toolCallBegin"
+      /**
+       * Provider-supplied tool call ID.
+       */
+      id: string
+      /**
+       * Name of the tool being called.
+       */
+      name: string
+      /**
+       * Engine-internal ID for correlating tool call events.
+       */
+      internal_call_id: string
+    }
+  | {
+      type: "toolCallDelta"
+      /**
+       * Provider-supplied tool call ID.
+       */
+      id: string
+      /**
+       * The arg JSON fragment.
+       */
+      text: string
+      /**
+       * Engine-internal ID for correlating tool call events.
+       */
+      internal_call_id: string
+    }
+  | {
+      type: "toolCall"
+      /**
+       * The finished tool call.
+       */
+      tool_call: ToolCall
+      /**
+       * Engine-internal ID for correlating tool call events.
+       */
+      internal_call_id: string
+    }
+  | {
+      type: "toolExecution"
+      /**
+       * The tool call being executed.
+       */
+      toolCall: ToolCall
+      /**
+       * Engine-internal ID for correlating tool call events.
+       */
+      internalCallId: string
+    }
+  | {
+      type: "toolResult"
+      /**
+       * The result of the tool call.
+       */
+      toolResult: ToolResult
+      /**
+       * Engine-internal ID for correlating tool call events.
+       */
+      internalCallId: string
+    }
+  | {
+      type: "error"
+      /**
+       * Error description.
+       */
+      message: string
+    }
+  | {
+      type: "finalResponse"
+      /**
+       * Transcript of all messages from this agent run.
+       * Authoritative over the folded delta events.
+       */
+      newMessages: Array<Message>
+    }

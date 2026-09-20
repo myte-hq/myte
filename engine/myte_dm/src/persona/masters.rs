@@ -1,9 +1,18 @@
+//! Master personas: orchestrator agents that talk to the player and delegate
+//! work to [`workers`].
+//!
+//! The active master is selected by [`PromptMode`](crate::prompt::PromptMode).
+
 use myte_core::{directive, rule};
 
 use crate::persona::{TemplateRef, workers};
 
 use super::Persona;
 
+/// Master persona for Edit mode: worldbuilding assistant.
+/// Can edit campaign [`Directives`](myte_core::directive::Directives) and
+/// [`HouseRule`](myte_core::rule::HouseRule)s itself, and delegates lore edits
+/// to the [`worldsmith`](crate::persona::workers::worldsmith) worker.
 pub fn lore_assistant() -> Persona {
     Persona::new(
         "Lore Assistant",
@@ -21,6 +30,8 @@ pub fn lore_assistant() -> Persona {
     .with_worker(workers::worldsmith)
 }
 
+/// Master persona for Play mode discussion: helps the player pick a legal
+/// action for the current turn.
 pub fn action_assistant() -> Persona {
     Persona::new(
         "Action Assistant",
@@ -32,6 +43,8 @@ pub fn action_assistant() -> Persona {
     .with_doc(TemplateRef::from("docs/masters.md"))
 }
 
+/// Master persona for turn resolution: determines and commits the
+/// consequences of a chosen player action.
 pub fn dungeon_master() -> Persona {
     Persona::new(
         "Dungeon Master",
