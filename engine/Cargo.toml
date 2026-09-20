@@ -14,7 +14,11 @@ schemars = "1.2.1"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.151", features = ["indexmap"] }
 thiserror = "2.0.18"
-ts-rs = { version = "12.0.1", features = ["serde-json-impl", "no-serde-warnings"] }
+ts-rs = { version = "12.0.1", features = [
+  "indexmap-impl",
+  "no-serde-warnings",
+  "serde-json-impl"
+] }
 
 [profile.release]
 opt-level = "z"

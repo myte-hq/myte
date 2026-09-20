@@ -1,5 +1,6 @@
 //! Lorebook and its content types; the backing "database" for user-authored worldbuilding.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -22,6 +23,16 @@ pub fn commands<T: Register>(reg: &mut T) {
     reg.register_group(location::commands);
     reg.register_group(character::commands);
     reg.register_group(item::commands);
+}
+
+/// Type that discriminates between all known lore categories.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, TS, PartialEq, Eq, Hash)]
+pub enum LoreCategory {
+    // NOTE: The `impl_lore_entry` macro expects these to match the struct names of each lore item.
+    Region,
+    Location,
+    Character,
+    Item,
 }
 
 /// A collection of registries making up the backing lore of a campaign.
@@ -47,6 +58,9 @@ pub trait LoreEntry: Entry<Address = Id<Self>> + Label {
     /// Get a mutable reference to the `NameField` of this lore entry.
     fn name_mut(&mut self) -> &mut NameField;
 
+    /// Get the lore category of this entry.
+    fn category(&self) -> LoreCategory;
+
     /// Access the lorebook table of this lore category.
     fn table(lorebook: &Lorebook) -> &Table<Self>;
 
@@ -57,7 +71,7 @@ pub trait LoreEntry: Entry<Address = Id<Self>> + Label {
 }
 
 macro_rules! impl_lore_entry {
-    ($entry:ty, $table:ident, $name:ident, $singular:literal, $plural:literal, $icon:expr) => {
+    ($entry:ident, $table:ident, $name:ident, $singular:literal, $plural:literal, $icon:expr) => {
         impl crate::campaign::Entry for $entry {
             const SINGULAR: &str = $singular;
             const PLURAL: &str = $plural;
@@ -85,6 +99,9 @@ macro_rules! impl_lore_entry {
             }
             fn name_mut(&mut self) -> &mut crate::field::NameField {
                 &mut self.$name
+            }
+            fn category(&self) -> crate::lore::LoreCategory {
+                crate::lore::LoreCategory::$entry
             }
             fn table(lb: &crate::lore::Lorebook) -> &crate::table::Table<Self> {
                 &lb.$table
