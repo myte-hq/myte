@@ -1,5 +1,6 @@
 //! Links lorebook entries together in link tables.
 
+use derive_more::Display;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -65,6 +66,14 @@ pub struct ConnectLocationArgs {
     distance: TextField,
 }
 
+#[derive(Display, Serialize)]
+pub enum ConnectLocationOutput {
+    #[display("Locations connected")]
+    Connected,
+    #[display("Existing connection replaced")]
+    Replaced,
+}
+
 /// Args for the `disconnect_locations` command. See [`DisconnectLocations`].
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DisconnectLocationArgs {
@@ -80,7 +89,7 @@ pub struct ConnectLocations;
 impl Command for ConnectLocations {
     type Args = ConnectLocationArgs;
 
-    type OutputData = String;
+    type OutputData = ConnectLocationOutput;
 
     const CMD_NAME: &'static str = "connect_locations";
 
@@ -96,19 +105,26 @@ impl Command for ConnectLocations {
         format!("Link locations {0} and {1}", args.left, args.right)
     }
 
-    fn invoke(&self, args: Self::Args, _: &Campaign) -> CommandResult<Self::OutputData> {
+    fn invoke(&self, args: Self::Args, c: &Campaign) -> CommandResult<Self::OutputData> {
         // TODO: Check first, print a message if an existing link was overwritten
-        Ok(
-            CommandOutput::display(format!("📏 {}", args.distance)).and_mutate(move |c| {
-                c.graph.location_links.connect(
-                    args.left,
-                    args.right,
-                    LocationLink {
-                        distance: args.distance,
-                    },
-                );
-            }),
-        )
+
+        let output = if c.graph.location_links.edge_exists(&args.left, &args.right) {
+            ConnectLocationOutput::Replaced
+        } else {
+            ConnectLocationOutput::Connected
+        };
+
+        let mutation = move |c: &mut Campaign| {
+            c.graph.location_links.connect(
+                args.left,
+                args.right,
+                LocationLink {
+                    distance: args.distance,
+                },
+            );
+        };
+
+        Ok(CommandOutput::display(output).and_mutate(mutation))
     }
 }
 

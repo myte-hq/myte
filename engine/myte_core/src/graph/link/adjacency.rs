@@ -48,4 +48,9 @@ impl<A: TS, E: TS + Clone> Adjacency<A, E> {
     pub fn edge(&self, a: &Id<A>, b: &Id<A>) -> Option<&E> {
         self.table.edge(a, b).or_else(|| self.table.edge(b, a))
     }
+
+    /// True if an edge between `a` and `b` exists.
+    pub fn edge_exists(&self, a: &Id<A>, b: &Id<A>) -> bool {
+        self.edge(a, b).is_some()
+    }
 }
