@@ -1,4 +1,4 @@
-import type { Route } from "./+types/LandingPage";
+import type { Route } from "./+types/landingPage";
 import { Link } from "react-router";
 
 export function meta({ }: Route.MetaArgs) {
