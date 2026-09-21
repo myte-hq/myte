@@ -2,13 +2,13 @@ use ratatui::layout::Margin;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders};
 
-use crate::render::chat_history::build_chat_history_pane;
-use crate::render::command_log::{build_command_log_pane, render_command_log};
-use crate::render::input_field::{build_input_field, render_input_lines};
-use crate::render::layout::PaneLayout;
-use crate::render::status::{build_status_pane, render_status_lines};
-use crate::render::work_tree::{build_worker_tree_pane, render_worker_tree};
-use crate::state::AppState;
+use crate::state::{AppState, Popup};
+use crate::ui::chat_history::build_chat_history_pane;
+use crate::ui::command_log::{build_command_log_pane, render_command_log};
+use crate::ui::input_field::{build_input_field, render_input_lines};
+use crate::ui::layout::PaneLayout;
+use crate::ui::status::{build_status_pane, render_status_lines};
+use crate::ui::work_tree::{build_worker_tree_pane, render_worker_tree};
 
 mod chat_history;
 mod command_log;
@@ -17,6 +17,9 @@ mod layout;
 mod status;
 mod work_tree;
 mod wrap;
+
+pub mod save_as;
+pub mod session_picker;
 
 pub fn render(frame: &mut Frame, state: &mut AppState) {
     let area = frame.area();
@@ -68,6 +71,14 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
         build_chat_history_pane(state, &layout),
         layout.chat_history.inner(Margin::new(1, 0)),
     );
+
+    // Popup as overlay
+    if let Some(popup) = &state.popup {
+        match popup {
+            Popup::SessionPicker(p) => p.render(frame),
+            Popup::SaveAs(p) => p.render(frame),
+        }
+    }
 }
 
 fn sidebar_block<'a, T>(title: T) -> Block<'a>

@@ -1,4 +1,4 @@
-use color_eyre::eyre::{Context, Result, Report};
+use color_eyre::eyre::{Context, Report, Result};
 use directories::ProjectDirs;
 use std::path::PathBuf;
 
@@ -12,37 +12,74 @@ fn session_dir() -> Option<PathBuf> {
     project_dirs().map(|dirs| dirs.data_dir().join("sessions"))
 }
 
-fn autosave_path() -> Option<PathBuf> {
-    session_dir().map(|dir| dir.join("autosave.json"))
-}
-
 pub fn save_session(session: &Session) -> Result<()> {
-    let path = autosave_path()
-        .ok_or_else(|| Report::msg("Could not determine session directory"))?;
+    let mut path =
+        session_dir().ok_or_else(|| Report::msg("Could not determine session directory"))?;
+    std::fs::create_dir_all(&path).wrap_err("Failed to create session directory")?;
+    path.push(format!("{}.json", session.key));
 
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .wrap_err("Failed to create session directory")?;
-    }
-
-    let json = serde_json::to_string_pretty(session)
-        .wrap_err("Failed to serialize session")?;
+    let json = serde_json::to_string_pretty(session).wrap_err("Failed to serialize session")?;
 
     std::fs::write(&path, json)
-        .wrap_err_with(|| format!("Failed to write autosave to {}", path.display()))?;
+        .wrap_err_with(|| format!("Failed to write session to {}", path.display()))?;
 
     Ok(())
 }
 
-pub fn load_session() -> Result<Session> {
-    let path = autosave_path()
-        .ok_or_else(|| Report::msg("Could not determine session directory"))?;
+pub fn load_session(key: &str) -> Result<Session> {
+    let mut path =
+        session_dir().ok_or_else(|| Report::msg("Could not determine session directory"))?;
+    path.push(format!("{key}.json"));
 
     let json = std::fs::read_to_string(&path)
-        .wrap_err_with(|| format!("Failed to read autosave from {}", path.display()))?;
+        .wrap_err_with(|| format!("Failed to read session from {}", path.display()))?;
 
-    let session: Session = serde_json::from_str(&json)
-        .wrap_err("Failed to deserialize session")?;
+    let mut session: Session =
+        serde_json::from_str(&json).wrap_err("Failed to deserialize session")?;
+    session.key = key.to_string(); // Ensure the session key matches where it's loaded from.
 
     Ok(session)
+}
+
+pub struct SessionListItem {
+    pub key: String,
+    pub kind: SessionListItemKind,
+}
+
+pub enum SessionListItemKind {
+    Valid(Session),
+    Invalid(String),
+    OtherFileExtension,
+}
+
+pub fn find_sessions() -> Result<Vec<SessionListItem>> {
+    let dir = session_dir().ok_or_else(|| Report::msg("Could not determine session directory"))?;
+    let mut findings = Vec::new();
+
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let Some(key) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+
+        let is_file = entry.file_type().is_ok_and(|ft| ft.is_file());
+        let is_json = path.extension().is_some_and(|e| e == "json");
+        if is_file {
+            let kind = if is_json {
+                match load_session(&key) {
+                    Ok(s) => SessionListItemKind::Valid(s),
+                    Err(err) => SessionListItemKind::Invalid(err.to_string()),
+                }
+            } else {
+                SessionListItemKind::OtherFileExtension
+            };
+            findings.push(SessionListItem {
+                key: key.to_string(),
+                kind,
+            });
+        }
+    }
+
+    Ok(findings)
 }

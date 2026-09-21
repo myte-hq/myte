@@ -6,8 +6,8 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Widget};
 
-use crate::render::wrap::wrap_and_tint;
 use crate::state::WorkerNode;
+use crate::ui::wrap::wrap_and_tint;
 
 pub fn render_command_log<'a>(
     log: &'a [CommandLogEntry],
@@ -30,7 +30,7 @@ pub fn render_command_log<'a>(
 
         lines.push(Line::from(
             [
-                Some(Span::from(name).fg(color).bold()),
+                Some(Span::from(format!("▶  {}", name)).fg(color).bold()),
                 entry
                     .worker_id
                     .as_ref()
@@ -52,7 +52,7 @@ pub fn render_command_log<'a>(
         );
 
         let color = if entry.success {
-            Color::default()
+            Color::Gray
         } else {
             Color::Red
         };
@@ -70,7 +70,7 @@ pub fn render_command_log<'a>(
 }
 
 pub fn build_command_log_pane<'a>(text: Text<'a>, area: Rect) -> impl Widget {
-    let block = crate::render::sidebar_block("Command log");
+    let block = crate::ui::sidebar_block("Command log");
 
     // Derive the inner rect from the block itself: its TOP border eats one
     // row from the text area, so scroll math based on the raw `area` height
@@ -84,7 +84,5 @@ pub fn build_command_log_pane<'a>(text: Text<'a>, area: Rect) -> impl Widget {
     // Pin the scroll offset to the tail of the log.
     let log_scroll = (lines.len() as u16).saturating_sub(inner.height);
 
-    Paragraph::new(lines)
-        .scroll((log_scroll, 0))
-        .block(block)
+    Paragraph::new(lines).scroll((log_scroll, 0)).block(block)
 }

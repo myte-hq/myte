@@ -15,9 +15,9 @@ pub const fn failure() -> &'static str {
     "⚠️"
 }
 
-/// Icon prefix for create commands: `"✨"`.
+/// Icon prefix for create commands: `"➕"`.
 pub const fn create() -> &'static str {
-    "✨"
+    "➕"
 }
 
 /// Icon prefix for edit commands: `"✏️"`.
@@ -63,4 +63,19 @@ pub const fn link() -> &'static str {
 /// Icon for unlink and disconnect operations: `"⛓️‍💥"`.
 pub const fn unlink() -> &'static str {
     "⛓️‍💥"
+}
+
+/// Icon for [`Id`](crate::id) and its string form: `"🔑"`.
+pub const fn id() -> &'static str {
+    "🔑"
+}
+
+/// Alt icon for link operations that act like pinning: `"📌"`.
+pub const fn pin() -> &'static str {
+    "📌"
+}
+
+/// Icon for deletion operations: `"🗑️"`.
+pub const fn delete() -> &'static str {
+    "🗑️"
 }

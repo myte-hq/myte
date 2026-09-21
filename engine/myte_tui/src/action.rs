@@ -22,4 +22,6 @@ pub enum UserAction {
     Prev,
     /// Show (or hide) reasoning
     ShowReasoning,
+    SessionPicker,
+    SaveAs,
 }

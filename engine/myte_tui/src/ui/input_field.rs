@@ -2,7 +2,7 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Text};
 use ratatui::widgets::{Block, Borders, Paragraph, Widget};
 
-use crate::render::wrap::wrap_and_tint;
+use crate::ui::wrap::wrap_and_tint;
 
 pub fn render_input_lines(user_input: &str, width: usize) -> Vec<Line<'_>> {
     // Use split('\n') instead of Text::from (which calls str::lines()).

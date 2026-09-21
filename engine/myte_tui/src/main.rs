@@ -9,6 +9,7 @@
 //! - Simple session structure to hold game sessions, auto-saves on exit.
 
 use std::io::Write;
+use std::sync::mpsc;
 
 use color_eyre::eyre::Result;
 use crossterm::event::{
@@ -23,6 +24,8 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::prelude::Backend;
 
+use crate::session::DEFAULT_SESSION_KEY;
+
 /// Bounded set of user actions
 mod action;
 /// Main application loop
@@ -31,30 +34,34 @@ mod app;
 mod input;
 /// Save and load sessions
 mod persistence;
-/// Terminal rendering - layout and design
-mod render;
 /// Text scrolling state
 mod scroll;
 /// Game session state
 mod session;
 /// App state and core ops
 mod state;
+/// Terminal ui - layout and design
+mod ui;
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Route trace output into a channel: ratatui owns the terminal, so no
+    // tracing bytes may reach stdout/stderr while the TUI runs.
+    let (log_tx, log_rx) = mpsc::channel::<String>();
+    tracing_subscriber::fmt()
+        .with_writer(move || ChanWriter(log_tx.clone()))
+        // Escape codes would draw as garbage once lines render inside ratatui.
+        .with_ansi(false)
+        // Filter with RUST_LOG, e.g. RUST_LOG=myte_dm=debug,engine=trace.
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .init();
     color_eyre::install()?;
     dotenvy::dotenv()?;
 
-    // Dirty args check for --load
-    let load = std::env::args().any(|arg| arg == "--load");
-    let session = if load {
-        persistence::load_session().unwrap_or_default()
-    } else {
-        session::Session::default()
-    };
+    let session = persistence::load_session(DEFAULT_SESSION_KEY).unwrap_or_default();
 
     let mut terminal = setup(std::io::stdout())?;
-    app::run(&mut terminal, session).await?;
+    app::run(&mut terminal, session, log_rx).await?;
     teardown(&mut terminal)?;
 
     Ok(())
@@ -72,6 +79,22 @@ fn setup<W: Write>(mut out: W) -> Result<Terminal<CrosstermBackend<W>>> {
     let backend = CrosstermBackend::new(out);
     let terminal = Terminal::new(backend)?;
     Ok(terminal)
+}
+
+/// io::Write over a channel, so tracing never touches the terminal fd.
+struct ChanWriter(mpsc::Sender<String>);
+
+impl Write for ChanWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        // Drop the line if the receiver is gone (shutdown). Never error out:
+        // a failed write must not escalate into a panic on the terminal.
+        let _ = self.0.send(String::from_utf8_lossy(buf).into_owned());
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 fn teardown<B: Backend + Write>(terminal: &mut Terminal<B>) -> Result<()> {

@@ -7,8 +7,12 @@ use myte_dm::tools::WorkerId;
 use nonempty::NonEmpty;
 use serde::{Deserialize, Serialize};
 
+pub const DEFAULT_SESSION_KEY: &str = "default";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
+    pub key: String,
+    pub name: Option<String>,
     pub mode: GameMode,
     pub rounds: NonEmpty<Round>,
 }
@@ -21,7 +25,11 @@ pub enum GameMode {
 
 impl Default for Session {
     fn default() -> Self {
-        Session::new(GameMode::Edit, Box::default())
+        Session::new(
+            DEFAULT_SESSION_KEY.to_string(),
+            GameMode::Edit,
+            Box::default(),
+        )
     }
 }
 
@@ -100,8 +108,10 @@ impl Turn {
 }
 
 impl Session {
-    pub fn new(mode: GameMode, seed: Box<Campaign>) -> Self {
+    pub fn new(key: String, mode: GameMode, seed: Box<Campaign>) -> Self {
         Session {
+            key,
+            name: None,
             mode,
             rounds: nonempty::nonempty![Round::new(seed)],
         }

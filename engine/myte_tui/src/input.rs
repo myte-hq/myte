@@ -61,6 +61,8 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<UserAction> {
         KeyCode::Char('w') => Some(UserAction::EraseWord),
         KeyCode::Char('x') => Some(UserAction::Cancel),
         KeyCode::Char('y') => Some(UserAction::Copy),
+        KeyCode::Char('o') => Some(UserAction::SessionPicker),
+        KeyCode::Char('s') => Some(UserAction::SaveAs),
         _ => None,
     }
 }

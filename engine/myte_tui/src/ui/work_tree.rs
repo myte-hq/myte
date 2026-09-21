@@ -104,5 +104,5 @@ pub fn build_worker_tree_pane<'a>(text: Text<'a>, area: Rect) -> impl Widget {
 
     Paragraph::new(text)
         .scroll((v_scroll, 0))
-        .block(crate::render::sidebar_block("Work tree"))
+        .block(crate::ui::sidebar_block("Work tree"))
 }

@@ -92,16 +92,7 @@ pub struct CreateReport {
 
 impl Display for CreateReport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self {
-            kind,
-            address,
-            label,
-        } = self;
-        if address.is_empty() {
-            writeln!(f, "Created {kind} {label}")?;
-        } else {
-            writeln!(f, "Created {kind} {label} [#{address}]")?;
-        }
+        writeln!(f, "{0} {1}", icons::id(), self.address)?;
         Ok(())
     }
 }

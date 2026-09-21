@@ -193,7 +193,7 @@ impl Command for AddLocationToRegion {
         format!(
             "{0}{1}{2}",
             icons::region(),
-            icons::link(),
+            icons::pin(),
             icons::location()
         )
         .into()
@@ -241,7 +241,7 @@ impl Command for RemoveLocationFromRegion {
         format!(
             "{0}{1}{2}",
             icons::region(),
-            icons::unlink(),
+            icons::delete(),
             icons::location()
         )
         .into()

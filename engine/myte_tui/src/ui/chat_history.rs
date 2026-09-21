@@ -4,9 +4,9 @@ use myte_dm::message::{
 use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
 
-use crate::render::layout::PaneLayout;
-use crate::render::wrap::{box_lines, wrap_and_tint};
 use crate::state::AppState;
+use crate::ui::layout::PaneLayout;
+use crate::ui::wrap::{box_lines, wrap_and_tint};
 
 pub fn build_chat_history_pane(state: &mut AppState, layout: &PaneLayout) -> impl Widget {
     let chat_history_inner = layout.chat_history.inner(Margin::new(1, 0));

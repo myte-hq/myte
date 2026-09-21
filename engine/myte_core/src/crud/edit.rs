@@ -119,8 +119,7 @@ impl EditReport {
 
 impl Display for EditReport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self { fields, .. } = self;
-        for (name, report) in fields {
+        for (name, report) in &self.fields {
             let text = match report {
                 FieldReport::Unchanged => "(=)".to_string(),
                 FieldReport::Changed { from, to } => format!("'{from}' -> '{to}'"),

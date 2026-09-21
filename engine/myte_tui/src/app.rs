@@ -13,7 +13,11 @@ use walkdir::WalkDir;
 use crate::session::Session;
 use crate::state::AppState;
 
-pub async fn run<B: Backend + Write>(terminal: &mut Terminal<B>, session: Session) -> Result<()>
+pub async fn run<B: Backend + Write>(
+    terminal: &mut Terminal<B>,
+    session: Session,
+    log_rx: std::sync::mpsc::Receiver<String>,
+) -> Result<()>
 where
     B::Error: Send + Sync + 'static,
 {
@@ -28,7 +32,8 @@ where
     let mut state = AppState::with_session(engine, stream_event_tx, session);
 
     'main: loop {
-        terminal.draw(|frame| crate::render::render(frame, &mut state))?;
+        state.drain_logs(&log_rx);
+        terminal.draw(|frame| crate::ui::render(frame, &mut state))?;
 
         tokio::select! {
             biased;
