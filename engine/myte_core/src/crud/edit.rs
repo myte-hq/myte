@@ -58,14 +58,19 @@ impl<T: Edit + Label> Command for EditCommand<T> {
         format!("{}{}", icons::edit(), T::icon()).into()
     }
 
-    fn summary(&self, args: &Self::Args) -> String {
+    fn summary(&self, args: &Self::Args, campaign: &Campaign) -> String {
         let article = T::ARTICLE;
         let kind = T::kind().to_string();
-        let addr = args.get_address().to_string();
-        if addr.is_empty() {
-            format!("Update {article} {kind}")
+        let addr = args.get_address();
+
+        let label = T::find(addr, campaign)
+            .map(Label::label)
+            .unwrap_or("<Unknown>".to_string());
+
+        if addr.to_string().is_empty() {
+            format!("Update {article} {kind}: {label}")
         } else {
-            format!("Update {article} {kind} [#{addr}]")
+            format!("Update {article} {kind}: {label} [#{addr}]")
         }
     }
 
@@ -78,9 +83,9 @@ impl<T: Edit + Label> Command for EditCommand<T> {
 
         Ok(
             CommandOutput::display(report).and_mutate(move |campaign: &mut Campaign| {
-                let entry = T::find_mut(&addr, campaign)
-                    .expect("validated; lock held between Command::invoke and Edit::apply");
-                T::apply(entry, args)
+                let entry = T::find_mut(&addr, campaign).ok_or(CommandError::MissingEntry)?;
+                T::apply(entry, args);
+                Ok(())
             }),
         )
     }

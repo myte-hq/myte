@@ -242,6 +242,7 @@ impl CommandLogEntry {
         summary: String,
         worker_id: Option<WorkerId>,
         result: &CommandResult<T>,
+        committed: bool,
     ) -> Self {
         Self {
             worker_id,
@@ -249,7 +250,7 @@ impl CommandLogEntry {
             icon,
             summary,
             success: result.is_ok(),
-            mutated: result.as_ref().is_ok_and(|res| res.mutation.is_some()),
+            mutated: committed,
             message: match &result {
                 Ok(result) => result.message.to_string(),
                 Err(error) => error.to_string(),
@@ -470,26 +471,39 @@ impl PromptContext {
         args: T::Args,
         worker_id: Option<WorkerId>,
     ) -> (Result<T::OutputData, CommandError>, CommandLogEntry) {
-        let mut lock = self.campaign.lock().unwrap();
+        // Take a working copy, avoiding accidental invalid campaign states
+        // in the rare case a mutation should fail.
+        let mut work = self.campaign.lock().unwrap().clone();
 
         let icon = cmd.icon().to_string();
-        let summary = cmd.summary(&args);
-        let result = cmd.invoke(args, &lock);
-        let log_entry =
-            CommandLogEntry::new(T::CMD_NAME.to_string(), icon, summary, worker_id, &result);
-        self.cmd_log_accum.lock().unwrap().push(log_entry.clone());
+        let summary = cmd.summary(&args, &work);
+        let mut result = cmd.invoke(args, &work);
 
-        let (data_or_error, mutation) = match result {
-            Ok(output) => (Ok(output.data), output.mutation),
-            Err(error) => (Err(error), None),
-        };
-
-        if let Some(mutation) = mutation {
-            mutation.apply(&mut lock);
-            self.mutated.store(true, Ordering::Relaxed);
+        let mut committed = false;
+        if let Ok(output) = &mut result
+            && let Some(mutation) = output.mutation.take()
+        {
+            match mutation.apply(&mut work) {
+                Ok(()) => {
+                    *self.campaign.lock().unwrap() = work;
+                    self.mutated.store(true, Ordering::Relaxed);
+                    committed = true;
+                }
+                Err(error) => result = Err(error),
+            }
         }
 
-        (data_or_error, log_entry)
+        let log_entry = CommandLogEntry::new(
+            T::CMD_NAME.to_string(),
+            icon,
+            summary,
+            worker_id,
+            &result,
+            committed,
+        );
+        self.cmd_log_accum.lock().unwrap().push(log_entry.clone());
+
+        (result.map(|output| output.data), log_entry)
     }
 
     /// Store the transcript of a finished worker agent, for inclusion in [`PromptOutput`].

@@ -14,16 +14,24 @@
 //! - Provides different kinds of text representation for user interfaces - `NAME`, `description`, `icon`, `summary`.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
-use std::result::Result as StdResult;
+use std::result::Result;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ts_rs::TS;
 
 use crate::campaign::Campaign;
 use crate::{directive, graph, lore, rule};
+
+mod registry;
+
+pub use registry::{CommandEntry, CommandRegistry, Register};
+
+/// Result of invoking a [`Command`]: either a [`CommandOutput`] or a [`CommandError`].
+pub type CommandResult<T> = Result<CommandOutput<T>, CommandError>;
+
+/// Result of applying a [`CommandMutation`].
+pub type CampaignMutationResult = Result<(), CommandError>;
 
 /// Register *all* commands.
 pub fn all<T: Register>(reg: &mut T) {
@@ -105,162 +113,11 @@ pub trait Command: Send + Sync + 'static {
     fn icon(&self) -> Cow<'_, str>;
 
     /// Generate a summary for a command invocation using the given args.
-    fn summary(&self, args: &Self::Args) -> String;
+    /// The summary may access the campaign, to e.g. print labels for entries.
+    fn summary(&self, args: &Self::Args, campaign: &Campaign) -> String;
 
     /// Invoke this command on a campaign.
     fn invoke(&self, args: Self::Args, campaign: &Campaign) -> CommandResult<Self::OutputData>;
-}
-
-/// A type-erased version of command with the argument shape hidden; args are deserialized from JSON
-pub trait CommandDyn: Send + Sync + 'static {
-    /// Unique command name in snake_case.
-    fn name(&self) -> &'static str;
-    /// Generate a summary for a command invocation, parsing args from JSON.
-    /// Fails if the args do not match the parameter shape.
-    fn summary(&self, args: &Value) -> StdResult<String, CommandError>;
-    /// Invoke this command on a campaign, parsing args from JSON
-    /// and serializing the output data to JSON.
-    fn invoke(&self, args: &Value, campaign: &Campaign) -> CommandResult<Value>;
-}
-
-// Implementing this trait for all types implementing Command allows
-// any command to appear in a generic commandlist, see `CommandEntry`
-
-impl<T: Command> CommandDyn for T {
-    fn name(&self) -> &'static str {
-        T::CMD_NAME
-    }
-
-    fn summary(&self, args: &Value) -> StdResult<String, CommandError> {
-        let args = parse_args_or_fail::<T>(args)?;
-        Ok(T::summary(self, &args))
-    }
-
-    fn invoke(&self, args: &Value, campaign: &Campaign) -> CommandResult<Value> {
-        let args = parse_args_or_fail::<T>(args)?;
-        T::invoke(self, args, campaign).map(|o| {
-            o.serialize_data()
-                .map_err(|err| CommandError::InvalidOutputJSON {
-                    name: self.name().to_string(),
-                    reason: err.to_string(),
-                })
-        })?
-    }
-}
-
-fn parse_args_or_fail<T>(args: &Value) -> std::result::Result<T::Args, CommandError>
-where
-    T: Command,
-{
-    T::Args::deserialize(args).map_err(|e| CommandError::InvalidArgs {
-        name: T::CMD_NAME.to_string(),
-        reason: e.to_string(),
-    })
-}
-
-/// Registry entry for a campaign command.
-/// Use `run()` to execute against a campaign.
-/// Will reject any invalid args - see the parameters schema.
-#[derive(TS)]
-pub struct CommandEntry {
-    /// Icon (emoji) shown in UI to represent this command.
-    pub icon: String,
-    /// General description of what this command does.
-    pub description: String,
-    /// JSON schema for the command arguments.
-    /// See the provider caveats in [`Command::parameters`].
-    pub parameters: Value,
-    #[ts(skip)]
-    handler: Box<dyn CommandDyn>,
-}
-
-impl CommandEntry {
-    /// Invoke the inner command function, deserializes args
-    pub fn invoke(&self, args: &Value, campaign: &Campaign) -> CommandResult<Value> {
-        self.handler.invoke(args, campaign)
-    }
-}
-
-/// Stores a known set of campaign commands.
-pub struct CommandRegistry {
-    registry: HashMap<String, CommandEntry>,
-}
-
-impl Default for CommandRegistry {
-    fn default() -> Self {
-        Self::new_default()
-    }
-}
-
-impl CommandRegistry {
-    /// New registry pre-populated with all relevant in-house commands.
-    /// Use `register()` to extend the registry with custom commands
-    pub fn new_default() -> Self {
-        let mut lib = Self::new_empty();
-        lib.register_group(all);
-        lib
-    }
-
-    /// New registry with no commands.
-    pub fn new_empty() -> Self {
-        CommandRegistry {
-            registry: HashMap::new(),
-        }
-    }
-
-    /// Get a command by name if it exists (snake_case)
-    pub fn get(&self, name: &str) -> Option<&CommandEntry> {
-        self.registry.get(name)
-    }
-
-    /// List available commands as an iterator of refs: (name, entry)
-    pub fn list(&self) -> impl Iterator<Item = (&str, &CommandEntry)> {
-        self.registry.iter().map(|(k, v)| (String::as_str(k), v))
-    }
-
-    /// Run a command by name with a set of args and a target campaign.
-    /// Fails if the args do not match the command parameters shape.
-    pub fn invoke(&self, name: &str, args: &Value, campaign: &Campaign) -> CommandResult<Value> {
-        self.get(name)
-            .ok_or_else(|| CommandError::Unknown(name.to_string()))?
-            .invoke(args, campaign)
-    }
-}
-
-/// Abstracts over command registry. Allows registering "groups" (functions visiting `Self` as `Register`, for example [`all`])
-/// Two use cases:
-/// - Command Registry here
-/// - DM persona builder in `myte_dm`
-pub trait Register {
-    /// Register a single command.
-    fn register<C: Command>(&mut self, cmd: C);
-
-    /// Register a group of commands via a visitor function, for example [`all`]
-    /// or [`lore::commands`].
-    fn register_group<F>(&mut self, group: F)
-    where
-        F: Fn(&mut Self),
-    {
-        group(self)
-    }
-}
-
-impl Register for CommandRegistry {
-    /// Register a type implementing Command.
-    /// Usually unit structs, or with state for having varations of the same command
-    fn register<C: Command>(&mut self, cmd: C) {
-        self.registry.insert(
-            C::CMD_NAME.to_string(),
-            CommandEntry {
-                // Anything not touching args can be stored in the registry so the erased trait stays lean.
-                description: cmd.description(),
-                icon: cmd.icon().to_string(),
-                parameters: cmd.parameters().into(),
-                // Coerce to `CommandDyn`
-                handler: Box::new(cmd),
-            },
-        );
-    }
 }
 
 /// Errors that can be caused when running a campaign command.
@@ -341,7 +198,7 @@ impl<T> CommandOutput<T> {
     /// The mutation is infallible and runs once; the caller applies it to commit the change.
     pub fn and_mutate<F>(mut self, f: F) -> Self
     where
-        F: FnOnce(&mut Campaign) + Send + 'static,
+        F: FnOnce(&mut Campaign) -> CampaignMutationResult + Send + 'static,
     {
         self.mutation = Some(CampaignMutation::new(f));
         self
@@ -364,26 +221,23 @@ impl<T> CommandOutput<T> {
 /// An infallible, one-shot campaign change produced by a successful [`Command`].
 /// See [`CommandOutput`].
 ///
-/// The intent of campaign mutations as values is that they are verfied by the command and infallible,
-/// but there is no guarantee the mutations will apply correctly, if the campaign was modified since running the command.
+/// Campaign mutations are expected to succeed if applied right after the command that generated
+/// them, but if the campaign was modified since, they may fail.
 pub struct CampaignMutation {
-    inner: Box<dyn FnOnce(&mut Campaign) + Send + 'static>,
+    inner: Box<dyn FnOnce(&mut Campaign) -> CampaignMutationResult + Send + 'static>,
 }
 
 impl CampaignMutation {
     /// Wrap a closure as a [`CampaignMutation`].
     pub fn new<F>(f: F) -> Self
     where
-        F: FnOnce(&mut Campaign) + Send + 'static,
+        F: FnOnce(&mut Campaign) -> CampaignMutationResult + Send + 'static,
     {
         Self { inner: Box::new(f) }
     }
 
     /// Apply the mutation to the given [`Campaign`], consuming it.
-    pub fn apply(self, campaign: &mut Campaign) {
+    pub fn apply(self, campaign: &mut Campaign) -> Result<(), CommandError> {
         (self.inner)(campaign)
     }
 }
-
-/// Result of invoking a [`Command`]: either a [`CommandOutput`] or a [`CommandError`].
-pub type CommandResult<T> = std::result::Result<CommandOutput<T>, CommandError>;

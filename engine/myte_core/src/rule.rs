@@ -66,6 +66,12 @@ pub struct CreateHouseRuleArgs {
     pub details: Option<TextField>,
 }
 
+impl Label for CreateHouseRuleArgs {
+    fn label(&self) -> String {
+        self.name.to_string()
+    }
+}
+
 impl Create for HouseRule {
     const CREATE_CMD_NAME: &'static str = "create_house_rule";
 

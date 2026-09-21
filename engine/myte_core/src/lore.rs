@@ -122,7 +122,7 @@ pub trait CreateLoreEntry: LoreEntry {
     /// Command name of the create command for this lore kind.
     const CREATE_CMD_NAME: &'static str;
     /// Args accepted when creating an entry of this lore kind.
-    type CreateArgs: ArgsSchema;
+    type CreateArgs: ArgsSchema + Label;
 
     /// Create an entry from create command args.
     /// Fallible; insertion into the [`Lorebook`] is separate.
@@ -211,6 +211,12 @@ macro_rules! lore_entry {
                     $(#[$attr])*
                     $vis $field: $ty,
                 )*
+            }
+
+            impl crate::campaign::Label for [<Create $entry Args>] {
+                fn label(&self) -> String {
+                    self.name.to_string()
+                }
             }
 
             impl crate::lore::CreateLoreEntry for $entry {

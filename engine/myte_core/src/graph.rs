@@ -101,13 +101,11 @@ impl Command for ConnectLocations {
         format!("{0}{1}{0}", icons::location(), icons::link()).into()
     }
 
-    fn summary(&self, args: &Self::Args) -> String {
+    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         format!("Link locations {0} and {1}", args.left, args.right)
     }
 
     fn invoke(&self, args: Self::Args, c: &Campaign) -> CommandResult<Self::OutputData> {
-        // TODO: Check first, print a message if an existing link was overwritten
-
         let output = if c.graph.location_links.edge_exists(&args.left, &args.right) {
             ConnectLocationOutput::Replaced
         } else {
@@ -122,6 +120,7 @@ impl Command for ConnectLocations {
                     distance: args.distance,
                 },
             );
+            Ok(())
         };
 
         Ok(CommandOutput::display(output).and_mutate(mutation))
@@ -146,15 +145,19 @@ impl Command for DisconnectLocations {
         format!("{0}{1}{0}", icons::location(), icons::unlink()).into()
     }
 
-    fn summary(&self, args: &Self::Args) -> String {
+    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         format!("Unlink locations {0} and {1}", args.left, args.right)
     }
 
     fn invoke(&self, args: Self::Args, _: &Campaign) -> CommandResult<Self::OutputData> {
         // TODO: Check first, print a nice message if no link was found.
         Ok(
-            CommandOutput::display("Unlinked".to_string()).and_mutate(move |c| {
-                c.graph.location_links.disconnect(&args.left, &args.right);
+            CommandOutput::display("Unlinked".to_string()).and_mutate(move |campaign| {
+                campaign
+                    .graph
+                    .location_links
+                    .disconnect(&args.left, &args.right);
+                Ok(())
             }),
         )
     }
@@ -196,7 +199,7 @@ impl Command for AddLocationToRegion {
         .into()
     }
 
-    fn summary(&self, args: &Self::Args) -> String {
+    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         format!(
             "Add location {0} to region {1}",
             args.location_id, args.region_id
@@ -209,7 +212,8 @@ impl Command for AddLocationToRegion {
                 args.region_id,
                 args.location_id,
                 MapMarker { role: args.role },
-            )
+            );
+            Ok(())
         }))
     }
 }
@@ -243,12 +247,14 @@ impl Command for RemoveLocationFromRegion {
         .into()
     }
 
-    fn summary(&self, args: &Self::Args) -> String {
+    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         format!("Remove location {0} from region", args.location_id)
     }
 
     fn invoke(&self, args: Self::Args, _campaign: &Campaign) -> CommandResult<Self::OutputData> {
-        Ok(CommandOutput::display("OK")
-            .and_mutate(move |campaign| campaign.graph.region_map.remove(&args.location_id)))
+        Ok(CommandOutput::display("OK").and_mutate(move |campaign| {
+            campaign.graph.region_map.remove(&args.location_id);
+            Ok(())
+        }))
     }
 }

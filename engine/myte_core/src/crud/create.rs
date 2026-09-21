@@ -21,7 +21,7 @@ pub trait Create: Entry<Address: Mint> {
     const CREATE_CMD_NAME: &'static str;
 
     /// Argument type of the create command.
-    type CreateArgs: ArgsSchema;
+    type CreateArgs: ArgsSchema + Label;
 
     /// Attempt to create an instance of entry T.
     fn create(args: Self::CreateArgs) -> Result<Self, CommandError>;
@@ -55,9 +55,10 @@ impl<T: Create<Address: Mint> + Label> Command for CreateCommand<T> {
         format!("{}{}", icons::create(), T::icon()).into()
     }
 
-    fn summary(&self, _: &Self::Args) -> String {
+    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         let kind = T::kind().to_string();
-        format!("Create {kind}")
+        let label = args.label();
+        format!("Create {kind}: {label}")
     }
 
     fn invoke(&self, args: Self::Args, _: &Campaign) -> CommandResult<Self::OutputData> {
@@ -72,6 +73,7 @@ impl<T: Create<Address: Mint> + Label> Command for CreateCommand<T> {
         Ok(
             CommandOutput::display(report).and_mutate(|campaign: &mut Campaign| {
                 T::insert(address, entry, campaign);
+                Ok(())
             }),
         )
     }

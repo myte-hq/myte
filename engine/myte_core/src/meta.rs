@@ -86,7 +86,7 @@ impl Command for SetMetaField {
         todo!()
     }
 
-    fn summary(&self, args: &Self::Args) -> String {
+    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         todo!()
     }
 
