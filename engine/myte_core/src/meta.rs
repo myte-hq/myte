@@ -1,4 +1,4 @@
-//! Lore entry metadata stored as a table + per-lore-category schemas.
+//! Lore entry metadata stored as a table + per-lore-kind schemas.
 
 use std::collections::BTreeMap;
 
@@ -9,18 +9,18 @@ use ts_rs::TS;
 use crate::campaign::Campaign;
 use crate::command::{Command, CommandResult};
 use crate::id::{AnyId, Id};
-use crate::lore::LoreCategory;
+use crate::lore::LoreKind;
 use crate::schema::{FieldValue, Schema};
 
 /// Stores metadata associated with campaign lorebook entries.
-/// Each lore category gets its own schema definition;
+/// Each lore kind gets its own schema definition;
 /// DM and users can set up schemas that fit the campaign style;
 /// any attempt to set meta fields will validate against the schema.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
 pub struct Metadata {
     // Metadata uses BTreeMap for stable ordering - same key removed and inserted again
     // gets the same position, reducing campaign diff sizes.
-    schemas: BTreeMap<LoreCategory, Schema>,
+    schemas: BTreeMap<LoreKind, Schema>,
     content: BTreeMap<AnyId, IndexMap<String, FieldValue>>,
 }
 
@@ -29,8 +29,8 @@ impl Metadata {
         Default::default()
     }
 
-    pub fn schema_for(&self, category: &LoreCategory) -> Option<&Schema> {
-        self.schemas.get(category)
+    pub fn schema_for(&self, kind: &LoreKind) -> Option<&Schema> {
+        self.schemas.get(kind)
     }
 
     /// List metadata fields tied to an entry.

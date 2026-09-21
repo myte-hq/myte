@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::fmt::Display;
 use std::marker::PhantomData;
 
-use crate::campaign::{Campaign, Entry, GetAddress, Label};
+use crate::campaign::{Addressable, Campaign, Entry, Label};
 use crate::command::{ArgsSchema, Command, CommandError, CommandOutput, CommandResult};
 use crate::crud::FieldReport;
 use crate::icons;
@@ -25,7 +25,7 @@ pub trait Edit: Entry {
     const EDIT_CMD_NAME: &'static str;
 
     /// Argument type of the edit command. Carries the target [`Entry::Address`].
-    type EditArgs: ArgsSchema + GetAddress<Address = Self::Address>;
+    type EditArgs: ArgsSchema + Addressable<Address = Self::Address>;
 
     /// Diff args with the editable entry. Write to `EditReport`.
     fn diff(&self, args: &Self::EditArgs, report: &mut EditReport);

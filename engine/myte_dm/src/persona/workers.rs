@@ -21,7 +21,7 @@ pub fn worldsmith() -> Persona {
     .with_cmd_group(graph::commands)
 }
 
-/// Worker persona for modifying entry metadata or per-category schemas. Planned; not implemented yet.
+/// Worker persona for modifying entry metadata or metadata layout schemas. Planned; not implemented yet.
 pub fn bookkeeper() -> Persona {
     todo!()
 }

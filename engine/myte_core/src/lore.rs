@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::{Campaign, Entry, GetAddress, Label};
+use crate::campaign::{Addressable, Campaign, Entry, Label};
 use crate::command::{ArgsSchema, CommandError, Register};
 use crate::crud::create::Create;
 use crate::crud::edit::{Edit, EditReport};
@@ -25,11 +25,11 @@ pub fn commands<T: Register>(reg: &mut T) {
     reg.register_group(item::commands);
 }
 
-/// Type that discriminates between all known lore categories.
+/// Type that discriminates between all known lore kinds.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema, TS,
 )]
-pub enum LoreCategory {
+pub enum LoreKind {
     // NOTE: The `impl_lore_entry` macro expects these to match the struct names of each lore item.
     Region,
     Location,
@@ -52,7 +52,7 @@ pub mod item;
 pub mod location;
 pub mod region;
 
-/// Implemented for the entry type in each category of lore.
+/// Implemented for the entry type of each kind of lore.
 pub trait LoreEntry: Entry<Address = Id<Self>> + Label {
     /// Get a reference to the `NameField` of this lore entry.
     fn name(&self) -> &NameField;
@@ -60,13 +60,13 @@ pub trait LoreEntry: Entry<Address = Id<Self>> + Label {
     /// Get a mutable reference to the `NameField` of this lore entry.
     fn name_mut(&mut self) -> &mut NameField;
 
-    /// Get the lore category of this entry.
-    fn category(&self) -> LoreCategory;
+    /// Get the lore kind of this entry.
+    fn kind(&self) -> LoreKind;
 
-    /// Access the lorebook table of this lore category.
+    /// Access the lorebook table of this lore kind.
     fn table(lorebook: &Lorebook) -> &Table<Self>;
 
-    /// Mutably acceess the lorebook table of this lore category.
+    /// Mutably acceess the lorebook table of this lore kind.
     fn table_mut(lorebook: &mut Lorebook) -> &mut Table<Self>;
 
     // TODO: Produce str refs of all search-able text for querying
@@ -102,8 +102,8 @@ macro_rules! impl_lore_entry {
             fn name_mut(&mut self) -> &mut crate::field::NameField {
                 &mut self.$name
             }
-            fn category(&self) -> crate::lore::LoreCategory {
-                crate::lore::LoreCategory::$entry
+            fn kind(&self) -> crate::lore::LoreKind {
+                crate::lore::LoreKind::$entry
             }
             fn table(lb: &crate::lore::Lorebook) -> &crate::table::Table<Self> {
                 &lb.$table
@@ -116,12 +116,12 @@ macro_rules! impl_lore_entry {
 }
 pub(crate) use impl_lore_entry;
 
-/// Creation logic for a [`LoreEntry`] category.
+/// Creation logic for a [`LoreEntry`].
 /// Implement this trait to get the generic [`Create`] implementation for free.
 pub trait CreateLoreEntry: LoreEntry {
-    /// Command name of the create command for this lore category.
+    /// Command name of the create command for this lore kind.
     const CREATE_CMD_NAME: &'static str;
-    /// Args accepted when creating an entry of this lore category.
+    /// Args accepted when creating an entry of this lore kind.
     type CreateArgs: ArgsSchema;
 
     /// Create an entry from create command args.
@@ -142,14 +142,14 @@ impl<T: CreateLoreEntry> Create for T {
     }
 }
 
-/// Edit logic for a [`LoreEntry`] category.
+/// Edit logic for a [`LoreEntry`].
 /// Implement this trait to get the generic [`Edit`] implementation for free.
 pub trait EditLoreEntry: LoreEntry {
-    /// Command name of the edit command for this lore category.
+    /// Command name of the edit command for this lore kind.
     const EDIT_CMD_NAME: &'static str;
-    /// Args accepted when editing an entry of this lore category.
+    /// Args accepted when editing an entry of this lore kind.
     /// Carries the target [`Id`] of the entry to edit.
-    type EditArgs: ArgsSchema + GetAddress<Address = Self::Address>;
+    type EditArgs: ArgsSchema + Addressable<Address = Self::Address>;
 
     /// Compare edit args with the current entry, writing an [`EditReport`].
     fn diff(&self, args: &Self::EditArgs, report: &mut EditReport);

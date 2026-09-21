@@ -3,7 +3,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::command::{Command, CommandOutput, Register};
+use crate::campaign::Campaign;
+use crate::command::{Command, CommandOutput, CommandResult, Register};
 use crate::field::{LabelField, TextField};
 use crate::graph::link::Adjacency;
 use crate::graph::link::OneToMany;
@@ -95,11 +96,7 @@ impl Command for ConnectLocations {
         format!("Link locations {0} and {1}", args.left, args.right)
     }
 
-    fn invoke(
-        &self,
-        args: Self::Args,
-        _: &crate::campaign::Campaign,
-    ) -> crate::command::CommandResult<Self::OutputData> {
+    fn invoke(&self, args: Self::Args, _: &Campaign) -> CommandResult<Self::OutputData> {
         // TODO: Check first, print a message if an existing link was overwritten
         Ok(
             CommandOutput::display(format!("📏 {}", args.distance)).and_mutate(move |c| {
@@ -137,16 +134,57 @@ impl Command for DisconnectLocations {
         format!("Unlink locations {0} and {1}", args.left, args.right)
     }
 
-    fn invoke(
-        &self,
-        args: Self::Args,
-        _: &crate::campaign::Campaign,
-    ) -> crate::command::CommandResult<Self::OutputData> {
+    fn invoke(&self, args: Self::Args, _: &Campaign) -> CommandResult<Self::OutputData> {
         // TODO: Check first, print a nice message if no link was found.
         Ok(
             CommandOutput::display("Unlinked".to_string()).and_mutate(move |c| {
                 c.graph.location_links.disconnect(&args.left, &args.right);
             }),
         )
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct AddLocationToRegionArgs {
+    /// The location to add.
+    location_id: Id<Location>,
+    /// The target region.
+    region_id: Id<Region>,
+    /// Optionally assign a role to this location's map marker.
+    /// The role should specify what the location means to that region, i.e. "capital".
+    role: Option<LabelField>,
+}
+
+/// Command: add a location to a region.
+/// Removes any existing region link for the location.
+/// Adding a location creates a map marker, with the location's optional role in the region.
+pub struct AddLocationToRegion;
+impl Command for AddLocationToRegion {
+    type Args = AddLocationToRegionArgs;
+
+    type OutputData = &'static str;
+
+    const CMD_NAME: &'static str = "add_location_to_region";
+
+    fn description(&self) -> String {
+        todo!()
+    }
+
+    fn icon(&self) -> std::borrow::Cow<'_, str> {
+        todo!()
+    }
+
+    fn summary(&self, args: &Self::Args) -> String {
+        todo!()
+    }
+
+    fn invoke(&self, args: Self::Args, _campaign: &Campaign) -> CommandResult<Self::OutputData> {
+        Ok(CommandOutput::display("OK").and_mutate(move |campaign| {
+            campaign.graph.region_map.add(
+                args.region_id,
+                args.location_id,
+                MapMarker { role: args.role },
+            )
+        }))
     }
 }
