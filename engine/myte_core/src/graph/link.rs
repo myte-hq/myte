@@ -234,36 +234,6 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
     }
 }
 
-// Symmetric link management unlocks when both key types in the link table match.
-impl<A, E: TS + Clone> LinkTable<Id<A>, Id<A>, E> {
-    /// Establish a symmetric connection between two entries.
-    /// This creates two links, one each way, and clones `E` once into the first link.
-    pub fn connect(&mut self, a: Id<A>, b: Id<A>, edge: E) -> (SymLinkId<A, E>, SymLinkId<A, E>) {
-        self.remove_links_between(&a, &b);
-        self.remove_links_between(&b, &a);
-        (
-            self.links.insert(Link {
-                src: a.clone(),
-                dst: b.clone(),
-                edge: edge.clone(),
-            }),
-            self.links.insert(Link {
-                src: b,
-                dst: a,
-                edge,
-            }),
-        )
-    }
-
-    /// Break a symmetric connection, removing both directions.
-    /// Returns all removed links.
-    pub fn disconnect(&mut self, a: &Id<A>, b: &Id<A>) -> SymLinkVec<A, E> {
-        let mut removed = self.remove_links_between(a, b);
-        removed.extend(self.remove_links_between(b, a));
-        removed
-    }
-}
-
 /// Resolution layer: bridge from link ids to lore entries.
 ///
 /// These methods require both endpoint types to implement `LoreEntry`,

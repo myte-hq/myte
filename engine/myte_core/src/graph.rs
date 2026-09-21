@@ -19,6 +19,8 @@ pub mod link;
 pub fn commands<T: Register>(reg: &mut T) {
     reg.register(ConnectLocations);
     reg.register(DisconnectLocations);
+    reg.register(AddLocationToRegion);
+    reg.register(RemoveLocationFromRegion);
 }
 
 /// Holds all relationship data between lore entries that lives outside the
@@ -31,9 +33,7 @@ pub struct WorldGraph {
     pub region_map: RegionMapTable,
 }
 
-/// Symmetric adjacency links between locations.
-/// Insert both directions (A→B and B→A) on link creation so that
-/// `links_from` returns all neighbors without a reverse lookup.
+/// Adjacency links between locations.
 pub type LocationLinkTable = Adjacency<Location, LocationLink>;
 
 /// Edge data for location-to-location links.
@@ -167,15 +167,24 @@ impl Command for AddLocationToRegion {
     const CMD_NAME: &'static str = "add_location_to_region";
 
     fn description(&self) -> String {
-        todo!()
+        "Add a location as part of a region.".to_string()
     }
 
     fn icon(&self) -> std::borrow::Cow<'_, str> {
-        todo!()
+        format!(
+            "{0}{1}{2}",
+            icons::region(),
+            icons::link(),
+            icons::location()
+        )
+        .into()
     }
 
     fn summary(&self, args: &Self::Args) -> String {
-        todo!()
+        format!(
+            "Add location {0} to region {1}",
+            args.location_id, args.region_id
+        )
     }
 
     fn invoke(&self, args: Self::Args, _campaign: &Campaign) -> CommandResult<Self::OutputData> {
@@ -186,5 +195,44 @@ impl Command for AddLocationToRegion {
                 MapMarker { role: args.role },
             )
         }))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RemoveLocationFromRegionArgs {
+    /// The location to affect.
+    location_id: Id<Location>,
+}
+
+/// Command: remove a location from the region it is attached to, if any.
+pub struct RemoveLocationFromRegion;
+impl Command for RemoveLocationFromRegion {
+    type Args = AddLocationToRegionArgs;
+
+    type OutputData = &'static str;
+
+    const CMD_NAME: &'static str = "remove_location_from_region";
+
+    fn description(&self) -> String {
+        "Remove a location from the region it is attached to.".to_string()
+    }
+
+    fn icon(&self) -> std::borrow::Cow<'_, str> {
+        format!(
+            "{0}{1}{2}",
+            icons::region(),
+            icons::unlink(),
+            icons::location()
+        )
+        .into()
+    }
+
+    fn summary(&self, args: &Self::Args) -> String {
+        format!("Remove location {0} from region", args.location_id)
+    }
+
+    fn invoke(&self, args: Self::Args, _campaign: &Campaign) -> CommandResult<Self::OutputData> {
+        Ok(CommandOutput::display("OK")
+            .and_mutate(move |campaign| campaign.graph.region_map.remove(&args.location_id)))
     }
 }
