@@ -92,46 +92,48 @@ export default function Session() {
   }
 
   return (
-    <main
-      className="flex h-full min-h-0 min-w-0 flex-col gap-4 overflow-y-auto py-2 sm:gap-6 lg:flex-row lg:gap-4 lg:overflow-hidden"
-      style={{ backgroundColor: "var(--session-background)" }}
-    >
-      <PanelContainer
-        side="left"
-        open={leftOpen}
-        onToggle={() => setLeftOpen((open) => !open)}
-        className="order-2 lg:order-0"
+    <ProtectedRoute>
+      <main
+        className="flex h-full min-h-0 min-w-0 flex-col gap-4 overflow-y-auto py-2 sm:gap-6 lg:flex-row lg:gap-4 lg:overflow-hidden"
+        style={{ backgroundColor: "var(--session-background)" }}
       >
-        <CharacterTitle characterName="Alice" avatar="/avatar-leader.png" />
-        <Inventory />
-        <SkillsAbilities />
-        <QuirksTraits />
-        <Background />
-      </PanelContainer>
+        <PanelContainer
+          side="left"
+          open={leftOpen}
+          onToggle={() => setLeftOpen((open) => !open)}
+          className="order-2 lg:order-0"
+        >
+          <CharacterTitle characterName="Alice" avatar="/avatar-leader.png" />
+          <Inventory />
+          <SkillsAbilities />
+          <QuirksTraits />
+          <Background />
+        </PanelContainer>
 
-      <section className="order-1 flex min-h-112 min-w-0 flex-1 flex-col gap-4 lg:order-0 lg:min-h-0">
-        <div className="flex min-w-0 items-center justify-between gap-4">
-          <SessionHeader />
-        </div>
+        <section className="order-1 flex min-h-112 min-w-0 flex-1 flex-col gap-4 lg:order-0 lg:min-h-0">
+          <div className="flex min-w-0 items-center justify-between gap-4">
+            <SessionHeader />
+          </div>
 
-        <Transcript messages={store.view()} />
-        <PromptInput value={prompt} onChange={setPrompt} onSend={send} isStreaming={isStreaming} />
+          <Transcript messages={store.view()} />
+          <PromptInput value={prompt} onChange={setPrompt} onSend={send} isStreaming={isStreaming} />
 
-        {match(store.status)
-          .with({ type: "error" }, ({ message }) => <>{message}</>)
-          .otherwise(() => null)}
-      </section>
+          {match(store.status)
+            .with({ type: "error" }, ({ message }) => <>{message}</>)
+            .otherwise(() => null)}
+        </section>
 
-      <PanelContainer
-        side="right"
-        open={rightOpen}
-        onToggle={() => setRightOpen((open) => !open)}
-        className="order-3 lg:order-0"
-      >
-        <DungeonMaster avatar="/wizard.svg" />
-        <Party />
-      </PanelContainer>
-    </main>
+        <PanelContainer
+          side="right"
+          open={rightOpen}
+          onToggle={() => setRightOpen((open) => !open)}
+          className="order-3 lg:order-0"
+        >
+          <DungeonMaster avatar="/wizard.svg" />
+          <Party />
+        </PanelContainer>
+      </main>
+    </ProtectedRoute>
   )
 }
 

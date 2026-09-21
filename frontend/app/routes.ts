@@ -1,9 +1,9 @@
 import { type RouteConfig, index, route } from "@react-router/dev/routes";
 
 export default [
-  index("routes/landingPage.tsx"),
-  route("sessions/:id", "routes/Session.tsx"),
-  route("auth", "routes/authPage.tsx"),
+  index("routes/landing-page.tsx"),
+  route("sessions/:id", "routes/session.tsx"),
+  route("auth", "routes/auth-page.tsx"),
   route("onboarding", "routes/onboarding.tsx"),
   route("users/:id", "routes/profile.tsx"),
   route("users/:id/sessions", "routes/user-sessions.tsx"),

@@ -1,4 +1,4 @@
-import type { Route } from "./+types/authPage";
+import type { Route } from "./+types/auth-page";
 import SignUpform from "~/components/onboarding/SignUpForm";
 import SignInform from "~/components/onboarding/SignInForm";
 import { useState } from "react";
