@@ -1,0 +1,180 @@
+//! **Engine vocabulary** - what each word means, definitively
+//!
+//! Engine words name types in [`myte_dm`]. Campaign words name parts of one
+//! clone-able state blob. Session words name the backend contract: the engine
+//! defines no types for them, and the [`backend`](crate::backend) chapter owns
+//! their rules. Terms for planned but unbuilt machinery say so.
+//!
+//! # Engine
+//!
+//! The [`Engine`](myte_dm::engine::Engine) holds persistent state:
+//! configuration, a connection to an LLM provider, a command registry and a
+//! template cache. One engine may serve many sessions. It does not care which
+//! session a prompt belongs to.
+//!
+//! ## Prompt
+//!
+//! The act of prompting the engine's agent once. As data, a prompt is the full
+//! agent round that one [`PromptInput`](myte_dm::prompt::PromptInput) starts:
+//! every LLM call, tool call and worker run, bounded by the
+//! [`End`](myte_dm::engine::EnginePromptEvent::End) event, which carries the
+//! authoritative output.
+//!
+//! ## Prompt stream
+//!
+//! The live view of a prompt: a sequence of
+//! [`EnginePromptEvent`](myte_dm::engine::EnginePromptEvent) values mixing
+//! agent events, tagged with the emitting agent, and engine events. Delta
+//! events exist for display only. The `End` event is authoritative.
+//!
+//! ## Table view
+//!
+//! No engine type yet. A per-prompt projection of session state, built by the
+//! backend and sent with the prompt input: the rotation policy, the seats in
+//! initiative order with their character links, the active seat, the next seat
+//! in structured sessions, and the derived round counter. Templates render it
+//! into agent context next to the campaign. Edit mode prompts leave it out.
+//! The table view carries references, such as character ids, never world data.
+//! It is rebuilt from scratch on every prompt. This keeps the campaign blind:
+//! session facts ride the prompt pipeline and never enter the campaign.
+//!
+//! ## Persona
+//!
+//! A [`Persona`](myte_dm::persona::Persona) decides which agent answers a
+//! prompt: preamble, context documents, tools, the worker personas it may
+//! delegate to, and a cap on agent loop turns. Personas are built per prompt
+//! and rendered against the campaign. A delegating persona renders on the
+//! engine's master model.
+//!
+//! ## Master
+//!
+//! The root agent of a prompt, built from the persona the
+//! [`PromptMode`](myte_dm::prompt::PromptMode) picks. The master answers the
+//! user directly and may delegate work to workers.
+//!
+//! ## Worker
+//!
+//! A nested prompt: an agent run of a given persona, started by a tool call
+//! from its parent. The parent is the master or another worker, so delegation
+//! is recursive. Stream events carry a [`WorkerId`](myte_dm::tools::WorkerId),
+//! so consumers fold each agent's output on its own.
+//!
+//! # Campaign
+//!
+//! *"What the world knows."*
+//!
+//! The [`Campaign`](myte_core::campaign::Campaign) is the image of the ongoing
+//! story world. It is blind to session concerns: no players, seats or turn
+//! order. Stored, a campaign serves as a resume point for a new session.
+//!
+//! ## Directives
+//!
+//! [`Directives`](myte_core::directive::Directives) hold campaign-level
+//! direction and tone: title, premise, genre, voice. A singleton, exactly one
+//! per campaign.
+//!
+//! ## House rules
+//!
+//! The rules table holds [`HouseRule`](myte_core::rule::HouseRule) entries:
+//! rules beyond the base ruleset that the DM and players uphold.
+//!
+//! ## Lorebook
+//!
+//! The [`Lorebook`](myte_core::lore::Lorebook) holds the tables of authored
+//! world content: regions, locations, characters, items. It is the campaign's
+//! database.
+//!
+//! ## World graph
+//!
+//! The [`WorldGraph`](myte_core::graph::WorldGraph) holds link tables between
+//! lore entries. It keeps relationships out of the lore tables and resolves
+//! the expanded view of a scene.
+//!
+//! ## Metadata
+//!
+//! [`Metadata`](myte_core::meta::Metadata) holds structured fields attached to
+//! lore entries, validated against a per-lore-kind schema.
+//!
+//! ## Story
+//!
+//! No engine type yet. The DM-written narrative memory of the campaign:
+//! chapters group scenes, and a scene records in-world events as prose plus
+//! references into the lorebook. The DM persona writes story entries during
+//! [`Commit`](myte_dm::prompt::PromptMode::Commit) through commands. The story
+//! lives in the campaign: templates render world knowledge from it. Session
+//! facts reach agents separately, through the table view.
+//!
+//! ## Chronicle
+//!
+//! No engine type yet. The story's ordered record of in-world events, formerly
+//! called "action log". Contrast with the command log: the chronicle says what
+//! happened in the fiction, the command log says what the engine did.
+//!
+//! # Session
+//!
+//! *"What the table knows."*
+//!
+//! An ongoing campaign shared between players. The backend owns all session
+//! state: a tree of checkpoints, a cursor into that tree, and a roster of
+//! seats.
+//!
+//! ## Checkpoint
+//!
+//! The session tree node. A checkpoint locks its game mode at creation (edit
+//! or play) and holds one chat history, a seed, an edited overlay and a
+//! command log. In play mode it also carries a seat attribution and an action.
+//! Every checkpoint is a valid rewind and branch point. A closed turn or a
+//! mode flip appends a child checkpoint.
+//!
+//! ## Seed
+//!
+//! The campaign snapshot a checkpoint opened from: the outcome of its parent.
+//!
+//! ## Edited overlay
+//!
+//! The campaign changes accepted while a checkpoint is active. The active
+//! campaign is the edited overlay when present, otherwise the seed. Discarding
+//! the overlay rewinds the checkpoint's own edits.
+//!
+//! ## Cursor
+//!
+//! The pointer to the active checkpoint. Rewind moves the cursor to an
+//! ancestor and appends a new child there. Abandoned descendants survive as a
+//! branch.
+//!
+//! ## Command log
+//!
+//! A checkpoint's user-inspectable record of every campaign command the engine
+//! ran, stored as [`CommandLogEntry`](myte_dm::prompt::CommandLogEntry) values.
+//!
+//! ## Seat
+//!
+//! A participant slot for exactly one player, or for the DM. A seat owns links
+//! to the campaign characters it acts through. A DM seat resolves NPC turns.
+//!
+//! ## Turn
+//!
+//! The play-mode role of a checkpoint: one seat's declaration
+//! ([`Discuss`](myte_dm::prompt::PromptMode::Discuss)) followed by resolution
+//! ([`Commit`](myte_dm::prompt::PromptMode::Commit)), recorded on that
+//! checkpoint. Strictly one checkpoint per turn.
+//!
+//! ## Initiative
+//!
+//! The enforced seat order of a structured session. The backend rejects
+//! prompts from seats that are not up next. Absent in freeform sessions.
+//!
+//! ## Round
+//!
+//! Structured sessions only. One unbroken pass through the initiative order,
+//! measured over play-mode checkpoints along the active path. Derived on read
+//! against the current initiative, never stored. Edit-mode checkpoints are
+//! skipped: they act as a pause in the turn order. Freeform sessions have no
+//! rounds.
+//!
+//! ## Rotation policy
+//!
+//! The session setting that picks structured or freeform time. Structured:
+//! the initiative decides who acts next, and the backend enforces it.
+//! Freeform: any seat may act, and the checkpoint attributes to the acting
+//! seat.

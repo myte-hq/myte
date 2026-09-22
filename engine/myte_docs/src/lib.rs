@@ -42,11 +42,11 @@
 //! obstacles.
 //!
 //! The game state is also **separate from the play session presented to the users**.
-//! It is the Campaign that is developed *during* a Session. This also
-//! means when turns advance, the backend may take a snapshot of the state,
-//! and store it along with the turn, so that the player can always
-//! to back to earlier turns and check out how the game has progressed,
-//! or even branch out and take stories a different way, directly from the web UI.
+//! It is the Campaign that is developed *during* a Session. When play
+//! advances, the backend appends a checkpoint holding the campaign snapshot,
+//! so that the player can always go back to earlier checkpoints and check
+//! out how the game has progressed, or even branch out and take stories a
+//! different way, directly from the web UI.
 //!
 //! This design puts an LLM in a control room with many levers, which
 //! places much responsibility on the model. To manage this, each agent
@@ -85,3 +85,4 @@ pub mod backend;
 pub mod campaign_model;
 pub mod edit_mode;
 pub mod play_mode;
+pub mod vocab;

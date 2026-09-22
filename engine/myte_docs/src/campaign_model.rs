@@ -5,11 +5,13 @@
 //!
 //! ## Structure
 //!
-//! A campaign is a clone-able snapshot with three parts:
+//! A campaign is a clone-able snapshot with five parts:
 //!
 //! - [`Directives`](myte_core::directive::Directives) - campaign-level settings.
+//! - A rules table of [`HouseRule`](myte_core::rule::HouseRule) entries - rules beyond the base ruleset.
 //! - [`Lorebook`](myte_core::lore::Lorebook) - the authored world content.
 //! - [`WorldGraph`](myte_core::graph::WorldGraph) - links between lore entries.
+//! - [`Metadata`](myte_core::meta::Metadata) - structured per-entry fields, validated by schema.
 //!
 //! The whole blob is serde- and TS-compatible. A backend stores and restores it as one value.
 //!
@@ -18,6 +20,12 @@
 //! [`Directives`](myte_core::directive::Directives) holds four optional fields: `title`,
 //! `premise`, `genre`, `voice`. It is a *singleton* entry: there is exactly one
 //! per campaign, addressed by [`Singleton`](myte_core::campaign::Singleton) instead of an id.
+//!
+//! ## House rules
+//!
+//! The `rules` table holds [`HouseRule`](myte_core::rule::HouseRule) entries: an expanded ruleset
+//! that the DM and players should uphold during the campaign. Like lore entries, house rules are
+//! addressed by [`Id`](myte_core::id::Id).
 //!
 //! ## The lorebook
 //!
@@ -52,6 +60,11 @@
 //! - `region_map`: ties a location to at most one region. The edge carries an optional
 //!   `role` label, a map marker on the region. Insertion with
 //!   `insert_unique_src` enforces this.
+//!
+//! ## Metadata
+//!
+//! [`Metadata`](myte_core::meta::Metadata) attaches structured fields to lore entries. Each lore
+//! kind gets its own schema, and any write to a meta field validates against that schema.
 //!
 //! ## Entries and addresses
 //!
