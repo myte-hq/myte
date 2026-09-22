@@ -36,7 +36,7 @@ export default function ProtectedRoute({
   }
 
   if (!session) {
-    return <Navigate to="/auth" replace />;
+    return <Navigate to="/landingpage" replace />;
   }
 
   return children;
