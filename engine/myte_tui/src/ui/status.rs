@@ -2,8 +2,12 @@ use myte_core::campaign::Campaign;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
-pub fn render_status_lines<'a>(campaign: &'a Campaign) -> Text<'a> {
+use crate::session::Session;
+
+pub fn render_status_lines<'a>(session: &'a Session, campaign: &'a Campaign) -> Text<'a> {
     let mut first_line = Vec::new();
+
+    // if let Some(session_title) = session.title
 
     let title: String = campaign
         .directives

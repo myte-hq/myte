@@ -11,9 +11,13 @@ pub const DEFAULT_SESSION_KEY: &str = "default";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
+    /// String key to use when saving this session.
     pub key: String,
-    pub name: Option<String>,
+    /// Optional session title, separate from campaign title.
+    pub title: Option<String>,
+    /// Game mode as a flip toggle (TODO: Replace)
     pub mode: GameMode,
+    /// Rounds with turns (TODO: Turns only, rounds as a concept within campaign combat turns
     pub rounds: NonEmpty<Round>,
 }
 
@@ -111,7 +115,7 @@ impl Session {
     pub fn new(key: String, mode: GameMode, seed: Box<Campaign>) -> Self {
         Session {
             key,
-            name: None,
+            title: None,
             mode,
             rounds: nonempty::nonempty![Round::new(seed)],
         }

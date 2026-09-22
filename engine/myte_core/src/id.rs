@@ -12,7 +12,7 @@ use ts_rs::TS;
 /// ID that could point to any type of entry.
 pub type AnyId = Id<()>;
 
-/// An opaque, domain-typed identifier.
+/// A string used as an identifier of type `M`. Used to address campaign entries stored in [`Table`](crate::table::Table)s.
 #[derive(Debug)]
 pub struct Id<M> {
     inner: Arc<str>,
@@ -71,6 +71,16 @@ impl<M> Id<M> {
 
     pub fn as_str(&self) -> &str {
         &self.inner
+    }
+}
+
+impl Id<()> {
+    /// Assume the type of this identifier; not checked.
+    pub fn cast<M>(self) -> Id<M> {
+        Id {
+            inner: Arc::clone(&self.inner),
+            marker: PhantomData,
+        }
     }
 }
 

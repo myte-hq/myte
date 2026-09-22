@@ -118,7 +118,7 @@ fn render_list_item<'a>(item: &'a SessionListItem) -> ListItem<'a> {
         match &item.kind {
             SessionListItemKind::Valid(session) => Span::from(
                 session
-                    .name
+                    .title
                     .clone()
                     .unwrap_or("<unnamed session>".to_string()),
             )
