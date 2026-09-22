@@ -119,7 +119,11 @@ export default function Session() {
           <PromptInput value={prompt} onChange={setPrompt} onSend={send} isStreaming={isStreaming} />
 
           {match(store.status)
-            .with({ type: "error" }, ({ message }) => <>{message}</>)
+            .with({ type: "error" }, ({ message }) => (
+            <p className="text-error font-semibold">
+              {message}
+            </p>
+          ))
             .otherwise(() => null)}
         </section>
 
