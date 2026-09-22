@@ -15,7 +15,7 @@ export default function SignUpform () {
     
         const formData = new FormData(event.currentTarget);
 
-        const email = formData.get("email")?.toString().trim();
+        const email = formData.get("email")?.toString().trim().toLowerCase();
         const password = formData.get("password")?.toString();
         const confirmPassword = formData.get("confirmPassword")?.toString();
 

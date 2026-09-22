@@ -15,9 +15,8 @@ export default function SignInform () {
         
         const formData = new FormData(event.currentTarget);
 
-        const email = formData.get("email")?.toString().trim();
+        const email = formData.get("email")?.toString().trim().toLowerCase();
         const password = formData.get("password")?.toString();
-
 
         if (!email || !password) {
         setError("All fields are required");
