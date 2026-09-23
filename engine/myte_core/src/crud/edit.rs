@@ -50,7 +50,7 @@ impl<T: Edit + Label> Command for EditCommand<T> {
 
     fn description(&self) -> String {
         let article = T::ARTICLE;
-        let kind = T::kind().to_string();
+        let kind = T::kind_name().to_string();
         format!("Edit {article} {kind}")
     }
 
@@ -60,7 +60,7 @@ impl<T: Edit + Label> Command for EditCommand<T> {
 
     fn summary(&self, args: &Self::Args, campaign: &Campaign) -> String {
         let article = T::ARTICLE;
-        let kind = T::kind().to_string();
+        let kind = T::kind_name().to_string();
         let addr = args.get_address();
 
         let label = T::find(addr, campaign)
@@ -75,7 +75,7 @@ impl<T: Edit + Label> Command for EditCommand<T> {
     }
 
     fn invoke(&self, args: Self::Args, campaign: &Campaign) -> CommandResult<Self::OutputData> {
-        let kind = T::kind().to_string();
+        let kind = T::kind_name().to_string();
         let addr = args.get_address().clone();
         let entry = T::find(&addr, campaign).ok_or(CommandError::MissingEntry)?;
         let mut report = EditReport::new(kind, addr.to_string(), entry.label());

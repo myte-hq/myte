@@ -9,7 +9,7 @@ use crate::command::{ArgsSchema, CommandError, Register};
 use crate::crud::create::Create;
 use crate::crud::edit::{Edit, EditReport};
 use crate::field::NameField;
-use crate::id::Id;
+use crate::id::{AnyLoreEntry, Id};
 use crate::table::Table;
 
 use character::Character;
@@ -29,6 +29,7 @@ pub fn commands<T: Register>(reg: &mut T) {
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema, TS,
 )]
+#[serde(rename_all = "camelCase")]
 pub enum LoreKind {
     // NOTE: The `impl_lore_entry` macro expects these to match the struct names of each lore item.
     Region,
@@ -45,6 +46,22 @@ pub struct Lorebook {
     locations: Table<Location>,
     characters: Table<Character>,
     items: Table<Item>,
+}
+
+impl Lorebook {
+    /// Resolve the kind of entry an erased id points to.
+    pub fn resolve_kind(&self, id: &Id<AnyLoreEntry>) -> Option<LoreKind> {
+        fn probe<T: LoreEntry>(lb: &Lorebook, id: &Id<AnyLoreEntry>) -> Option<LoreKind> {
+            T::table(lb)
+                .get(&id.clone().cast_lore_kind::<T>())
+                .map(|e| e.kind())
+        }
+
+        probe::<Region>(self, id)
+            .or_else(|| probe::<Location>(self, id))
+            .or_else(|| probe::<Character>(self, id))
+            .or_else(|| probe::<Item>(self, id))
+    }
 }
 
 pub mod character;
@@ -66,7 +83,7 @@ pub trait LoreEntry: Entry<Address = Id<Self>> + Label {
     /// Access the lorebook table of this lore kind.
     fn table(lorebook: &Lorebook) -> &Table<Self>;
 
-    /// Mutably acceess the lorebook table of this lore kind.
+    /// Mutably access the lorebook table of this lore kind.
     fn table_mut(lorebook: &mut Lorebook) -> &mut Table<Self>;
 
     // TODO: Produce str refs of all search-able text for querying

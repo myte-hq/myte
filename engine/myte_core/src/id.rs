@@ -9,8 +9,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// ID that could point to any type of entry.
-pub type AnyId = Id<()>;
+use crate::lore::LoreEntry;
 
 /// A string used as an identifier of type `M`. Used to address campaign entries stored in [`Table`](crate::table::Table)s.
 #[derive(Debug)]
@@ -21,7 +20,7 @@ pub struct Id<M> {
 
 // Manual TS impl to make it ignore the generic marker.
 impl<M> TS for Id<M> {
-    type WithoutGenerics = AnyId;
+    type WithoutGenerics = Id<()>;
 
     type OptionInnerType = Self;
 
@@ -61,22 +60,28 @@ impl<M> Id<M> {
         }
     }
 
-    /// Erase the generic type of this identifier.
-    pub fn without_generics(&self) -> Id<()> {
-        Id {
-            inner: Arc::clone(&self.inner),
-            marker: PhantomData,
-        }
-    }
-
     pub fn as_str(&self) -> &str {
         &self.inner
     }
 }
 
-impl Id<()> {
-    /// Assume the type of this identifier; not checked.
-    pub fn cast<M>(self) -> Id<M> {
+/// Marker for erased lore entry ids: "some lore entry, kind unknown".
+#[derive(Debug)]
+pub enum AnyLoreEntry {}
+
+impl Id<AnyLoreEntry> {
+    /// Unchecked cast to an ID pointing to a concrete lore entry type.
+    pub fn cast_lore_kind<M: LoreEntry>(self) -> Id<M> {
+        Id {
+            inner: Arc::clone(&self.inner),
+            marker: PhantomData,
+        }
+    }
+}
+
+impl<T: LoreEntry> Id<T> {
+    /// Erase the concrete lore entry type of this ID.
+    pub fn erase_lore_kind(self) -> Id<AnyLoreEntry> {
         Id {
             inner: Arc::clone(&self.inner),
             marker: PhantomData,

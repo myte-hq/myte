@@ -46,7 +46,7 @@ impl<T: Create<Address: Mint> + Label> Command for CreateCommand<T> {
     const CMD_NAME: &'static str = T::CREATE_CMD_NAME;
 
     fn description(&self) -> String {
-        let kind = T::kind().to_string();
+        let kind = T::kind_name().to_string();
         let article = T::ARTICLE;
         format!("Create {article} new {kind}")
     }
@@ -56,7 +56,7 @@ impl<T: Create<Address: Mint> + Label> Command for CreateCommand<T> {
     }
 
     fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
-        let kind = T::kind().to_string();
+        let kind = T::kind_name().to_string();
         let label = args.label();
         format!("Create {kind}: {label}")
     }
@@ -67,7 +67,7 @@ impl<T: Create<Address: Mint> + Label> Command for CreateCommand<T> {
         let report = CreateReport {
             label: entry.label(),
             address: address.to_string(),
-            kind: T::kind().to_string(),
+            kind: T::kind_name().to_string(),
         };
 
         Ok(

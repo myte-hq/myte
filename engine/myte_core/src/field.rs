@@ -26,9 +26,9 @@ pub struct LabelField {
 /// Naming structure for a lore entry. Allows for alternative names.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]
 pub struct NameField {
-    /// Full primary name. Used as label.
+    /// Primary name, used as label.
     pub base: String,
-    /// Synonyms, nicknames, lead-in terms. Used in lore querying.
+    /// Alternative names, used for querying.
     pub alts: Vec<String>,
 }
 

@@ -48,7 +48,7 @@ pub trait Entry:
     /// let k = Character::kind().title_case().plural().to_string();
     /// assert_eq!(k, "Characters");
     /// ```
-    fn kind() -> KindName<Self, Lowercase, Singular> {
+    fn kind_name() -> KindName<Self, Lowercase, Singular> {
         KindName::new()
     }
 }

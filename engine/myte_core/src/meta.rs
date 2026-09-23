@@ -2,15 +2,17 @@
 
 use std::collections::BTreeMap;
 
-use indexmap::IndexMap;
+use derive_more::Display;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::campaign::Campaign;
-use crate::command::{Command, CommandResult};
-use crate::id::{AnyId, Id};
+use crate::command::{Command, CommandError, CommandOutput, CommandResult};
+use crate::id::{AnyLoreEntry, Id};
 use crate::lore::LoreKind;
-use crate::schema::{FieldValue, Schema};
+use crate::meta::schema::{DropField, FieldValue, InsertField, Schema, SchemaField, Validation};
+
+pub mod schema;
 
 /// Stores metadata associated with campaign lorebook entries.
 /// Each lore kind gets its own schema definition;
@@ -18,10 +20,10 @@ use crate::schema::{FieldValue, Schema};
 /// any attempt to set meta fields will validate against the schema.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
 pub struct Metadata {
-    // Metadata uses BTreeMap for stable ordering - same key removed and inserted again
-    // gets the same position, reducing campaign diff sizes.
+    // Metadata uses BTreeMaps for stable ordering - same key removed and inserted again gets the same position,
+    // reducing campaign diff sizes, and ensuring schema-field and meta-field ordering never diverge.
     schemas: BTreeMap<LoreKind, Schema>,
-    content: BTreeMap<AnyId, IndexMap<String, FieldValue>>,
+    content: BTreeMap<Id<AnyLoreEntry>, BTreeMap<String, FieldValue>>,
 }
 
 impl Metadata {
@@ -29,16 +31,36 @@ impl Metadata {
         Default::default()
     }
 
+    /// Get a reference to the schema of a lore kind.
     pub fn schema_for(&self, kind: &LoreKind) -> Option<&Schema> {
         self.schemas.get(kind)
     }
 
+    /// Insert a schema field into the schema of `kind`.
+    pub fn create_schema_field(
+        &mut self,
+        kind: LoreKind,
+        name: &str,
+        field: SchemaField,
+    ) -> InsertField {
+        self.schemas
+            .entry(kind)
+            .or_default()
+            .insert_field(name, field)
+    }
+
+    /// Drop an existing schema field.
+    pub fn drop_schema_field(&mut self, kind: LoreKind, name: &str) -> DropField {
+        if let Some(schema) = self.schemas.get_mut(&kind) {
+            schema.drop_field(name)
+        } else {
+            DropField::Missing
+        }
+    }
+
     /// List metadata fields tied to an entry.
-    pub fn list_fields<M>(&self, id: &Id<M>) -> impl Iterator<Item = (&String, &FieldValue)> {
-        self.content
-            .get(&id.without_generics())
-            .into_iter()
-            .flatten()
+    pub fn list_fields(&self, id: &str) -> impl Iterator<Item = (&String, &FieldValue)> {
+        self.content.get(id).into_iter().flatten()
     }
 
     /// Get a metadata field of entry.
@@ -46,10 +68,20 @@ impl Metadata {
         self.content.get(id).and_then(|fields| fields.get(name))
     }
 
-    /// Set a metadata field for an entry.
-    pub fn set_field<M>(&mut self, id: Id<M>, name: String, value: FieldValue) {
-        // TODO: Schema validation and errors.
-        let id = id.without_generics();
+    /// Check if the metadata name-value pair is valid in the schema of `LoreKind`.
+    pub fn validate_field(&self, kind: &LoreKind, name: &str, value: &FieldValue) -> Validation {
+        if let Some(schema) = self.schemas.get(kind) {
+            schema.validate(name, value)
+        } else {
+            Validation::UnknownField {
+                name: name.to_string(),
+            }
+        }
+    }
+
+    /// Set a metadata field for an entry. **This assumes the operation to be valid**,
+    /// and may silently insert "wrong" values if not gated behind validation.
+    pub fn set_field(&mut self, id: Id<AnyLoreEntry>, name: String, value: FieldValue) {
         self.content.entry(id).or_default().insert(name, value);
     }
 
@@ -61,20 +93,23 @@ impl Metadata {
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SetMetaFieldArgs {
-    /// Entry to tie metadata to; must be an existing entry.
-    target: AnyId,
+    /// ID to tie metadata to; must be an existing lore entry.
+    target: Id<AnyLoreEntry>,
     /// Name of the field to set; must be present in schema.
     name: String,
     /// New field value; must match the relevant schema field definition.
     value: FieldValue,
 }
 
-struct SetMetaField;
+#[derive(Serialize, Display)]
+#[display("OK")]
+pub struct SetMetaFieldOutput;
 
+struct SetMetaField;
 impl Command for SetMetaField {
     type Args = SetMetaFieldArgs;
 
-    type OutputData = ();
+    type OutputData = SetMetaFieldOutput;
 
     const CMD_NAME: &'static str = "set_meta_field";
 
@@ -91,9 +126,21 @@ impl Command for SetMetaField {
     }
 
     fn invoke(&self, args: Self::Args, campaign: &Campaign) -> CommandResult<Self::OutputData> {
-        todo!()
-        // TODO: Look up any lore entry, by AnyId, or at least check existence.
-        // TODO: Schema validation: ensure name exists in schema
-        // TODO: Schema validation: ensure value kind matches schema definition
+        let kind = campaign
+            .lore
+            .resolve_kind(&args.target)
+            .ok_or(CommandError::MissingEntry)?;
+
+        match campaign.meta.validate_field(&kind, &args.name, &args.value) {
+            Validation::Valid => {}
+            v => todo!(),
+        }
+
+        Ok(
+            CommandOutput::display(SetMetaFieldOutput).and_mutate(move |c| {
+                c.meta.set_field(args.target, args.name, args.value);
+                Ok(())
+            }),
+        )
     }
 }

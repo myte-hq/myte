@@ -16,5 +16,4 @@ pub mod id;
 pub mod lore;
 pub mod meta;
 pub mod rule;
-pub mod schema;
 pub mod table;
