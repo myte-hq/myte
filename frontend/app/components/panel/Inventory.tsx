@@ -2,6 +2,7 @@ import { useState } from "react"
 import { FiChevronRight } from "react-icons/fi"
 import Panel from "~/components/container/Panel"
 import Tooltip from "../tooltip/Tooltip"
+import type { AdditionalInfo, Requirement } from "../tooltip/Tooltip"
 
 type InventoryItem = {
   name: string;
@@ -11,6 +12,8 @@ type InventoryItem = {
   type?: string;
   damage?: string;
   range?: string;
+  additionalInfo?: AdditionalInfo[];
+  requires?: Requirement[];
 };
 
 const inventory: InventoryItem[] = [
@@ -23,9 +26,41 @@ const inventory: InventoryItem[] = [
   {
     name: "Lightsaber",
     variant: "item",
-    type: "Weapon",
+    type: "2 handed sword",
     damage: "2d6",
     range: "Melee",
+    additionalInfo: 
+    [
+      {
+        text: "Burn: 1d6", 
+        variant: "burn"
+      },
+      {
+        text: "Prut: 1d20",
+        variant: "poison"
+
+      },
+      {
+        text: "Iceburn: 1d4",
+        variant: "cold"
+
+      } 
+    ],
+    requires: 
+    [
+      {
+        title: "Level",
+        value: 20, 
+        completed: false,
+      },
+      {
+        title: "Lightsaber Skill",
+        value: 10, 
+        completed: true,
+      },
+
+    ],
+    description: "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Fusce non luctus sem. Nullam egestas semper sem id porta. Nulla condimentum.", 
     quantity: 1,
   },
   { 
@@ -103,6 +138,8 @@ export default function Inventory() {
                     type={item.type}
                     damage={item.damage}
                     range={item.range}
+                    additionalInfo={item.additionalInfo}
+                    requires={item.requires}
                   >
                     <p className="min-w-0 wrap-break-word text-muted-foreground">
                       {item.name}

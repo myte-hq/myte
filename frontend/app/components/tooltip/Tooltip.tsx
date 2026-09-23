@@ -5,12 +5,12 @@ type BaseTooltipProps = {
   position: "top" | "bottom" | "left" | "right";
 };
 
-type AdditionalInfo = {
+export type AdditionalInfo = {
   text: string;
-  variant: "normal" | "burn" | "poison";
+  variant: "normal" | "burn" | "poison" | "cold";
 };
 
-type Requirement = {
+export type Requirement = {
     title: string;
     value: number
     completed: boolean;
@@ -43,6 +43,13 @@ type TooltipProps =
   | DescriptionTooltipProps
   | InfoTooltipProps;
 
+  const variantClasses = {
+  normal: "text-black",
+  burn: "text-[#E05937]",
+  poison: "text-[#70a330]",
+  cold: "text-[#1BBFDC]",
+};
+
 export default function Tooltip(props: TooltipProps) {
 
     const [isVisible, setIsVisible] = useState(false);
@@ -57,8 +64,8 @@ export default function Tooltip(props: TooltipProps) {
             onMouseLeave={() => setIsVisible(false)}
             onMouseMove={(e) =>
                 setPosition({
-                x: e.clientX + 12,
-                y: e.clientY + 12,
+                x: e.clientX,
+                y: e.clientY,
                 })
             }
         > 
@@ -67,26 +74,27 @@ export default function Tooltip(props: TooltipProps) {
             {isVisible && (
                 <div 
                     className="fixed z-50"
-                    style={{
-                    left: position.x + 12,
-                    top: position.y + 12,
-                    }}
                     /* style={{
-                        left: props.position === "right"
-                            ? position.x + 12
-                            : position.x - 12,
-                        top: props.position === "top"
-                            ? position.y - 12
-                            : position.y + 12,
+                    left: position.x + 24,
+                    top: position.y + 24,
                     }} */
+                    style={{
+                        left: props.position === "right"
+                            ? position.x + 18
+                            : position.x - 192,
+                        top: props.position === "top"
+                            ? position.y - 18
+                            : position.y + 18,
+                    }}
                 >
                     {/* Tooltip til items med kun navn og description */}
                     {props.variant === "description" &&(
                         <>
                             { props.description && (
-                                <section className="border shadow-inner w-48 max-h-max tooltip__bg">
-                                    <div className="p-4 text-[#18262B] text-sm">
+                                <section className="border border-black rounded-md shadow-inner w-48 max-h-max tooltip__bg">
+                                    <div className="flex flex-col gap-1 p-4 text-[#18262B] text-sm">
                                             <h3 className="text-base">{props.title}</h3>
+                                            <div className="border-2 border-border-secondary"/>
                                             <p className="text-transcript italic">{props.description}</p>
                                         </div>
                                 </section>
@@ -95,28 +103,29 @@ export default function Tooltip(props: TooltipProps) {
                     )}
                     {/* tooltip til våben og ting med flere stats */}
                     {props.variant === "item" && (
-                        <section className="border shadow-inner w-48 max-h-max tooltip__bg">
-                            <div className="p-4 text-[#18262B] text-sm">
+                        <section className="border border-black rounded-md shadow-inner w-48 max-h-max tooltip__bg">
+                            <div className="flex flex-col gap-1 p-4 text-[#18262B] text-sm">
                                     <h3 className="text-base">{props.title}</h3>
+                                    <div className="border-2 border-border-secondary"/>
                                     <p className="text-[#38515F]">{props.type}</p>
                                     <p>
-                                        <span className="bold">Damage: </span>{props.damage}
+                                        <span className="font-bold">Damage: </span>{props.damage}
                                     </p>
                                     <p>
-                                        <span className="bold">Range: </span>{props.range}
+                                        <span className="font-bold">Range: </span>{props.range}
                                     </p>
                                     <div>
-                                        <p className="bold">Additional info:</p>
+                                        <p className="font-bold">Additional info:</p>
                                         {props.additionalInfo?.map((info) => (
-                                            <p className={info.variant} key={info.text}>{info.text}</p>
+                                            <p key={info.text} className={` ml-2 ${variantClasses[info.variant]}`}>{info.text}</p>
                                         ))}
                                     </div>
                                     <div>
-                                        <p className="bold">Requires:</p>
+                                        <p className="font-bold">Requires:</p>
                                         {props.requires?.map((requirement) => (
-                                            <p key={requirement.title}>
+                                            <p className="ml-2" key={requirement.title}>
                                                 {requirement.title}:{" "}
-                                                <span className={requirement.completed ? "text-[#385F39]" : "text-error"}>
+                                                <span className={`font-bold ${requirement.completed ? "text-[#385F39]" : "text-error"}`}>
                                                     {requirement.value}
                                                 </span>
                                             </p>
@@ -131,7 +140,7 @@ export default function Tooltip(props: TooltipProps) {
                     {props.variant === "info" && (
                             <>
                                 { props.description && (
-                                    <section className="bg-border-secondary border shadow-inner w-48 max-h-max">
+                                    <section className="bg-border-secondary border border-black rounded-md shadow-inner w-48 max-h-max">
                                         <div className="p-4 text-foreground">
                                             <p className="text-sm">{props.description}</p>
                                         </div>
