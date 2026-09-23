@@ -31,7 +31,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
 
     // Build the pane layout - affected by status + input line count, so they are rendered first.
     let input_lines = render_input_lines(&state.user_input.text, line_width);
-    let status_lines = render_status_lines(state.session.active_campaign());
+    let status_lines = render_status_lines(&state.session);
     let layout = PaneLayout::new(frame.area(), input_lines.len(), status_lines.lines.len());
 
     // Side effect: using this layout, set the cursor position
