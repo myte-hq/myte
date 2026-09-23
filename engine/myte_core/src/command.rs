@@ -14,24 +14,18 @@
 //! - Provides different kinds of text representation for user interfaces - `NAME`, `description`, `icon`, `summary`.
 
 use std::borrow::Cow;
+use std::fmt::Display;
 use std::result::Result;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::campaign::Campaign;
-use crate::{directive, graph, lore, rule};
+use crate::{directive, graph, lore, meta, rule};
 
 mod registry;
 
-pub use registry::{CommandEntry, CommandRegistry, Register};
-
-/// Result of invoking a [`Command`]: either a [`CommandOutput`] or a [`CommandError`].
-pub type CommandResult<T> = Result<CommandOutput<T>, CommandError>;
-
-/// Result of applying a [`CommandMutation`].
-pub type CampaignMutationResult = Result<(), CommandError>;
+pub use registry::{CommandEntry, CommandError, CommandOutput, CommandRegistry, Register};
 
 /// Register *all* commands.
 pub fn all<T: Register>(reg: &mut T) {
@@ -39,6 +33,7 @@ pub fn all<T: Register>(reg: &mut T) {
     reg.register_group(rule::commands);
     reg.register_group(lore::commands);
     reg.register_group(graph::commands);
+    reg.register_group(meta::commands);
 }
 
 /// Supertrait covering valid command arg schema types.
@@ -53,18 +48,14 @@ impl<T> ArgsSchema for T where
 }
 
 /// Supertrait covering valid command output types.
-pub trait OutputSchema: Serialize + Send + Sync + 'static {}
+/// Output must support `Display` for creating an user-facing message, as well as `Serialize` for
+/// agent-facing display via messages.
+pub trait OutputSchema: Display + Serialize + Send + Sync + 'static {}
 
-impl<T> OutputSchema for T where T: Serialize + Send + Sync + 'static {}
+impl<T> OutputSchema for T where T: Display + Serialize + Send + Sync + 'static {}
 
 /// Represents a named function that can be applied to a campaign by the DM (as agent tools) or by users (via registry).
-pub trait Command: Send + Sync + 'static {
-    /// Argument type; parsed from JSON and described to agents as a JSON schema.
-    /// See [`Command::parameters`] for supported schema properties.
-    type Args: ArgsSchema;
-    /// Structured output data type. Serialized to JSON in type-erased contexts.
-    type OutputData: OutputSchema;
-
+pub trait Command: Invoke + Send + Sync + 'static {
     /// Unique command name in snake_case. Used for registry lookups and agent tool calls.
     const CMD_NAME: &'static str;
 
@@ -115,129 +106,41 @@ pub trait Command: Send + Sync + 'static {
     /// Generate a summary for a command invocation using the given args.
     /// The summary may access the campaign, to e.g. print labels for entries.
     fn summary(&self, args: &Self::Args, campaign: &Campaign) -> String;
-
-    /// Invoke this command on a campaign.
-    fn invoke(&self, args: Self::Args, campaign: &Campaign) -> CommandResult<Self::OutputData>;
 }
 
-/// Errors that can be caused when running a campaign command.
-#[derive(Debug, Clone, thiserror::Error)]
-#[non_exhaustive]
-pub enum CommandError {
-    /// No command with this name exists in the [`CommandRegistry`].
-    #[error("Unknown command '{0}'.")]
-    Unknown(String),
-    /// The args failed to deserialize into the parameter shape of the command.
-    #[error("Invalid args for command '{name}' ({reason}).")]
-    InvalidArgs {
-        /// Name of the command that received the args.
-        name: String,
-        /// Why the args are invalid.
-        reason: String,
-    },
-    /// The command produced output data that failed to serialize to JSON.
-    #[error("Invalid JSON produced by command '{name}' ({reason}).")]
-    InvalidOutputJSON {
-        /// Name of the command that produced the output.
-        name: String,
-        /// Why the output failed to serialize.
-        reason: String,
-    },
-    /// The addressed campaign entry does not exist.
-    #[error("Missing campaign entry")]
-    MissingEntry, // TODO: more info
+/// Implemented for commands that may mutate a campaign.
+pub trait Invoke {
+    /// Argument type; parsed from JSON and described to agents as a JSON schema.
+    /// See [`Command::parameters`] for supported schema properties.
+    type Args: ArgsSchema;
+
+    /// Structured output data type. Serialized to JSON in type-erased contexts.
+    type Output: OutputSchema;
+
+    type Error: std::error::Error + Send + Sync + 'static;
+
+    /// True if a successful invoke may modify the campaign.
+    const MUTATES: bool = true;
+
+    /// Invoke on a campaign.
+    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error>;
 }
 
-/// Output for a command containing structured data, the data shape is variable between command types.
-/// Can be turned into `Output<serde_json::Value>` by serializing the data.
-/// The output may contain a `CampaignMutation`, it's up to the caller to apply it to a `Campaign` to commit the changes.
-pub struct CommandOutput<T> {
-    /// Agent-facing structured data output.
-    pub data: T,
-    /// User-facing message output.
-    pub message: String,
-    /// Potential campaign mutation to be applied.
-    pub mutation: Option<CampaignMutation>,
+/// Implemented for commands that are provably read-only.
+pub trait Query {
+    type Args: ArgsSchema;
+    type Output: OutputSchema;
+    type Error: std::error::Error + Send + Sync + 'static;
+
+    /// Query a campaign.
+    fn query(&self, args: Self::Args, c: &Campaign) -> Result<Self::Output, Self::Error>;
 }
 
-impl<T: Default> CommandOutput<T> {
-    /// New output carrying only a user-facing message, with a default data payload.
-    pub fn message(message: impl Into<String>) -> Self {
-        Self {
-            data: T::default(),
-            message: message.into(),
-            mutation: None,
-        }
-    }
-}
-
-impl<T> CommandOutput<T> {
-    /// New output with structured data and a user-facing message.
-    pub fn new(data: T, message: impl Into<String>) -> Self {
-        Self {
-            data,
-            message: message.into(),
-            mutation: None,
-        }
-    }
-
-    /// New output using the display impl of the typed data.
-    pub fn display(data: T) -> Self
-    where
-        T: std::fmt::Display,
-    {
-        let message = data.to_string();
-        Self {
-            data,
-            message,
-            mutation: None,
-        }
-    }
-
-    /// Attach a campaign mutation to this output.
-    /// The mutation is infallible and runs once; the caller applies it to commit the change.
-    pub fn and_mutate<F>(mut self, f: F) -> Self
-    where
-        F: FnOnce(&mut Campaign) -> CampaignMutationResult + Send + 'static,
-    {
-        self.mutation = Some(CampaignMutation::new(f));
-        self
-    }
-
-    /// Serialize the data payload to JSON, producing a `CommandOutput<serde_json::Value>`.
-    pub fn serialize_data(self) -> serde_json::Result<CommandOutput<Value>>
-    where
-        T: Serialize,
-    {
-        let data = serde_json::to_value(self.data)?;
-        Ok(CommandOutput {
-            data,
-            message: self.message,
-            mutation: self.mutation,
-        })
-    }
-}
-
-/// An infallible, one-shot campaign change produced by a successful [`Command`].
-/// See [`CommandOutput`].
-///
-/// Campaign mutations are expected to succeed if applied right after the command that generated
-/// them, but if the campaign was modified since, they may fail.
-pub struct CampaignMutation {
-    inner: Box<dyn FnOnce(&mut Campaign) -> CampaignMutationResult + Send + 'static>,
-}
-
-impl CampaignMutation {
-    /// Wrap a closure as a [`CampaignMutation`].
-    pub fn new<F>(f: F) -> Self
-    where
-        F: FnOnce(&mut Campaign) -> CampaignMutationResult + Send + 'static,
-    {
-        Self { inner: Box::new(f) }
-    }
-
-    /// Apply the mutation to the given [`Campaign`], consuming it.
-    pub fn apply(self, campaign: &mut Campaign) -> Result<(), CommandError> {
-        (self.inner)(campaign)
+impl<T: Query> Invoke for T {
+    type Args = T::Args;
+    type Output = T::Output;
+    type Error = T::Error;
+    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        self.query(args, c)
     }
 }

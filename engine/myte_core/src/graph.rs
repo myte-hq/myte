@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::campaign::Campaign;
-use crate::command::{Command, CommandOutput, CommandResult, Register};
+use crate::command::{Command, Invoke, Register};
 use crate::field::{LabelField, TextField};
 use crate::graph::link::Adjacency;
 use crate::graph::link::OneToMany;
@@ -83,14 +83,39 @@ pub struct DisconnectLocationArgs {
     right: Id<Location>,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum GraphError {
+    #[error("missing entry")]
+    MissingEntry,
+}
+
 /// Command: connect two locations with a travel distance.
 /// Writes both directions of the [`LocationLinkTable`].
 pub struct ConnectLocations;
-impl Command for ConnectLocations {
+impl Invoke for ConnectLocations {
     type Args = ConnectLocationArgs;
+    type Output = ConnectLocationOutput;
+    type Error = GraphError;
 
-    type OutputData = ConnectLocationOutput;
+    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        let output = if c.graph.location_links.edge_exists(&args.left, &args.right) {
+            ConnectLocationOutput::Replaced
+        } else {
+            ConnectLocationOutput::Connected
+        };
 
+        c.graph.location_links.connect(
+            args.left,
+            args.right,
+            LocationLink {
+                distance: args.distance,
+            },
+        );
+
+        Ok(output)
+    }
+}
+impl Command for ConnectLocations {
     const CMD_NAME: &'static str = "connect_locations";
 
     fn description(&self) -> String {
@@ -104,37 +129,24 @@ impl Command for ConnectLocations {
     fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         format!("Link locations {0} and {1}", args.left, args.right)
     }
-
-    fn invoke(&self, args: Self::Args, c: &Campaign) -> CommandResult<Self::OutputData> {
-        let output = if c.graph.location_links.edge_exists(&args.left, &args.right) {
-            ConnectLocationOutput::Replaced
-        } else {
-            ConnectLocationOutput::Connected
-        };
-
-        let mutation = move |c: &mut Campaign| {
-            c.graph.location_links.connect(
-                args.left,
-                args.right,
-                LocationLink {
-                    distance: args.distance,
-                },
-            );
-            Ok(())
-        };
-
-        Ok(CommandOutput::display(output).and_mutate(mutation))
-    }
 }
 
 /// Command: break the link between two locations, in both directions.
 /// Removes the pair from the [`LocationLinkTable`].
 pub struct DisconnectLocations;
-impl Command for DisconnectLocations {
+impl Invoke for DisconnectLocations {
     type Args = DisconnectLocationArgs;
+    type Output = String;
+    type Error = GraphError;
 
-    type OutputData = String;
+    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        // TODO: Check first, print a nice message if no link was found.
+        c.graph.location_links.disconnect(&args.left, &args.right);
+        Ok("Unlinked".to_string())
+    }
+}
 
+impl Command for DisconnectLocations {
     const CMD_NAME: &'static str = "disconnect_locations";
 
     fn description(&self) -> String {
@@ -147,19 +159,6 @@ impl Command for DisconnectLocations {
 
     fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         format!("Unlink locations {0} and {1}", args.left, args.right)
-    }
-
-    fn invoke(&self, args: Self::Args, _: &Campaign) -> CommandResult<Self::OutputData> {
-        // TODO: Check first, print a nice message if no link was found.
-        Ok(
-            CommandOutput::display("Unlinked".to_string()).and_mutate(move |campaign| {
-                campaign
-                    .graph
-                    .location_links
-                    .disconnect(&args.left, &args.right);
-                Ok(())
-            }),
-        )
     }
 }
 
@@ -178,11 +177,22 @@ pub struct AddLocationToRegionArgs {
 /// Removes any existing region link for the location.
 /// Adding a location creates a map marker, with the location's optional role in the region.
 pub struct AddLocationToRegion;
-impl Command for AddLocationToRegion {
+impl Invoke for AddLocationToRegion {
     type Args = AddLocationToRegionArgs;
+    type Output = &'static str;
+    type Error = GraphError;
 
-    type OutputData = &'static str;
+    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        c.graph.region_map.add(
+            args.region_id,
+            args.location_id,
+            MapMarker { role: args.role },
+        );
+        Ok("OK")
+    }
+}
 
+impl Command for AddLocationToRegion {
     const CMD_NAME: &'static str = "add_location_to_region";
 
     fn description(&self) -> String {
@@ -205,17 +215,6 @@ impl Command for AddLocationToRegion {
             args.location_id, args.region_id
         )
     }
-
-    fn invoke(&self, args: Self::Args, _campaign: &Campaign) -> CommandResult<Self::OutputData> {
-        Ok(CommandOutput::display("OK").and_mutate(move |campaign| {
-            campaign.graph.region_map.add(
-                args.region_id,
-                args.location_id,
-                MapMarker { role: args.role },
-            );
-            Ok(())
-        }))
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -226,11 +225,17 @@ pub struct RemoveLocationFromRegionArgs {
 
 /// Command: remove a location from the region it is attached to, if any.
 pub struct RemoveLocationFromRegion;
-impl Command for RemoveLocationFromRegion {
+impl Invoke for RemoveLocationFromRegion {
     type Args = AddLocationToRegionArgs;
+    type Output = &'static str;
+    type Error = GraphError;
 
-    type OutputData = &'static str;
-
+    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        c.graph.region_map.remove(&args.location_id);
+        Ok("OK")
+    }
+}
+impl Command for RemoveLocationFromRegion {
     const CMD_NAME: &'static str = "remove_location_from_region";
 
     fn description(&self) -> String {
@@ -249,12 +254,5 @@ impl Command for RemoveLocationFromRegion {
 
     fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         format!("Remove location {0} from region", args.location_id)
-    }
-
-    fn invoke(&self, args: Self::Args, _campaign: &Campaign) -> CommandResult<Self::OutputData> {
-        Ok(CommandOutput::display("OK").and_mutate(move |campaign| {
-            campaign.graph.region_map.remove(&args.location_id);
-            Ok(())
-        }))
     }
 }

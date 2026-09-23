@@ -6,7 +6,7 @@ use std::fmt::Display;
 use std::marker::PhantomData;
 
 use crate::campaign::{Addressable, Campaign, Entry, Label};
-use crate::command::{ArgsSchema, Command, CommandError, CommandOutput, CommandResult};
+use crate::command::{ArgsSchema, Command, Invoke};
 use crate::crud::FieldReport;
 use crate::icons;
 use indexmap::IndexMap;
@@ -43,9 +43,33 @@ pub trait Edit: Entry {
 /// Produced by [`Edit::build_edit_command`].
 pub struct EditCommand<T>(PhantomData<T>);
 
-impl<T: Edit + Label> Command for EditCommand<T> {
+#[derive(Debug, thiserror::Error)]
+pub enum EditError {
+    #[error("missing entry")]
+    MissingEntry,
+}
+
+impl<T: Edit + Label> Invoke for EditCommand<T> {
     type Args = T::EditArgs;
-    type OutputData = EditReport;
+    type Output = EditReport;
+    type Error = EditError;
+
+    fn invoke(
+        &self,
+        args: Self::Args,
+        campaign: &mut Campaign,
+    ) -> Result<Self::Output, Self::Error> {
+        let kind = T::kind_name().to_string();
+        let addr = args.get_address().clone();
+        let entry = T::find_mut(&addr, campaign).ok_or(EditError::MissingEntry)?;
+        let mut report = EditReport::new(kind, addr.to_string(), entry.label());
+        T::diff(entry, &args, &mut report);
+        T::apply(entry, args);
+        Ok(report)
+    }
+}
+
+impl<T: Edit + Label> Command for EditCommand<T> {
     const CMD_NAME: &'static str = T::EDIT_CMD_NAME;
 
     fn description(&self) -> String {
@@ -72,22 +96,6 @@ impl<T: Edit + Label> Command for EditCommand<T> {
         } else {
             format!("Update {article} {kind}: {label} [#{addr}]")
         }
-    }
-
-    fn invoke(&self, args: Self::Args, campaign: &Campaign) -> CommandResult<Self::OutputData> {
-        let kind = T::kind_name().to_string();
-        let addr = args.get_address().clone();
-        let entry = T::find(&addr, campaign).ok_or(CommandError::MissingEntry)?;
-        let mut report = EditReport::new(kind, addr.to_string(), entry.label());
-        T::diff(entry, &args, &mut report);
-
-        Ok(
-            CommandOutput::display(report).and_mutate(move |campaign: &mut Campaign| {
-                let entry = T::find_mut(&addr, campaign).ok_or(CommandError::MissingEntry)?;
-                T::apply(entry, args);
-                Ok(())
-            }),
-        )
     }
 }
 

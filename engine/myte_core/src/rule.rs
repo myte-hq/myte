@@ -1,7 +1,7 @@
 //! Campaign house rules - customize how the DM drives gameplay
 
 use crate::campaign::{Campaign, Entry, Label, impl_address};
-use crate::command::{CommandError, Register};
+use crate::command::Register;
 use crate::crud::Patch;
 use crate::crud::create::Create;
 use crate::crud::edit::{Edit, patch_edit_methods};
@@ -77,12 +77,12 @@ impl Create for HouseRule {
 
     type CreateArgs = CreateHouseRuleArgs;
 
-    fn create(args: Self::CreateArgs) -> Result<Self, CommandError> {
-        Ok(HouseRule {
+    fn create(args: Self::CreateArgs) -> Self {
+        HouseRule {
             name: args.name,
             summary: args.summary,
             details: args.details,
-        })
+        }
     }
 
     fn insert(addr: Self::Address, entry: Self, campaign: &mut Campaign) {

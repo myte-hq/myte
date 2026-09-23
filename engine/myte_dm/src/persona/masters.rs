@@ -3,7 +3,7 @@
 //!
 //! The active master is selected by [`PromptMode`](crate::prompt::PromptMode).
 
-use myte_core::{directive, rule};
+use myte_core::{directive, meta, rule};
 
 use crate::persona::{TemplateRef, workers};
 
@@ -23,9 +23,10 @@ pub fn lore_assistant() -> Persona {
     .with_doc(TemplateRef::from("docs/campaign.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
     .with_doc(TemplateRef::from("docs/visible.md"))
-    // Allow the loremaster himself to edit directives and rules.
+    // Allow the loremaster himself to edit directives, rules and metadata.
     .with_cmd_group(directive::commands)
     .with_cmd_group(rule::commands)
+    .with_cmd_group(meta::commands)
     // ... and evoke worldsmith(s) for creating or editing lore
     .with_worker(workers::worldsmith)
 }

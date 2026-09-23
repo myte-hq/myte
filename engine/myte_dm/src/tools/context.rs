@@ -54,11 +54,7 @@ impl ToolContext {
 
     /// Invoke a campaign command against the prompt context, applying its mutation
     /// and logging it. Emits an [`EngineEvent::Command`] if an event sender is set.
-    pub fn invoke<T: Command>(
-        &self,
-        cmd: &T,
-        args: T::Args,
-    ) -> Result<T::OutputData, CmdToolError> {
+    pub fn invoke<T: Command>(&self, cmd: &T, args: T::Args) -> Result<T::Output, CmdToolError> {
         let (result, log_entry) = self
             .prompt_cx
             .invoke(cmd, args, self.current_worker_id.clone());

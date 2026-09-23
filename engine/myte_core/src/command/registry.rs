@@ -4,7 +4,39 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::campaign::Campaign;
-use crate::command::{Command, CommandError, CommandResult, all};
+use crate::command::{Command, all};
+
+/// Errors that can be caused when running a campaign command via registry.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum CommandError {
+    /// No command with this name exists in the [`CommandRegistry`].
+    #[error("Unknown command '{0}'.")]
+    Unknown(String),
+    /// The args failed to deserialize into the parameter shape of the command.
+    #[error("Invalid args for command '{name}' ({reason}).")]
+    InvalidArgs {
+        /// Name of the command that received the args.
+        name: String,
+        /// Why the args are invalid.
+        reason: String,
+    },
+    /// The command produced output data that failed to serialize to JSON.
+    #[error("Invalid JSON produced by command '{name}' ({reason}).")]
+    InvalidOutput {
+        /// Name of the command that produced the output.
+        name: String,
+        /// Why the output failed to serialize.
+        reason: String,
+    },
+    #[error("Command {name} failed: {source}")]
+    Failed {
+        /// Name of the command that produced the output.
+        name: String,
+        /// The type-erased source error produced by the command.
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+}
 
 /// A type-erased version of command with the argument shape hidden; args are deserialized from JSON
 pub trait CommandDyn: Send + Sync + 'static {
@@ -15,7 +47,8 @@ pub trait CommandDyn: Send + Sync + 'static {
     fn summary(&self, args: &Value, campaign: &Campaign) -> Result<String, CommandError>;
     /// Invoke this command on a campaign, parsing args from JSON
     /// and serializing the output data to JSON.
-    fn invoke(&self, args: &Value, campaign: &Campaign) -> CommandResult<Value>;
+    fn invoke(&self, args: &Value, campaign: &mut Campaign) -> Result<CommandOutput, CommandError>;
+    fn mutates(&self) -> bool;
 }
 
 // Implementing this trait for all types implementing Command allows
@@ -31,15 +64,28 @@ impl<T: Command> CommandDyn for T {
         Ok(T::summary(self, &args, campaign))
     }
 
-    fn invoke(&self, args: &Value, campaign: &Campaign) -> CommandResult<Value> {
+    fn invoke(&self, args: &Value, campaign: &mut Campaign) -> Result<CommandOutput, CommandError> {
         let args = parse_args_or_fail::<T>(args)?;
-        T::invoke(self, args, campaign).map(|o| {
-            o.serialize_data()
-                .map_err(|err| CommandError::InvalidOutputJSON {
-                    name: self.name().to_string(),
-                    reason: err.to_string(),
-                })
-        })?
+        T::invoke(self, args, campaign)
+            .map(|output| {
+                let message = output.to_string();
+                match serde_json::to_value(output) {
+                    Ok(data) => Ok(CommandOutput { message, data }),
+                    Err(error) => Err(CommandError::InvalidOutput {
+                        name: self.name().to_string(),
+                        reason: error.to_string(),
+                    }),
+                }
+            })
+            .map_err(|err| CommandError::Failed {
+                name: self.name().to_string(),
+                source: Box::new(err),
+            })
+            .flatten()
+    }
+
+    fn mutates(&self) -> bool {
+        T::MUTATES
     }
 }
 
@@ -70,9 +116,19 @@ pub struct CommandEntry {
     handler: Box<dyn CommandDyn>,
 }
 
+/// Output of a command invoked through the registry.
+pub struct CommandOutput {
+    message: String,
+    data: serde_json::Value,
+}
+
 impl CommandEntry {
     /// Invoke the inner command function, deserializes args
-    pub fn invoke(&self, args: &Value, campaign: &Campaign) -> CommandResult<Value> {
+    pub fn invoke(
+        &self,
+        args: &Value,
+        campaign: &mut Campaign,
+    ) -> Result<CommandOutput, CommandError> {
         self.handler.invoke(args, campaign)
     }
 }
@@ -116,7 +172,12 @@ impl CommandRegistry {
 
     /// Run a command by name with a set of args and a target campaign.
     /// Fails if the args do not match the command parameters shape.
-    pub fn invoke(&self, name: &str, args: &Value, campaign: &Campaign) -> CommandResult<Value> {
+    pub fn invoke(
+        &self,
+        name: &str,
+        args: &Value,
+        campaign: &mut Campaign,
+    ) -> Result<CommandOutput, CommandError> {
         self.get(name)
             .ok_or_else(|| CommandError::Unknown(name.to_string()))?
             .invoke(args, campaign)

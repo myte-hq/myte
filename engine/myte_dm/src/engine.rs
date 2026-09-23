@@ -5,7 +5,7 @@ use std::sync::Arc;
 use futures::stream::{BoxStream, PollNext};
 use futures::{StreamExt, stream};
 use myte_core::campaign::Campaign;
-use myte_core::command::{CommandEntry, CommandRegistry, CommandResult};
+use myte_core::command::{CommandEntry, CommandError, CommandOutput, CommandRegistry};
 use rig_core::agent::PromptResponse;
 use rig_core::client::CompletionClient;
 use rig_core::prelude::{Prompt, StreamingPrompt};
@@ -180,7 +180,7 @@ impl Engine {
         name: &str,
         args: &serde_json::Value,
         campaign: &mut Campaign,
-    ) -> CommandResult<serde_json::Value> {
+    ) -> Result<CommandOutput, CommandError> {
         self.commands.invoke(name, args, campaign)
     }
 

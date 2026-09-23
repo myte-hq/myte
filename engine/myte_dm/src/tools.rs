@@ -22,7 +22,7 @@ use crate::tools::context::ToolContext;
 pub mod context;
 
 /// Errors from [`CmdTool`] calls.
-#[derive(Debug, Clone, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum CmdToolError {
     /// The tool ran without a [`ToolContext`] extension. The engine always provides one.
     #[error("Missing DM tool context")]
@@ -51,7 +51,7 @@ impl<T> CmdTool<T> {
 impl<T: Command> Tool for CmdTool<T> {
     const NAME: &'static str = T::CMD_NAME;
 
-    type Output = T::OutputData;
+    type Output = T::Output;
     type Error = CmdToolError;
     type Args = T::Args;
 

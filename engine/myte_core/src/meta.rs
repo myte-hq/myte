@@ -7,12 +7,18 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::campaign::Campaign;
-use crate::command::{Command, CommandError, CommandOutput, CommandResult};
+use crate::command::{Command, Invoke, Register};
 use crate::id::{AnyLoreEntry, Id};
 use crate::lore::LoreKind;
-use crate::meta::schema::{DropField, FieldValue, InsertField, Schema, SchemaField, Validation};
+use crate::meta::schema::{
+    DropField, FieldValue, InsertField, Invalid, Schema, SchemaField, Valid,
+};
 
 pub mod schema;
+
+pub fn commands<T: Register>(reg: &mut T) {
+    reg.register(SetMetaField);
+}
 
 /// Stores metadata associated with campaign lorebook entries.
 /// Each lore kind gets its own schema definition;
@@ -69,13 +75,18 @@ impl Metadata {
     }
 
     /// Check if the metadata name-value pair is valid in the schema of `LoreKind`.
-    pub fn validate_field(&self, kind: &LoreKind, name: &str, value: &FieldValue) -> Validation {
+    pub fn validate_field(
+        &self,
+        kind: &LoreKind,
+        name: &str,
+        value: &FieldValue,
+    ) -> Result<Valid, Invalid> {
         if let Some(schema) = self.schemas.get(kind) {
             schema.validate(name, value)
         } else {
-            Validation::UnknownField {
+            Err(Invalid::UnknownField {
                 name: name.to_string(),
-            }
+            })
         }
     }
 
@@ -105,12 +116,37 @@ pub struct SetMetaFieldArgs {
 #[display("OK")]
 pub struct SetMetaFieldOutput;
 
+#[derive(Debug, thiserror::Error)]
+pub enum MetaError {
+    #[error("missing entry")]
+    MissingEntry,
+    #[error("{0}")]
+    Schema(Invalid),
+}
+
 struct SetMetaField;
-impl Command for SetMetaField {
+impl Invoke for SetMetaField {
     type Args = SetMetaFieldArgs;
+    type Output = SetMetaFieldOutput;
+    type Error = MetaError;
 
-    type OutputData = SetMetaFieldOutput;
+    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        let kind = c
+            .lore
+            .resolve_kind(&args.target)
+            .ok_or(MetaError::MissingEntry)?;
 
+        match c.meta.validate_field(&kind, &args.name, &args.value) {
+            Ok(_) => {}
+            Err(invalid) => todo!(),
+        }
+
+        c.meta.set_field(args.target, args.name, args.value);
+
+        Ok(SetMetaFieldOutput)
+    }
+}
+impl Command for SetMetaField {
     const CMD_NAME: &'static str = "set_meta_field";
 
     fn description(&self) -> String {
@@ -123,24 +159,5 @@ impl Command for SetMetaField {
 
     fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         todo!()
-    }
-
-    fn invoke(&self, args: Self::Args, campaign: &Campaign) -> CommandResult<Self::OutputData> {
-        let kind = campaign
-            .lore
-            .resolve_kind(&args.target)
-            .ok_or(CommandError::MissingEntry)?;
-
-        match campaign.meta.validate_field(&kind, &args.name, &args.value) {
-            Validation::Valid => {}
-            v => todo!(),
-        }
-
-        Ok(
-            CommandOutput::display(SetMetaFieldOutput).and_mutate(move |c| {
-                c.meta.set_field(args.target, args.name, args.value);
-                Ok(())
-            }),
-        )
     }
 }

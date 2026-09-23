@@ -1,11 +1,12 @@
 //! Input and output types for LLM prompting
 
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use myte_core::campaign::Campaign;
-use myte_core::command::{Command, CommandError, CommandResult};
+use myte_core::command::{Command, CommandError};
 use rig_core::agent::{MultiTurnStreamItem, StreamingError};
 use rig_core::streaming::{StreamedAssistantContent, StreamedUserContent, ToolCallDeltaContent};
 use serde::{Deserialize, Serialize};
@@ -236,14 +237,18 @@ pub struct CommandLogEntry {
 impl CommandLogEntry {
     /// Build a log entry from the name, icon and summary of a command
     /// and the result of its invocation.
-    pub fn new<T: Serialize>(
+    pub fn new<O, E>(
         name: String,
         icon: String,
         summary: String,
         worker_id: Option<WorkerId>,
-        result: &CommandResult<T>,
+        result: &Result<O, E>,
         committed: bool,
-    ) -> Self {
+    ) -> Self
+    where
+        O: Display + Serialize,
+        E: Display,
+    {
         Self {
             worker_id,
             name,
@@ -252,16 +257,13 @@ impl CommandLogEntry {
             success: result.is_ok(),
             mutated: committed,
             message: match &result {
-                Ok(result) => result.message.to_string(),
+                Ok(output) => output.to_string(),
                 Err(error) => error.to_string(),
             },
-            data: if let Ok(result) = &result
-                && let Ok(json) = serde_json::to_value(&result.data)
-            {
-                Some(json)
-            } else {
-                None
-            },
+            data: result
+                .as_ref()
+                .ok()
+                .and_then(|output| serde_json::to_value(output).ok()),
         }
     }
 }
@@ -470,27 +472,25 @@ impl PromptContext {
         cmd: &T,
         args: T::Args,
         worker_id: Option<WorkerId>,
-    ) -> (Result<T::OutputData, CommandError>, CommandLogEntry) {
+    ) -> (Result<T::Output, CommandError>, CommandLogEntry) {
         // Take a working copy, avoiding accidental invalid campaign states
         // in the rare case a mutation should fail.
         let mut work = self.campaign.lock().unwrap().clone();
 
         let icon = cmd.icon().to_string();
         let summary = cmd.summary(&args, &work);
-        let mut result = cmd.invoke(args, &work);
 
-        let mut committed = false;
-        if let Ok(output) = &mut result
-            && let Some(mutation) = output.mutation.take()
-        {
-            match mutation.apply(&mut work) {
-                Ok(()) => {
-                    *self.campaign.lock().unwrap() = work;
-                    self.mutated.store(true, Ordering::Relaxed);
-                    committed = true;
-                }
-                Err(error) => result = Err(error),
-            }
+        let result = cmd
+            .invoke(args, &mut work)
+            .map_err(|error| CommandError::Failed {
+                name: T::CMD_NAME.to_string(),
+                source: Box::new(error),
+            });
+
+        let committed = result.is_ok() && T::MUTATES;
+        if committed {
+            *self.campaign.lock().unwrap() = work;
+            self.mutated.store(true, Ordering::Relaxed);
         }
 
         let log_entry = CommandLogEntry::new(
@@ -503,7 +503,7 @@ impl PromptContext {
         );
         self.cmd_log_accum.lock().unwrap().push(log_entry.clone());
 
-        (result.map(|output| output.data), log_entry)
+        (result, log_entry)
     }
 
     /// Store the transcript of a finished worker agent, for inclusion in [`PromptOutput`].

@@ -1,7 +1,6 @@
 //! Simple data shape schemas.
 
 use std::collections::BTreeMap;
-use std::fmt::Display;
 
 use derive_more::Display;
 use schemars::JsonSchema;
@@ -38,32 +37,34 @@ impl Schema {
     }
 
     /// Validate a proposed field change against this schema.
-    pub fn validate(&self, name: &str, value: &FieldValue) -> Validation {
+    pub fn validate(&self, name: &str, value: &FieldValue) -> Result<Valid, Invalid> {
         if let Some(field) = self.fields.get(name) {
             let expected = field.kind;
             let found = value.kind();
 
             if found == expected {
-                Validation::Valid
+                Ok(Valid)
             } else {
-                Validation::UnexpectedKind { expected, found }
+                Err(Invalid::UnexpectedKind { expected, found })
             }
         } else {
-            Validation::UnknownField {
+            Err(Invalid::UnknownField {
                 name: name.to_string(),
-            }
+            })
         }
     }
 }
 
-/// Expresses validation of a single field against a schema.
-#[derive(Debug, Clone, Display)]
-pub enum Validation {
-    #[display("valid")]
-    Valid,
-    #[display("unknown field {name}")]
+/// Expresses successful validation of a single field against a schema.
+#[derive(Debug, Clone, Copy)]
+pub struct Valid;
+
+/// Expresses failed validation of a single field against a schema.
+#[derive(Debug, thiserror::Error)]
+pub enum Invalid {
+    #[error("unknown field {name}")]
     UnknownField { name: String },
-    #[display("expected {expected}, found {found}")]
+    #[error("expected {expected}, found {found}")]
     UnexpectedKind {
         expected: FieldKind,
         found: FieldKind,

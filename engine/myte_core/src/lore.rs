@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::campaign::{Addressable, Campaign, Entry, Label};
-use crate::command::{ArgsSchema, CommandError, Register};
+use crate::command::{ArgsSchema, Register};
 use crate::crud::create::Create;
 use crate::crud::edit::{Edit, EditReport};
 use crate::field::NameField;
@@ -23,6 +23,12 @@ pub fn commands<T: Register>(reg: &mut T) {
     reg.register_group(location::commands);
     reg.register_group(character::commands);
     reg.register_group(item::commands);
+}
+
+/// Error type indicating a missing lorebook entry.
+pub struct MissingLore {
+    pub kind: LoreKind,
+    pub id: Id<AnyLoreEntry>,
 }
 
 /// Type that discriminates between all known lore kinds.
@@ -143,14 +149,14 @@ pub trait CreateLoreEntry: LoreEntry {
 
     /// Create an entry from create command args.
     /// Fallible; insertion into the [`Lorebook`] is separate.
-    fn create(args: Self::CreateArgs) -> Result<Self, CommandError>;
+    fn create(args: Self::CreateArgs) -> Self;
 }
 
 impl<T: CreateLoreEntry> Create for T {
     const CREATE_CMD_NAME: &str = T::CREATE_CMD_NAME;
     type CreateArgs = T::CreateArgs;
 
-    fn create(args: Self::CreateArgs) -> Result<Self, CommandError> {
+    fn create(args: Self::CreateArgs) -> Self {
         T::create(args)
     }
 
@@ -241,11 +247,11 @@ macro_rules! lore_entry {
                 type CreateArgs = [<Create $entry Args>];
 
                 fn create(args: Self::CreateArgs)
-                    -> Result<Self, crate::command::CommandError>
+                    -> Self
                 {
-                    Ok($entry {
+                    $entry {
                         $($field: args.$field,)*
-                    })
+                    }
                 }
             }
 
