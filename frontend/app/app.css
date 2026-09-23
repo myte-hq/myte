@@ -86,3 +86,9 @@ body {
     color-scheme: dark;
   }
 }
+
+.tooltip__bg {
+  background-image: url("/parchment.png");
+  z-index: inherit;
+  background-size: cover;
+}

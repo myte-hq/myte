@@ -1,8 +1,11 @@
 import { useEffect, useLayoutEffect, useRef } from "react"
 import { twMerge } from "tailwind-merge"
+import Tooltip from "~/components/tooltip/Tooltip"
+
 
 type Props = {
   title?: string
+  description?: string;
   icon?: string
   action?: React.ReactNode
   className?: string
@@ -14,6 +17,7 @@ type Props = {
 
 export default function Panel({
   title,
+  description,
   icon,
   action,
   className,
@@ -52,10 +56,12 @@ export default function Panel({
     >
       {title ? (
         <div className="flex items-center justify-between">
-          <div className="flex min-w-0 items-center gap-2">
-            {icon ? <img src={icon} alt="" className="panel-icon size-6 object-contain" /> : null}
-            <h3 className="min-w-0 font-medium text-l">{title}</h3>
-          </div>
+          <Tooltip position="right" variant="info" description={description}>
+            <div className={`flex min-w-0 items-center gap-2 ${description ? "cursor-help" : "curser-default"}`}>
+              {icon ? <img src={icon} alt="" className="panel-icon size-6 object-contain" /> : null}
+              <h3 className="min-w-0 font-medium text-l">{title}</h3>
+            </div>
+          </Tooltip>
           {action}
         </div>
       ) : null}
