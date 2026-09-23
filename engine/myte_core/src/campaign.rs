@@ -37,12 +37,16 @@ use crate::meta::Metadata;
 use crate::rule::HouseRule;
 use crate::table::Table;
 
+mod category;
 mod entry;
 mod kind;
 mod macros;
+mod store;
 
+pub use category::{Categorize, Category};
 pub use entry::{Addressable, Entry, Label, Mint, Singleton};
 
+pub(crate) use category::categorize;
 pub(crate) use macros::{impl_address, impl_singleton_address, impl_singleton_entry};
 
 /// Represents the world, lore and story of an ongoing myte campaign.

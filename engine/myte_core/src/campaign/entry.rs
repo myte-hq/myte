@@ -9,8 +9,7 @@ use crate::icons;
 use crate::id::Id;
 
 /// General purpose "campaign entry" trait for types that represent some kind of entry in the campaign.
-/// For generating user/agent facing display text in generic types and command-generating code.
-/// Examples: `character`/`characters`, `region`/`regions` etc.
+/// Implements kind naming, by-address access and an associated icon.
 pub trait Entry:
     Sized + Send + Sync + Serialize + for<'de> Deserialize<'de> + TS + 'static
 {

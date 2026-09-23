@@ -1,6 +1,6 @@
 //! Campaign directives - guidelines for the DM
 
-use crate::campaign::{Label, impl_singleton_address, impl_singleton_entry};
+use crate::campaign::{Category, Label, categorize, impl_singleton_address, impl_singleton_entry};
 use crate::command::Register;
 use crate::crud::Patch;
 use crate::crud::edit::{Edit, patch_edit_methods};
@@ -56,12 +56,21 @@ pub struct EditDirectivesArgs {
     voice: Patch<Option<TextField>>,
 }
 
+categorize!(
+    Directives,
+    Category::Directives,
+    icons::directive(),
+    "a",
+    "directive",
+    "directives",
+);
+
 impl_singleton_entry!(
     Directives,
     directives,
+    "a",
     "directive",
     "directives",
-    "a",
     icons::directive()
 );
 

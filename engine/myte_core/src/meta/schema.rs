@@ -93,17 +93,17 @@ pub enum Invalid {
 
 #[derive(Debug, Clone, Display)]
 pub enum InsertField {
-    #[display("Schema field inserted")]
+    #[display("Inserted")]
     Inserted,
-    #[display("Schema field already exists; drop first")]
+    #[display("Already exists; drop first")]
     Exists,
 }
 
 #[derive(Debug, Clone, Display)]
 pub enum DropField {
-    #[display("Schema field dropped")]
+    #[display("Dropped")]
     Dropped,
-    #[display("Schema field does not exist")]
+    #[display("Does not exist")]
     Missing,
 }
 

@@ -4,17 +4,28 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::campaign::{Category, categorize};
 use crate::command::Register;
 use crate::crud::create::Create;
 use crate::crud::edit::Edit;
 use crate::field::{NameField, TextField};
 use crate::icons;
+use crate::lore::LoreKind;
 
 /// Character editing commands
 pub fn commands<T: Register>(reg: &mut T) {
     reg.register(Character::build_create_command());
     reg.register(Character::build_edit_command());
 }
+
+categorize!(
+    Character,
+    Category::Lore(LoreKind::Character),
+    icons::item(),
+    "a",
+    "character",
+    "characters",
+);
 
 crate::lore::lore_entry! {
     Character, characters,

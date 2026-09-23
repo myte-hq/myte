@@ -118,9 +118,9 @@ pub struct SetMetaFieldOutput;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MetaError {
-    #[error("missing entry")]
-    MissingEntry,
-    #[error("{0}")]
+    #[error("Missing lore entry: {0}")]
+    Missing(Id<AnyLoreEntry>),
+    #[error("Schema valdidation failed: {0}")]
     Schema(Invalid),
 }
 
@@ -134,7 +134,7 @@ impl Invoke for SetMetaField {
         let kind = c
             .lore
             .resolve_kind(&args.target)
-            .ok_or(MetaError::MissingEntry)?;
+            .ok_or(MetaError::Missing(args.target.clone()))?;
 
         match c.meta.validate_field(&kind, &args.name, &args.value) {
             Ok(_) => {}

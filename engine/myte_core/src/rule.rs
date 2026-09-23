@@ -1,6 +1,6 @@
 //! Campaign house rules - customize how the DM drives gameplay
 
-use crate::campaign::{Campaign, Entry, Label, impl_address};
+use crate::campaign::{Campaign, Category, Entry, Label, categorize, impl_address};
 use crate::command::Register;
 use crate::crud::Patch;
 use crate::crud::create::Create;
@@ -36,6 +36,15 @@ impl Label for HouseRule {
         self.name.to_string()
     }
 }
+
+categorize!(
+    HouseRule,
+    Category::HouseRule,
+    icons::rules(),
+    "a",
+    "house rule",
+    "house rules",
+);
 
 impl Entry for HouseRule {
     const SINGULAR: &str = "house rule";

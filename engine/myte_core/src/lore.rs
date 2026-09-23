@@ -31,7 +31,7 @@ pub struct MissingLore {
     pub id: Id<AnyLoreEntry>,
 }
 
-/// Type that discriminates between all known lore kinds.
+/// Enumerates all categories of lore.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema, TS,
 )]
