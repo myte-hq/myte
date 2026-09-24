@@ -1,4 +1,5 @@
 import { Link, useNavigate } from "react-router";
+import { API_BASE } from "~/env";
 import { useState } from "react";
 import { FiCheck } from "react-icons/fi";
 import Panel from "~/components/container/Panel";
@@ -34,9 +35,7 @@ export default function SessionSelector({ sessions }: SessionSelectorProps) {
 
   async function createSession() {
     try {
-      const base = import.meta.env.VITE_API_BASE || "";
-
-      const response = await fetch(`${base}/sessions`, {
+      const response = await fetch(`${API_BASE}/sessions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: sessionTitle }),

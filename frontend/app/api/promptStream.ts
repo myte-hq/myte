@@ -1,7 +1,8 @@
 import type { Engine } from "@myte/shared"
+import { API_BASE } from "~/env"
 
 export function base(): string {
-  return import.meta.env.VITE_API_BASE || ""
+  return API_BASE
 }
 
 export async function runPrompt(opts: {

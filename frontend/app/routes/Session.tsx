@@ -10,6 +10,7 @@ import ControlButton from "~/components/button/ControlButton"
 import PanelContainer from "~/components/container/PanelContainer"
 import testMessages from "~/utils/test-messages"
 import { useLoaderData } from "react-router"
+import { API_BASE } from "~/env"
 import { useState } from "react"
 import { usePromptStream } from "~/hooks/usePromptStream"
 import { match } from "ts-pattern"
@@ -29,11 +30,9 @@ export async function loader({ params }: Route.LoaderArgs) {
     throw new Response("Missing session id", { status: 400 })
   }
 
-  const base = import.meta.env.VITE_API_BASE || ""
-
   const [sessionRes, sessionsRes] = await Promise.all([
-    fetch(`${base}/sessions/${id}`),
-    fetch(`${base}/sessions`),
+    fetch(`${API_BASE}/sessions/${id}`),
+    fetch(`${API_BASE}/sessions`),
   ])
 
   if (!sessionRes.ok) {
