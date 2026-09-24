@@ -92,6 +92,23 @@ pub enum GraphError {
 /// Command: connect two locations with a travel distance.
 /// Writes both directions of the [`LocationLinkTable`].
 pub struct ConnectLocations;
+
+impl Command for ConnectLocations {
+    const CMD_NAME: &'static str = "connect_locations";
+
+    fn description(&self) -> String {
+        "Connect two locations with a given travel distance.".to_string()
+    }
+
+    fn icon(&self) -> std::borrow::Cow<'_, str> {
+        format!("{0}{1}{0}", icons::location(), icons::link()).into()
+    }
+
+    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
+        format!("Link locations {0} and {1}", args.left, args.right)
+    }
+}
+
 impl Invoke for ConnectLocations {
     type Args = ConnectLocationArgs;
     type Output = ConnectLocationOutput;
@@ -115,36 +132,10 @@ impl Invoke for ConnectLocations {
         Ok(output)
     }
 }
-impl Command for ConnectLocations {
-    const CMD_NAME: &'static str = "connect_locations";
-
-    fn description(&self) -> String {
-        "Connect two locations with a given travel distance.".to_string()
-    }
-
-    fn icon(&self) -> std::borrow::Cow<'_, str> {
-        format!("{0}{1}{0}", icons::location(), icons::link()).into()
-    }
-
-    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
-        format!("Link locations {0} and {1}", args.left, args.right)
-    }
-}
 
 /// Command: break the link between two locations, in both directions.
 /// Removes the pair from the [`LocationLinkTable`].
 pub struct DisconnectLocations;
-impl Invoke for DisconnectLocations {
-    type Args = DisconnectLocationArgs;
-    type Output = String;
-    type Error = GraphError;
-
-    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
-        // TODO: Check first, print a nice message if no link was found.
-        c.graph.location_links.disconnect(&args.left, &args.right);
-        Ok("Unlinked".to_string())
-    }
-}
 
 impl Command for DisconnectLocations {
     const CMD_NAME: &'static str = "disconnect_locations";
@@ -159,6 +150,18 @@ impl Command for DisconnectLocations {
 
     fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         format!("Unlink locations {0} and {1}", args.left, args.right)
+    }
+}
+
+impl Invoke for DisconnectLocations {
+    type Args = DisconnectLocationArgs;
+    type Output = String;
+    type Error = GraphError;
+
+    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        // TODO: Check first, print a nice message if no link was found.
+        c.graph.location_links.disconnect(&args.left, &args.right);
+        Ok("Unlinked".to_string())
     }
 }
 
@@ -177,20 +180,6 @@ pub struct AddLocationToRegionArgs {
 /// Removes any existing region link for the location.
 /// Adding a location creates a map marker, with the location's optional role in the region.
 pub struct AddLocationToRegion;
-impl Invoke for AddLocationToRegion {
-    type Args = AddLocationToRegionArgs;
-    type Output = &'static str;
-    type Error = GraphError;
-
-    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
-        c.graph.region_map.add(
-            args.region_id,
-            args.location_id,
-            MapMarker { role: args.role },
-        );
-        Ok("OK")
-    }
-}
 
 impl Command for AddLocationToRegion {
     const CMD_NAME: &'static str = "add_location_to_region";
@@ -214,6 +203,21 @@ impl Command for AddLocationToRegion {
             "Add location {0} to region {1}",
             args.location_id, args.region_id
         )
+    }
+}
+
+impl Invoke for AddLocationToRegion {
+    type Args = AddLocationToRegionArgs;
+    type Output = &'static str;
+    type Error = GraphError;
+
+    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        c.graph.region_map.add(
+            args.region_id,
+            args.location_id,
+            MapMarker { role: args.role },
+        );
+        Ok("OK")
     }
 }
 

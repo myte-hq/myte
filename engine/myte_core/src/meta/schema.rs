@@ -1,6 +1,7 @@
 //! Simple data shape schemas.
 
 use std::collections::BTreeMap;
+use std::fmt::Display;
 
 use derive_more::Display;
 use schemars::JsonSchema;
@@ -49,7 +50,7 @@ impl Schema {
             }
         } else {
             Err(Invalid::UnknownField {
-                name: name.to_string(),
+                key: name.to_string(),
             })
         }
     }
@@ -62,8 +63,8 @@ pub struct Valid;
 /// Expresses failed validation of a single field against a schema.
 #[derive(Debug, thiserror::Error)]
 pub enum Invalid {
-    #[error("unknown field {name}")]
-    UnknownField { name: String },
+    #[error("unknown field {key}")]
+    UnknownField { key: String },
     #[error("expected {expected}, found {found}")]
     UnexpectedKind {
         expected: FieldKind,
@@ -130,8 +131,9 @@ pub enum FieldKind {
 }
 
 /// Type that can hold any kind of field value.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]
+#[derive(Debug, Display, Clone, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
+#[display("{value}")]
 pub enum FieldValue {
     Text { value: String },
     Number { value: f64 },

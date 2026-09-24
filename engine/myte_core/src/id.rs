@@ -63,6 +63,15 @@ impl<M> Id<M> {
     }
 }
 
+impl<M> From<String> for Id<M> {
+    fn from(s: String) -> Self {
+        Self {
+            inner: Arc::from(s),
+            marker: PhantomData,
+        }
+    }
+}
+
 impl<M> Clone for Id<M> {
     fn clone(&self) -> Self {
         Self {

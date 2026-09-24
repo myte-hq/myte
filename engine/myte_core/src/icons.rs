@@ -79,3 +79,8 @@ pub const fn pin() -> &'static str {
 pub const fn delete() -> &'static str {
     "🗑️"
 }
+
+/// Icon for metadata operations: `"🏷️"`.
+pub const fn metadata() -> &'static str {
+    "🏷️"
+}

@@ -20,27 +20,16 @@ fn to_value<T: Serialize>(input: &T) -> serde_json::Value {
 #[serde(transparent)]
 pub struct Patch<T>(pub Option<T>);
 
-impl<T> Patch<T> {
+impl<T: Serialize> Patch<T> {
     /// Apply the patch to a target value. `None` keeps the current value.
-    pub fn apply(self, target: &mut T) {
+    pub fn apply(self, target: &mut T) -> FieldReport {
         match self.0 {
-            None => {}
-            Some(value) => {
-                *target = value;
-            }
-        }
-    }
-
-    /// Compare the patch against the current value, producing a [`FieldReport`].
-    pub fn diff(&self, from: &T) -> FieldReport
-    where
-        T: Serialize,
-    {
-        match &self.0 {
             None => FieldReport::Unchanged,
-            Some(to) => {
-                let from = to_value(&from);
-                let to = to_value(&to);
+            Some(value) => {
+                let from = to_value(&target);
+                let to = to_value(&value);
+
+                *target = value;
 
                 if from == to {
                     FieldReport::Unchanged

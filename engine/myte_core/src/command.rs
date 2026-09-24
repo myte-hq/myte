@@ -1,17 +1,4 @@
-//! Functions that modify campaigns.
-//!
-//! # Myte campaign's command pattern
-//! The overall goal of the `command` module is to provide flexible a way to define game commands that can be
-//! used by both agents and users. Here is a rough definition of what a command does:
-//!
-//! - Takes in arguments, in the form of a Rust type that can be parsed from JSON and expressed as a schema via `schemars`.
-//! - Returns either a [`CommandError`] or [`CommandOutput`] that contains:
-//!     - Structured data that can be serialized to JSON, for agent-facing display and for programatic use.
-//!     - A plain text message, for user-facing display
-//!     - Optionally a **campaign mutation** - commands only have read access to the campaign data. If they
-//!       need to modify it they will provide one of these. The caller is responsible for applying the mutation function to the campaign.
-//!       This means commands cannot have side effects unless they are successful - the campaign mutations themselves are infallible.
-//! - Provides different kinds of text representation for user interfaces - `NAME`, `description`, `icon`, `summary`.
+//! Command pattern over tools that modify or query campaigns.
 
 use std::borrow::Cow;
 use std::fmt::Display;
@@ -140,6 +127,7 @@ impl<T: Query> Invoke for T {
     type Args = T::Args;
     type Output = T::Output;
     type Error = T::Error;
+    const MUTATES: bool = false;
     fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
         self.query(args, c)
     }

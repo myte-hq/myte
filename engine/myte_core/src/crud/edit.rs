@@ -14,7 +14,6 @@ use serde::Serialize;
 
 /// Abstracts over the operation of editing an entry in the campaign.
 /// If the entry has an ID, it is assumed to be part of Args.
-/// Any impl can be converted to a [`Command`].
 pub trait Edit: Stored {
     /// Command name for the generated edit command, for example `edit_house_rule`.
     const EDIT_CMD_NAME: &'static str;
@@ -22,11 +21,8 @@ pub trait Edit: Stored {
     /// Argument type of the edit command. Carries the target [`Entry::Address`].
     type EditArgs: ArgsSchema + Address<Self::Address>;
 
-    /// Diff args with the editable entry. Write to `EditReport`.
-    fn diff(&self, args: &Self::EditArgs, report: &mut EditReport);
-
-    /// Apply given args to the entry.
-    fn apply(&mut self, args: Self::EditArgs);
+    /// Apply `args` to the entry, recording each change in `report`.
+    fn edit(&mut self, args: Self::EditArgs, report: &mut EditReport);
 
     /// Build the [`Command`] that edits entries of this type in a [`Campaign`].
     fn build_edit_command() -> EditCommand<Self> {
@@ -58,8 +54,7 @@ impl<T: Edit + Label + Categorize> Invoke for EditCommand<T> {
         let addr = args.address().clone();
         let entry = T::find_mut(&addr, campaign).ok_or(EditError::MissingEntry)?;
         let mut report = EditReport::new(category, addr.to_string(), entry.label());
-        T::diff(entry, &args, &mut report);
-        T::apply(entry, args);
+        T::edit(entry, args, &mut report);
         Ok(report)
     }
 }
@@ -132,16 +127,3 @@ impl Display for EditReport {
         Ok(())
     }
 }
-
-macro_rules! patch_edit_methods {
-   ($self:ident, $args:ident, [$($f:ident),* $(,)?]) => {
-       fn diff(&$self, $args: &Self::EditArgs, report: &mut crate::crud::EditReport) {
-           $( report.add_field(stringify!($f), $args.$f.diff(&$self.$f)); )+
-       }
-       fn apply(&mut $self, $args: Self::EditArgs) {
-           $( $args.$f.apply(&mut $self.$f); )+
-       }
-   };
-}
-
-pub(crate) use patch_edit_methods;

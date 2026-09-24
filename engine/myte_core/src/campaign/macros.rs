@@ -142,14 +142,9 @@ macro_rules! entry {
                 const EDIT_CMD_NAME: &'static str = stringify!([<edit_ $entry:lower>]);
                 type EditArgs = [<Edit $entry Args>];
 
-                fn diff(&self, args: &Self::EditArgs,
-                    report: &mut crate::crud::EditReport)
-                {
-                    $(report.add_field(stringify!($field), args.$field.diff(&self.$field));)*
-                }
-
-                fn apply(&mut self, args: Self::EditArgs) {
-                    $(args.$field.apply(&mut self.$field);)*
+                fn edit(&mut self, args: Self::EditArgs,
+                    report: &mut crate::crud::EditReport) {
+                    $(report.add_field(stringify!($field), args.$field.apply(&mut self.$field));)*
                 }
             }
 
@@ -223,14 +218,9 @@ macro_rules! entry {
                 const EDIT_CMD_NAME: &'static str = stringify!([<edit_ $entry:lower>]);
                 type EditArgs = [<Edit $entry Args>];
 
-                fn diff(&self, args: &Self::EditArgs,
-                    report: &mut crate::crud::EditReport)
-                {
-                    $(report.add_field(stringify!($field), args.$field.diff(&self.$field));)*
-                }
-
-                fn apply(&mut self, args: Self::EditArgs) {
-                    $(args.$field.apply(&mut self.$field);)*
+                fn edit(&mut self, args: Self::EditArgs,
+                    report: &mut crate::crud::EditReport) {
+                    $(report.add_field(stringify!($field), args.$field.apply(&mut self.$field));)*
                 }
             }
 
