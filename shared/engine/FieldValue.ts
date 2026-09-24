@@ -6,5 +6,5 @@
 export type FieldValue =
   | { text: { value: string } }
   | { number: { value: number } }
-  | { integer: { value: number } }
+  | { integer: { value: bigint } }
   | { boolean: { value: boolean } }

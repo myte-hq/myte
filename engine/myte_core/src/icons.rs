@@ -45,8 +45,8 @@ pub const fn item() -> &'static str {
     "🎈"
 }
 
-/// Icon for [`Directives`](crate::directive::Directives): `"📋"`.
-pub const fn directive() -> &'static str {
+/// Icon for [`Brief`](crate::brief::Brief): `"📋"`.
+pub const fn brief() -> &'static str {
     "📋"
 }
 

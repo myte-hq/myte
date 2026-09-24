@@ -7,8 +7,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::campaign::{Campaign, Store, Stored};
 use crate::id::Id;
-use crate::lore::{LoreEntry, Lorebook};
 use crate::table::Table;
 
 pub mod adjacency;
@@ -140,7 +140,7 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
 
     /// Insert a new link and return its id.
     pub fn insert(&mut self, src: Id<A>, dst: Id<B>, edge: E) -> LinkId<A, B, E> {
-        self.links.insert(Link { src, dst, edge })
+        self.links.insert_new(Link { src, dst, edge })
     }
 
     /// Remove a link by id; returns the removed entry if it existed.
@@ -213,7 +213,7 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
         edge: E,
     ) -> (LinkId<A, B, E>, LinkVec<A, B, E>) {
         let removed = self.remove_links_to(&dst);
-        let inserted = self.links.insert(Link { src, dst, edge });
+        let inserted = self.links.insert_new(Link { src, dst, edge });
         (inserted, removed)
     }
 
@@ -229,7 +229,7 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
         edge: E,
     ) -> (LinkId<A, B, E>, LinkVec<A, B, E>) {
         let removed = self.remove_links_from(&src);
-        let inserted = self.links.insert(Link { src, dst, edge });
+        let inserted = self.links.insert_new(Link { src, dst, edge });
         (inserted, removed)
     }
 }
@@ -238,7 +238,11 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
 ///
 /// These methods require both endpoint types to implement `LoreEntry`,
 /// which gives access to the backing table through `LoreEntry::table`.
-impl<A: LoreEntry, B: LoreEntry, E: TS> LinkTable<Id<A>, Id<B>, E> {
+impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E>
+where
+    A: Stored<Address = Id<A>>,
+    B: Stored<Address = Id<B>>,
+{
     /// Resolve all outgoing links from `src` into `(destination_entry, edge_data)`.
     ///
     /// Looks up each destination id in the lorebook through `B::table`.
@@ -252,12 +256,12 @@ impl<A: LoreEntry, B: LoreEntry, E: TS> LinkTable<Id<A>, Id<B>, E> {
     /// ```
     pub fn outgoing<'a>(
         &'a self,
-        lorebook: &'a Lorebook,
+        campaign: &'a Campaign,
         src: &Id<A>,
     ) -> impl Iterator<Item = (&'a B, &'a E)> {
-        let table = B::table(lorebook);
+        let store = B::store(campaign);
         self.links_from(src)
-            .filter_map(move |(dst_id, edge)| table.get(dst_id).map(|b| (b, edge)))
+            .filter_map(move |(dst_id, edge)| store.get(dst_id).map(|b| (b, edge)))
     }
 
     /// Resolve all incoming links to `dst` from `(source_entry, edge_data)`.
@@ -267,11 +271,11 @@ impl<A: LoreEntry, B: LoreEntry, E: TS> LinkTable<Id<A>, Id<B>, E> {
     /// Skips links whose source has been removed from the lorebook.
     pub fn incoming<'a>(
         &'a self,
-        lorebook: &'a Lorebook,
+        campaign: &'a Campaign,
         dst: &Id<B>,
     ) -> impl Iterator<Item = (&'a A, &'a E)> {
-        let table = A::table(lorebook);
+        let store = A::store(campaign);
         self.links_to(dst)
-            .filter_map(move |(src_id, edge)| table.get(src_id).map(|a| (a, edge)))
+            .filter_map(move |(src_id, edge)| store.get(src_id).map(|a| (a, edge)))
     }
 }

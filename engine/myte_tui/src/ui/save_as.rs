@@ -1,4 +1,3 @@
-use color_eyre::eyre::Result;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear};
 

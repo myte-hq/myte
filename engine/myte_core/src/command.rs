@@ -21,7 +21,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::campaign::Campaign;
-use crate::{directive, graph, lore, meta, rule};
+use crate::{brief, graph, lore, meta, rule};
 
 mod registry;
 
@@ -29,7 +29,7 @@ pub use registry::{CommandEntry, CommandError, CommandOutput, CommandRegistry, R
 
 /// Register *all* commands.
 pub fn all<T: Register>(reg: &mut T) {
-    reg.register_group(directive::commands);
+    reg.register_group(brief::commands);
     reg.register_group(rule::commands);
     reg.register_group(lore::commands);
     reg.register_group(graph::commands);

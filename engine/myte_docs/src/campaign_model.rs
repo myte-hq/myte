@@ -7,7 +7,7 @@
 //!
 //! A campaign is a clone-able snapshot with five parts:
 //!
-//! - [`Directives`](myte_core::directive::Directives) - campaign-level settings.
+//! - [`Brief`](myte_core::brief::Brief) - campaign-level settings.
 //! - A rules table of [`HouseRule`](myte_core::rule::HouseRule) entries - rules beyond the base ruleset.
 //! - [`Lorebook`](myte_core::lore::Lorebook) - the authored world content.
 //! - [`WorldGraph`](myte_core::graph::WorldGraph) - links between lore entries.
@@ -15,9 +15,9 @@
 //!
 //! The whole blob is serde- and TS-compatible. A backend stores and restores it as one value.
 //!
-//! ## Directives
+//! ## Brief
 //!
-//! [`Directives`](myte_core::directive::Directives) holds four optional fields: `title`,
+//! [`Brief`](myte_core::brief::Brief) holds four optional fields: `title`,
 //! `premise`, `genre`, `voice`. It is a *singleton* entry: there is exactly one
 //! per campaign, addressed by [`Singleton`](myte_core::campaign::Singleton) instead of an id.
 //!
@@ -68,12 +68,12 @@
 //!
 //! ## Entries and addresses
 //!
-//! Generic command code talks about lore and directives through the
+//! Generic command code talks about lore and the brief through the
 //! [`Entry`](myte_core::campaign::Entry) trait. An entry declares:
 //!
 //! - Display data: `SINGULAR` / `PLURAL` names, an `ARTICLE`, an emoji `icon`.
 //! - An `Address` type used to find the entry in a campaign.
-//!   Lore entries use [`Id<T>`](myte_core::id::Id). Directives uses the singleton marker.
+//!   Lore entries use [`Id<T>`](myte_core::id::Id). The brief uses the singleton marker.
 //! - `find` / `find_mut` to resolve an address against a campaign.
 //!
 //! Two helper traits complete the picture. [`Label`](myte_core::campaign::Label) gives an
@@ -116,7 +116,7 @@
 //!   entry and applies the patches.
 //!
 //! Current command set: `create_` and `edit_` for character, item, location and region,
-//! plus `edit_directives`. Note the split in registration: the engine's default registry
-//! (`CommandRegistry::default`) holds only the directives commands today. The lore commands
-//! reach agents through worker personas. The worldsmith registers `directive::commands` and
+//! plus `edit_brief`. Note the split in registration: the engine's default registry
+//! (`CommandRegistry::default`) holds only the brief commands today. The lore commands
+//! reach agents through worker personas. The worldsmith registers `brief::commands` and
 //! `lore::commands` as its tool set.

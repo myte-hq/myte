@@ -5,11 +5,11 @@
  */
 export type NameField = {
   /**
-   * Full primary name. Used as label.
+   * Primary name, used as label.
    */
   base: string
   /**
-   * Synonyms, nicknames, lead-in terms. Used in lore querying.
+   * Alternative names, used for querying.
    */
   alts: Array<string>
 }

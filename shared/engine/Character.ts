@@ -3,7 +3,7 @@ import type { NameField } from "./NameField"
 import type { TextField } from "./TextField"
 
 /**
- *A character entry in the [`Lorebook`](crate::lore::Lorebook), addressed by its [`Id`](crate::id::Id).
+ * A character.
  */
 export type Character = {
   /**

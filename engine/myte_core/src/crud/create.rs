@@ -5,19 +5,14 @@ use std::convert::Infallible;
 use std::fmt::Display;
 use std::marker::PhantomData;
 
-use crate::campaign::{Campaign, Entry, Label, Mint};
+use crate::campaign::{Campaign, Categorize, Label, Stored};
 use crate::command::{ArgsSchema, Command, Invoke};
 use crate::icons;
 use serde::Serialize;
 
-/// **Abstracts over the operation of creating an entry in the campaign.**
-/// Forces return of [`CreateReport`] as convention.
-/// Seperates concerns into:
-/// - Create (fallible)
-/// - Insert (infallible)
-/// ---
+/// Abstracts over the operation of creating an entry in the campaign.
 /// Any impl can be converted to a [`Command`].
-pub trait Create: Entry<Address: Mint> {
+pub trait Create: Stored {
     /// Command name for the generated create command, for example `create_house_rule`.
     const CREATE_CMD_NAME: &'static str;
 
@@ -26,9 +21,6 @@ pub trait Create: Entry<Address: Mint> {
 
     /// Create an instance of entry T from args.
     fn create(args: Self::CreateArgs) -> Self;
-
-    /// Insert the given entry data into the appropriate campaign structure at the given address.
-    fn insert(addr: Self::Address, data: Self, campaign: &mut Campaign);
 
     /// Build the [`Command`] that inserts new entries of this type into a [`Campaign`].
     fn build_create_command() -> CreateCommand<Self> {
@@ -40,7 +32,7 @@ pub trait Create: Entry<Address: Mint> {
 /// Produced by [`Create::build_create_command`].
 pub struct CreateCommand<T>(PhantomData<T>);
 
-impl<T: Create<Address: Mint> + Label> Invoke for CreateCommand<T> {
+impl<T: Create + Label + Categorize> Invoke for CreateCommand<T> {
     type Args = T::CreateArgs;
     type Output = CreateReport;
     type Error = Infallible;
@@ -50,25 +42,25 @@ impl<T: Create<Address: Mint> + Label> Invoke for CreateCommand<T> {
         args: Self::Args,
         campaign: &mut Campaign,
     ) -> Result<Self::Output, Self::Error> {
-        let address = T::Address::mint();
         let entry = T::create(args);
-        let report = CreateReport {
-            label: entry.label(),
-            address: address.to_string(),
-            kind: T::kind_name().to_string(),
-        };
-        T::insert(address, entry, campaign);
-        Ok(report)
+        let category = T::category().name().to_string();
+        let label = entry.label(); // Produce label while we still own `entry`.
+        let address = entry.insert_new(campaign).to_string();
+        Ok(CreateReport {
+            category,
+            label,
+            address,
+        })
     }
 }
 
-impl<T: Create<Address: Mint> + Label> Command for CreateCommand<T> {
+impl<T: Create + Label + Categorize> Command for CreateCommand<T> {
     const CMD_NAME: &'static str = T::CREATE_CMD_NAME;
 
     fn description(&self) -> String {
-        let kind = T::kind_name().to_string();
+        let category = T::category().name().to_string();
         let article = T::ARTICLE;
-        format!("Create {article} new {kind}")
+        format!("Create {article} new {category}")
     }
 
     fn icon(&self) -> Cow<'_, str> {
@@ -76,17 +68,17 @@ impl<T: Create<Address: Mint> + Label> Command for CreateCommand<T> {
     }
 
     fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
-        let kind = T::kind_name().to_string();
+        let category = T::category().name().to_string();
         let label = args.label();
-        format!("Create {kind}: {label}")
+        format!("Create {category}: {label}")
     }
 }
 
 /// User and agent facing consistent report shape for creating campaign data through commands.
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct CreateReport {
-    /// The kind of entry that was created.
-    kind: String,
+    /// The category of entry that was created.
+    category: String,
     /// The address of the new entry.
     address: String,
     /// The label of the new entry.

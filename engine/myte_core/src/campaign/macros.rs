@@ -1,48 +1,279 @@
-macro_rules! impl_singleton_entry {
-    ($entry:ty, $field:ident, $singular:literal, $plural:literal, $article:literal, $icon:expr) => {
-        impl crate::campaign::Entry for $entry {
-            const SINGULAR: &str = $singular;
-            const PLURAL: &str = $plural;
-            const ARTICLE: &str = $article;
-            type Address = crate::campaign::Singleton;
-
-            fn icon() -> &'static str {
-                $icon
-            }
-            fn find<'a>(_: &Self::Address, c: &'a crate::campaign::Campaign) -> Option<&'a Self> {
-                Some(&c.$field)
-            }
-            fn find_mut<'a>(
-                _: &Self::Address,
-                c: &'a mut crate::campaign::Campaign,
-            ) -> Option<&'a mut Self> {
-                Some(&mut c.$field)
+/// Implements `Address` for an addressable type.
+macro_rules! address {
+    ($target:ty, $($path:ident).+, $type:ty) => {
+        impl crate::campaign::Address<$type> for $target {
+            fn address(&self) -> &$type {
+                &self.$($path).+
             }
         }
     };
-}
-pub(crate) use impl_singleton_entry;
-
-macro_rules! impl_address {
-    ($target:ty, $type:ty, $field:ident) => {
-        impl crate::campaign::Addressable for $target {
-            type Address = $type;
-            fn get_address(&self) -> &Self::Address {
-                &self.$field
-            }
-        }
-    };
-}
-pub(crate) use impl_address;
-
-macro_rules! impl_singleton_address {
-    ($target:ty) => {
-        impl crate::campaign::Addressable for $target {
-            type Address = crate::campaign::Singleton;
-            fn get_address(&self) -> &Self::Address {
+    ($target:ty, singleton) => {
+        impl crate::campaign::Address<crate::campaign::Singleton> for $target {
+            fn address(&self) -> &crate::campaign::Singleton {
                 &crate::campaign::Singleton
             }
         }
     };
 }
-pub(crate) use impl_singleton_address;
+pub(crate) use address;
+
+/// Implement [`Categorize`] for a lore entry.
+macro_rules! categorize {
+    ($entry:ty, $category:expr, $icon:expr, $article:literal, $singular:literal, $plural:literal $(,)?) => {
+        impl $crate::campaign::Categorize for $entry {
+            const SINGULAR: &str = $singular;
+            const PLURAL: &str = $plural;
+            const ARTICLE: &str = $article;
+
+            fn category() -> $crate::campaign::Category {
+                $category
+            }
+
+            fn icon() -> &'static str {
+                $icon
+            }
+        }
+    };
+}
+pub(crate) use categorize;
+
+/// Implement [`Stored`] for a lore entry.
+macro_rules! stored {
+    ($entry:ty, $addr:ty, $($field:ident).+) => {
+        impl $crate::campaign::Stored for $entry {
+            type Address = $addr;
+
+            fn store(
+                campaign: &crate::campaign::Campaign
+            ) -> &impl $crate::campaign::Store<Self::Address, Self> {
+                &campaign.$($field).+
+            }
+
+            fn store_mut(
+                campaign: &mut crate::campaign::Campaign,
+            ) -> &mut impl $crate::campaign::Store<Self::Address, Self> {
+                &mut campaign.$($field).+
+            }
+        }
+    };
+}
+pub(crate) use stored;
+
+/// Generates a full campaign entry implementation.
+macro_rules! entry {
+    (
+        $(#[$struct_attr:meta])*
+        $struct_vis:vis struct $entry:ident {
+            $(
+                $(#[$attr:meta])*
+                $vis:vis $field:ident: $ty:ty
+            ),* $(,)?
+        },
+        label = $($label:ident).+,
+        stored = $($stored:ident).+,
+        categorize = {
+            $category:expr,
+            $icon:expr,
+            $article:literal,
+            $singular:literal,
+            $plural:literal
+            $(,)?
+        }
+    ) => {
+        ::paste::paste! {
+            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+            $(#[$struct_attr])*
+            $struct_vis struct $entry {
+                $(
+                    $(#[$attr])*
+                    $vis $field: $ty,
+                )*
+            }
+
+            impl crate::campaign::Label for $entry {
+                fn label(&self) -> String {
+                    self.$($label).+.to_string()
+                }
+            }
+
+            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+            pub struct [<Create $entry Args>] {
+                $(
+                    $(#[$attr])*
+                    $vis $field: $ty,
+                )*
+            }
+
+            impl crate::campaign::Label for [<Create $entry Args>] {
+                fn label(&self) -> String {
+                    self.$($label).+.to_string()
+                }
+            }
+
+            impl crate::crud::Create for $entry {
+                const CREATE_CMD_NAME: &'static str = stringify!([<create_ $entry:lower>]);
+                type CreateArgs = [<Create $entry Args>];
+
+                fn create(args: Self::CreateArgs)
+                    -> Self
+                {
+                    $entry {
+                        $($field: args.$field,)*
+                    }
+                }
+            }
+
+            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+            pub struct [<Edit $entry Args>] {
+                /// ID to edit.
+                pub target: crate::id::Id<$entry>,
+                $(
+                    #[serde(default)]
+                    $(#[$attr])*
+                    $vis $field: crate::crud::Patch<$ty>,
+                )*
+            }
+
+            crate::campaign::address!(
+                [<Edit $entry Args>], target, crate::id::Id<$entry>
+            );
+
+            impl crate::crud::Edit for $entry {
+                const EDIT_CMD_NAME: &'static str = stringify!([<edit_ $entry:lower>]);
+                type EditArgs = [<Edit $entry Args>];
+
+                fn diff(&self, args: &Self::EditArgs,
+                    report: &mut crate::crud::EditReport)
+                {
+                    $(report.add_field(stringify!($field), args.$field.diff(&self.$field));)*
+                }
+
+                fn apply(&mut self, args: Self::EditArgs) {
+                    $(args.$field.apply(&mut self.$field);)*
+                }
+            }
+
+            crate::campaign::stored!(
+                $entry,
+                crate::id::Id<$entry>,
+                $($stored).+
+            );
+
+            crate::campaign::categorize!(
+                $entry,
+                $category,
+                $icon,
+                $article,
+                $singular,
+                $plural
+            );
+        }
+
+    };
+    (
+        $(#[$struct_attr:meta])*
+        $struct_vis:vis struct $entry:ident {
+            $(
+                $(#[$attr:meta])*
+                $vis:vis $field:ident: $ty:ty
+            ),* $(,)?
+        },
+        singleton,
+        label = $label:literal,
+        stored = $($stored:ident).+,
+        categorize = {
+            $category:expr,
+            $icon:expr,
+            $article:literal,
+            $singular:literal,
+            $plural:literal
+            $(,)?
+        }
+    ) => {
+        ::paste::paste! {
+            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+            $(#[$struct_attr])*
+            $struct_vis struct $entry {
+                $(
+                    $(#[$attr])*
+                    $vis $field: $ty,
+                )*
+            }
+
+            impl crate::campaign::Label for $entry {
+                fn label(&self) -> String {
+                    $label.to_string()
+                }
+            }
+
+            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+            pub struct [<Edit $entry Args>] {
+                $(
+                    #[serde(default)]
+                    $(#[$attr])*
+                    $vis $field: crate::crud::Patch<$ty>,
+                )*
+            }
+
+            crate::campaign::address!(
+                [<Edit $entry Args>], singleton
+            );
+
+            impl crate::crud::Edit for $entry {
+                const EDIT_CMD_NAME: &'static str = stringify!([<edit_ $entry:lower>]);
+                type EditArgs = [<Edit $entry Args>];
+
+                fn diff(&self, args: &Self::EditArgs,
+                    report: &mut crate::crud::EditReport)
+                {
+                    $(report.add_field(stringify!($field), args.$field.diff(&self.$field));)*
+                }
+
+                fn apply(&mut self, args: Self::EditArgs) {
+                    $(args.$field.apply(&mut self.$field);)*
+                }
+            }
+
+            // Singleton types are their own "store" and so implement store for `Self`.
+            impl crate::campaign::Store<crate::campaign::Singleton, $entry> for $entry {
+                fn get(&self, _: &crate::campaign::Singleton) -> Option<&$entry> {
+                    Some(self)
+                }
+
+                fn get_mut(&mut self, _: &crate::campaign::Singleton) -> Option<&mut $entry> {
+                    Some(self)
+                }
+
+                fn insert_new(&mut self, t: $entry) -> crate::campaign::Singleton {
+                    *self = t;
+                    crate::campaign::Singleton
+                }
+
+                fn insert_at(&mut self, _: crate::campaign::Singleton, t: $entry) -> Option<$entry> {
+                    Some(std::mem::replace(self, t))
+                }
+
+                fn remove(&mut self, _: &crate::campaign::Singleton) -> Option<$entry> {
+                    None
+                }
+        }
+
+            crate::campaign::stored!(
+                $entry,
+                crate::campaign::Singleton,
+                $($stored).+
+            );
+
+            crate::campaign::categorize!(
+                $entry,
+                $category,
+                $icon,
+                $article,
+                $singular,
+                $plural
+            );
+        }
+
+    };
+}
+pub(crate) use entry;

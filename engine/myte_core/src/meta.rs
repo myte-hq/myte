@@ -1,6 +1,7 @@
 //! Lore entry metadata stored as a table + per-lore-kind schemas.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use derive_more::Display;
 use serde::{Deserialize, Serialize};
@@ -8,7 +9,6 @@ use ts_rs::TS;
 
 use crate::campaign::Campaign;
 use crate::command::{Command, Invoke, Register};
-use crate::id::{AnyLoreEntry, Id};
 use crate::lore::LoreKind;
 use crate::meta::schema::{
     DropField, FieldValue, InsertField, Invalid, Schema, SchemaField, Valid,
@@ -17,7 +17,7 @@ use crate::meta::schema::{
 pub mod schema;
 
 pub fn commands<T: Register>(reg: &mut T) {
-    reg.register(SetMetaField);
+    // reg.register(SetMetaField);
 }
 
 /// Stores metadata associated with campaign lorebook entries.
@@ -29,7 +29,7 @@ pub struct Metadata {
     // Metadata uses BTreeMaps for stable ordering - same key removed and inserted again gets the same position,
     // reducing campaign diff sizes, and ensuring schema-field and meta-field ordering never diverge.
     schemas: BTreeMap<LoreKind, Schema>,
-    content: BTreeMap<Id<AnyLoreEntry>, BTreeMap<String, FieldValue>>,
+    content: BTreeMap<Arc<str>, BTreeMap<String, FieldValue>>,
 }
 
 impl Metadata {
@@ -92,8 +92,11 @@ impl Metadata {
 
     /// Set a metadata field for an entry. **This assumes the operation to be valid**,
     /// and may silently insert "wrong" values if not gated behind validation.
-    pub fn set_field(&mut self, id: Id<AnyLoreEntry>, name: String, value: FieldValue) {
-        self.content.entry(id).or_default().insert(name, value);
+    pub fn set_field(&mut self, id: &str, name: String, value: FieldValue) {
+        self.content
+            .entry(Arc::from(id))
+            .or_default()
+            .insert(name, value);
     }
 
     /// Drop all metadata for an entry.
@@ -105,7 +108,7 @@ impl Metadata {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SetMetaFieldArgs {
     /// ID to tie metadata to; must be an existing lore entry.
-    target: Id<AnyLoreEntry>,
+    target: String,
     /// Name of the field to set; must be present in schema.
     name: String,
     /// New field value; must match the relevant schema field definition.
@@ -118,8 +121,8 @@ pub struct SetMetaFieldOutput;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MetaError {
-    #[error("Missing lore entry: {0}")]
-    Missing(Id<AnyLoreEntry>),
+    #[error("Missing lore entry ID: {0}")]
+    Missing(String),
     #[error("Schema valdidation failed: {0}")]
     Schema(Invalid),
 }
@@ -141,7 +144,7 @@ impl Invoke for SetMetaField {
             Err(invalid) => todo!(),
         }
 
-        c.meta.set_field(args.target, args.name, args.value);
+        c.meta.set_field(&args.target, args.name, args.value);
 
         Ok(SetMetaFieldOutput)
     }

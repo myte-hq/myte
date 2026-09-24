@@ -60,7 +60,7 @@ impl<T: TS> Table<T> {
     }
 
     /// Insert an entry under a freshly minted [`Id`]; returns the new id.
-    pub fn insert(&mut self, entry: T) -> Id<T> {
+    pub fn insert_new(&mut self, entry: T) -> Id<T> {
         let id = Id::mint();
         self.content.insert(id.clone(), entry);
         id

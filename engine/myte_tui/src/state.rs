@@ -116,7 +116,7 @@ impl AppState {
                         save_as::Effect::Submit(key) => {
                             self.popup = None;
                             self.session.key = key;
-                            persistence::save_session(&self.session);
+                            let _ = persistence::save_session(&self.session);
                         }
                     }
                 }

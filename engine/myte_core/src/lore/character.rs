@@ -1,13 +1,8 @@
 //! Character lore entries: the people and creatures of a campaign world.
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-
-use crate::campaign::{Category, categorize};
+use crate::campaign::{Category, entry};
 use crate::command::Register;
-use crate::crud::create::Create;
-use crate::crud::edit::Edit;
+use crate::crud::{Create, Edit};
 use crate::field::{NameField, TextField};
 use crate::icons;
 use crate::lore::LoreKind;
@@ -18,19 +13,9 @@ pub fn commands<T: Register>(reg: &mut T) {
     reg.register(Character::build_edit_command());
 }
 
-categorize!(
-    Character,
-    Category::Lore(LoreKind::Character),
-    icons::item(),
-    "a",
-    "character",
-    "characters",
-);
-
-crate::lore::lore_entry! {
-    Character, characters,
-    "character", "characters", icons::character(),
-    fields {
+entry! {
+    /// A character.
+    pub struct Character {
         /// Name of this character. Use `alts` to track nicknames.
         pub name: NameField,
         /// Short base description; physical looks, key alignments, core traits.
@@ -39,5 +24,14 @@ crate::lore::lore_entry! {
         pub personality: Option<TextField>,
         /// A place, a mystery or a short punchy backstory.
         pub background: Option<TextField>,
+    },
+    label = name,
+    stored = lore.characters,
+    categorize = {
+        Category::Lore(LoreKind::Character),
+        icons::character(),
+        "a",
+        "character",
+        "characters",
     }
 }

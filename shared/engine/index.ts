@@ -2,12 +2,12 @@
 // Run `bun run typegen` to regenerate.
 export * from "./Adjacency"
 export * from "./AssistantContent"
+export * from "./Brief"
 export * from "./Campaign"
 export * from "./Character"
 export * from "./CharacterAction"
 export * from "./CommandLogEntry"
 export * from "./Config"
-export * from "./Directives"
 export * from "./EngineEvent"
 export * from "./EnginePromptEvent"
 export * from "./FieldKind"

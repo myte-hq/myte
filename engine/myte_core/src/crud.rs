@@ -3,8 +3,11 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub mod create;
-pub mod edit;
+mod create;
+mod edit;
+
+pub use create::{Create, CreateCommand, CreateReport};
+pub use edit::{Edit, EditCommand, EditReport};
 
 fn to_value<T: Serialize>(input: &T) -> serde_json::Value {
     serde_json::to_value(input).unwrap_or_default()
@@ -13,7 +16,7 @@ fn to_value<T: Serialize>(input: &T) -> serde_json::Value {
 /// Patch for optional fields (`Option<T>`).
 /// Omit to keep. null to clear. Set to replace.
 /// Keep / Clear / Set — three states.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct Patch<T>(pub Option<T>);
 
@@ -46,6 +49,12 @@ impl<T> Patch<T> {
                 }
             }
         }
+    }
+}
+
+impl<T> Default for Patch<T> {
+    fn default() -> Self {
+        Patch(None)
     }
 }
 

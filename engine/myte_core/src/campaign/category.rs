@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::directive::Directives;
+use crate::brief::Brief;
 use crate::icons;
 use crate::lore::LoreKind;
 use crate::lore::character::Character;
@@ -20,7 +20,7 @@ use crate::rule::HouseRule;
 )]
 #[serde(rename_all = "camelCase")]
 pub enum Category {
-    Directives,
+    Brief,
     HouseRule,
     Lore(LoreKind),
 }
@@ -48,26 +48,6 @@ pub trait Categorize {
         icons::unknown()
     }
 }
-
-/// Implement [`Categorize`] for a lore entry.
-macro_rules! categorize {
-    ($entry:ty, $category:expr, $icon:expr, $article:literal, $singular:literal, $plural:literal $(,)?) => {
-        impl $crate::campaign::Categorize for $entry {
-            const SINGULAR: &str = $singular;
-            const PLURAL: &str = $plural;
-            const ARTICLE: &str = $article;
-
-            fn category() -> $crate::campaign::Category {
-                $category
-            }
-
-            fn icon() -> &'static str {
-                $icon
-            }
-        }
-    };
-}
-pub(crate) use categorize;
 
 /// Zero size helper for picking casing and form of a category name.
 pub struct CategoryName<Casing, Form> {
@@ -152,7 +132,7 @@ impl<C: Casing, F: Form> Display for CategoryName<C, F> {
         let plural = F::PLURAL;
 
         match self.category {
-            Category::Directives => fmt_category::<Directives>(f, title, plural),
+            Category::Brief => fmt_category::<Brief>(f, title, plural),
             Category::HouseRule => fmt_category::<HouseRule>(f, title, plural),
             Category::Lore(lore_kind) => match lore_kind {
                 LoreKind::Region => fmt_category::<Region>(f, title, plural),

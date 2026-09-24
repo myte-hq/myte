@@ -9,9 +9,6 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::Singleton;
-use crate::lore::LoreEntry;
-
 /// A string used as an identifier of type `M`. Used to address campaign entries stored in [`Table`](crate::table::Table)s.
 #[derive(Debug)]
 pub struct Id<M> {
@@ -63,30 +60,6 @@ impl<M> Id<M> {
 
     pub fn as_str(&self) -> &str {
         &self.inner
-    }
-}
-
-/// Marker for erased lore entry ids: "some lore entry, kind unknown".
-#[derive(Debug)]
-pub enum AnyLoreEntry {}
-
-impl Id<AnyLoreEntry> {
-    /// Unchecked cast to an ID pointing to a concrete lore entry type.
-    pub fn cast_lore_kind<M: LoreEntry>(self) -> Id<M> {
-        Id {
-            inner: Arc::clone(&self.inner),
-            marker: PhantomData,
-        }
-    }
-}
-
-impl<T: LoreEntry> Id<T> {
-    /// Erase the concrete lore entry type of this ID.
-    pub fn erase_lore_kind(self) -> Id<AnyLoreEntry> {
-        Id {
-            inner: Arc::clone(&self.inner),
-            marker: PhantomData,
-        }
     }
 }
 

@@ -4,14 +4,9 @@
 //! [`LocationLinkTable`](crate::graph::LocationLinkTable) and to regions through the
 //! [`RegionMapTable`](crate::graph::RegionMapTable).
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-
-use crate::campaign::{Category, categorize};
+use crate::campaign::{Category, entry};
 use crate::command::Register;
-use crate::crud::create::Create;
-use crate::crud::edit::Edit;
+use crate::crud::{Create, Edit};
 use crate::field::{NameField, TextField};
 use crate::icons;
 use crate::lore::LoreKind;
@@ -22,22 +17,21 @@ pub fn commands<T: Register>(reg: &mut T) {
     reg.register(Location::build_edit_command());
 }
 
-categorize!(
-    Location,
-    Category::Lore(LoreKind::Location),
-    icons::location(),
-    "a",
-    "location",
-    "locations",
-);
-
-crate::lore::lore_entry! {
-    Location, locations,
-    "location", "locations", icons::location(),
-    fields {
+entry! {
+    /// A location.
+    pub struct Location {
         /// Known names of this location.
         pub name: NameField,
         /// Location brief; sights, smells and any potential interactivity.
         pub description: Option<TextField>,
+    },
+    label = name,
+    stored = lore.locations,
+    categorize = {
+        Category::Lore(LoreKind::Location),
+        icons::location(),
+        "a",
+        "location",
+        "locations",
     }
 }

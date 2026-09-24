@@ -6,7 +6,7 @@
 //! duplicated, is fully JSON-compatible and exports its full
 //! type tree into @myte/shared for use in frontend and backend.
 //!
-//! [`Directives`] groups text fields that set the overall tone and
+//! [`Brief`] groups text fields that set the overall tone and
 //! direction of the campaign. Its sibling table of [`HouseRule`] entires
 //! stores any expanded ruleset the DM and players should (try to)
 //! uphold during the campaign.
@@ -27,39 +27,124 @@
 //!   expanded scene view for context rendering** - pulling in all lore entries with links to stuff in
 //!   the scene, curating a relevant subset of the full campaign state to avoid polluting agent context.
 
+use std::fmt::Display;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::directive::Directives;
+use crate::brief::Brief;
 use crate::graph::WorldGraph;
+use crate::id::Id;
 use crate::lore::Lorebook;
 use crate::meta::Metadata;
 use crate::rule::HouseRule;
 use crate::table::Table;
 
 mod category;
-mod entry;
-mod kind;
 mod macros;
-mod store;
 
 pub use category::{Categorize, Category};
-pub use entry::{Addressable, Entry, Label, Mint, Singleton};
 
-pub(crate) use category::categorize;
-pub(crate) use macros::{impl_address, impl_singleton_address, impl_singleton_entry};
+pub(crate) use macros::{address, categorize, entry, stored};
 
 /// Represents the world, lore and story of an ongoing myte campaign.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
 pub struct Campaign {
-    /// Campaign-wide direction and tone settings. See [`Directives`].
-    pub directives: Directives,
-    /// House rules the DM and players should uphold. See [`HouseRule`].
+    /// Campaign-wide direction and tone settings.
+    pub brief: Brief,
+    /// House rules the DM and players should uphold.
     pub rules: Table<HouseRule>,
-    /// The authored world content. See [`Lorebook`].
+    /// The authored world content.
     pub lore: Lorebook,
-    /// Links between lore entries. See [`WorldGraph`].
+    /// Links between lore entries.
     pub graph: WorldGraph,
-    /// Structured metadata for lorebook entries. See [`Metadata`].
+    /// Structured metadata for lorebook entries.
     pub meta: Metadata,
+}
+
+/// The capacity for `Self` to be stored in (and looked up from) the campaign.
+pub trait Stored: Sized + Send + Sync + 'static {
+    type Address: Display + Clone + Send + Sync + 'static;
+
+    fn store(campaign: &Campaign) -> &impl Store<Self::Address, Self>;
+    fn store_mut(campaign: &mut Campaign) -> &mut impl Store<Self::Address, Self>;
+
+    fn find<'a>(a: &Self::Address, c: &'a Campaign) -> Option<&'a Self> {
+        Self::store(c).get(a)
+    }
+
+    fn find_mut<'a>(a: &Self::Address, c: &'a mut Campaign) -> Option<&'a mut Self> {
+        Self::store_mut(c).get_mut(a)
+    }
+
+    fn exists(a: &Self::Address, c: &Campaign) -> bool {
+        Self::find(a, c).is_some()
+    }
+
+    fn insert_new(self, c: &mut Campaign) -> Self::Address {
+        Self::store_mut(c).insert_new(self)
+    }
+
+    fn insert_at(self, a: Self::Address, c: &mut Campaign) -> Option<Self> {
+        Self::store_mut(c).insert_at(a, self)
+    }
+
+    fn remove(a: &Self::Address, c: &mut Campaign) -> Option<Self> {
+        Self::store_mut(c).remove(a)
+    }
+}
+
+/// The capacity to store entries of `T` using addresses of `A`.
+pub trait Store<A, T> {
+    fn get(&self, a: &A) -> Option<&T>;
+    fn get_mut(&mut self, a: &A) -> Option<&mut T>;
+    fn insert_new(&mut self, t: T) -> A;
+    fn insert_at(&mut self, a: A, t: T) -> Option<T>;
+    fn remove(&mut self, a: &A) -> Option<T>;
+}
+
+impl<T: TS> Store<Id<T>, T> for Table<T> {
+    fn get(&self, a: &Id<T>) -> Option<&T> {
+        Table::get(self, a)
+    }
+
+    fn get_mut(&mut self, a: &Id<T>) -> Option<&mut T> {
+        Table::get_mut(self, a)
+    }
+
+    fn insert_new(&mut self, t: T) -> Id<T> {
+        Table::insert_new(self, t)
+    }
+
+    fn insert_at(&mut self, a: Id<T>, t: T) -> Option<T> {
+        Table::insert_at(self, a, t)
+    }
+
+    fn remove(&mut self, a: &Id<T>) -> Option<T> {
+        Table::remove(self, a)
+    }
+}
+
+/// Capacity to carry an entry address of type `A`.
+pub trait Address<A> {
+    /// Get the entry address carried by this value.
+    fn address(&self) -> &A;
+}
+
+/// Types that can produce a short display label.
+/// Used for user-facing and agent-facing text, for example in
+/// [`EditReport`](crate::crud::edit::EditReport).
+pub trait Label {
+    /// Produce a text label for this type.
+    fn label(&self) -> String;
+}
+
+/// Marker for entry types with only a single address.
+#[derive(Clone, Copy, Debug)]
+pub struct Singleton;
+
+impl Display for Singleton {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "")
+    }
 }

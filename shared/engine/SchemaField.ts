@@ -6,4 +6,8 @@ export type SchemaField = {
    * The kind of value allowed to be stored in this field.
    */
   kind: FieldKind
+  /**
+   * What to use this field for.
+   */
+  summary: string
 }

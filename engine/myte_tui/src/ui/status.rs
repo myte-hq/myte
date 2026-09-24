@@ -13,7 +13,7 @@ pub fn render_status_lines<'a>(session: &'a Session) -> Text<'a> {
 
     let campaign = session.active_campaign();
     let title: String = campaign
-        .directives
+        .brief
         .title
         .as_ref()
         .map(ToString::to_string)

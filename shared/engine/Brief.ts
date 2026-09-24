@@ -4,9 +4,9 @@ import type { TextField } from "./TextField"
 
 /**
  * Campaign-level direction and tone: title, premise, genre and voice.
- * A singleton [`Entry`] of the campaign, edited through the `edit_directives` command.
+ * A singleton [`Entry`] of the campaign, edited through the `edit_brief` command.
  */
-export type Directives = {
+export type Brief = {
   /**
    * The title of this campaign.
    */
