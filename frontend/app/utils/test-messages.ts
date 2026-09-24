@@ -24,14 +24,14 @@ export default [
           content: [
             {
               type: "text",
-              text: 'The user wants a simple Berserk-themed campaign for testing. They want me to create lore entries only - no location links needed. Let me set up the basic campaign brief and create some lore entries.\n\nBerserk is a dark fantasy manga/anime series with themes of:\n- Dark medieval fantasy\n- Demons/Apostles\n- A lone swordsman (Guts) with a massive sword\n- The Band of the Hawk\n- The Brand of Sacrifice\n- Griffith/Femto\n- The God Hand\n\nLet me create a simple but evocative Berserk-inspired campaign. I\'ll set the brief and create some core lore entries.\n\nI need to use the Worldsmith worker to create these. Let me think about what to create:\n\n1. Campaign brief: Dark fantasy, Berserk-inspired\n2. Characters: A Guts-like protagonist, a Griffith-like antagonist, maybe a couple more\n3. Locations: A few key locations\n4. Items: A massive sword, maybe the Brand\n5. Regions: A dark fantasy region\n\nSince the user said "simple" and "for testing," I\'ll keep it lean but flavorful. Let me prompt the Worldsmith to create everything. But I should be careful about race conditions if I make parallel calls - I\'ll give each worker non-overlapping tasks.\n\nActually, I can make one comprehensive call to Worldsmith asking it to create all the entries. Or I could split into a few parallel calls touching different categories (characters, locations, items, regions, brief). Since they touch different entries, parallel should be fine.\n\nLet me do that - parallel calls for different lore categories.',
+              text: 'The user wants a simple Berserk-themed campaign for testing. They want me to create lore entries only - no location links needed. Let me set up the basic campaign directives and create some lore entries.\n\nBerserk is a dark fantasy manga/anime series with themes of:\n- Dark medieval fantasy\n- Demons/Apostles\n- A lone swordsman (Guts) with a massive sword\n- The Band of the Hawk\n- The Brand of Sacrifice\n- Griffith/Femto\n- The God Hand\n\nLet me create a simple but evocative Berserk-inspired campaign. I\'ll set the directives and create some core lore entries.\n\nI need to use the Worldsmith worker to create these. Let me think about what to create:\n\n1. Campaign directives: Dark fantasy, Berserk-inspired\n2. Characters: A Guts-like protagonist, a Griffith-like antagonist, maybe a couple more\n3. Locations: A few key locations\n4. Items: A massive sword, maybe the Brand\n5. Regions: A dark fantasy region\n\nSince the user said "simple" and "for testing," I\'ll keep it lean but flavorful. Let me prompt the Worldsmith to create everything. But I should be careful about race conditions if I make parallel calls - I\'ll give each worker non-overlapping tasks.\n\nActually, I can make one comprehensive call to Worldsmith asking it to create all the entries. Or I could split into a few parallel calls touching different categories (characters, locations, items, regions, directives). Since they touch different entries, parallel should be fine.\n\nLet me do that - parallel calls for different lore categories.',
             },
           ],
         },
       },
       {
         type: "text",
-        text: "Right then! A dark fantasy *Berserk*-inspired campaign, nice and lean for testing. Let me forge the bones of this world — the brief, a few characters, locations, items, and regions — all at once since they don't overlap.",
+        text: "Right then! A dark fantasy *Berserk*-inspired campaign, nice and lean for testing. Let me forge the bones of this world — directives, a few characters, locations, items, and regions — all at once since they don't overlap.",
       },
       {
         type: "toolCall",
@@ -42,7 +42,7 @@ export default [
             name: "Worldsmith",
             arguments: {
               prompt:
-                'Set the campaign brief with these values:\n- title: "The Brand and the Blade"\n- genre: "Dark Fantasy"\n- premise: "In a world scarred by the Godhand\'s ascension, a lone branded warrior wanders the frontier between the living and the damned, hunted by apostles and haunted by a betrayal that shattered his brotherhood. He carries a sword too large for any man and a brand that bleeds when demons draw near."\n- voice: "Grim, visceral, and melancholic — narration favors terse prose, blood-soaked imagery, and fleeting moments of warmth in a world gone dark."',
+                'Set the campaign directives with these values:\n- title: "The Brand and the Blade"\n- genre: "Dark Fantasy"\n- premise: "In a world scarred by the Godhand\'s ascension, a lone branded warrior wanders the frontier between the living and the damned, hunted by apostles and haunted by a betrayal that shattered his brotherhood. He carries a sword too large for any man and a brand that bleeds when demons draw near."\n- voice: "Grim, visceral, and melancholic — narration favors terse prose, blood-soaked imagery, and fleeting moments of warmth in a world gone dark."',
             },
           },
           signature: null,
@@ -180,7 +180,7 @@ export default [
           content: [
             {
               type: "text",
-              text: 'All four campaign brief fields have been set successfully: the title is now "The Brand and the Blade," the genre is "Dark Fantasy," the premise establishes a lone branded warrior hunted across a scarred world, and the brief's voice calls for grim, visceral, melancholic narration with terse prose and blood-soaked imagery.',
+              text: 'All four campaign directives have been set successfully: the title is now "The Brand and the Blade," the genre is "Dark Fantasy," the premise establishes a lone branded warrior hunted across a scarred world, and the voice directive calls for grim, visceral, melancholic narration with terse prose and blood-soaked imagery.',
             },
           ],
         },
