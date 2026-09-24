@@ -24,7 +24,7 @@ export type EngineEvent =
        * Id of the worker that spawned this worker, if any.
        * `None` marks a worker spawned by the master agent.
        */
-      parent_id: WorkerId | null
+      parentId: WorkerId | null
       /**
        * Name of the worker persona.
        */

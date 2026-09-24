@@ -17,6 +17,12 @@ function statusFromEvent(ev: Engine.PromptEvent): StreamStatus {
     .otherwise(() => ({ type: "working" }))
 }
 
+export type WorkerInfo = {
+  name: string
+  title: string
+  parentId: Engine.WorkerId | null
+}
+
 export class PromptStreamState {
   transcript: Engine.Message[] = []
   streaming = new Map<Engine.WorkerId | null, Engine.Message[]>()
@@ -25,6 +31,7 @@ export class PromptStreamState {
   private generation = 0
   private version = 0
   private listeners = new Set<() => void>()
+  private workers = new Map<Engine.WorkerId, WorkerInfo>()
 
   readonly subscribe = (fn: () => void) => {
     this.listeners.add(fn)
@@ -35,6 +42,18 @@ export class PromptStreamState {
     this.version++
     this.listeners.forEach((l) => l())
   }
+
+  readonly statusText = () =>
+    match(this.status)
+      .with({ type: "ready" }, () => "Ready")
+      .with({ type: "working" }, () => "Working...")
+      .with({ type: "thinking" }, () => "Thinking...")
+      .with({ type: "typing" }, () => "Typing...")
+      .with({ type: "waiting" }, () => "Waiting...")
+      .with({ type: "error" }, () => "Error")
+      .exhaustive()
+
+  readonly activeWorkerCount = () => this.workers.size
 
   isStreaming() {
     return this.status.type !== "ready" && this.status.type !== "error"
@@ -58,13 +77,21 @@ export class PromptStreamState {
     if (gen !== this.generation || !this.isStreaming()) return
     match(event)
       .with({ type: "prompt" }, ({ ev, workerId }) => {
-        this.status = statusFromEvent(ev)
+        if (workerId === null) this.status = statusFromEvent(ev)
         let msgs = this.streaming.get(workerId)
         if (!msgs) this.streaming.set(workerId, (msgs = []))
         Api.accumulatePromptEvent(ev, msgs, this.pending)
       })
-      .with({ type: "engine" }, () => {
-        // TODO: Handle engine events (workers & commands)
+      .with({ type: "engine" }, ({ ev }) => {
+        match(ev)
+          .with({ type: "workerStart" }, (w) => {
+            this.workers.set(w.id, { name: w.name, title: w.title, parentId: w.parentId })
+          })
+          .with({ type: "workerEnd" }, (w) => {
+            this.workers.delete(w.id)
+          })
+          .with({ type: "command" }, (_) => {})
+          .exhaustive()
       })
       .with({ type: "end" }, ({ output }) => this.commit(output))
       .exhaustive()

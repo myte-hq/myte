@@ -113,6 +113,7 @@ pub enum EngineEvent {
         // internal_call_id: String,
     },
     /// A worker agent has started streaming due to a tool call by its parent agent.
+    #[serde(rename_all = "camelCase")]
     WorkerStart {
         /// Unique id of the worker agent that started.
         id: WorkerId,

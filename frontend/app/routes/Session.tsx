@@ -19,7 +19,7 @@ import SkillsAbilities from "~/components/panel/SkillsAbilities"
 import QuirksTraits from "~/components/panel/QuirksPersonality"
 import Background from "~/components/panel/Background"
 
-export function meta({}: Route.MetaArgs) {
+export function meta({ }: Route.MetaArgs) {
   return [{ title: "Myte" }, { name: "description", content: "Myte prototype" }]
 }
 
@@ -118,7 +118,11 @@ export default function Session() {
         onToggle={() => setRightOpen((open) => !open)}
         className="order-3 lg:order-0"
       >
-        <DungeonMaster avatar="/wizard.svg" />
+        <DungeonMaster
+          avatar="/wizard.svg"
+          status={store.statusText()}
+          activeWorkerCount={store.activeWorkerCount()}
+        />
         <Party />
       </PanelContainer>
     </main>
