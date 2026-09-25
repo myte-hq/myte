@@ -10,6 +10,10 @@ export type CommandLogEntry = {
    */
   worker_id: WorkerId | null
   /**
+   * Unique command identifier string
+   */
+  cmd_id: string
+  /**
    * Command name, snake_case
    */
   name: string

@@ -254,7 +254,7 @@ impl Command for CreateMetaSchemaField {
         format!("{0}{1}", icons::create(), icons::metadata()).into()
     }
 
-    fn summary(&self, args: &Self::Args, c: &Campaign) -> String {
+    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         let category = args.kind.category().name().to_string();
         format!("Create metadata field for {0}: {1}", category, args.key)
     }
@@ -293,7 +293,7 @@ impl Command for DropMetaSchemaField {
         format!("{0}{1}", icons::delete(), icons::metadata()).into()
     }
 
-    fn summary(&self, args: &Self::Args, c: &Campaign) -> String {
+    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         let category = args.kind.category().name().to_string();
         format!("Drop metadata field for {0}: {1}", category, args.key)
     }

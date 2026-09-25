@@ -217,6 +217,8 @@ pub struct PromptOutput {
 pub struct CommandLogEntry {
     /// ID of the worker that executed the command
     pub worker_id: Option<WorkerId>,
+    /// Unique command identifier string
+    pub cmd_id: String,
     /// Command name, snake_case
     pub name: String,
     /// Command icon(s)
@@ -238,6 +240,7 @@ impl CommandLogEntry {
     /// Build a log entry from the name, icon and summary of a command
     /// and the result of its invocation.
     pub fn new<O, E>(
+        cmd_id: String,
         name: String,
         icon: String,
         summary: String,
@@ -251,6 +254,7 @@ impl CommandLogEntry {
     {
         Self {
             worker_id,
+            cmd_id,
             name,
             icon,
             summary,
@@ -493,7 +497,9 @@ impl PromptContext {
             self.mutated.store(true, Ordering::Relaxed);
         }
 
+        let cmd_id = nanoid::nanoid!();
         let log_entry = CommandLogEntry::new(
+            cmd_id,
             T::CMD_NAME.to_string(),
             icon,
             summary,

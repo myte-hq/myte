@@ -44,6 +44,9 @@ pub struct CmdTool<T> {
 /// Tool call result format of a command output.
 #[derive(Serialize)]
 pub struct CmdOutput<T> {
+    /// Unique command identifier string
+    cmd_id: String,
+    /// Command output data
     data: T,
 }
 
@@ -79,8 +82,8 @@ impl<T: Command> Tool for CmdTool<T> {
         extensions: &ToolCallExtensions,
     ) -> Result<Self::Output, Self::Error> {
         let tool_cx: &ToolContext = extensions.get().ok_or(CmdToolError::MissingToolContext)?;
-        let data = tool_cx.invoke(&self.inner, args)?;
-        Ok(CmdOutput { data })
+        let (id, data) = tool_cx.invoke(&self.inner, args)?;
+        Ok(CmdOutput { cmd_id: id, data })
     }
 }
 
