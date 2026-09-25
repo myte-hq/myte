@@ -41,7 +41,7 @@ export default function App(){
                             </div>
                                 </div>
                             <div className="flex flex-1 items-center justify-center">
-                            <Link to={`/sessions/${sessionId}`} className="flex flex-col items-center justify-center w-100 h-30 bg-[#54745B] border-6 rounded-4xl border-[#334C38]/80 inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer leading-none">
+                            <Link to={`/sessions/`} className="flex flex-col items-center justify-center w-100 h-30 bg-[#54745B] border-6 rounded-4xl border-[#334C38]/80 inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer leading-none">
                                 <div className="text-5xl">Join now!</div>
                             </Link>
                         </div>

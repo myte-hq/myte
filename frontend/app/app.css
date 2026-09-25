@@ -92,3 +92,173 @@ body {
   z-index: inherit;
   background-size: cover;
 }
+
+/* new session flip animation */
+.flipcard__click {
+  transform: rotateY(.5turn);
+}
+
+.flipcard__content {
+  position: relative;
+  transform: translateY(0) rotateY(0turn);
+  transform-style: preserve-3d;
+  transition: .8s ease-out;
+}
+
+.flipcard__content.flipcard__click {
+  transform: translateY(0) rotateY(.5turn);
+}
+
+.flipcard__front,
+.flipcard__back {
+  position: absolute;
+  backface-visibility: hidden;
+}
+
+.flipcard__back {
+  transform: rotateY(.5turn);
+}
+
+@keyframes wobble {
+  33% {
+    transform: rotate(1deg);
+  }
+  66% {
+    transform: rotate(-1deg);
+  }
+}
+
+@keyframes shuffle {
+  20% {
+    transform: translateY(-5rem) translateX(1rem) rotate(10deg);
+  }
+  40% {
+    transform: translateY(-20rem) translateX(3rem) rotate(20deg);
+  }
+  50% {
+    transform: translateY(-30rem) translateX(5rem) rotate(40deg);
+  }
+  60% {
+    transform: translateY(-20rem) translateX(5rem) rotate(20deg);
+  }
+  80% {
+    transform: translateY(-5rem) translateX(3rem) rotate(10deg);
+  }
+  100% {
+    transform: translateY(0) translateX(0) rotate(0);
+  }
+}
+
+@keyframes shuffle-front {
+  50% {
+    transform: translateY(5rem);
+  }
+}
+
+/* Session card lift effect */
+.shuffle-card {
+  transition: transform .2s ease-in-out, box-shadow 0.3s ease-in-out;
+}
+
+.shuffle-card.selected {
+  transform: translateY(-5rem);
+}
+
+.shuffle-card {
+  position: relative;
+  min-height: 100%;
+}
+
+.shuffle-card .card-wrapper {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transition:
+    transform 0.6s ease,
+    z-index 0s 0.3s;
+}
+
+.shuffle-card .card-a-wrapper {
+  z-index: 20;
+}
+
+.shuffle-card .card-b-wrapper {
+  z-index: 10;
+}
+
+.shuffle-card.is-swapped .card-a-wrapper {
+  z-index: 10;
+}
+
+.shuffle-card.is-swapped .card-b-wrapper {
+  z-index: 20;
+}
+
+
+/* Animation only */
+.shuffle-card.is-animating:not(.is-swapped) .card-a-wrapper {
+  animation: shuffle-front 1s ease-in-out;
+}
+
+.shuffle-card.is-animating:not(.is-swapped) .card-b-wrapper {
+  animation: shuffle 1s ease-in-out;
+}
+
+.shuffle-card.is-animating.is-swapped .card-a-wrapper {
+  animation: shuffle 1s ease-in-out;
+}
+
+.shuffle-card.is-animating.is-swapped .card-b-wrapper {
+  animation: shuffle-front 1s ease-in-out;
+}
+
+.card-actions {
+  position: absolute;
+  overflow: visible;
+}
+
+.hide-buttons {
+  animation: hideButtons 0.85s ease forwards;
+}
+
+.show-buttons {
+  animation: showButtons 0.85s ease forwards;
+}
+
+.show-buttons-first {
+  opacity: 1;
+}
+
+.shuffle-card.card-locked {
+  animation: wobble 0.3s ease-in-out;
+}
+
+@keyframes hideButtons {
+  0% {
+    opacity: 1;
+    z-index: 0;
+  }
+
+  100% {
+    opacity: 0;
+    z-index: 0;
+  }
+}
+
+@keyframes showButtons {
+  0% {
+    opacity: 0;
+    z-index: 0;
+  }
+
+  95% {
+    opacity: .2;
+    z-index: 0;
+  }
+
+  100% {
+    opacity: 1;
+    z-index: 30;
+  }
+}

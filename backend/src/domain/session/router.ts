@@ -18,7 +18,7 @@ app.get("/", async (c) => {
     ORDER BY title
     `
 
-  return c.json(Api.success(sessions))
+  return c.json(Api.success({sessions}))
 })
 
 //Hent en specifik session og de characters/users som er connected
