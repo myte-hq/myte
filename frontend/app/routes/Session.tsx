@@ -30,36 +30,24 @@ export async function loader({ params }: Route.LoaderArgs) {
     throw new Response("Missing session id", { status: 400 })
   }
 
-  const [sessionRes, sessionsRes] = await Promise.all([
-    fetch(`${API_BASE}/sessions/${id}`),
-    fetch(`${API_BASE}/sessions`),
-  ])
+  const response = await fetch(`${API_BASE}/sessions/${id}`)
 
-  if (!sessionRes.ok) {
-    throw new Response("Failed to load session", { status: sessionRes.status })
+  if (!response.ok) {
+    throw new Response("Failed to load session", { status: response.status })
   }
 
-  if (!sessionsRes.ok) {
-    throw new Response("Failed to load sessions", {
-      status: sessionsRes.status,
-    })
-  }
+  const body = await response.json()
 
-  const sessionBody = await sessionRes.json()
-  const sessionsBody = await sessionsRes.json()
-
-  const rawGameMode = sessionBody.session?.[0]?.game_mode
+  const rawGameMode = body.session?.[0]?.game_mode
   const gameModeLabel = rawGameMode === "edit" ? "Editing" : "Playing"
 
   return {
-    title: sessionBody.session?.[0]?.title ?? null,
+    title: body.session?.[0]?.title ?? null,
     game_mode: gameModeLabel,
-    sessions: sessionsBody.sessions ?? [],
   }
 }
 
 export default function Session() {
-  const { sessions } = useLoaderData<typeof loader>()
   const [prompt, setPrompt] = useState("")
   const [leftOpen, setLeftOpen] = useState(true)
   const [rightOpen, setRightOpen] = useState(true)

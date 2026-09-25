@@ -44,7 +44,7 @@ app.get("/:id", async (c) => {
     WHERE s.id = ${id}
     `
 
-  return c.json(Api.success(session))
+  return c.json(Api.success({session}))
 })
 
 //Oprettelse af en ny session
