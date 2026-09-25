@@ -12,10 +12,16 @@ const app = new Hono()
 app.get("/", async (c) => {
   const sessions = await sql`
     SELECT
-    id,  
-    title
-    FROM sessions
-    ORDER BY title
+      s.id,  
+      s.title,
+      c.campaign_color,
+      c.content,
+      cc.character_id
+    FROM sessions s
+    LEFT JOIN participants p ON p.session_id = s.id
+    LEFT JOIN controlled_characters cc ON cc.participant_id = p.id
+    LEFT JOIN campaigns c on c.id = s.campaign_id
+    ORDER BY c.updated_at desc
     `
 
   return c.json(Api.success({sessions}))
