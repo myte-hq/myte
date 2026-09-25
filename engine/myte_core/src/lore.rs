@@ -1,11 +1,14 @@
 //! Lorebook and its content types; the backing "database" for user-authored worldbuilding.
 
+use std::borrow::Borrow;
+use std::fmt::Display;
+
 use derive_more::{Display, From};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::{Campaign, Stored};
+use crate::campaign::{Category, Label};
 use crate::command::Register;
 use crate::id::Id;
 use crate::table::Table;
@@ -39,6 +42,7 @@ pub struct Lorebook {
 }
 
 impl Lorebook {
+    /// Find a any kind of lore by its ID.
     pub fn find<'a>(&'a self, id: &LoreId) -> Option<LoreRef<'a>> {
         match id {
             LoreId::Region(id) => self.regions.get(id).map(Into::into),
@@ -47,13 +51,31 @@ impl Lorebook {
             LoreId::Item(id) => self.items.get(id).map(Into::into),
         }
     }
+
+    /// Returns `true` if this lorebook contains an entry of matching kind and ID.
+    pub fn exists(&self, id: &LoreId) -> bool {
+        self.find(id).is_some()
+    }
 }
 
 /// Enumerates all kinds of lore.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema, TS,
+    Debug,
+    Display,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+    TS,
 )]
 #[serde(rename_all = "camelCase")]
+#[display(rename_all = "camelCase")]
 pub enum LoreKind {
     Region,
     Location,
@@ -61,9 +83,15 @@ pub enum LoreKind {
     Item,
 }
 
+impl LoreKind {
+    /// Wraps the lore kind in a `Category`.
+    pub fn category(&self) -> Category {
+        Category::Lore(*self)
+    }
+}
+
 /// Enumerates all address identifiers for lore.
-#[derive(Debug, Display, Clone, From, PartialEq, Eq, Hash, PartialOrd, Ord, JsonSchema, TS)]
-#[display("{_0}")]
+#[derive(Debug, Clone, From, PartialEq, Eq, Hash, PartialOrd, Ord, JsonSchema, TS)]
 #[ts(as = "LoreIdRepr")]
 #[schemars(with = "LoreIdRepr")]
 pub enum LoreId {
@@ -73,6 +101,14 @@ pub enum LoreId {
     Item(Id<Item>),
 }
 
+impl Display for LoreId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let kind = self.kind();
+        let id = self.as_plain_str();
+        write!(f, "{kind} {id}")
+    }
+}
+
 impl LoreId {
     pub fn kind(&self) -> LoreKind {
         match self {
@@ -80,6 +116,15 @@ impl LoreId {
             LoreId::Location(_) => LoreKind::Location,
             LoreId::Character(_) => LoreKind::Character,
             LoreId::Item(_) => LoreKind::Item,
+        }
+    }
+
+    pub fn as_plain_str(&self) -> &str {
+        match self {
+            LoreId::Region(id) => id.borrow(),
+            LoreId::Location(id) => id.borrow(),
+            LoreId::Character(id) => id.borrow(),
+            LoreId::Item(id) => id.borrow(),
         }
     }
 }
@@ -101,7 +146,7 @@ impl Serialize for LoreId {
     {
         LoreIdRepr {
             kind: self.kind(),
-            id: self.to_string(),
+            id: self.as_plain_str().to_owned(),
         }
         .serialize(serializer)
     }
@@ -129,4 +174,26 @@ pub enum LoreRef<'a> {
     Location(&'a Location),
     Character(&'a Character),
     Item(&'a Item),
+}
+
+impl LoreRef<'_> {
+    pub fn kind(&self) -> LoreKind {
+        match self {
+            LoreRef::Region(_) => LoreKind::Region,
+            LoreRef::Location(_) => LoreKind::Location,
+            LoreRef::Character(_) => LoreKind::Character,
+            LoreRef::Item(_) => LoreKind::Item,
+        }
+    }
+}
+
+impl Label for LoreRef<'_> {
+    fn label(&self) -> String {
+        match self {
+            LoreRef::Region(entry) => entry.label(),
+            LoreRef::Location(entry) => entry.label(),
+            LoreRef::Character(entry) => entry.label(),
+            LoreRef::Item(entry) => entry.label(),
+        }
+    }
 }

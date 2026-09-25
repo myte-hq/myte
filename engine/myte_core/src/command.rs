@@ -132,3 +132,25 @@ impl<T: Query> Invoke for T {
         self.query(args, c)
     }
 }
+
+/// Simple output schema printing a success message.
+pub struct Success;
+
+impl Display for Success {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Success")
+    }
+}
+
+impl Serialize for Success {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        #[derive(Serialize)]
+        struct Shape {
+            success: bool,
+        }
+        Shape { success: true }.serialize(serializer)
+    }
+}

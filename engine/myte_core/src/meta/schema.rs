@@ -1,7 +1,6 @@
 //! Simple data shape schemas.
 
 use std::collections::BTreeMap;
-use std::fmt::Display;
 
 use derive_more::Display;
 use schemars::JsonSchema;
@@ -18,13 +17,13 @@ impl Schema {
         Self::default()
     }
 
-    /// Insert a schema field. Rejects if the name is taken.
-    pub fn insert_field(&mut self, name: &str, field: SchemaField) -> InsertField {
+    /// Create a schema field. Rejects if the name is taken.
+    pub fn create_field(&mut self, name: &str, field: SchemaField) -> CreateField {
         if self.fields.contains_key(name) {
-            InsertField::Exists
+            CreateField::Exists
         } else {
             self.fields.insert(name.to_string(), field);
-            InsertField::Inserted
+            CreateField::Inserted
         }
     }
 
@@ -38,26 +37,19 @@ impl Schema {
     }
 
     /// Validate a proposed field change against this schema.
-    pub fn validate(&self, name: &str, value: &FieldValue) -> Result<Valid, Invalid> {
-        if let Some(field) = self.fields.get(name) {
-            let expected = field.kind;
-            let found = value.kind();
-
-            if found == expected {
-                Ok(Valid)
-            } else {
-                Err(Invalid::UnexpectedKind { expected, found })
-            }
-        } else {
-            Err(Invalid::UnknownField {
-                key: name.to_string(),
-            })
-        }
+    /// This may coerce the field value type in case it *could* fit in the schema;
+    /// in that case the returned `FieldValue` will be of the coerced kind.
+    pub fn validate(&self, name: &str, value: FieldValue) -> Result<FieldValue, Invalid> {
+        let field = self
+            .fields
+            .get(name)
+            .ok_or_else(|| Invalid::UnknownField { key: name.into() })?;
+        value.coerce(field.kind)
     }
 }
 
 /// Expresses successful validation of a single field against a schema.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, Display)]
 pub struct Valid;
 
 /// Expresses failed validation of a single field against a schema.
@@ -72,39 +64,21 @@ pub enum Invalid {
     },
 }
 
-// /// Validation issue accumulator.
-// #[derive(Debug, Default, Clone)]
-// pub struct Issues {
-//     inner: Vec<String>,
-// }
-//
-// impl Issues {
-//     pub fn new() -> Self {
-//         Self::default()
-//     }
-//
-//     pub fn is_empty(&self) -> bool {
-//         self.inner.is_empty()
-//     }
-//
-//     pub fn push(&mut self, issue: impl Display) {
-//         self.inner.push(issue.to_string());
-//     }
-// }
-
-#[derive(Debug, Clone, Display)]
-pub enum InsertField {
-    #[display("Inserted")]
+#[derive(Debug, Clone, Display, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CreateField {
+    #[display("Field was created.")]
     Inserted,
-    #[display("Already exists; drop first")]
+    #[display("Field already exists; drop it first.")]
     Exists,
 }
 
-#[derive(Debug, Clone, Display)]
+#[derive(Debug, Clone, Display, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum DropField {
-    #[display("Dropped")]
+    #[display("Field was dropped.")]
     Dropped,
-    #[display("Does not exist")]
+    #[display("Field does not exist.")]
     Missing,
 }
 
@@ -131,14 +105,24 @@ pub enum FieldKind {
 }
 
 /// Type that can hold any kind of field value.
+///
+/// Wire format is a plain json scalar: "text", 123, 123.0, true.
+///
+/// Variant order matters: untagged derive tries variants top to bottom,
+/// and f64 accepts every integral json number. Integer first keeps
+/// integral literals integers when stored content loads from disk.
+///
+/// Float literals always land in Number, even 11.0, so serialize and
+/// deserialize are exact inverses. Leniency between number and integer
+/// is kind-directed and lives in `FieldValue::coerce`.
 #[derive(Debug, Display, Clone, Serialize, Deserialize, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[display("{value}")]
+#[serde(untagged)]
+#[display("{_0}")]
 pub enum FieldValue {
-    Text { value: String },
-    Number { value: f64 },
-    Integer { value: i64 },
-    Boolean { value: bool },
+    Text(String),
+    Integer(i32),
+    Number(f64),
+    Boolean(bool),
 }
 
 impl FieldValue {
@@ -148,10 +132,36 @@ impl FieldValue {
 
     pub fn kind(&self) -> FieldKind {
         match self {
-            FieldValue::Text { .. } => FieldKind::Text,
-            FieldValue::Number { .. } => FieldKind::Number,
-            FieldValue::Integer { .. } => FieldKind::Integer,
-            FieldValue::Boolean { .. } => FieldKind::Boolean,
+            FieldValue::Text(_) => FieldKind::Text,
+            FieldValue::Number(_) => FieldKind::Number,
+            FieldValue::Integer(_) => FieldKind::Integer,
+            FieldValue::Boolean(_) => FieldKind::Boolean,
+        }
+    }
+
+    /// Coerce this value to the field's kind.
+    /// Number/integer leniency: 11.0 counts as an integer, every integer is a valid number.
+    pub fn coerce(self, kind: FieldKind) -> Result<FieldValue, Invalid> {
+        match (kind, self) {
+            (FieldKind::Text, v @ FieldValue::Text(_))
+            | (FieldKind::Integer, v @ FieldValue::Integer(_))
+            | (FieldKind::Number, v @ FieldValue::Number(_))
+            | (FieldKind::Boolean, v @ FieldValue::Boolean(_)) => Ok(v),
+
+            (FieldKind::Number, FieldValue::Integer(i)) => Ok(FieldValue::Number(i as f64)),
+
+            // range guard before the cast: f64 -> i32 with `as` saturates
+            // instead of failing; 11.5 keeps fract() != 0.0 and errors.
+            (FieldKind::Integer, FieldValue::Number(n))
+                if n.fract() == 0.0 && (-2_147_483_648.0..2_147_483_648.0).contains(&n) =>
+            {
+                Ok(FieldValue::Integer(n as i32))
+            }
+
+            (expected, v) => Err(Invalid::UnexpectedKind {
+                expected,
+                found: v.kind(),
+            }),
         }
     }
 }

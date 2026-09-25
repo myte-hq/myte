@@ -41,6 +41,12 @@ pub struct CmdTool<T> {
     inner: T,
 }
 
+/// Tool call result format of a command output.
+#[derive(Serialize)]
+pub struct CmdOutput<T> {
+    data: T,
+}
+
 impl<T> CmdTool<T> {
     /// Wrap a command as a tool.
     pub fn new(cmd: T) -> Self {
@@ -51,7 +57,7 @@ impl<T> CmdTool<T> {
 impl<T: Command> Tool for CmdTool<T> {
     const NAME: &'static str = T::CMD_NAME;
 
-    type Output = T::Output;
+    type Output = CmdOutput<T::Output>;
     type Error = CmdToolError;
     type Args = T::Args;
 
@@ -73,7 +79,11 @@ impl<T: Command> Tool for CmdTool<T> {
         extensions: &ToolCallExtensions,
     ) -> Result<Self::Output, Self::Error> {
         let tool_cx: &ToolContext = extensions.get().ok_or(CmdToolError::MissingToolContext)?;
-        tool_cx.invoke(&self.inner, args)
+        let data = tool_cx.invoke(&self.inner, args)?;
+        Ok(CmdOutput {
+            message: data.to_string(),
+            data,
+        })
     }
 }
 

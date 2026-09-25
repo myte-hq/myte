@@ -1,24 +1,26 @@
 //! Lore entry metadata stored as a table + per-lore-kind schemas.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::convert::Infallible;
 
 use derive_more::Display;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::Campaign;
-use crate::command::{Command, Invoke, Register};
+use crate::campaign::{Campaign, Label};
+use crate::command::{Command, Invoke, Register, Success};
 use crate::icons;
 use crate::lore::{LoreId, LoreKind};
 use crate::meta::schema::{
-    DropField, FieldValue, InsertField, Invalid, Schema, SchemaField, Valid,
+    CreateField, DropField, FieldValue, Invalid, Schema, SchemaField, Valid,
 };
 
 pub mod schema;
 
 pub fn commands<T: Register>(reg: &mut T) {
     reg.register(SetMetaField);
+    reg.register(CreateMetaSchemaField);
+    reg.register(DropMetaSchemaField);
 }
 
 /// Stores metadata associated with campaign lorebook entries.
@@ -49,19 +51,34 @@ impl Metadata {
         kind: LoreKind,
         key: &str,
         field: SchemaField,
-    ) -> InsertField {
+    ) -> CreateField {
         self.schemas
             .entry(kind)
             .or_default()
-            .insert_field(key, field)
+            .create_field(key, field)
     }
 
-    /// Drop an existing schema field.
+    /// Drop an existing schema field, along with all content related to the field.
     pub fn drop_schema_field(&mut self, kind: LoreKind, key: &str) -> DropField {
-        if let Some(schema) = self.schemas.get_mut(&kind) {
+        let dropped = if let Some(schema) = self.schemas.get_mut(&kind) {
             schema.drop_field(key)
         } else {
             DropField::Missing
+        };
+
+        if matches!(dropped, DropField::Dropped) {
+            self.prune_metadata(kind, key)
+        }
+
+        dropped
+    }
+
+    /// Prune all metadata fields matching the lore kind and field key.
+    fn prune_metadata(&mut self, kind: LoreKind, key: &str) {
+        for (id, meta) in &mut self.content {
+            if id.kind() == kind {
+                meta.remove(key);
+            }
         }
     }
 
@@ -81,6 +98,7 @@ impl Metadata {
     }
 
     /// Validate and set a metadata field for an entry.
+    /// The provided lore entry ID is assumed to be valid.
     pub fn set_field(
         &mut self,
         entry_id: impl Into<LoreId>,
@@ -95,9 +113,9 @@ impl Metadata {
             .ok_or_else(|| Invalid::UnknownField {
                 key: key.to_string(),
             })?;
-        let valid = schema.validate(&key, &value)?;
+        let value = schema.validate(&key, value)?;
         self.content.entry(id).or_default().insert(key, value);
-        Ok(valid)
+        Ok(Valid)
     }
 
     /// Drop all metadata for an entry.
@@ -105,6 +123,17 @@ impl Metadata {
         self.content.remove(id.as_ref());
     }
 }
+
+#[derive(Debug, thiserror::Error)]
+pub enum MetaError {
+    #[error("Missing {0}")]
+    Missing(LoreId),
+    #[error("Schema valdidation failed: {0}")]
+    Schema(#[from] Invalid),
+}
+
+/// Command to set a metadata field.
+pub struct SetMetaField;
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SetMetaFieldArgs {
@@ -117,47 +146,124 @@ pub struct SetMetaFieldArgs {
 }
 
 #[derive(Serialize, Display)]
-#[display("OK")]
+#[display("Metadata updated.")]
 pub struct SetMetaFieldOutput;
-
-#[derive(Debug, thiserror::Error)]
-pub enum MetaError {
-    #[error("Missing lore entry ID: {0}")]
-    Missing(String),
-    #[error("Schema valdidation failed: {0}")]
-    Schema(#[from] Invalid),
-}
-
-struct SetMetaField;
 
 impl Command for SetMetaField {
     const CMD_NAME: &'static str = "set_meta_field";
 
     fn description(&self) -> String {
-        "Set a metadata field associated with a lore entry.".to_string()
+        "Set a metadata field associated with a lore entry. Validated against the lore kind's schema.".to_string()
     }
 
     fn icon(&self) -> std::borrow::Cow<'_, str> {
         format!("{0}{1}", icons::edit(), icons::metadata()).into()
     }
 
-    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
+    fn summary(&self, args: &Self::Args, c: &Campaign) -> String {
+        let category = args.target.kind().category().name().to_string();
+        let label = c
+            .lore
+            .find(&args.target)
+            .map(|lore_ref| lore_ref.label())
+            .unwrap_or("<Unknown>".to_string());
+
         format!(
-            "Set metadata for {0}: {1} => {2}",
-            args.target, args.key, args.value
+            "Set metadata for {0} {1}: {2} => {3}",
+            category, label, args.key, args.value
         )
     }
 }
 
 impl Invoke for SetMetaField {
     type Args = SetMetaFieldArgs;
-    type Output = SetMetaFieldOutput;
+    type Output = Success;
     type Error = MetaError;
 
     fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
-        // TODO: Validate existence of the lore entry
-
+        if !c.lore.exists(&args.target) {
+            return Err(MetaError::Missing(args.target));
+        }
         c.meta.set_field(args.target, args.key, args.value)?;
-        Ok(SetMetaFieldOutput)
+        Ok(Success)
+    }
+}
+
+/// Command to create a metadata schema field.
+struct CreateMetaSchemaField;
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CreateMetaSchemaFieldArgs {
+    /// Lore kind of the schema to modify.
+    kind: LoreKind,
+    /// Key of the field to create; must be unique within this schema.
+    key: String,
+    /// The schema field definition to create.
+    field: SchemaField,
+}
+
+impl Command for CreateMetaSchemaField {
+    const CMD_NAME: &'static str = "create_meta_schema_field";
+
+    fn description(&self) -> String {
+        "Create a metadata field in a schema associated with a lore kind.".to_string()
+    }
+
+    fn icon(&self) -> std::borrow::Cow<'_, str> {
+        format!("{0}{1}", icons::create(), icons::metadata()).into()
+    }
+
+    fn summary(&self, args: &Self::Args, c: &Campaign) -> String {
+        let category = args.kind.category().name().to_string();
+        format!("Create metadata field for {0}: {1}", category, args.key)
+    }
+}
+
+impl Invoke for CreateMetaSchemaField {
+    type Args = CreateMetaSchemaFieldArgs;
+    type Output = CreateField;
+    type Error = Infallible;
+
+    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        Ok(c.meta.create_schema_field(args.kind, &args.key, args.field))
+    }
+}
+
+/// Command to drop a metadata schema field.
+/// Also prunes *all* content related to the field.
+struct DropMetaSchemaField;
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DropMetaSchemaFieldArgs {
+    /// Lore kind of the schema to modify.
+    kind: LoreKind,
+    /// Key of the field to drop.
+    key: String,
+}
+
+impl Command for DropMetaSchemaField {
+    const CMD_NAME: &'static str = "drop_meta_schema_field";
+
+    fn description(&self) -> String {
+        "Drop a metadata field in a schema associated with a lore kind, along with **all** metadata content related to the field.".to_string()
+    }
+
+    fn icon(&self) -> std::borrow::Cow<'_, str> {
+        format!("{0}{1}", icons::delete(), icons::metadata()).into()
+    }
+
+    fn summary(&self, args: &Self::Args, c: &Campaign) -> String {
+        let category = args.kind.category().name().to_string();
+        format!("Drop metadata field for {0}: {1}", category, args.key)
+    }
+}
+
+impl Invoke for DropMetaSchemaField {
+    type Args = DropMetaSchemaFieldArgs;
+    type Output = DropField;
+    type Error = Infallible;
+
+    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        Ok(c.meta.drop_schema_field(args.kind, &args.key))
     }
 }
