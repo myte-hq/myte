@@ -5,7 +5,7 @@
 
 use myte_core::{brief, meta, rule};
 
-use crate::persona::{TemplateRef, workers};
+use crate::persona::{Role, TemplateRef, workers};
 
 use super::Persona;
 
@@ -15,6 +15,7 @@ use super::Persona;
 /// to the [`worldsmith`](crate::persona::workers::worldsmith) worker.
 pub fn lore_assistant() -> Persona {
     Persona::new(
+        Role::Master,
         "Lore Assistant",
         "Assists in worldbuilding and lore creation.",
         TemplateRef::from("preamble/lore-assistant.md"),
@@ -35,6 +36,7 @@ pub fn lore_assistant() -> Persona {
 /// action for the current turn.
 pub fn action_assistant() -> Persona {
     Persona::new(
+        Role::Master,
         "Action Assistant",
         "Assists in deciding on a player action to use for resolving a turn.",
         TemplateRef::from("preamble/action-assistant.md"),
@@ -48,6 +50,7 @@ pub fn action_assistant() -> Persona {
 /// consequences of a chosen player action.
 pub fn dungeon_master() -> Persona {
     Persona::new(
+        Role::Master,
         "Dungeon Master",
         "Determines and commits the consequences of a player action and thus resolves the current turn.",
         TemplateRef::from("preamble/dungeon-master.md"),

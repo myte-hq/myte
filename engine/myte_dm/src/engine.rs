@@ -18,12 +18,14 @@ use crate::EngineResult;
 use crate::config::Config;
 use crate::message::{Message, import_rig_messages};
 use crate::persona::Persona;
-use crate::prompt::{
-    CommandLogEntry, PromptContext, PromptEvent, PromptInput, PromptOutput, extract_prompt_output,
-};
+use crate::prompt::{PromptContext, PromptEvent, PromptInput, PromptOutput, extract_prompt_output};
 use crate::provider::ProviderClient;
+use crate::round::CommandRecord;
 use crate::tools::WorkerId;
 use crate::tools::context::ToolContext;
+
+/// Set to >1 to enable tool parallelism for all prompts.
+const TOOL_CONCURRENCY: usize = 4;
 
 /// Persistent engine state; holds several key assets:
 /// - engine configuration
@@ -109,7 +111,7 @@ pub enum EngineEvent {
     /// The engine has executed a campaign command.
     Command {
         /// A user-inspectable record of the executed command.
-        log_entry: CommandLogEntry,
+        log_entry: CommandRecord,
         // internal_call_id: String,
     },
     /// A worker agent has started streaming due to a tool call by its parent agent.
@@ -246,8 +248,7 @@ where
     let master_stream = agent
         .stream_prompt(input)
         .history(history.to_vec())
-        .max_turns(10)
-        .tool_concurrency(4)
+        .tool_concurrency(TOOL_CONCURRENCY)
         .tool_extensions({
             let mut exts = ToolCallExtensions::new();
             exts.insert(tool_cx.clone());
@@ -260,6 +261,9 @@ where
 
     let merged_stream = stream::select_with_strategy(event_rx, master_stream, always_first);
 
+    // NOTE: The prompt stream is ended only when both of its inner streams are dropped,
+    // which means this closure must never own a shared handle to any of them,
+    // otherwise the stream *will* stall on end.
     Ok(Box::pin(merged_stream.map(
         move |event: EnginePromptEvent| match event {
             EnginePromptEvent::Prompt {
@@ -294,8 +298,7 @@ where
     let response: PromptResponse = agent
         .prompt(input)
         .history(history.to_vec())
-        .max_turns(10)
-        .tool_concurrency(4)
+        .tool_concurrency(TOOL_CONCURRENCY)
         .extended_details()
         .tool_extensions({
             let mut exts = ToolCallExtensions::new();

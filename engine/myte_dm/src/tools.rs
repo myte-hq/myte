@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use derive_more::Display;
 use futures::StreamExt;
-use myte_core::command::{self, Command};
+use myte_core::command::Command;
 use rig_core::agent::MultiTurnStreamItem;
 use rig_core::client::CompletionClient;
 use rig_core::prelude::{Prompt, PromptError, StreamingPrompt};
@@ -14,22 +14,81 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use ts_rs::TS;
 
-use crate::engine::{EngineEvent, EnginePromptEvent};
 use crate::message::import_rig_messages;
 use crate::persona::Persona;
-use crate::tools::context::ToolContext;
+use crate::prompt::EventSink;
+use crate::round::{AgentFactory, RoundLedger, RoundState};
 
 pub mod context;
 
+/// Per-agent tool environment.
+#[derive(Clone)]
+pub struct ToolEnv {
+    pub worker_id: Option<WorkerId>,
+    pub state: Arc<RoundState>,
+    pub ledger: Arc<RoundLedger>,
+    pub factory: Arc<AgentFactory>,
+    pub sink: EventSink,
+}
+
+impl ToolEnv {
+    /// Return a copy of this context owned by the worker with the given id.
+    pub fn with_worker_id(&self, id: &WorkerId) -> Self {
+        Self {
+            worker_id: Some(id.clone()),
+            state: Arc::clone(&self.state),
+            ledger: Arc::clone(&self.ledger),
+            factory: Arc::clone(&self.factory),
+            sink: self.sink.clone(),
+        }
+    }
+
+    /// Invoke a command on the campaign. Result is split into [`CmdOutput`] / [`CmdFailure`]
+    /// to fit the rig tool return value shape.
+    pub fn invoke_command<T: Command>(
+        &self,
+        cmd: &T,
+        args: T::Args,
+    ) -> Result<CmdOutput<T::Output>, CmdFailure<T::Error>> {
+        let (result, log_entry) = self.state.invoke_command(cmd, args, self.worker_id.clone());
+        let command_id = log_entry.cmd_id.clone();
+        self.ledger.record_command(log_entry.clone());
+        self.sink.command(log_entry);
+
+        match result {
+            Ok(data) => Ok(CmdOutput { command_id, data }),
+            Err(error) => Err(CmdFailure { command_id, error }),
+        }
+    }
+}
+
+/// Tool call result format of a command output.
+#[derive(Serialize)]
+pub struct CmdOutput<T> {
+    /// Unique command identifier string.
+    command_id: String,
+    /// Command output data.
+    data: T,
+}
+
+#[derive(Debug, thiserror::Error, Serialize)]
+#[error("{error}")]
+pub struct CmdFailure<E> {
+    /// Unique command identifier string
+    command_id: String,
+    /// Command output data
+    error: E,
+}
+
 /// Errors from [`CmdTool`] calls.
 #[derive(Debug, thiserror::Error)]
-pub enum CmdToolError {
+pub enum CmdToolError<E> {
     /// The tool ran without a [`ToolContext`] extension. The engine always provides one.
-    #[error("Missing DM tool context")]
-    MissingToolContext,
+    #[error("Missing DM agent tool environment")]
+    MissingToolEnv,
     /// The wrapped campaign [`Command`] failed.
     #[error("{0}")]
-    CommandFailed(#[from] command::CommandError),
+    CommandFailed(#[from] CmdFailure<E>),
 }
 
 /// Adapter that exposes a campaign [`Command`] as a `rig` tool.
@@ -39,15 +98,6 @@ pub enum CmdToolError {
 #[derive(Default)]
 pub struct CmdTool<T> {
     inner: T,
-}
-
-/// Tool call result format of a command output.
-#[derive(Serialize)]
-pub struct CmdOutput<T> {
-    /// Unique command identifier string
-    cmd_id: String,
-    /// Command output data
-    data: T,
 }
 
 impl<T> CmdTool<T> {
@@ -61,7 +111,7 @@ impl<T: Command> Tool for CmdTool<T> {
     const NAME: &'static str = T::CMD_NAME;
 
     type Output = CmdOutput<T::Output>;
-    type Error = CmdToolError;
+    type Error = CmdToolError<T::Error>;
     type Args = T::Args;
 
     fn description(&self) -> String {
@@ -73,7 +123,7 @@ impl<T: Command> Tool for CmdTool<T> {
     }
 
     async fn call(&self, _: Self::Args) -> Result<Self::Output, Self::Error> {
-        Err(CmdToolError::MissingToolContext)
+        Err(CmdToolError::MissingToolEnv)
     }
 
     async fn call_with_extensions(
@@ -81,9 +131,9 @@ impl<T: Command> Tool for CmdTool<T> {
         args: Self::Args,
         extensions: &ToolCallExtensions,
     ) -> Result<Self::Output, Self::Error> {
-        let tool_cx: &ToolContext = extensions.get().ok_or(CmdToolError::MissingToolContext)?;
-        let (id, data) = tool_cx.invoke(&self.inner, args)?;
-        Ok(CmdOutput { cmd_id: id, data })
+        let env: &ToolEnv = extensions.get().ok_or(CmdToolError::MissingToolEnv)?;
+        env.invoke_command(&self.inner, args)
+            .map_err(CmdToolError::CommandFailed)
     }
 }
 
@@ -143,8 +193,8 @@ pub struct WorkerToolArgs {
 #[derive(Debug, thiserror::Error)]
 pub enum WorkerToolError {
     /// The tool ran without a [`ToolContext`] extension. The engine always provides one.
-    #[error("Missing DM tool context")]
-    MissingToolContext,
+    #[error("Missing DM agent tool environment")]
+    MissingToolEnv,
     /// The worker agent prompt failed.
     #[error("{0}")]
     PromptError(#[from] PromptError),
@@ -187,7 +237,7 @@ where
     }
 
     async fn call(&self, _: Self::Args) -> Result<Self::Output, Self::Error> {
-        Err(WorkerToolError::MissingToolContext)
+        Err(WorkerToolError::MissingToolEnv)
     }
 
     async fn call_with_extensions(
@@ -202,29 +252,23 @@ where
 
         let id = WorkerId::new();
 
-        let tool_cx: &ToolContext = extensions
-            .get()
-            .ok_or(WorkerToolError::MissingToolContext)?;
-
-        let parent_id = tool_cx.current_worker_id();
+        let env: &ToolEnv = extensions.get().ok_or(WorkerToolError::MissingToolEnv)?;
 
         let mut worker_extensions = ToolCallExtensions::new();
-        worker_extensions.insert(tool_cx.clone().with_worker_id(id.clone()));
+        worker_extensions.insert(env.with_worker_id(&id));
 
-        let agent = tool_cx.build_agent(self.client.clone(), self.persona_builder)?;
+        let agent = env
+            .factory
+            .build_agent(self.client.clone(), (self.persona_builder)())?;
 
-        if let Some(tx) = tool_cx.get_event_tx() {
-            tx.unbounded_send(
-                EngineEvent::WorkerStart {
-                    id: id.clone(),
-                    parent_id: parent_id.cloned(),
-                    name: self.name(),
-                    title: args.title.clone(),
-                    prompt: args.prompt.clone(),
-                }
-                .into(),
-            )
-            .ok();
+        if env.sink.is_live() {
+            env.sink.worker_started(
+                &id,
+                env.worker_id.clone().as_ref(),
+                self.name(),
+                args.title.clone(),
+                args.prompt.clone(),
+            );
 
             let mut stream = agent
                 .stream_prompt(args.prompt)
@@ -237,15 +281,14 @@ where
                     final_text = resp.output.clone();
                     let worker_messages =
                         import_rig_messages(resp.messages.clone().unwrap_or_default());
-                    tool_cx.add_worker_messages(id.clone(), worker_messages);
+                    env.ledger.record_worker_transcript(&id, worker_messages);
                 }
                 if let Some(event) = crate::prompt::map_to_event(item) {
-                    tx.unbounded_send(EnginePromptEvent::worker_prompt(event, id.clone()))
-                        .ok();
+                    env.sink.worker_prompt_event(event, &id);
                 }
             }
 
-            tx.unbounded_send(EngineEvent::WorkerEnd { id }.into()).ok();
+            env.sink.worker_ended(&id);
 
             Ok(final_text)
         } else {

@@ -18,6 +18,7 @@ pub mod message;
 pub mod persona;
 pub mod prompt;
 pub mod provider;
+pub mod round;
 pub mod tools;
 
 /// Error type for [`Engine`](crate::engine::Engine) operations.

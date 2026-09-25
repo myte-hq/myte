@@ -54,21 +54,25 @@ impl ToolContext {
 
     /// Invoke a campaign command against the prompt context, applying its mutation
     /// and logging it. Emits an [`EngineEvent::Command`] if an event sender is set.
-    pub fn invoke<T: Command>(
+    pub fn invoke_command<T: Command>(
         &self,
         cmd: &T,
         args: T::Args,
-    ) -> Result<(String, T::Output), CmdToolError> {
-        let (result, log_entry) = self
-            .prompt_cx
-            .invoke(cmd, args, self.current_worker_id.clone());
+    ) -> Result<(String, T::Output), CmdToolError<T::Error>> {
+        let (result, log_entry) =
+            self.prompt_cx
+                .invoke_command(cmd, args, self.current_worker_id.clone());
         let id = log_entry.cmd_id.clone();
         if let Some(tx) = &self.event_tx {
             let _ = tx.unbounded_send(EngineEvent::Command { log_entry }.into());
         }
-        result
-            .map_err(CmdToolError::from)
-            .map(|output| (id, output))
+        todo!()
+        // result
+        //     .map_err(|error| CmdToolError::CommandFailed {
+        //         id: id.clone(),
+        //         error,
+        //     })
+        // .map(|output| (id, output))
     }
 
     /// The event sender used for worker streaming and command events, if set.

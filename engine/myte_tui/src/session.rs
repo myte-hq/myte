@@ -2,7 +2,7 @@ use indexmap::IndexMap;
 use myte_core::campaign::Campaign;
 use myte_dm::acting::PlayerAction;
 use myte_dm::message::Message;
-use myte_dm::prompt::CommandLogEntry;
+use myte_dm::round::CommandRecord;
 use myte_dm::tools::WorkerId;
 use nonempty::NonEmpty;
 use serde::{Deserialize, Serialize};
@@ -63,7 +63,7 @@ pub struct Turn {
     /// Player action decision for this turn if any, used for [`myte_dm::prompt::PromptMode::Commit`]
     pub action: Option<PlayerAction>,
     /// List of commands ran by DM this turn.
-    pub command_log: Vec<CommandLogEntry>,
+    pub command_log: Vec<CommandRecord>,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]

@@ -1,5 +1,5 @@
 use indexmap::IndexMap;
-use myte_dm::prompt::CommandLogEntry;
+use myte_dm::round::CommandRecord;
 use myte_dm::tools::WorkerId;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style, Stylize};
@@ -10,7 +10,7 @@ use crate::state::WorkerNode;
 use crate::ui::wrap::wrap_and_tint;
 
 pub fn render_command_log<'a>(
-    log: &'a [CommandLogEntry],
+    log: &'a [CommandRecord],
     worker_list: &'a IndexMap<WorkerId, WorkerNode>,
 ) -> Text<'a> {
     let mut lines = Vec::new();

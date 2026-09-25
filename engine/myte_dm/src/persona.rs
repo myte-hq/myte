@@ -35,6 +35,8 @@ impl AsRef<str> for TemplateRef {
 /// ---
 /// Personas are built on-demand and consumed whenever an agent is created; prefer storing `fn() -> Persona` instead of storing Personas directly.
 pub struct Persona {
+    /// Role of this persona; master or worker. Determines the model used on prompt.
+    pub role: Role,
     /// Display name of the persona. Also used as the worker tool name.
     pub name: &'static str,
     /// Short description of what the persona does. Shown when delegating to workers.
@@ -53,11 +55,32 @@ pub struct Persona {
     pub max_turns: usize,
 }
 
+/// Persona role; determines model used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Role {
+    /// Player-facing, prose-writing, engine knowledge,
+    /// lots of complex task management. Best for big brain model.
+    Master,
+    /// Gets clear instructions, handles
+    /// a lot of tools, has to handle errors decently.
+    /// Best for medium-sized, coding oriented model.
+    Worker,
+    /// Reserved for delegated tasks that are very straight forward, like browsing lore.
+    /// Small, cheap, fast models. Low expectations.
+    Scout,
+}
+
 impl Persona {
     /// New persona with a name, description and preamble template.
     /// Starts with no context docs, no tools, no workers and a default of 10 max turns.
-    pub fn new(name: &'static str, description: &'static str, preamble: TemplateRef) -> Self {
+    pub fn new(
+        role: Role,
+        name: &'static str,
+        description: &'static str,
+        preamble: TemplateRef,
+    ) -> Self {
         Self {
+            role,
             name,
             description,
             preamble,
@@ -100,11 +123,6 @@ impl Persona {
     pub fn with_worker(mut self, persona_fn: fn() -> Persona) -> Self {
         self.workers.push(persona_fn);
         self
-    }
-
-    /// Whether this persona can delegate to worker personas.
-    pub fn is_master(&self) -> bool {
-        !self.workers.is_empty()
     }
 
     /// Build a ready `rig` agent for this persona.
