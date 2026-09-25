@@ -80,10 +80,7 @@ impl<T: Command> Tool for CmdTool<T> {
     ) -> Result<Self::Output, Self::Error> {
         let tool_cx: &ToolContext = extensions.get().ok_or(CmdToolError::MissingToolContext)?;
         let data = tool_cx.invoke(&self.inner, args)?;
-        Ok(CmdOutput {
-            message: data.to_string(),
-            data,
-        })
+        Ok(CmdOutput { data })
     }
 }
 

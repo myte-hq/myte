@@ -32,7 +32,48 @@ pub struct Metadata {
     // Metadata uses BTreeMaps for stable ordering - same key removed and inserted again gets the same position,
     // reducing campaign diff sizes, and ensuring schema-field and meta-field ordering never diverge.
     schemas: BTreeMap<LoreKind, Schema>,
+    #[serde(with = "content_rows")]
+    #[ts(type = "Array<{ id: LoreId, fields: Record<string, FieldValue> }>")]
     content: BTreeMap<LoreId, BTreeMap<String, FieldValue>>,
+}
+
+mod content_rows {
+    use super::*;
+    use serde::{Deserializer, Serializer};
+
+    #[derive(Serialize)]
+    struct RowRef<'a> {
+        #[serde(flatten)]
+        id: &'a LoreId,
+        fields: &'a BTreeMap<String, FieldValue>,
+    }
+
+    #[derive(Deserialize)]
+    struct RowOwned {
+        #[serde(flatten)]
+        id: LoreId,
+        fields: BTreeMap<String, FieldValue>,
+    }
+
+    pub fn serialize<S: Serializer>(
+        content: &BTreeMap<LoreId, BTreeMap<String, FieldValue>>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        content
+            .iter()
+            .map(|(id, fields)| RowRef { id, fields })
+            .collect::<Vec<_>>()
+            .serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<BTreeMap<LoreId, BTreeMap<String, FieldValue>>, D::Error> {
+        let rows = Vec::<RowOwned>::deserialize(d)?;
+        // Duplicate ids in the array collapse to the last row.
+        // Same behavior as Table.
+        Ok(rows.into_iter().map(|r| (r.id, r.fields)).collect())
+    }
 }
 
 impl Metadata {
