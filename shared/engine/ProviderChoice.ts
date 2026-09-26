@@ -4,4 +4,14 @@
  * Selects which supported LLM provider an [`Engine`](crate::engine::Engine) connects to.
  * Set inside [`Config`].
  */
-export type ProviderChoice = "ollama" | "copilot"
+export type ProviderChoice =
+  | "anthropic"
+  | "azure"
+  | "chatgpt"
+  | "copilot"
+  | "deepSeek"
+  | "gemini"
+  | "groq"
+  | "huggingFace"
+  | "mistral"
+  | "ollama"
