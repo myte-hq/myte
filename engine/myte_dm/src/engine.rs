@@ -106,7 +106,7 @@ impl Engine {
     }
 
     /// Start prompting the DM by just awaiting the end result without streaming.
-    /// Bad UX; but useful for testing & experimentation
+    /// Bad UX; but useful for testing, experimentation, summaries
     pub async fn prompt(&self, input: PromptInput) -> EngineResult<PromptOutput> {
         let (persona, prompt_cx) = self.prepare(&input, EventSink::mute());
         let input_text = input.mode.as_input_text();

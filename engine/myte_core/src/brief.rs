@@ -14,10 +14,9 @@ pub fn commands<T: Register>(reg: &mut T) {
 entry! {
     /// Campaign-level direction and tone: title, premise, genre and voice.
     /// A singleton [`Entry`] of the campaign, edited through the `edit_brief` command.
-    #[derive(Default)]
     pub struct Brief {
         /// The title of this campaign.
-        pub title: Option<LabelField>,
+        pub title: LabelField,
         /// A short premise for the campaign; what's the hook?
         pub premise: Option<TextField>,
         /// A genre of list of genres to lean towards within the campaign world.
@@ -28,7 +27,7 @@ entry! {
         pub voice: Option<TextField>,
     },
     singleton,
-    label = "fields",
+    label = title,
     stored = brief,
     categorize = {
         Category::Brief,
@@ -37,5 +36,16 @@ entry! {
         "the campaign",
         "brief",
         "brief",
+    }
+}
+
+impl Default for Brief {
+    fn default() -> Self {
+        Self {
+            title: LabelField::from("Untitled campaign"),
+            premise: Default::default(),
+            genre: Default::default(),
+            voice: Default::default(),
+        }
     }
 }

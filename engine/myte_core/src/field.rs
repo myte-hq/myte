@@ -1,26 +1,67 @@
 //! Data field types for campaign structures.
 
-use derive_more::Display;
+use std::borrow::Borrow;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Standard text field for prose.
-#[derive(Clone, Debug, Default, Display, Serialize, Deserialize, JsonSchema, TS)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(transparent)]
 #[ts(type = "string")]
 pub struct TextField {
     /// The text content.
-    pub value: String,
+    pub text: String,
+}
+
+impl From<&str> for TextField {
+    fn from(text: &str) -> Self {
+        TextField {
+            text: text.to_string(),
+        }
+    }
+}
+
+impl From<String> for TextField {
+    fn from(text: String) -> Self {
+        TextField { text }
+    }
+}
+
+impl std::fmt::Display for TextField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text.fmt(f)
+    }
 }
 
 /// One-line label field for names, etc
-#[derive(Clone, Debug, Default, Display, Serialize, Deserialize, JsonSchema, TS)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(transparent)]
 #[ts(type = "string")]
 pub struct LabelField {
     /// The label content.
-    pub value: String,
+    pub text: String,
+}
+
+impl From<&str> for LabelField {
+    fn from(text: &str) -> Self {
+        LabelField {
+            text: text.to_string(),
+        }
+    }
+}
+
+impl From<String> for LabelField {
+    fn from(text: String) -> Self {
+        LabelField { text }
+    }
+}
+
+impl std::fmt::Display for LabelField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text.fmt(f)
+    }
 }
 
 /// Naming structure for a lore entry. Allows for alternative names.

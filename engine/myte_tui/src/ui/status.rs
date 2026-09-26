@@ -12,12 +12,7 @@ pub fn render_status_lines<'a>(session: &'a Session) -> Text<'a> {
     }
 
     let campaign = session.active_campaign();
-    let title: String = campaign
-        .brief
-        .title
-        .as_ref()
-        .map(ToString::to_string)
-        .unwrap_or("<untitled campaign>".to_string());
+    let title: String = campaign.brief.title.to_string();
 
     first_line.push(Span::from(title).fg(Color::Blue));
 

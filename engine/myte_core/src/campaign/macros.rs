@@ -174,7 +174,7 @@ macro_rules! entry {
             ),* $(,)?
         },
         singleton,
-        label = $label:literal,
+        label = $($label:ident).+,
         stored = $($stored:ident).+,
         categorize = {
             $category:expr,
@@ -197,7 +197,7 @@ macro_rules! entry {
 
             impl crate::campaign::Label for $entry {
                 fn label(&self) -> String {
-                    $label.to_string()
+                    self.$($label).+.to_string()
                 }
             }
 

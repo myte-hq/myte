@@ -22,4 +22,4 @@ pub mod meta;
 pub mod rule;
 
 // Views
-pub mod manifest;
+pub mod views;

@@ -13,6 +13,7 @@ use rig_core::prelude::PromptError;
 
 pub mod acting;
 pub mod config;
+pub mod document;
 pub mod engine;
 pub mod message;
 pub mod persona;

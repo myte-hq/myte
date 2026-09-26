@@ -139,6 +139,15 @@ pub trait Label {
     fn label(&self) -> String;
 }
 
+impl<T: Label> Label for Option<T> {
+    fn label(&self) -> String {
+        match self {
+            Some(val) => val.label(),
+            None => "<none>".to_string(),
+        }
+    }
+}
+
 /// Marker for entry types with only a single address.
 #[derive(Clone, Copy, Debug)]
 pub struct Singleton;
