@@ -48,7 +48,8 @@ pub struct Persona {
     pub tools: Vec<Box<dyn ToolDyn>>,
     /// Command specs, builders to create command tools with access to shared state.
     pub cmd_specs: Vec<CmdSpec>,
-    /// Worker personas this persona can delegate to, exposed as tools. See [`WorkerTool`].
+    /// Worker personas this persona can delegate to, exposed as tools. See
+    /// [`WorkerTool`](crate::tools::WorkerTool).
     pub workers: Vec<fn() -> Persona>,
     /// Cap on agent loop turns per prompt.
     pub max_turns: usize,

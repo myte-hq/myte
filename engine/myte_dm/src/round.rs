@@ -18,7 +18,6 @@ use ts_rs::TS;
 use crate::config::Config;
 use crate::message::Message;
 use crate::persona::{Persona, Role};
-use crate::prompt::AgentContext;
 use crate::tools::{AgentToolEnv, WorkerId, WorkerTool};
 
 /// Round-lifetime shared state used to let the agent update campaign state.
@@ -137,6 +136,16 @@ pub struct AgentFactory {
     config: Arc<Config>,
     /// Round state references.
     state: RoundState,
+}
+
+#[derive(Clone, Debug)]
+struct AgentContext {
+    /// Model to run this agent on.
+    pub model_id: String,
+    /// Rendered preamble (system prompt) text.
+    pub preamble: String,
+    /// Rendered context documents.
+    pub docs: Vec<String>,
 }
 
 impl AgentFactory {

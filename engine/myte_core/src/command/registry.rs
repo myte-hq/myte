@@ -193,7 +193,7 @@ pub trait Register {
     fn register<C: Command>(&mut self, cmd: C);
 
     /// Register a group of commands via a visitor function, for example [`all`]
-    /// or [`lore::commands`].
+    /// or [`crate::lore::commands`].
     fn register_group<F>(&mut self, group: F)
     where
         F: Fn(&mut Self),

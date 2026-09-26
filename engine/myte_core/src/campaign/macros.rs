@@ -96,6 +96,9 @@ macro_rules! entry {
                 }
             }
 
+            #[doc = "Create args for [`"]
+            #[doc = stringify!($entry)]
+            #[doc = "`]."]
             #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
             pub struct [<Create $entry Args>] {
                 $(
@@ -123,6 +126,9 @@ macro_rules! entry {
                 }
             }
 
+            #[doc = "Edit args for [`"]
+            #[doc = stringify!($entry)]
+            #[doc = "`]."]
             #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
             pub struct [<Edit $entry Args>] {
                 /// ID to edit.
@@ -201,6 +207,9 @@ macro_rules! entry {
                 }
             }
 
+            #[doc = "Edit args for singleton [`"]
+            #[doc = stringify!($entry)]
+            #[doc = "`]."]
             #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
             pub struct [<Edit $entry Args>] {
                 $(

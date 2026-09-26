@@ -67,9 +67,9 @@
 //! story world. It is blind to session concerns: no players, seats or turn
 //! order. Stored, a campaign serves as a resume point for a new session.
 //!
-//! ## Directives
+//! ## Brief
 //!
-//! [`Directives`](myte_core::directive::Directives) hold campaign-level
+//! [`Brief`](myte_core::brief::Brief) hold campaign-level
 //! direction and tone: title, premise, genre, voice. A singleton, exactly one
 //! per campaign.
 //!
@@ -145,7 +145,7 @@
 //! ## Command log
 //!
 //! A checkpoint's user-inspectable record of every campaign command the engine
-//! ran, stored as [`CommandLogEntry`](myte_dm::prompt::CommandLogEntry) values.
+//! ran, stored as [`CommandRecord`](myte_dm::round::CommandRecord) values.
 //!
 //! ## Seat
 //!

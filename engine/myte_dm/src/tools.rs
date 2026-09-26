@@ -19,7 +19,8 @@ use crate::message::import_rig_messages;
 use crate::persona::Persona;
 use crate::round::{AgentFactory, RoundLedger, RoundState};
 
-/// Subset of [`ToolEnv`] carried by [`CmdTool`].
+/// Shared, prompt-lifetime environment carried by [`CmdTool`].
+/// Used to apply campaign commands and record results into the ledger and stream.
 #[derive(Clone)]
 pub struct CmdToolEnv {
     pub worker_id: Option<WorkerId>,
@@ -69,7 +70,6 @@ pub struct CmdFailure<E> {
 /// Adapter that exposes a campaign [`Command`] as a `rig` tool.
 ///
 /// Commands are added to personas with [`Persona::with_cmd`](crate::persona::Persona::with_cmd).
-/// Invocation runs through the [`ToolContext`] supplied at call time.
 pub struct CmdTool<T> {
     inner: T,
     env: CmdToolEnv,
@@ -105,7 +105,8 @@ impl<T: Command> Tool for CmdTool<T> {
     }
 }
 
-/// Subset of [`ToolEnv`] carried by [`WorkerTool`]s, and also used to create the master agent.
+/// Shared, round-lifetime environment used to create new
+/// worker agents, as well as record and stream events.
 #[derive(Clone)]
 pub struct AgentToolEnv {
     pub worker_id: Option<WorkerId>,

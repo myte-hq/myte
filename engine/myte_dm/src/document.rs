@@ -1,25 +1,32 @@
 //! Utility for writing markdown documents using text borrowed from a campaign view.
 //!
-//! This is the bridge between [`myte_core::views`] and the [`persona`](crate::persona) system,
+//! This is the bridge between [`view`](crate::view) and the [`persona`](crate::persona) system,
 //! wherein context consistency helps the agent stay well behaved.
-
-use myte_core::views::CampaignManifest;
 
 /// Accumulates structured borrowed text for rendering to markdown.
 pub struct Document<'a> {
-    title: &'a str,
-    blocks: Vec<Block<'a>>,
-    sections: Vec<Section<'a>>,
+    pub title: &'a str,
+    pub sections: Vec<Section<'a>>,
+}
+
+/// Print a document-representation of this type. Printed docs borrow data from their source.
+/// Documents can be combined to form longer documents, and rendered as Markdown-ready strings.
+pub trait Print<'a> {
+    /// Print this type a [`Document`] accumulator.
+    fn print(&'a self, doc: &'a mut Document<'a>);
 }
 
 /// Sections within documents.
+#[derive(Default)]
 pub struct Section<'a> {
-    header: &'a str,
-    blocks: Vec<Block<'a>>,
+    pub header: Option<&'a str>,
+    pub blocks: Vec<Block<'a>>,
 }
 
 /// Blocks within sections.
 pub enum Block<'a> {
+    /// Summary shown as a highlighted line.
+    Summary(&'a str),
     /// Plain text paragraph, nicely formatted with word wrapping.
     Paragraph(&'a str),
     /// Key-value pairs as a list.
@@ -35,67 +42,108 @@ impl<'a> Document<'a> {
     pub fn new(title: &'a str) -> Self {
         Self {
             title,
-            blocks: Vec::new(),
             sections: Vec::new(),
         }
     }
 
-    fn push_block(&'a mut self, block: Block<'a>) {
-        if let Some(section) = self.sections.last_mut() {
-            section.blocks.push(block);
+    fn push_block(&mut self, block: Block<'a>) {
+        if let Some(last_section) = self.sections.last_mut() {
+            last_section.blocks.push(block);
         } else {
-            self.blocks.push(block);
+            let prelude_section = self.sections.push_mut(Section::default());
+            prelude_section.blocks.push(block);
         }
     }
 
-    /// Begin a new section.
-    pub fn section(&'a mut self, header: &'a str) {
+    /// Begin a new section with a header.
+    pub fn section(&mut self, header: &'a str) {
         self.sections.push(Section {
-            header,
+            header: Some(header),
             blocks: Vec::new(),
         });
     }
 
     /// Push a paragraph block from `text`.
-    pub fn paragraph(&'a mut self, text: &'a str) {
+    pub fn paragraph(&mut self, text: &'a str) {
         self.push_block(Block::Paragraph(text));
     }
 
     /// Push a list block built from an iterator over `&str`.
-    pub fn pairs(&'a mut self, items: impl IntoIterator<Item = (&'a str, &'a str)> + 'a) {
+    pub fn pairs(&mut self, items: impl IntoIterator<Item = (&'a str, &'a str)> + 'a) {
         self.push_block(Block::Pairs(items.into_iter().collect()));
     }
 
     /// Push a list block built from an iterator over `&str`.
-    pub fn list(&'a mut self, items: impl IntoIterator<Item = &'a str> + 'a) {
+    pub fn list(&mut self, items: impl IntoIterator<Item = &'a str> + 'a) {
         self.push_block(Block::List(items.into_iter().collect()));
     }
 
     /// Push an ordered list block built from an iterator over `&str`.
-    pub fn ordered(&'a mut self, items: impl IntoIterator<Item = &'a str> + 'a) {
+    pub fn ordered(&mut self, items: impl IntoIterator<Item = &'a str> + 'a) {
         self.push_block(Block::Ordered(items.into_iter().collect()));
     }
-}
 
-/// Print a document-representation of this type. Printed docs borrow data from their source.
-/// Documents can be combined to form longer documents, and rendered as Markdown-ready strings.
-pub trait Print<'a> {
-    /// Print this type a [`Document`] accumulator.
-    fn print(&'a self, doc: &'a mut Document<'a>);
-}
+    pub fn render_markdown(&self) -> String {
+        let mut s = String::new();
+        s.push_str("# ");
+        s.push_str(self.title);
+        for section in &self.sections {
+            if let Some(header) = section.header {
+                s.push_str("## ");
+                s.push_str(header);
+            }
+            for block in &section.blocks {
+                match block {
+                    Block::Summary(text) => {
+                        s.push_str("> ");
+                        s.push_str(text);
+                    }
 
-impl<'a> Print<'a> for CampaignManifest<'a> {
-    fn print(&'a self, doc: &'a mut Document<'a>) {
-        doc.pairs(vec![
-            ("Title", self.brief.title.text.as_str()),
-            (
-                "Premise",
-                self.brief
-                    .premise
-                    .as_ref()
-                    .map(|field| field.text.as_str())
-                    .unwrap_or("<none>"),
-            ),
-        ]);
+                    Block::Paragraph(text) => s.push_str(text),
+
+                    Block::Pairs(items) => {
+                        let mut first = true;
+                        for (k, v) in items {
+                            if !first {
+                                s.push('\n');
+                            }
+                            s.push('*');
+                            s.push_str(k);
+                            s.push_str("*: ");
+                            s.push_str(v);
+                            s.push('\n');
+                            first = false;
+                        }
+                    }
+
+                    Block::List(items) => {
+                        let mut first = true;
+                        for i in items {
+                            if !first {
+                                s.push('\n');
+                            }
+                            s.push_str("- ");
+                            s.push_str(i);
+                            first = false;
+                        }
+                    }
+
+                    Block::Ordered(items) => {
+                        let mut first = true;
+                        for (n, i) in items.iter().enumerate() {
+                            if !first {
+                                s.push('\n');
+                            }
+                            s.push_str(&(n + 1).to_string());
+                            s.push('.');
+                            s.push_str(i);
+                            first = false;
+                        }
+                    }
+                }
+                s.push('\n');
+            }
+        }
+        s
     }
 }

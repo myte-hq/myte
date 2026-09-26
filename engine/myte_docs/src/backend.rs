@@ -75,7 +75,7 @@
 //! Engine events carry game state:
 //!
 //! - [`EngineEvent::Command`](myte_dm::engine::EngineEvent::Command) appends a
-//!   [`CommandLogEntry`](myte_dm::prompt::CommandLogEntry) to the active checkpoint's command log.
+//!   [`CommandRecord`](myte_dm::round::CommandRecord) to the active checkpoint's command log.
 //! - [`EngineEvent::WorkerStart`](myte_dm::engine::EngineEvent::WorkerStart) and
 //!   [`EngineEvent::WorkerEnd`](myte_dm::engine::EngineEvent::WorkerEnd) maintain the worker tree: parent, name, title and
 //!   prompt. A worker with no parent was spawned by the master. An agent pauses while a worker

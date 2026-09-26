@@ -46,13 +46,7 @@
 //! ## The world graph
 //!
 //! The graph keeps relationship data out of the lore tables. Link tables store ids only.
-//! Resolve ids to entries through the lorebook.
-//!
-//! This may come across as over engineering compared to just storing foreign keys
-//! or nested data in the lorebook models. The two big non-obvious advantages are
-//! **connections as a separate layer**: lore entries themselves stay 100% independent from each other,
-//! and **atomic link editing**: each edit operation does one thing only and only has a few error
-//! cases; the alternative approach of assigning and validating foreign keys in lore editing commands would result in high per-command complexity.
+//! Resolve ids to entries through the campaign.
 //!
 //! - `location_links`: symmetric adjacency between locations. The edge carries a
 //!   free-text `distance`. The writer inserts both directions, so neighbor lookup needs
@@ -66,57 +60,15 @@
 //! [`Metadata`](myte_core::meta::Metadata) attaches structured fields to lore entries. Each lore
 //! kind gets its own schema, and any write to a meta field validates against that schema.
 //!
-//! ## Entries and addresses
-//!
-//! Generic command code talks about lore and the brief through the
-//! [`Entry`](myte_core::campaign::Entry) trait. An entry declares:
-//!
-//! - Display data: `SINGULAR` / `PLURAL` names, an `ARTICLE`, an emoji `icon`.
-//! - An `Address` type used to find the entry in a campaign.
-//!   Lore entries use [`Id<T>`](myte_core::id::Id). The brief uses the singleton marker.
-//! - `find` / `find_mut` to resolve an address against a campaign.
-//!
-//! Two helper traits complete the picture. [`Label`](myte_core::campaign::Label) gives an
-//! instance a display name. [`Mint`](myte_core::campaign::Mint) generates a fresh address.
-//!
 //! ## Commands
 //!
 //! A [`Command`](myte_core::command::Command) takes JSON args, declared as a Rust type
 //! with a `schemars` schema. `parameters()` renders that schema for LLM tool calls with
-//! inlined subschemas, since some providers drop `$ref`. Invoke gets read-only access to
-//! the campaign.
-//!
-//! A command returns a [`CommandOutput`](myte_core::command::CommandOutput):
-//!
-//! - `data`: structured JSON output, meant for agents and programs.
-//! - `message`: plain text, meant for users.
-//! - An optional [`CampaignMutation`](myte_core::command::CampaignMutation): an infallible
-//!   closure that the caller applies to the campaign. A failed command has no mutation,
-//!   so it changes nothing.
+//! inlined subschemas, since some providers drop `$ref`. Commands implement either
+//! [`Invoke`](myte_core::command::Invoke) if they mutate the campaign,
+//! or [`Query`](myte_core::command::Query) if they only read.
 //!
 //! Commands live by snake_case name in a
 //! [`CommandRegistry`](myte_core::command::CommandRegistry). The
 //! [`Register`](myte_core::command::Register) trait abstracts over the registry and the
 //! persona tool builder, so one group function feeds both.
-//!
-//! ## Lore commands so far
-//!
-//! The `lore_entry!` macro generates each lore kind plus its create and edit commands
-//! from a single field list. Both commands reuse the generic CRUD traits in
-//! [`myte_core::crud`]:
-//!
-//! - `create_<kind>` ([`Create`](myte_core::crud::create::Create)): mints a fresh id,
-//!   builds the entry from args (fallible), returns a `CreateReport` with kind, address
-//!   and label. The mutation inserts the entry into its table.
-//! - `edit_<kind>` ([`Edit`](myte_core::crud::edit::Edit)): args carry a `target` id and
-//!   one [`Patch`](myte_core::crud::Patch) per field. Omit a patch to keep the value.
-//!   For optional fields, `null` clears the value and a given value replaces it.
-//!   Invoke finds the entry, diffs the args against it and returns an `EditReport`
-//!   listing each field as unchanged or changed (from -> to). The mutation re-finds the
-//!   entry and applies the patches.
-//!
-//! Current command set: `create_` and `edit_` for character, item, location and region,
-//! plus `edit_brief`. Note the split in registration: the engine's default registry
-//! (`CommandRegistry::default`) holds only the brief commands today. The lore commands
-//! reach agents through worker personas. The worldsmith registers `brief::commands` and
-//! `lore::commands` as its tool set.

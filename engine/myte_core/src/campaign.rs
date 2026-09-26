@@ -133,7 +133,7 @@ pub trait Address<A> {
 
 /// Types that can produce a short display label.
 /// Used for user-facing and agent-facing text, for example in
-/// [`EditReport`](crate::crud::edit::EditReport).
+/// [`EditReport`](crate::crud::EditReport).
 pub trait Label {
     /// Produce a text label for this type.
     fn label(&self) -> String;

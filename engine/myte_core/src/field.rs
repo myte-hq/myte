@@ -1,7 +1,5 @@
 //! Data field types for campaign structures.
 
-use std::borrow::Borrow;
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

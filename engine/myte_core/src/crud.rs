@@ -47,7 +47,7 @@ impl<T> Default for Patch<T> {
     }
 }
 
-/// Per-field change report, collected into an [`EditReport`](crate::crud::edit::EditReport).
+/// Per-field change report, collected into an [`EditReport`].
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FieldReport {

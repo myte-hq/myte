@@ -13,7 +13,7 @@ pub fn commands<T: Register>(reg: &mut T) {
 
 entry! {
     /// Campaign-level direction and tone: title, premise, genre and voice.
-    /// A singleton [`Entry`] of the campaign, edited through the `edit_brief` command.
+    /// A singleton entry of the campaign, edited through the `edit_brief` command.
     pub struct Brief {
         /// The title of this campaign.
         pub title: LabelField,

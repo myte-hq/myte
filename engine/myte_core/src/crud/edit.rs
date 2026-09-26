@@ -18,7 +18,7 @@ pub trait Edit: Stored {
     /// Command name for the generated edit command, for example `edit_house_rule`.
     const EDIT_CMD_NAME: &'static str;
 
-    /// Argument type of the edit command. Carries the target [`Entry::Address`].
+    /// Argument type of the edit command. Carries the target [`Address`].
     type EditArgs: ArgsSchema + Address<Self::Address>;
 
     /// Apply `args` to the entry, recording each change in `report`.

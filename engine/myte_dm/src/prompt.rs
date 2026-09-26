@@ -25,18 +25,6 @@ pub struct PromptInput {
     pub campaign: Campaign,
 }
 
-/// Rendered agent context: model id, preamble and context documents.
-/// Produced by [`PromptContext::render_agent_context`].
-#[derive(Clone, Debug)]
-pub struct AgentContext {
-    /// Model to run this agent on.
-    pub model_id: String,
-    /// Rendered preamble (system prompt) text.
-    pub preamble: String,
-    /// Rendered context documents.
-    pub docs: Vec<String>,
-}
-
 impl PromptInput {
     /// New prompt input from a mode, a chat history and a campaign snapshot.
     pub fn new(mode: PromptMode, history: Vec<Message>, campaign: Campaign) -> Self {
@@ -288,7 +276,7 @@ pub fn map_to_event<R>(
 
 /// Collect the authoritative end-of-round output: the message transcript,
 /// worker transcripts, the modified campaign (if the agent changed it)
-/// and the command log, all taken from the [`PromptContext`].
+/// and the command log.
 pub fn extract_prompt_output(
     new_messages: Vec<Message>,
     state: &RoundState,
