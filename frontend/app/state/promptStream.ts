@@ -90,7 +90,9 @@ export class PromptStreamState {
           .with({ type: "workerEnd" }, (w) => {
             this.workers.delete(w.id)
           })
-          .with({ type: "command" }, (_) => {})
+          .with({ type: "command" }, ({ record }) => {
+            // this.commandLog.set(record.cmd_id, record)
+          })
           .exhaustive()
       })
       .with({ type: "end" }, ({ output }) => this.commit(output))

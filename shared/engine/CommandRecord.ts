@@ -4,7 +4,7 @@ import type { WorkerId } from "./WorkerId"
 /**
  * An user-facing info dump of what happened to the campaign after a command invocation.
  */
-export type CommandLogEntry = {
+export type CommandRecord = {
   /**
    * ID of the worker that executed the command
    */

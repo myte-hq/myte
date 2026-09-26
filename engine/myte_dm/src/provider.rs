@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use futures::channel::mpsc::UnboundedReceiver;
 /// Inner provider logic of the engine; allows using it with many providers using [`ProviderChoice`].
 ///
 /// `rig` is generic over providers, but because of how Rust generics work,
@@ -13,10 +14,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::config::Config;
-use crate::engine::EnginePromptStream;
+use crate::engine::{EnginePromptEvent, EnginePromptStream};
 use crate::message::Message;
 use crate::persona::Persona;
-use crate::prompt::{PromptContext, PromptOutput};
+use crate::prompt::PromptOutput;
+use crate::tools::AgentToolEnv;
 
 /// Abstracts over myte's supported LLM providers. Built from a DM Config object.
 pub enum ProviderClient {
@@ -65,18 +67,16 @@ impl ProviderClient {
     pub async fn prompt(
         &self,
         persona: Persona,
-        prompt_cx: PromptContext,
+        env: AgentToolEnv,
         input: &str,
         history: &[Message],
     ) -> crate::EngineResult<PromptOutput> {
         match self {
             ProviderClient::Ollama(client) => {
-                crate::engine::prompt_with(Arc::clone(client), persona, prompt_cx, input, history)
-                    .await
+                crate::engine::prompt_with(Arc::clone(client), persona, env, input, history).await
             }
             ProviderClient::Copilot(client) => {
-                crate::engine::prompt_with(Arc::clone(client), persona, prompt_cx, input, history)
-                    .await
+                crate::engine::prompt_with(Arc::clone(client), persona, env, input, history).await
             }
         }
     }
@@ -86,18 +86,33 @@ impl ProviderClient {
     pub async fn stream_prompt(
         &self,
         persona: Persona,
-        prompt_cx: PromptContext,
+        env: AgentToolEnv,
+        event_rx: UnboundedReceiver<EnginePromptEvent>,
         input: &str,
         history: &[Message],
     ) -> crate::EngineResult<EnginePromptStream> {
         match self {
             ProviderClient::Ollama(client) => {
-                crate::engine::stream_with(Arc::clone(client), persona, prompt_cx, input, history)
-                    .await
+                crate::engine::stream_with(
+                    Arc::clone(client),
+                    persona,
+                    env,
+                    event_rx,
+                    input,
+                    history,
+                )
+                .await
             }
             ProviderClient::Copilot(client) => {
-                crate::engine::stream_with(Arc::clone(client), persona, prompt_cx, input, history)
-                    .await
+                crate::engine::stream_with(
+                    Arc::clone(client),
+                    persona,
+                    env,
+                    event_rx,
+                    input,
+                    history,
+                )
+                .await
             }
         }
     }

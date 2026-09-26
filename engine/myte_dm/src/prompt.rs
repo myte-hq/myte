@@ -1,23 +1,17 @@
 //! Input and output types for LLM prompting
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
 use myte_core::campaign::Campaign;
-use myte_core::command::{Command, CommandError};
 use rig_core::agent::{MultiTurnStreamItem, StreamingError};
 use rig_core::streaming::{StreamedAssistantContent, StreamedUserContent, ToolCallDeltaContent};
 use serde::{Deserialize, Serialize};
-use tera::Tera;
 use ts_rs::TS;
 
 use crate::acting::CharacterAction;
-use crate::config::Config;
-use crate::engine::{EngineEvent, EnginePromptEvent};
 use crate::message::{Message, Reasoning, ToolCall, ToolResult, import_rig_messages};
-use crate::persona::{Persona, Role, masters};
-use crate::round::CommandRecord;
+use crate::persona::{Persona, masters};
+use crate::round::{CommandRecord, RoundLedger, RoundState};
 use crate::tools::WorkerId;
 
 /// Collects data required for LLM prompting using the engine's custom agent loop.
@@ -297,218 +291,14 @@ pub fn map_to_event<R>(
 /// and the command log, all taken from the [`PromptContext`].
 pub fn extract_prompt_output(
     new_messages: Vec<Message>,
-    prompt_context: &PromptContext,
+    state: &RoundState,
+    ledger: &RoundLedger,
 ) -> PromptOutput {
-    let campaign = prompt_context.take_campaign_if_modified();
-    let command_log = prompt_context.get_command_log();
-    let worker_messages = prompt_context.get_worker_messages();
     PromptOutput {
         new_messages,
-        worker_messages,
-        campaign: campaign.map(Box::new),
-        command_log,
+        worker_messages: ledger.get_worker_transcripts(),
+        campaign: state.take_campaign_if_modified().map(Box::new),
+        command_log: ledger.get_command_log(),
         action: None, // TODO
-    }
-}
-
-/// Context held alive for the full duration of a master agent prompt.
-/// Use cases:
-/// - Accumulating campaign mutations from command tool calls.
-/// - Constructing a rich [`crate::prompt::PromptOutput`] at the end.
-/// - Building worker agents on-demand from most recent campaign context.
-#[derive(Debug, Clone)]
-pub struct PromptContext {
-    /// Tera instance used to generate fresh agent context on-demand.
-    tera: Arc<Tera>,
-    /// Engine config used to start this prompt.
-    config: Arc<Config>,
-    /// The campaign that agent command tools are allowed to modify.
-    campaign: Arc<Mutex<Campaign>>,
-    /// Flag flipped to true on campaign mutation.
-    mutated: Arc<AtomicBool>,
-    /// Command log accumulator for final prompt output.
-    cmd_log_accum: Arc<Mutex<Vec<CommandRecord>>>,
-    /// Final text accumulator for workers, gathered from their End events.
-    worker_message_accum: Arc<Mutex<HashMap<WorkerId, Vec<Message>>>>,
-}
-
-impl PromptContext {
-    /// New prompt context over a campaign snapshot, a template engine and the engine config.
-    pub fn new(tera: Arc<Tera>, config: Arc<Config>, campaign: Campaign) -> Self {
-        Self {
-            tera,
-            config,
-            campaign: Arc::new(Mutex::new(campaign)),
-            mutated: Arc::new(AtomicBool::new(false)),
-            cmd_log_accum: Arc::new(Mutex::new(Vec::new())),
-            worker_message_accum: Arc::new(Mutex::new(HashMap::new())),
-        }
-    }
-
-    /// Render the preamble and context documents of a persona against the current campaign.
-    /// Picks `master_model_id` or `worker_model_id` from the config based on the persona.
-    pub fn render_agent_context(&self, persona: &Persona) -> Result<AgentContext, tera::Error> {
-        let tera_cx = self.with_campaign(|c| {
-            let mut tera_cx = tera::Context::new();
-            tera_cx.insert("campaign", c);
-            tera_cx
-        });
-
-        let model_id = match persona.role {
-            Role::Master => &self.config.master_model_id,
-            Role::Worker => &self.config.worker_model_id,
-            Role::Scout => todo!(),
-        }
-        .clone();
-        let preamble = self.tera.render(persona.preamble.as_ref(), &tera_cx)?;
-        let context = persona
-            .context
-            .iter()
-            .map(|doc| self.tera.render(doc.as_ref(), &tera_cx))
-            .collect::<Result<Vec<String>, _>>()?;
-
-        Ok(AgentContext {
-            model_id,
-            preamble,
-            docs: context,
-        })
-    }
-
-    /// Peek at stored campaign by locking the inner mutex.
-    /// Allows extracting data from the campaign without a full clone.
-    pub fn with_campaign<T>(&self, f: impl FnOnce(&Campaign) -> T) -> T {
-        f(&self.campaign.lock().unwrap())
-    }
-
-    /// Whether any executed command has mutated the stored campaign.
-    pub fn is_campaign_modified(&self) -> bool {
-        self.mutated.load(Ordering::Relaxed)
-    }
-
-    /// Return a clone of the stored campaign if any command mutated it; `None` otherwise.
-    pub fn take_campaign_if_modified(&self) -> Option<Campaign> {
-        self.is_campaign_modified()
-            .then(|| self.campaign.lock().unwrap().clone())
-    }
-
-    /// Get an owned clone of the stored command log.
-    pub fn get_command_log(&self) -> Vec<CommandRecord> {
-        self.cmd_log_accum.lock().unwrap().clone()
-    }
-
-    /// Get an owned clone of the stored worker message output.
-    pub fn get_worker_messages(&self) -> HashMap<WorkerId, Vec<Message>> {
-        self.worker_message_accum.lock().unwrap().clone()
-    }
-
-    /// Store the transcript of a finished worker agent, for inclusion in [`PromptOutput`].
-    pub fn add_worker_messages(&self, worker_id: WorkerId, messages: Vec<Message>) {
-        self.worker_message_accum
-            .lock()
-            .unwrap()
-            .insert(worker_id, messages);
-    }
-
-    /// Invoke a command, potentially modifying the stored campaign.
-    pub fn invoke_command<T: Command>(
-        &self,
-        cmd: &T,
-        args: T::Args,
-        worker_id: Option<WorkerId>,
-    ) -> (Result<T::Output, T::Error>, CommandRecord) {
-        // Take a working copy, avoiding accidental invalid campaign states
-        // in the rare case a mutation should fail.
-        let mut work = self.campaign.lock().unwrap().clone();
-
-        let icon = cmd.icon().to_string();
-        let summary = cmd.summary(&args, &work);
-
-        let result = cmd.invoke(args, &mut work);
-
-        let mutated = result.is_ok() && T::MUTATES;
-        if mutated {
-            *self.campaign.lock().unwrap() = work;
-            self.mutated.store(true, Ordering::Relaxed);
-        }
-
-        let cmd_id = nanoid::nanoid!();
-        let log_entry = CommandLogEntry::new(
-            worker_id,
-            cmd_id,
-            T::CMD_NAME.to_string(),
-            icon,
-            summary,
-            &result,
-            mutated,
-        );
-        self.cmd_log_accum.lock().unwrap().push(log_entry.clone());
-
-        (result, log_entry)
-    }
-}
-
-/// Stream-lifetime event pipe. Clones of this value may only life inside
-/// the master stream's ownership tree, to avoid stalling the engine.
-#[derive(Clone)]
-pub struct EventSink(Option<futures::channel::mpsc::UnboundedSender<EnginePromptEvent>>);
-
-impl EventSink {
-    pub fn from_sender(tx: futures::channel::mpsc::UnboundedSender<EnginePromptEvent>) -> Self {
-        Self(Some(tx))
-    }
-
-    pub fn mute() -> Self {
-        Self(None)
-    }
-
-    pub fn is_live(&self) -> bool {
-        self.0.is_some()
-    }
-
-    pub fn command(&self, log_entry: CommandRecord) {
-        let Some(tx) = &self.0 else {
-            return;
-        };
-        let _ = tx.unbounded_send(EngineEvent::Command { log_entry }.into());
-    }
-
-    pub fn worker_started(
-        &self,
-        id: &WorkerId,
-        parent_id: Option<&WorkerId>,
-        name: String,
-        title: String,
-        prompt: String,
-    ) {
-        let Some(tx) = &self.0 else {
-            return;
-        };
-        let _ = tx.unbounded_send(
-            EngineEvent::WorkerStart {
-                id: id.clone(),
-                parent_id: parent_id.cloned(),
-                name,
-                title,
-                prompt,
-            }
-            .into(),
-        );
-    }
-
-    pub fn worker_ended(&self, id: &WorkerId) {
-        let Some(tx) = &self.0 else {
-            return;
-        };
-        let _ = tx.unbounded_send(EngineEvent::WorkerEnd { id: id.clone() }.into());
-    }
-
-    pub fn worker_prompt_event(&self, ev: PromptEvent, worker_id: &WorkerId) {
-        let Some(tx) = &self.0 else {
-            return;
-        };
-        let _ = tx.unbounded_send(EnginePromptEvent::Prompt {
-            ev,
-            worker_id: Some(worker_id.clone()),
-        });
     }
 }

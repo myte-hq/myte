@@ -287,8 +287,8 @@ fn accumulate_engine_event(
     worker_tree: &mut IndexMap<WorkerId, WorkerNode>,
 ) {
     match event {
-        EngineEvent::Command { log_entry } => {
-            session.active_turn_mut().command_log.push(log_entry);
+        EngineEvent::Command { record } => {
+            session.active_turn_mut().command_log.push(record);
         }
         EngineEvent::WorkerStart {
             id,

@@ -1,14 +1,9 @@
 //! Agent persona system
 
-use std::sync::Arc;
-
 use myte_core::command::Command;
-use rig_core::agent::Agent;
-use rig_core::client::CompletionClient;
-use rig_core::tool::{Tool, ToolDyn};
+use rig_core::tool::ToolDyn;
 
-use crate::prompt::PromptContext;
-use crate::tools::{CmdTool, WorkerTool};
+use crate::tools::{CmdTool, CmdToolEnv};
 
 pub mod masters;
 pub mod workers;
@@ -30,6 +25,8 @@ impl AsRef<str> for TemplateRef {
     }
 }
 
+pub type CmdSpec = Box<dyn FnOnce(&CmdToolEnv) -> Box<dyn ToolDyn> + Send>;
+
 /// Configuration for an agent persona.
 /// Context and preamble are template names must be rendered in a tera context to be useful.
 /// ---
@@ -47,8 +44,10 @@ pub struct Persona {
     /// Context document template references, rendered into the knowledge of the agent.
     pub context: Vec<TemplateRef>,
 
-    /// Tools available to the agent of this persona.
+    /// Raw rig tools with no engine access.
     pub tools: Vec<Box<dyn ToolDyn>>,
+    /// Command specs, builders to create command tools with access to shared state.
+    pub cmd_specs: Vec<CmdSpec>,
     /// Worker personas this persona can delegate to, exposed as tools. See [`WorkerTool`].
     pub workers: Vec<fn() -> Persona>,
     /// Cap on agent loop turns per prompt.
@@ -86,6 +85,7 @@ impl Persona {
             preamble,
             context: Vec::new(),
             tools: Vec::new(),
+            cmd_specs: Vec::new(),
             workers: Vec::new(),
             max_turns: 10,
         }
@@ -105,8 +105,14 @@ impl Persona {
 
     /// Add a campaign [`Command`] as a tool. See [`CmdTool`].
     pub fn with_cmd<T: Command>(mut self, cmd: T) -> Self {
-        self.tools.push(Box::new(CmdTool::new(cmd)));
+        self.push_cmd(cmd);
         self
+    }
+
+    fn push_cmd<T: Command>(&mut self, cmd: T) {
+        self.cmd_specs.push(Box::new(move |env: &CmdToolEnv| {
+            Box::new(CmdTool::new(cmd, env))
+        }));
     }
 
     /// Add a group of campaign commands via a visitor function,
@@ -124,49 +130,10 @@ impl Persona {
         self.workers.push(persona_fn);
         self
     }
-
-    /// Build a ready `rig` agent for this persona.
-    ///
-    /// Renders the persona templates against the current campaign in `prompt_cx`,
-    /// then wires up the persona tools plus one [`WorkerTool`] per worker persona.
-    pub fn build_agent<C>(
-        self,
-        client: Arc<C>,
-        prompt_cx: &PromptContext,
-    ) -> Result<Agent<C::CompletionModel>, tera::Error>
-    where
-        C: CompletionClient,
-        C::CompletionModel: 'static,
-        WorkerTool<C>: Tool + 'static,
-    {
-        let agent_cx = prompt_cx.render_agent_context(&self)?;
-
-        let mut tools: Vec<Box<dyn ToolDyn>> = self.tools;
-
-        for persona_builder in self.workers {
-            tools.push(Box::new(WorkerTool::new(persona_builder, client.clone())));
-        }
-
-        let builder = client
-            .agent(&agent_cx.model_id)
-            .name(self.name)
-            .description(self.description)
-            .tools(tools)
-            .default_max_turns(self.max_turns)
-            // .additional_params(json!({"parallel_tool_calls": false}))
-            .preamble(&agent_cx.preamble);
-
-        // Submit each context document by folding the builder
-        Ok(agent_cx
-            .docs
-            .into_iter()
-            .fold(builder, |builder, doc| builder.context(&doc))
-            .build())
-    }
 }
 
 impl myte_core::command::Register for Persona {
     fn register<C: Command>(&mut self, cmd: C) {
-        self.tools.push(Box::new(CmdTool::new(cmd)));
+        self.push_cmd(cmd);
     }
 }

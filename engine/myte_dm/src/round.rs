@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use myte_core::campaign::Campaign;
-use myte_core::command::{Command, CommandError};
+use myte_core::command::Command;
 use rig_core::agent::Agent;
 use rig_core::client::CompletionClient;
 use rig_core::tool::{Tool, ToolDyn};
@@ -19,7 +19,7 @@ use crate::config::Config;
 use crate::message::Message;
 use crate::persona::{Persona, Role};
 use crate::prompt::AgentContext;
-use crate::tools::{WorkerId, WorkerTool};
+use crate::tools::{AgentToolEnv, WorkerId, WorkerTool};
 
 /// Round-lifetime shared state used to let the agent update campaign state.
 #[derive(Debug, Clone)]
@@ -81,7 +81,7 @@ impl RoundState {
     }
 }
 
-/// Round lifetime accumulative ledger.
+/// Round-lifetime accumulative ledger.
 #[derive(Debug, Clone)]
 pub struct RoundLedger {
     /// Command log accumulator for final prompt output.
@@ -128,8 +128,8 @@ impl Default for RoundLedger {
     }
 }
 
-/// Shared state bundled for the duration of a prompt run used
-/// to build worker agents mid-round with fresh campaign context.
+/// Round-lifetime bundle used to build worker agents mid-round with fresh campaign context.
+#[derive(Clone)]
 pub struct AgentFactory {
     /// Tera instance used to generate fresh agent context on-demand.
     tera: Arc<Tera>,
@@ -147,9 +147,11 @@ impl AgentFactory {
             state,
         }
     }
-}
 
-impl AgentFactory {
+    pub fn state(&self) -> &RoundState {
+        &self.state
+    }
+
     /// Render the preamble and context documents of a persona against the current campaign.
     /// Picks `master_model_id` or `worker_model_id` from the config based on the persona.
     fn render_agent_context(&self, persona: &Persona) -> Result<AgentContext, tera::Error> {
@@ -182,12 +184,13 @@ impl AgentFactory {
 
     /// Build a ready `rig` agent for this persona.
     ///
-    /// Renders the persona templates against the current campaign in `prompt_cx`,
+    /// Renders the persona templates against the current campaign in `env`,
     /// then wires up the persona tools plus one [`WorkerTool`] per worker persona.
     pub fn build_agent<C>(
         &self,
         client: Arc<C>,
         persona: Persona,
+        env: &AgentToolEnv,
     ) -> Result<Agent<C::CompletionModel>, tera::Error>
     where
         C: CompletionClient,
@@ -196,10 +199,15 @@ impl AgentFactory {
     {
         let agent_cx = self.render_agent_context(&persona)?;
 
+        let cmd_env = env.cmd_env();
         let mut tools: Vec<Box<dyn ToolDyn>> = persona.tools;
-
+        tools.extend(persona.cmd_specs.into_iter().map(|spec| spec(&cmd_env)));
         for persona_builder in persona.workers {
-            tools.push(Box::new(WorkerTool::new(persona_builder, client.clone())));
+            tools.push(Box::new(WorkerTool::new(
+                persona_builder,
+                client.clone(),
+                env.clone(),
+            )));
         }
 
         let builder = client

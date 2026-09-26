@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use futures::channel::mpsc::UnboundedReceiver;
 use futures::stream::{BoxStream, PollNext};
 use futures::{StreamExt, stream};
 use myte_core::campaign::Campaign;
@@ -9,7 +10,6 @@ use myte_core::command::{CommandEntry, CommandError, CommandOutput, CommandRegis
 use rig_core::agent::PromptResponse;
 use rig_core::client::CompletionClient;
 use rig_core::prelude::{Prompt, StreamingPrompt};
-use rig_core::tool::ToolCallExtensions;
 use serde::{Deserialize, Serialize};
 use tera::Tera;
 use ts_rs::TS;
@@ -18,14 +18,16 @@ use crate::EngineResult;
 use crate::config::Config;
 use crate::message::{Message, import_rig_messages};
 use crate::persona::Persona;
-use crate::prompt::{PromptContext, PromptEvent, PromptInput, PromptOutput, extract_prompt_output};
+use crate::prompt::{PromptEvent, PromptInput, PromptOutput, extract_prompt_output};
 use crate::provider::ProviderClient;
-use crate::round::CommandRecord;
-use crate::tools::WorkerId;
-use crate::tools::context::ToolContext;
+use crate::round::{AgentFactory, CommandRecord, RoundLedger, RoundState};
+use crate::tools::{AgentToolEnv, WorkerId};
 
 /// Set to >1 to enable tool parallelism for all prompts.
 const TOOL_CONCURRENCY: usize = 4;
+
+/// A stream of LLM and game output created by prompting the engine.
+pub type EnginePromptStream = BoxStream<'static, EnginePromptEvent>;
 
 /// Persistent engine state; holds several key assets:
 /// - engine configuration
@@ -39,8 +41,180 @@ pub struct Engine {
     tera: Arc<Tera>,
 }
 
-/// A stream of LLM and game output created by prompting the engine.
-pub type EnginePromptStream = BoxStream<'static, EnginePromptEvent>;
+impl Engine {
+    /// Create an engine from a [`Config`], connecting to the configured LLM provider.
+    /// Templates must be loaded with [`Engine::add_template`] before prompting.
+    pub fn new(config: Config) -> EngineResult<Self> {
+        let client = ProviderClient::new(&config)?;
+        Ok(Engine {
+            client,
+            commands: CommandRegistry::default(),
+            config: Arc::new(config),
+            tera: Arc::new(Tera::new()),
+        })
+    }
+
+    /// Insert (or replace) a LLM context template.
+    pub fn add_template(&mut self, name: &str, content: &str) {
+        // Arc::get_mut works if this is the sole owner;
+        // otherwise use Arc<Mutex<Tera>> or load all templates before sharing.
+        Arc::get_mut(&mut self.tera)
+            .expect("templates must be loaded before prompting")
+            .add_raw_template(name, content)
+            .unwrap();
+    }
+
+    /// List loaded LLM context templates.
+    pub fn list_loaded_templates(&self) -> impl Iterator<Item = &str> {
+        self.tera.get_template_names()
+    }
+
+    /// Get a command by name if it exists (snake_case)
+    pub fn get_command(&self, name: &str) -> Option<&CommandEntry> {
+        self.commands.get(name)
+    }
+
+    /// List available commands as an iterator of refs: (name, entry)
+    pub fn list_commands(&self) -> impl Iterator<Item = (&str, &CommandEntry)> {
+        self.commands.list()
+    }
+
+    /// Run a command by name with a set of args and a target campaign.
+    /// Fails if the args do not match the command parameters shape.
+    pub fn invoke_command(
+        &self,
+        name: &str,
+        args: &serde_json::Value,
+        campaign: &mut Campaign,
+    ) -> Result<CommandOutput, CommandError> {
+        self.commands.invoke(name, args, campaign)
+    }
+
+    /// Start prompting the DM, streaming events incrementally.
+    /// `PromptEvent::End` marks the end of the stream.
+    pub async fn stream_prompt(&self, input: PromptInput) -> EngineResult<EnginePromptStream> {
+        let (event_tx, event_rx) = futures::channel::mpsc::unbounded();
+        let sink = EventSink::from_sender(event_tx);
+        let (persona, env) = self.prepare(&input, sink);
+        let input_text = input.mode.as_input_text();
+        let stream = self
+            .client
+            .stream_prompt(persona, env, event_rx, &input_text, &input.history)
+            .await?;
+
+        Ok(stream)
+    }
+
+    /// Start prompting the DM by just awaiting the end result without streaming.
+    /// Bad UX; but useful for testing & experimentation
+    pub async fn prompt(&self, input: PromptInput) -> EngineResult<PromptOutput> {
+        let (persona, prompt_cx) = self.prepare(&input, EventSink::mute());
+        let input_text = input.mode.as_input_text();
+        self.client
+            .prompt(persona, prompt_cx, &input_text, &input.history)
+            .await
+    }
+
+    /// Prepare a persona and environment for running the agent loop.
+    fn prepare(&self, input: &PromptInput, sink: EventSink) -> (Persona, AgentToolEnv) {
+        let state = RoundState::new(input.campaign.clone());
+        let ledger = RoundLedger::new();
+        let factory = AgentFactory::new(self.tera.clone(), self.config.clone(), state);
+        let env = AgentToolEnv {
+            worker_id: None,
+            ledger,
+            sink,
+            factory,
+        };
+        (input.mode.build_persona(), env)
+    }
+}
+
+/// Run a prompt through any concrete `rig` client, streaming events incrementally.
+///
+/// Shared machinery behind [`ProviderClient::stream_prompt`].
+/// Builds the master agent, merges its stream with worker events from the tool
+/// context channel, and maps the master final response to [`EnginePromptEvent::End`].
+pub async fn stream_with<C>(
+    client: Arc<C>,
+    persona: Persona,
+    env: AgentToolEnv,
+    event_rx: UnboundedReceiver<EnginePromptEvent>,
+    input: &str,
+    history: &[Message],
+) -> EngineResult<EnginePromptStream>
+where
+    C: CompletionClient + Send + Sync + 'static,
+    C::CompletionModel: 'static,
+{
+    let agent = env.factory.build_agent(client, persona, &env)?;
+
+    // Clone the inner env handles used to handle stream end.
+    let state = env.factory.state().clone();
+    let ledger = env.ledger.clone();
+    drop(env); // Avoids the closure below ever capturing env by mistake (would stall the stream)
+
+    fn always_first(_: &mut ()) -> PollNext {
+        PollNext::Left
+    }
+
+    let master_stream = agent
+        .stream_prompt(input)
+        .history(history.to_vec())
+        .tool_concurrency(TOOL_CONCURRENCY)
+        .await
+        .filter_map(async |stream_item| {
+            crate::prompt::map_to_event(stream_item).map(EnginePromptEvent::master_prompt)
+        });
+
+    let merged_stream = stream::select_with_strategy(event_rx, master_stream, always_first);
+
+    // NOTE: The prompt stream is ended only when both of its inner streams are dropped,
+    // which means this closure must never own a shared handle to any of them,
+    // otherwise the stream *will* stall on end.
+    Ok(Box::pin(merged_stream.map(
+        move |event: EnginePromptEvent| match event {
+            EnginePromptEvent::Prompt {
+                ev: PromptEvent::FinalResponse { new_messages },
+                worker_id: None,
+            } => {
+                // Map the Master Final Response (tm) to a richer type carrying full end-of-round details.
+                let output = extract_prompt_output(new_messages, &state, &ledger);
+                EnginePromptEvent::End { output }
+            }
+            ev => ev,
+        },
+    )))
+}
+
+/// Run a prompt through any concrete `rig` client, awaiting only the final output.
+///
+/// Shared machinery behind [`ProviderClient::prompt`].
+pub async fn prompt_with<C>(
+    client: Arc<C>,
+    persona: Persona,
+    env: AgentToolEnv,
+    input: &str,
+    history: &[Message],
+) -> crate::EngineResult<PromptOutput>
+where
+    C: CompletionClient + Send + Sync + 'static,
+    C::CompletionModel: 'static,
+{
+    let agent = env.factory.build_agent(client, persona, &env)?;
+    let response: PromptResponse = agent
+        .prompt(input)
+        .history(history.to_vec())
+        .tool_concurrency(TOOL_CONCURRENCY)
+        .extended_details()
+        .await?;
+
+    Ok(extract_prompt_output(
+        import_rig_messages(response.messages.unwrap_or_default()),
+        env.factory.state(),
+        &env.ledger,
+    ))
+}
 
 /// Union of events sent by the backing LLM provider and events sent by the game engine.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -111,7 +285,7 @@ pub enum EngineEvent {
     /// The engine has executed a campaign command.
     Command {
         /// A user-inspectable record of the executed command.
-        log_entry: CommandRecord,
+        record: CommandRecord,
         // internal_call_id: String,
     },
     /// A worker agent has started streaming due to a tool call by its parent agent.
@@ -137,178 +311,68 @@ pub enum EngineEvent {
     },
 }
 
-impl Engine {
-    /// Create an engine from a [`Config`], connecting to the configured LLM provider.
-    /// Templates must be loaded with [`Engine::add_template`] before prompting.
-    pub fn new(config: Config) -> EngineResult<Self> {
-        let client = ProviderClient::new(&config)?;
-        Ok(Engine {
-            client,
-            commands: CommandRegistry::default(),
-            config: Arc::new(config),
-            tera: Arc::new(Tera::new()),
-        })
+/// Stream-lifetime event pipe. Clones of this value may only life inside
+/// the master stream's ownership tree, to avoid stalling the engine.
+#[derive(Clone)]
+pub struct EventSink(Option<futures::channel::mpsc::UnboundedSender<EnginePromptEvent>>);
+
+impl EventSink {
+    pub fn from_sender(tx: futures::channel::mpsc::UnboundedSender<EnginePromptEvent>) -> Self {
+        Self(Some(tx))
     }
 
-    /// Insert (or replace) a LLM context template.
-    pub fn add_template(&mut self, name: &str, content: &str) {
-        // Arc::get_mut works if this is the sole owner;
-        // otherwise use Arc<Mutex<Tera>> or load all templates before sharing.
-        Arc::get_mut(&mut self.tera)
-            .expect("templates must be loaded before prompting")
-            .add_raw_template(name, content)
-            .unwrap();
+    pub fn mute() -> Self {
+        Self(None)
     }
 
-    /// List loaded LLM context templates.
-    pub fn list_loaded_templates(&self) -> impl Iterator<Item = &str> {
-        self.tera.get_template_names()
+    pub fn is_live(&self) -> bool {
+        self.0.is_some()
     }
 
-    /// Get a command by name if it exists (snake_case)
-    pub fn get_command(&self, name: &str) -> Option<&CommandEntry> {
-        self.commands.get(name)
+    pub fn command(&self, record: CommandRecord) {
+        let Some(tx) = &self.0 else {
+            return;
+        };
+        let _ = tx.unbounded_send(EngineEvent::Command { record }.into());
     }
 
-    /// List available commands as an iterator of refs: (name, entry)
-    pub fn list_commands(&self) -> impl Iterator<Item = (&str, &CommandEntry)> {
-        self.commands.list()
-    }
-
-    /// Run a command by name with a set of args and a target campaign.
-    /// Fails if the args do not match the command parameters shape.
-    pub fn invoke_command(
+    pub fn worker_started(
         &self,
-        name: &str,
-        args: &serde_json::Value,
-        campaign: &mut Campaign,
-    ) -> Result<CommandOutput, CommandError> {
-        self.commands.invoke(name, args, campaign)
-    }
-
-    /// Start prompting the DM, streaming events incrementally.
-    /// `PromptEvent::End` marks the end of the stream.
-    pub async fn stream_prompt(&self, input: PromptInput) -> EngineResult<EnginePromptStream> {
-        let (persona, prompt_cx) = self.prepare(&input)?;
-        let input_text = input.mode.as_input_text();
-        let stream = self
-            .client
-            .stream_prompt(persona, prompt_cx, &input_text, &input.history)
-            .await?;
-
-        Ok(stream)
-    }
-
-    /// Start prompting the DM by just awaiting the end result without streaming.
-    /// Bad UX; but useful for testing & experimentation
-    pub async fn prompt(&self, input: PromptInput) -> EngineResult<PromptOutput> {
-        let (persona, prompt_cx) = self.prepare(&input)?;
-        let input_text = input.mode.as_input_text();
-        self.client
-            .prompt(persona, prompt_cx, &input_text, &input.history)
-            .await
-    }
-
-    /// Prepare a persona + prompt context from input.
-    fn prepare(&self, input: &PromptInput) -> EngineResult<(Persona, PromptContext)> {
-        let persona = input.mode.build_persona();
-        let prompt_cx = PromptContext::new(
-            self.tera.clone(),
-            self.config.clone(),
-            input.campaign.clone(),
-        );
-        Ok((persona, prompt_cx))
-    }
-}
-
-/// Run a prompt through any concrete `rig` client, streaming events incrementally.
-///
-/// Shared machinery behind [`ProviderClient::stream_prompt`].
-/// Builds the master agent, merges its stream with worker events from the tool
-/// context channel, and maps the master final response to [`EnginePromptEvent::End`].
-pub async fn stream_with<C>(
-    client: Arc<C>,
-    persona: Persona,
-    prompt_cx: PromptContext,
-    input: &str,
-    history: &[Message],
-) -> EngineResult<EnginePromptStream>
-where
-    C: CompletionClient + Send + Sync + 'static,
-    C::CompletionModel: 'static,
-{
-    let agent = persona.build_agent(client, &prompt_cx)?;
-    let (event_tx, event_rx) = futures::channel::mpsc::unbounded();
-    let tool_cx = ToolContext::new(&prompt_cx, Some(event_tx));
-
-    fn always_first(_: &mut ()) -> PollNext {
-        PollNext::Left
-    }
-
-    let master_stream = agent
-        .stream_prompt(input)
-        .history(history.to_vec())
-        .tool_concurrency(TOOL_CONCURRENCY)
-        .tool_extensions({
-            let mut exts = ToolCallExtensions::new();
-            exts.insert(tool_cx.clone());
-            exts
-        })
-        .await
-        .filter_map(async |stream_item| {
-            crate::prompt::map_to_event(stream_item).map(EnginePromptEvent::master_prompt)
-        });
-
-    let merged_stream = stream::select_with_strategy(event_rx, master_stream, always_first);
-
-    // NOTE: The prompt stream is ended only when both of its inner streams are dropped,
-    // which means this closure must never own a shared handle to any of them,
-    // otherwise the stream *will* stall on end.
-    Ok(Box::pin(merged_stream.map(
-        move |event: EnginePromptEvent| match event {
-            EnginePromptEvent::Prompt {
-                ev: PromptEvent::FinalResponse { new_messages },
-                worker_id: None,
-            } => {
-                // Map the Master Final Response (tm) to a richer type carrying full end-of-round details.
-                let output = extract_prompt_output(new_messages, &prompt_cx);
-                EnginePromptEvent::End { output }
+        id: &WorkerId,
+        parent_id: Option<&WorkerId>,
+        name: String,
+        title: String,
+        prompt: String,
+    ) {
+        let Some(tx) = &self.0 else {
+            return;
+        };
+        let _ = tx.unbounded_send(
+            EngineEvent::WorkerStart {
+                id: id.clone(),
+                parent_id: parent_id.cloned(),
+                name,
+                title,
+                prompt,
             }
-            ev => ev,
-        },
-    )))
-}
+            .into(),
+        );
+    }
 
-/// Run a prompt through any concrete `rig` client, awaiting only the final output.
-///
-/// Shared machinery behind [`ProviderClient::prompt`].
-pub async fn prompt_with<C>(
-    client: Arc<C>,
-    persona: Persona,
-    prompt_cx: PromptContext,
-    input: &str,
-    history: &[Message],
-) -> crate::EngineResult<PromptOutput>
-where
-    C: CompletionClient + Send + Sync + 'static,
-    C::CompletionModel: 'static,
-{
-    let agent = persona.build_agent(client, &prompt_cx)?;
-    let tool_cx = ToolContext::new(&prompt_cx, None);
-    let response: PromptResponse = agent
-        .prompt(input)
-        .history(history.to_vec())
-        .tool_concurrency(TOOL_CONCURRENCY)
-        .extended_details()
-        .tool_extensions({
-            let mut exts = ToolCallExtensions::new();
-            exts.insert(tool_cx);
-            exts
-        })
-        .await?;
+    pub fn worker_ended(&self, id: &WorkerId) {
+        let Some(tx) = &self.0 else {
+            return;
+        };
+        let _ = tx.unbounded_send(EngineEvent::WorkerEnd { id: id.clone() }.into());
+    }
 
-    Ok(extract_prompt_output(
-        import_rig_messages(response.messages.unwrap_or_default()),
-        &prompt_cx,
-    ))
+    pub fn worker_prompt_event(&self, ev: PromptEvent, worker_id: &WorkerId) {
+        let Some(tx) = &self.0 else {
+            return;
+        };
+        let _ = tx.unbounded_send(EnginePromptEvent::Prompt {
+            ev,
+            worker_id: Some(worker_id.clone()),
+        });
+    }
 }
