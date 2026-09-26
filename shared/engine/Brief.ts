@@ -4,13 +4,13 @@ import type { TextField } from "./TextField"
 
 /**
  * Campaign-level direction and tone: title, premise, genre and voice.
- * A singleton [`Entry`] of the campaign, edited through the `edit_brief` command.
+ * A singleton entry of the campaign, edited through the `edit_brief` command.
  */
 export type Brief = {
   /**
    * The title of this campaign.
    */
-  title: LabelField | null
+  title: LabelField
   /**
    * A short premise for the campaign; what's the hook?
    */

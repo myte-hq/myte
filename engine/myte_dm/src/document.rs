@@ -87,6 +87,7 @@ impl<'a> Document<'a> {
         let mut s = String::new();
         s.push_str("# ");
         s.push_str(self.title);
+        s.push('\n');
         for section in &self.sections {
             if let Some(header) = section.header {
                 s.push_str("## ");
@@ -141,9 +142,31 @@ impl<'a> Document<'a> {
                         }
                     }
                 }
+                // Always trailing newline
                 s.push('\n');
             }
         }
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list() {
+        let mut doc = Document::new("List");
+        doc.list(vec!["one", "two", "three"]);
+        let md = doc.render_markdown();
+
+        assert_eq!(
+            md,
+            r#"# List
+- one
+- two
+- three
+"#
+        );
     }
 }
