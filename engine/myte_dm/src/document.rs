@@ -3,9 +3,11 @@
 //! This is the bridge between [`view`](crate::view) and the [`persona`](crate::persona) system,
 //! wherein context consistency helps the agent stay well behaved.
 
+use std::borrow::Cow;
+
 /// Accumulates structured borrowed text for rendering to markdown.
 pub struct Document<'a> {
-    pub title: &'a str,
+    pub title: Cow<'a, str>,
     pub sections: Vec<Section<'a>>,
 }
 
@@ -19,29 +21,29 @@ pub trait Print<'a> {
 /// Sections within documents.
 #[derive(Default)]
 pub struct Section<'a> {
-    pub header: Option<&'a str>,
+    pub header: Option<Cow<'a, str>>,
     pub blocks: Vec<Block<'a>>,
 }
 
 /// Blocks within sections.
 pub enum Block<'a> {
     /// Summary shown as a highlighted line.
-    Summary(&'a str),
+    Summary(Cow<'a, str>),
     /// Plain text paragraph, nicely formatted with word wrapping.
-    Paragraph(&'a str),
+    Paragraph(Cow<'a, str>),
     /// Key-value pairs as a list.
-    Pairs(Vec<(&'a str, &'a str)>),
+    Pairs(Vec<(Cow<'a, str>, Cow<'a, str>)>),
     /// Unordered list.
-    List(Vec<&'a str>),
+    List(Vec<Cow<'a, str>>),
     /// Ordered list.
-    Ordered(Vec<&'a str>),
+    Ordered(Vec<Cow<'a, str>>),
     // TODO: Tables? idk
 }
 
 impl<'a> Document<'a> {
-    pub fn new(title: &'a str) -> Self {
+    pub fn new<S: Into<Cow<'a, str>>>(title: S) -> Self {
         Self {
-            title,
+            title: title.into(),
             sections: Vec::new(),
         }
     }
@@ -56,40 +58,45 @@ impl<'a> Document<'a> {
     }
 
     /// Begin a new section with a header.
-    pub fn section(&mut self, header: &'a str) {
+    pub fn section<S: Into<Cow<'a, str>>>(&mut self, header: S) {
         self.sections.push(Section {
-            header: Some(header),
+            header: Some(header.into()),
             blocks: Vec::new(),
         });
     }
 
     /// Push a paragraph block from `text`.
-    pub fn paragraph(&mut self, text: &'a str) {
-        self.push_block(Block::Paragraph(text));
+    pub fn paragraph<S: Into<Cow<'a, str>>>(&mut self, text: S) {
+        self.push_block(Block::Paragraph(text.into()));
     }
 
     /// Push a list block built from an iterator over `&str`.
-    pub fn pairs(&mut self, items: impl IntoIterator<Item = (&'a str, &'a str)> + 'a) {
-        self.push_block(Block::Pairs(items.into_iter().collect()));
+    pub fn pairs<S: Into<Cow<'a, str>>>(&mut self, items: impl IntoIterator<Item = (S, S)> + 'a) {
+        self.push_block(Block::Pairs(
+            items
+                .into_iter()
+                .map(|(k, v)| (k.into(), v.into()))
+                .collect(),
+        ));
     }
 
     /// Push a list block built from an iterator over `&str`.
     pub fn list(&mut self, items: impl IntoIterator<Item = &'a str> + 'a) {
-        self.push_block(Block::List(items.into_iter().collect()));
+        self.push_block(Block::List(items.into_iter().map(Into::into).collect()));
     }
 
     /// Push an ordered list block built from an iterator over `&str`.
     pub fn ordered(&mut self, items: impl IntoIterator<Item = &'a str> + 'a) {
-        self.push_block(Block::Ordered(items.into_iter().collect()));
+        self.push_block(Block::Ordered(items.into_iter().map(Into::into).collect()));
     }
 
     pub fn render_markdown(&self) -> String {
         let mut s = String::new();
         s.push_str("# ");
-        s.push_str(self.title);
+        s.push_str(&self.title);
         s.push('\n');
         for section in &self.sections {
-            if let Some(header) = section.header {
+            if let Some(header) = &section.header {
                 s.push_str("## ");
                 s.push_str(header);
             }
@@ -112,7 +119,6 @@ impl<'a> Document<'a> {
                             s.push_str(k);
                             s.push_str("*: ");
                             s.push_str(v);
-                            s.push('\n');
                             first = false;
                         }
                     }
@@ -153,6 +159,21 @@ impl<'a> Document<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pairs() {
+        let mut doc = Document::new("Pairs");
+        doc.pairs(vec![("one", "two"), ("three", "four")]);
+        let md = doc.render_markdown();
+
+        assert_eq!(
+            md,
+            r#"# Pairs
+*one*: two
+*three*: four
+"#
+        );
+    }
 
     #[test]
     fn list() {

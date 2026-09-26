@@ -13,6 +13,12 @@ pub struct TextField {
     pub text: String,
 }
 
+impl TextField {
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+}
+
 impl From<&str> for TextField {
     fn from(text: &str) -> Self {
         TextField {
@@ -40,6 +46,12 @@ impl std::fmt::Display for TextField {
 pub struct LabelField {
     /// The label content.
     pub text: String,
+}
+
+impl LabelField {
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
 }
 
 impl From<&str> for LabelField {
@@ -84,6 +96,10 @@ impl NameField {
     pub fn with_alt(mut self, alt_name: String) -> Self {
         self.alts.push(alt_name);
         self
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.base
     }
 }
 

@@ -33,14 +33,13 @@ impl<'a> Print<'a> for CampaignManifest<'a> {
     fn print(&'a self, doc: &'a mut Document<'a>) {
         doc.section("Brief");
         doc.pairs(vec![
-            ("Title", self.brief.title.text.as_str()),
+            ("Title", self.brief.title.as_str()),
             (
                 "Premise",
                 self.brief
                     .premise
                     .as_ref()
-                    .map(|field| field.text.as_str())
-                    .unwrap_or("<none>"),
+                    .map_or("<none>", |field| field.as_str()),
             ),
         ]);
 
@@ -48,7 +47,7 @@ impl<'a> Print<'a> for CampaignManifest<'a> {
         doc.pairs(
             self.rules
                 .iter()
-                .map(|(_, rule)| (rule.name.base.as_str(), rule.summary.text.as_str())),
+                .map(|(_, rule)| (rule.name.as_str(), rule.summary.as_str())),
         );
     }
 }
