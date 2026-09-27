@@ -3,7 +3,7 @@
 use crate::campaign::{Category, entry};
 use crate::command::Register;
 use crate::crud::{Create, Edit};
-use crate::field::{LabelField, NameField, TextField};
+use crate::field::{LineField, NameField, TextField};
 use crate::icons;
 
 /// House rule editing commands
@@ -20,7 +20,7 @@ entry! {
         /// Uniquely identifies this rule.
         pub name: NameField,
         /// Summary used for house rule listings.
-        pub summary: LabelField,
+        pub summary: LineField,
         /// Optional long text field for this rule, available only via lookup.
         pub details: Option<TextField>,
     },

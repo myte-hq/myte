@@ -27,12 +27,14 @@
 //!   expanded scene view for context rendering** - pulling in all lore entries with links to stuff in
 //!   the scene, curating a relevant subset of the full campaign state to avoid polluting agent context.
 
+use std::borrow::Cow;
 use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::brief::Brief;
+use crate::field::LineField;
 use crate::graph::WorldGraph;
 use crate::id::Id;
 use crate::lore::Lorebook;
@@ -50,6 +52,8 @@ pub(crate) use macros::{address, categorize, entry, stored};
 /// Represents the world, lore and story of an ongoing myte campaign.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
 pub struct Campaign {
+    /// The title of this campaign.
+    pub title: LineField,
     /// Campaign-wide direction and tone settings.
     pub brief: Brief,
     /// House rules the DM and players should uphold.
@@ -136,14 +140,20 @@ pub trait Address<A> {
 /// [`EditReport`](crate::crud::EditReport).
 pub trait Label {
     /// Produce a text label for this type.
-    fn label(&self) -> String;
+    fn label(&self) -> Cow<'_, str>;
+}
+
+impl<T: Label + ?Sized> Label for &T {
+    fn label(&self) -> Cow<'_, str> {
+        (**self).label()
+    }
 }
 
 impl<T: Label> Label for Option<T> {
-    fn label(&self) -> String {
+    fn label(&self) -> Cow<'_, str> {
         match self {
             Some(val) => val.label(),
-            None => "<none>".to_string(),
+            None => "<none>".into(),
         }
     }
 }

@@ -6,7 +6,7 @@ use ts_rs::TS;
 
 use crate::campaign::Campaign;
 use crate::command::{Command, Invoke, Register};
-use crate::field::{LabelField, TextField};
+use crate::field::{LineField, TextField};
 use crate::graph::link::Adjacency;
 use crate::graph::link::OneToMany;
 use crate::icons;
@@ -52,7 +52,7 @@ pub type RegionMapTable = OneToMany<Region, Location, MapMarker>;
 #[derive(Debug, Default, Clone, Serialize, Deserialize, schemars::JsonSchema, TS)]
 pub struct MapMarker {
     /// Role of the location within the region, for example "capital".
-    pub role: Option<LabelField>,
+    pub role: Option<LineField>,
 }
 
 /// Args for the `connect_locations` command. See [`ConnectLocations`].
@@ -173,7 +173,7 @@ pub struct AddLocationToRegionArgs {
     region_id: Id<Region>,
     /// Optionally assign a role to this location's map marker.
     /// The role should specify what the location means to that region, i.e. "capital".
-    role: Option<LabelField>,
+    role: Option<LineField>,
 }
 
 /// Command: add a location to a region.

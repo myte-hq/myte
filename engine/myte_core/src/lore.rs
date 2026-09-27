@@ -188,7 +188,7 @@ impl LoreRef<'_> {
 }
 
 impl Label for LoreRef<'_> {
-    fn label(&self) -> String {
+    fn label(&self) -> std::borrow::Cow<'_, str> {
         match self {
             LoreRef::Region(entry) => entry.label(),
             LoreRef::Location(entry) => entry.label(),

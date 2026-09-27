@@ -44,7 +44,7 @@ impl<T: Create + Label + Categorize> Invoke for CreateCommand<T> {
     ) -> Result<Self::Output, Self::Error> {
         let entry = T::create(args);
         let category = T::category().name().to_string();
-        let label = entry.label(); // Produce label while we still own `entry`.
+        let label = entry.label().to_string(); // Produce label while we still own `entry`.
         let address = entry.insert_new(campaign).to_string();
         Ok(CreateReport {
             category,

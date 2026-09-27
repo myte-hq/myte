@@ -20,8 +20,8 @@ pub mod persona;
 pub mod prompt;
 pub mod provider;
 pub mod round;
+pub mod templating;
 pub mod tools;
-pub mod view;
 
 /// Error type for [`Engine`](crate::engine::Engine) operations.
 #[derive(Debug, thiserror::Error)]

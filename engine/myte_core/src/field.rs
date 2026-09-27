@@ -1,8 +1,12 @@
 //! Data field types for campaign structures.
 
+use std::borrow::Cow;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+use crate::campaign::Label;
 
 /// Standard text field for prose.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, TS)]
@@ -39,38 +43,53 @@ impl std::fmt::Display for TextField {
     }
 }
 
-/// One-line label field for names, etc
+impl Label for TextField {
+    fn label(&self) -> Cow<'_, str> {
+        // TODO: Trunctate for labels! Esp in edit report, long text is ugly.
+        self.as_str().into()
+    }
+}
+
+const MAX_LINE_LENGTH: usize = 80;
+
+/// One-line text field for names, etc - 80 character cap.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(transparent)]
 #[ts(type = "string")]
-pub struct LabelField {
-    /// The label content.
+pub struct LineField {
+    /// The line content.
     pub text: String,
 }
 
-impl LabelField {
+impl LineField {
     pub fn as_str(&self) -> &str {
         &self.text
     }
 }
 
-impl From<&str> for LabelField {
+impl From<&str> for LineField {
     fn from(text: &str) -> Self {
-        LabelField {
+        LineField {
             text: text.to_string(),
         }
     }
 }
 
-impl From<String> for LabelField {
+impl From<String> for LineField {
     fn from(text: String) -> Self {
-        LabelField { text }
+        LineField { text }
     }
 }
 
-impl std::fmt::Display for LabelField {
+impl std::fmt::Display for LineField {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.text.fmt(f)
+    }
+}
+
+impl Label for LineField {
+    fn label(&self) -> Cow<'_, str> {
+        self.as_str().into()
     }
 }
 
@@ -106,5 +125,11 @@ impl NameField {
 impl std::fmt::Display for NameField {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.base.fmt(f)
+    }
+}
+
+impl Label for NameField {
+    fn label(&self) -> Cow<'_, str> {
+        self.as_str().into()
     }
 }

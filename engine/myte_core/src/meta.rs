@@ -203,11 +203,7 @@ impl Command for SetMetaField {
 
     fn summary(&self, args: &Self::Args, c: &Campaign) -> String {
         let category = args.target.kind().category().name().to_string();
-        let label = c
-            .lore
-            .find(&args.target)
-            .map(|lore_ref| lore_ref.label())
-            .unwrap_or("<Unknown>".to_string());
+        let label = c.lore.find(&args.target).label().to_string();
 
         format!(
             "Set metadata for {0} {1}: {2} => {3}",

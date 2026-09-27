@@ -53,7 +53,7 @@ impl<T: Edit + Label + Categorize> Invoke for EditCommand<T> {
         let category = T::category().name().to_string();
         let addr = args.address().clone();
         let entry = T::find_mut(&addr, campaign).ok_or(EditError::MissingEntry)?;
-        let mut report = EditReport::new(category, addr.to_string(), entry.label());
+        let mut report = EditReport::new(category, addr.to_string(), entry.label().to_string());
         T::edit(entry, args, &mut report);
         Ok(report)
     }
@@ -77,9 +77,7 @@ impl<T: Edit + Label + Categorize> Command for EditCommand<T> {
         let category = T::category().name().to_string();
         let addr = args.address();
 
-        let label = T::find(addr, campaign)
-            .map(Label::label)
-            .unwrap_or("<Unknown>".to_string());
+        let label = T::find(addr, campaign).label().to_string();
 
         if addr.to_string().is_empty() {
             format!("Update {article} {category}: {label}")

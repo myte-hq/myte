@@ -72,6 +72,14 @@ impl RoundState {
         (result, record)
     }
 
+    /// Lock the shared campaign and run a function that borrows it.
+    pub fn with_campaign<F, T>(&self, f: F) -> T
+    where
+        F: FnOnce(&Campaign) -> T,
+    {
+        f(&self.campaign.lock().unwrap())
+    }
+
     /// Return a clone of the stored campaign if any command mutated it; `None` otherwise.
     pub fn take_campaign_if_modified(&self) -> Option<Campaign> {
         self.mutated

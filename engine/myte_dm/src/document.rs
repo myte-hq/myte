@@ -13,9 +13,9 @@ pub struct Document<'a> {
 
 /// Print a document-representation of this type. Printed docs borrow data from their source.
 /// Documents can be combined to form longer documents, and rendered as Markdown-ready strings.
-pub trait Print<'a> {
-    /// Print this type a [`Document`] accumulator.
-    fn print(&'a self, doc: &'a mut Document<'a>);
+pub trait Print {
+    /// Print this type into a [`Document`] accumulator.
+    fn print<'a>(&'a self, doc: &mut Document<'a>);
 }
 
 /// Sections within documents.
@@ -27,10 +27,10 @@ pub struct Section<'a> {
 
 /// Blocks within sections.
 pub enum Block<'a> {
-    /// Summary shown as a highlighted line.
-    Summary(Cow<'a, str>),
     /// Plain text paragraph, nicely formatted with word wrapping.
     Paragraph(Cow<'a, str>),
+    /// Block quote.
+    Quote(Cow<'a, str>),
     /// Key-value pairs as a list.
     Pairs(Vec<(Cow<'a, str>, Cow<'a, str>)>),
     /// Unordered list.
@@ -70,7 +70,20 @@ impl<'a> Document<'a> {
         self.push_block(Block::Paragraph(text.into()));
     }
 
-    /// Push a list block built from an iterator over `&str`.
+    /// Push a list of pairs built from an iterator over `&str`.
+    ///
+    /// ```
+    /// use myte_dm::document::Document;
+    /// let mut doc = Document::new("Pairs");
+    /// doc.pairs(vec![("one", "two"), ("three", "four")]);
+    /// let md = doc.render_markdown();
+    ///
+    /// assert_eq!(md, r#"# Pairs
+    ///
+    /// *one*: two
+    /// *three*: four
+    /// "#);
+    //  ```
     pub fn pairs<S: Into<Cow<'a, str>>>(&mut self, items: impl IntoIterator<Item = (S, S)> + 'a) {
         self.push_block(Block::Pairs(
             items
@@ -80,13 +93,41 @@ impl<'a> Document<'a> {
         ));
     }
 
-    /// Push a list block built from an iterator over `&str`.
+    /// Push an unordered list built from an iterator over `&str`.
+    ///
+    /// ```
+    /// use myte_dm::document::Document;
+    /// let mut doc = Document::new("List");
+    /// doc.list(vec!["one", "two", "three"]);
+    /// let md = doc.render_markdown();
+    ///
+    /// assert_eq!(md, r#"# List
+    ///
+    /// - one
+    /// - two
+    /// - three
+    /// "#);
+    /// ```
     pub fn list(&mut self, items: impl IntoIterator<Item = &'a str> + 'a) {
         self.push_block(Block::List(items.into_iter().map(Into::into).collect()));
     }
 
     /// Push an ordered list block built from an iterator over `&str`.
-    pub fn ordered(&mut self, items: impl IntoIterator<Item = &'a str> + 'a) {
+    ///
+    /// ```
+    /// use myte_dm::document::Document;
+    /// let mut doc = Document::new("List");
+    /// doc.ordered_list(vec!["one", "two", "three"]);
+    /// let md = doc.render_markdown();
+    ///
+    /// assert_eq!(md, r#"# List
+    ///
+    /// 1. one
+    /// 2. two
+    /// 3. three
+    /// "#);
+    /// ```
+    pub fn ordered_list(&mut self, items: impl IntoIterator<Item = &'a str> + 'a) {
         self.push_block(Block::Ordered(items.into_iter().map(Into::into).collect()));
     }
 
@@ -94,7 +135,7 @@ impl<'a> Document<'a> {
         let mut s = String::new();
         s.push_str("# ");
         s.push_str(&self.title);
-        s.push('\n');
+        s.push_str("\n\n");
         for section in &self.sections {
             if let Some(header) = &section.header {
                 s.push_str("## ");
@@ -102,7 +143,7 @@ impl<'a> Document<'a> {
             }
             for block in &section.blocks {
                 match block {
-                    Block::Summary(text) => {
+                    Block::Quote(text) => {
                         s.push_str("> ");
                         s.push_str(text);
                     }
@@ -142,7 +183,7 @@ impl<'a> Document<'a> {
                                 s.push('\n');
                             }
                             s.push_str(&(n + 1).to_string());
-                            s.push('.');
+                            s.push_str(". ");
                             s.push_str(i);
                             first = false;
                         }
@@ -153,41 +194,5 @@ impl<'a> Document<'a> {
             }
         }
         s
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pairs() {
-        let mut doc = Document::new("Pairs");
-        doc.pairs(vec![("one", "two"), ("three", "four")]);
-        let md = doc.render_markdown();
-
-        assert_eq!(
-            md,
-            r#"# Pairs
-*one*: two
-*three*: four
-"#
-        );
-    }
-
-    #[test]
-    fn list() {
-        let mut doc = Document::new("List");
-        doc.list(vec!["one", "two", "three"]);
-        let md = doc.render_markdown();
-
-        assert_eq!(
-            md,
-            r#"# List
-- one
-- two
-- three
-"#
-        );
     }
 }

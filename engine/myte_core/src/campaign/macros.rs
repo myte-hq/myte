@@ -91,8 +91,8 @@ macro_rules! entry {
             }
 
             impl crate::campaign::Label for $entry {
-                fn label(&self) -> String {
-                    self.$($label).+.to_string()
+                fn label(&self) -> std::borrow::Cow<'_, str> {
+                    self.$($label).+ .label()
                 }
             }
 
@@ -108,8 +108,8 @@ macro_rules! entry {
             }
 
             impl crate::campaign::Label for [<Create $entry Args>] {
-                fn label(&self) -> String {
-                    self.$($label).+.to_string()
+                fn label(&self) -> std::borrow::Cow<'_, str> {
+                    self.$($label).+ .label()
                 }
             }
 
@@ -171,6 +171,7 @@ macro_rules! entry {
         }
 
     };
+    // Singleton version - no Create, no ID
     (
         $(#[$struct_attr:meta])*
         $struct_vis:vis struct $entry:ident {
@@ -202,8 +203,8 @@ macro_rules! entry {
             }
 
             impl crate::campaign::Label for $entry {
-                fn label(&self) -> String {
-                    self.$($label).+.to_string()
+                fn label(&self) -> std::borrow::Cow<'_, str> {
+                    self.$($label).+ .label()
                 }
             }
 
