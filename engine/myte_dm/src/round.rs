@@ -18,6 +18,7 @@ use ts_rs::TS;
 use crate::config::Config;
 use crate::message::Message;
 use crate::persona::{Persona, Role};
+use crate::templating;
 use crate::tools::{AgentToolEnv, WorkerId, WorkerTool};
 
 /// Round-lifetime shared state used to let the agent update campaign state.
@@ -172,12 +173,7 @@ impl AgentFactory {
     /// Render the preamble and context documents of a persona against the current campaign.
     /// Picks `master_model_id` or `worker_model_id` from the config based on the persona.
     fn render_agent_context(&self, persona: &Persona) -> Result<AgentContext, tera::Error> {
-        let tera_cx = {
-            let c = self.state.campaign.lock().unwrap();
-            let mut tera_cx = tera::Context::new();
-            tera_cx.insert("campaign", &*c);
-            tera_cx
-        };
+        let tera_cx = templating::create_tera_context(&self.state);
 
         let model_id = match persona.role {
             Role::Master => &self.config.master_model_id,
@@ -185,9 +181,10 @@ impl AgentFactory {
             Role::Scout => todo!(),
         }
         .clone();
+
         let preamble = self.tera.render(persona.preamble.as_ref(), &tera_cx)?;
-        let context = persona
-            .context
+        let docs = persona
+            .docs
             .iter()
             .map(|doc| self.tera.render(doc.as_ref(), &tera_cx))
             .collect::<Result<Vec<String>, _>>()?;
@@ -195,7 +192,7 @@ impl AgentFactory {
         Ok(AgentContext {
             model_id,
             preamble,
-            docs: context,
+            docs,
         })
     }
 

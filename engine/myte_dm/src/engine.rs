@@ -14,7 +14,6 @@ use serde::{Deserialize, Serialize};
 use tera::Tera;
 use ts_rs::TS;
 
-use crate::EngineResult;
 use crate::config::Config;
 use crate::message::{Message, import_rig_messages};
 use crate::persona::Persona;
@@ -22,6 +21,7 @@ use crate::prompt::{PromptEvent, PromptInput, PromptOutput, extract_prompt_outpu
 use crate::provider::ProviderClient;
 use crate::round::{AgentFactory, CommandRecord, RoundLedger, RoundState};
 use crate::tools::{AgentToolEnv, WorkerId};
+use crate::{EngineResult, templating};
 
 /// Set to >1 to enable tool parallelism for all prompts.
 const TOOL_CONCURRENCY: usize = 4;
@@ -50,7 +50,7 @@ impl Engine {
             client,
             commands: CommandRegistry::default(),
             config: Arc::new(config),
-            tera: Arc::new(Tera::new()),
+            tera: Arc::new(templating::create_tera_instance()),
         })
     }
 
@@ -95,7 +95,7 @@ impl Engine {
     pub async fn stream_prompt(&self, input: PromptInput) -> EngineResult<EnginePromptStream> {
         let (event_tx, event_rx) = futures::channel::mpsc::unbounded();
         let sink = EventSink::from_sender(event_tx);
-        let (persona, env) = self.prepare(&input, sink);
+        let (persona, env) = self.prepare_round(&input, sink);
         let input_text = input.mode.as_input_text();
         let stream = self
             .client
@@ -108,7 +108,7 @@ impl Engine {
     /// Start prompting the DM by just awaiting the end result without streaming.
     /// Bad UX; but useful for testing, experimentation, summaries
     pub async fn prompt(&self, input: PromptInput) -> EngineResult<PromptOutput> {
-        let (persona, prompt_cx) = self.prepare(&input, EventSink::mute());
+        let (persona, prompt_cx) = self.prepare_round(&input, EventSink::mute());
         let input_text = input.mode.as_input_text();
         self.client
             .prompt(persona, prompt_cx, &input_text, &input.history)
@@ -116,10 +116,14 @@ impl Engine {
     }
 
     /// Prepare a persona and environment for running the agent loop.
-    fn prepare(&self, input: &PromptInput, sink: EventSink) -> (Persona, AgentToolEnv) {
+    fn prepare_round(&self, input: &PromptInput, sink: EventSink) -> (Persona, AgentToolEnv) {
         let state = RoundState::new(input.campaign.clone());
         let ledger = RoundLedger::new();
-        let factory = AgentFactory::new(self.tera.clone(), self.config.clone(), state);
+        let factory = AgentFactory::new(
+            templating::prepare_round(&self.tera, &state),
+            self.config.clone(),
+            state,
+        );
         let env = AgentToolEnv {
             worker_id: None,
             ledger,

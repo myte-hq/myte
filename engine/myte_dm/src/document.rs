@@ -57,6 +57,10 @@ impl<'a> Document<'a> {
         }
     }
 
+    pub fn print<P: Print>(&mut self, p: &'a P) {
+        p.print(self)
+    }
+
     /// Begin a new section with a header.
     pub fn section<S: Into<Cow<'a, str>>>(&mut self, header: S) {
         self.sections.push(Section {

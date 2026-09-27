@@ -11,6 +11,8 @@ The campaign state modified through the various tool calls available. Once your 
 
 Assume that the user can change campaign state on their own, or roll back to a previous state at any time.
 
+This data structure is the bundle of knowledge that keeps the user's experience coherent. Stick to the facts written in it, and use it to enscribe any invented lore that your tales may bring forth.
+
 ### Lore system
 
 **Data structure**

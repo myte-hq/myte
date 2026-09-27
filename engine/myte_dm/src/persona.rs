@@ -42,7 +42,7 @@ pub struct Persona {
     /// Preamble (system prompt) template reference.
     pub preamble: TemplateRef,
     /// Context document template references, rendered into the knowledge of the agent.
-    pub context: Vec<TemplateRef>,
+    pub docs: Vec<TemplateRef>,
 
     /// Raw rig tools with no engine access.
     pub tools: Vec<Box<dyn ToolDyn>>,
@@ -84,7 +84,7 @@ impl Persona {
             name,
             description,
             preamble,
-            context: Vec::new(),
+            docs: Vec::new(),
             tools: Vec::new(),
             cmd_specs: Vec::new(),
             workers: Vec::new(),
@@ -94,7 +94,7 @@ impl Persona {
 
     /// Add a context document template.
     pub fn with_doc(mut self, doc: TemplateRef) -> Self {
-        self.context.push(doc);
+        self.docs.push(doc);
         self
     }
 

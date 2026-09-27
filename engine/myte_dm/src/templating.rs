@@ -3,44 +3,77 @@
 //! - Campaign views that can be printed as documents, for use
 //!   as structured agent context.
 //!
+use std::sync::Arc;
+
 use myte_core::brief::Brief;
 use myte_core::campaign::{Campaign, Label};
-use myte_core::rule::HouseRule;
 use myte_core::table::Table;
+use serde::Deserialize;
+use tera::Tera;
 use ts_rs::TS;
 
 use crate::document::{Document, Print};
 use crate::round::RoundState;
 
+pub fn create_tera_context(_state: &RoundState) -> tera::Context {
+    tera::Context::new()
+    // state.with_campaign(|c| {
+    //     let mut tera_cx = tera::Context::new();
+    //     tera_cx.insert("campaign", c);
+    //     tera_cx
+    // })
+}
+
+pub fn create_tera_instance() -> Tera {
+    // Put config etc here.
+    Tera::new()
+}
+
+/// Prepare for an agent loop round by registering functions that make use of the shared round state.
+pub fn prepare_round(tera: &Tera, state: &RoundState) -> Arc<Tera> {
+    let mut tera = tera.clone();
+    tera.register_function("manifest", render(campaign_manifest, state));
+    Arc::new(tera)
+}
+
 /// Produce and print a campaign view as markdown using a shared [`RoundState`].
-pub fn render_campaign_view<V>(v: &V, state: &RoundState) -> String
+fn render<V>(view: V, state: &RoundState) -> impl tera::Function<String>
 where
-    V: PrintView,
+    V: CampaignView + Send + Sync + 'static,
 {
-    state.with_campaign(|c| {
-        let mut doc = Document::new(c.title.as_str());
-        v.print_view(c, &mut doc);
-        doc.render_markdown()
-    })
-}
-
-/// Print a view to a [`Document`] using data borrowed from the campaign.
-pub trait PrintView {
-    fn print_view<'a>(&'a self, campaign: &'a Campaign, doc: &mut Document<'a>);
-}
-
-impl<F> PrintView for F
-where
-    F: for<'a> Fn(&'a Campaign, &mut Document<'a>),
-{
-    fn print_view<'a>(&'a self, campaign: &'a Campaign, doc: &mut Document<'a>) {
-        self(campaign, doc)
+    let state = state.clone();
+    move |_, _: &tera::State| {
+        state.with_campaign(|campaign| view.campaign_view(campaign).render_markdown())
+        // let campaign_value = state
+        //     .get::<tera::Value>("campaign")?
+        //     .ok_or_else(|| tera::Error::message("missing campaign"))?;
+        //
+        // let campaign = Campaign::deserialize(&campaign_value)
+        //     .map_err(|err| tera::Error::message(err.to_string()))?;
+        //
+        // Ok(view.campaign_view(&campaign).render_markdown())
     }
 }
 
-pub fn campaign_manifest<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
+/// Trait implemented for "views" of the campaign used for creating markdown text for agent context and tool results.
+pub trait CampaignView {
+    /// Create a [`Document`] using data borrowed from the campaign.
+    fn campaign_view<'a>(&'a self, campaign: &'a Campaign) -> Document<'a>;
+}
+
+impl<F> CampaignView for F
+where
+    F: for<'a> Fn(&'a Campaign) -> Document<'a>,
+{
+    fn campaign_view<'a>(&'a self, campaign: &'a Campaign) -> Document<'a> {
+        self(campaign)
+    }
+}
+
+pub fn campaign_manifest<'a>(c: &'a Campaign) -> Document<'a> {
+    let mut doc = Document::new("Campaign manifest");
     doc.section("Brief");
-    c.brief.print(doc);
+    doc.print(&c.brief);
 
     doc.section("House Rules");
     doc.pairs(
@@ -48,11 +81,16 @@ pub fn campaign_manifest<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
             .iter()
             .map(|(_, rule)| (rule.name.as_str(), rule.summary.as_str())),
     );
+    doc
 }
 
 impl Print for Brief {
     fn print<'a>(&'a self, doc: &mut Document<'a>) {
-        doc.pairs(vec![("Premise".into(), self.premise.label())]);
+        doc.pairs(vec![
+            ("Premise".into(), self.premise.label()),
+            ("Genre".into(), self.genre.label()),
+            ("Voice".into(), self.voice.label()),
+        ]);
     }
 }
 
@@ -62,11 +100,5 @@ impl<T: TS + Print> Print for Table<T> {
             doc.section(id.as_str());
             entry.print(doc)
         }
-    }
-}
-
-impl Print for HouseRule {
-    fn print<'a>(&'a self, doc: &mut Document<'a>) {
-        doc.paragraph(format!("**{0}**: {1}", self.name, self.summary));
     }
 }
