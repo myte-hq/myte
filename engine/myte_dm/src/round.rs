@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use myte_core::campaign::Campaign;
 use myte_core::command::Command;
+use myte_core::document::Print;
 use rig_core::agent::Agent;
 use rig_core::client::CompletionClient;
 use rig_core::tool::{Tool, ToolDyn};
@@ -259,11 +260,8 @@ pub struct CommandRecord {
     pub success: bool,
     /// If the command modified the campaign
     pub mutated: bool,
-    /// Short message detailing success/error reasons
+    /// Rendered markdown of the output document, or the error text on failure.
     pub message: String,
-    /// On success, carries command output data as JSON
-    #[ts(type = "unknown | null")]
-    pub data: Option<serde_json::Value>,
 }
 
 impl CommandRecord {
@@ -279,7 +277,7 @@ impl CommandRecord {
         mutated: bool,
     ) -> Self
     where
-        O: Display + Serialize,
+        O: Print,
         E: Display,
     {
         Self {
@@ -291,13 +289,9 @@ impl CommandRecord {
             success: result.is_ok(),
             mutated,
             message: match &result {
-                Ok(output) => output.to_string(),
+                Ok(output) => output.to_markdown(),
                 Err(error) => error.to_string(),
             },
-            data: result
-                .as_ref()
-                .ok()
-                .and_then(|output| serde_json::to_value(output).ok()),
         }
     }
 }

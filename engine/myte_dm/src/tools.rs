@@ -5,6 +5,7 @@ use std::sync::Arc;
 use derive_more::Display;
 use futures::StreamExt;
 use myte_core::command::Command;
+use myte_core::document::Print;
 use rig_core::agent::MultiTurnStreamItem;
 use rig_core::client::CompletionClient;
 use rig_core::prelude::{Prompt, PromptError, StreamingPrompt};
@@ -27,35 +28,6 @@ pub struct CmdToolEnv {
     pub sink: EventSink,
     pub state: RoundState,
     pub ledger: RoundLedger,
-}
-
-impl CmdToolEnv {
-    /// Invoke a command on the campaign. Result is split into [`CmdOutput`] / [`CmdFailure`]
-    /// to fit the rig tool return value shape.
-    pub fn invoke_command<T: Command>(
-        &self,
-        cmd: &T,
-        args: T::Args,
-    ) -> Result<CmdOutput<T::Output>, CmdFailure<T::Error>> {
-        let (result, record) = self.state.invoke_command(cmd, args, self.worker_id.clone());
-        let command_id = record.cmd_id.clone();
-        self.ledger.record_command(record.clone());
-        self.sink.command(record);
-
-        match result {
-            Ok(data) => Ok(CmdOutput { command_id, data }),
-            Err(error) => Err(CmdFailure { command_id, error }),
-        }
-    }
-}
-
-/// Tool call result format of a command output.
-#[derive(Serialize)]
-pub struct CmdOutput<T> {
-    /// Unique command identifier string.
-    command_id: String,
-    /// Command output data.
-    data: T,
 }
 
 #[derive(Debug, thiserror::Error, Serialize)]
@@ -88,8 +60,8 @@ impl<T> CmdTool<T> {
 impl<T: Command> Tool for CmdTool<T> {
     const NAME: &'static str = T::CMD_NAME;
 
-    type Output = CmdOutput<T::Output>;
-    type Error = CmdFailure<T::Error>;
+    type Output = String;
+    type Error = T::Error;
     type Args = T::Args;
 
     fn description(&self) -> String {
@@ -101,7 +73,13 @@ impl<T: Command> Tool for CmdTool<T> {
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
-        self.env.invoke_command(&self.inner, args)
+        let (result, record) =
+            self.env
+                .state
+                .invoke_command(&self.inner, args, self.env.worker_id.clone());
+        self.env.ledger.record_command(record.clone());
+        self.env.sink.command(record);
+        result.map(|output| output.to_markdown())
     }
 }
 

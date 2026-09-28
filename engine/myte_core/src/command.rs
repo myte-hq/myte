@@ -8,6 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::campaign::{Campaign, SetCampaignTitle};
+use crate::document::{Document, Print};
 use crate::{brief, graph, lore, meta, rule};
 
 mod registry;
@@ -38,9 +39,31 @@ impl<T> ArgsSchema for T where
 /// Supertrait covering valid command output types.
 /// Output must support `Display` for creating an user-facing message, as well as `Serialize` for
 /// agent-facing display via messages.
-pub trait OutputSchema: Display + Serialize + Send + Sync + 'static {}
+pub trait OutputSchema: Print + Send + Sync + 'static {}
 
-impl<T> OutputSchema for T where T: Display + Serialize + Send + Sync + 'static {}
+impl<T> OutputSchema for T where T: Print + Send + Sync + 'static {}
+
+/// Simple output schema printing a success message.
+pub struct Success;
+
+impl Print for Success {
+    fn print<'a>(&'a self, doc: &mut Document<'a>) {
+        doc.paragraph("Success.");
+    }
+}
+
+impl Serialize for Success {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        #[derive(Serialize)]
+        struct Shape {
+            success: bool,
+        }
+        Shape { success: true }.serialize(serializer)
+    }
+}
 
 /// Represents a named function that can be applied to a campaign by the DM (as agent tools) or by users (via registry).
 pub trait Command: Invoke + Send + Sync + 'static {
@@ -131,27 +154,5 @@ impl<T: Query> Invoke for T {
     const MUTATES: bool = false;
     fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
         self.query(args, c)
-    }
-}
-
-/// Simple output schema printing a success message.
-pub struct Success;
-
-impl Display for Success {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Success")
-    }
-}
-
-impl Serialize for Success {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        #[derive(Serialize)]
-        struct Shape {
-            success: bool,
-        }
-        Shape { success: true }.serialize(serializer)
     }
 }

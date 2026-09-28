@@ -8,6 +8,7 @@ use std::marker::PhantomData;
 use crate::campaign::{Address, Campaign, Categorize, Label, Stored};
 use crate::command::{ArgsSchema, Command, Invoke};
 use crate::crud::FieldReport;
+use crate::document::Print;
 use crate::icons;
 use indexmap::IndexMap;
 use serde::Serialize;
@@ -88,7 +89,7 @@ impl<T: Edit + Label + Categorize> Command for EditCommand<T> {
 }
 
 /// User and agent facing consistent report shape for editing campaign data through commands.
-#[derive(Debug, Default, Clone, Serialize)]
+#[derive(Debug, Default, Clone)]
 pub struct EditReport {
     category: String,
     address: String,
@@ -110,6 +111,21 @@ impl EditReport {
     /// Record the [`FieldReport`] of one field in this edit.
     pub fn add_field(&mut self, field: impl Into<String>, report: FieldReport) {
         self.fields.insert(field.into(), report);
+    }
+}
+
+impl Print for EditReport {
+    fn print<'a>(&'a self, doc: &mut crate::document::Document<'a>) {
+        doc.pairs(
+            self.fields
+                .iter()
+                .filter_map(|(name, report)| match report {
+                    FieldReport::Changed { from, to } => {
+                        Some((name.clone(), format!("'{from}' -> '{to}'")))
+                    }
+                    FieldReport::Unchanged => None,
+                }),
+        );
     }
 }
 

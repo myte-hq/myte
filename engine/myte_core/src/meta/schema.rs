@@ -7,6 +7,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::document::{Document, Print};
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
 pub struct Schema {
     fields: BTreeMap<String, SchemaField>,
@@ -64,22 +66,32 @@ pub enum Invalid {
     },
 }
 
-#[derive(Debug, Clone, Display, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub enum CreateField {
-    #[display("Field was created.")]
     Inserted,
-    #[display("Field already exists; drop it first.")]
     Exists,
 }
+impl Print for CreateField {
+    fn print<'a>(&'a self, doc: &mut Document<'a>) {
+        doc.paragraph(match self {
+            CreateField::Inserted => "Field was created.",
+            CreateField::Exists => "Field already exists; drop it first.",
+        });
+    }
+}
 
-#[derive(Debug, Clone, Display, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub enum DropField {
-    #[display("Field was dropped.")]
     Dropped,
-    #[display("Field does not exist.")]
     Missing,
+}
+impl Print for DropField {
+    fn print<'a>(&'a self, doc: &mut Document<'a>) {
+        doc.paragraph(match self {
+            DropField::Dropped => "Field was dropped.",
+            DropField::Missing => "Field does not exist.",
+        });
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]

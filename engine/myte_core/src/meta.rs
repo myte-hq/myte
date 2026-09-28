@@ -186,10 +186,6 @@ pub struct SetMetaFieldArgs {
     value: FieldValue,
 }
 
-#[derive(Serialize, Display)]
-#[display("Metadata updated.")]
-pub struct SetMetaFieldOutput;
-
 impl Command for SetMetaField {
     const CMD_NAME: &'static str = "set_meta_field";
 

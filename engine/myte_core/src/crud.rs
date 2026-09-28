@@ -46,8 +46,7 @@ impl<T> Default for Patch<T> {
 }
 
 /// Per-field change report, collected into an [`EditReport`].
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub enum FieldReport {
     /// The field value did not change.
     Unchanged,

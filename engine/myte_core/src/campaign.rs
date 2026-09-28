@@ -36,7 +36,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::brief::Brief;
-use crate::command::{Command, Invoke};
+use crate::command::{Command, Invoke, Success};
+use crate::document::Print;
 use crate::field::LineField;
 use crate::graph::WorldGraph;
 use crate::icons;
@@ -181,9 +182,12 @@ pub struct SetCampaignTitleArgs {
     title: LineField,
 }
 
-#[derive(Serialize, Display)]
-#[display("Campaign title updated.")]
 pub struct SetCampaignTitleOutput;
+impl Print for SetCampaignTitleOutput {
+    fn print<'a>(&'a self, doc: &mut crate::document::Document<'a>) {
+        doc.paragraph("Campaign title updated.");
+    }
+}
 
 impl Command for SetCampaignTitle {
     const CMD_NAME: &'static str = "set_campaign_title";

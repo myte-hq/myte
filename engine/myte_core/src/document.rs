@@ -12,6 +12,27 @@ use serde::Serialize;
 pub trait Print {
     /// Print this type into a [`Document`] accumulator.
     fn print<'a>(&'a self, doc: &mut Document<'a>);
+
+    fn to_markdown(&self) -> String
+    where
+        Self: Sized,
+    {
+        let mut doc = Document::new();
+        doc.print(self);
+        doc.render_markdown()
+    }
+}
+
+impl Print for String {
+    fn print<'a>(&'a self, doc: &mut Document<'a>) {
+        doc.paragraph(self.as_str());
+    }
+}
+
+impl Print for &str {
+    fn print<'a>(&'a self, doc: &mut Document<'a>) {
+        doc.paragraph(*self)
+    }
 }
 
 /// Accumulates structured borrowed text for rendering to markdown.
@@ -33,6 +54,7 @@ pub struct Section<'a> {
 
 /// Blocks within sections.
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Block<'a> {
     /// Plain text paragraph, nicely formatted with word wrapping.
     Paragraph(Cow<'a, str>),
@@ -72,6 +94,10 @@ impl<'a> Document<'a> {
         Self {
             sections: Vec::new(),
         }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.sections.iter().all(|s| s.blocks.is_empty())
     }
 
     fn open_cursor(&mut self) -> Option<&mut Section<'a>> {
@@ -144,14 +170,10 @@ impl<'a> Document<'a> {
     ///
     /// ```
     /// use myte_dm::document::Document;
-    /// let mut doc = Document::new("Pairs");
+    /// let mut doc = Document::new();
     /// doc.pairs(vec![("one", "two"), ("three", "four")]);
-    /// let md = doc.render_markdown();
-    ///
-    /// assert_eq!(md, r#"# Pairs
-    ///
-    /// *one*: two
-    /// *three*: four
+    /// assert_eq!(md, r#"**one**: two
+    /// **three**: four
     /// "#);
     //  ```
     pub fn pairs<S: Into<Cow<'a, str>>>(&mut self, items: impl IntoIterator<Item = (S, S)> + 'a) {
@@ -171,9 +193,7 @@ impl<'a> Document<'a> {
     /// doc.list(vec!["one", "two", "three"]);
     /// let md = doc.render_markdown();
     ///
-    /// assert_eq!(md, r#"# List
-    ///
-    /// - one
+    /// assert_eq!(md, r#"- one
     /// - two
     /// - three
     /// "#);

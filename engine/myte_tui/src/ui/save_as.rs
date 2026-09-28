@@ -2,6 +2,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear};
 
 use crate::action::UserAction;
+use crate::persistence::is_valid_key;
 use crate::state::user_input::UserInput;
 
 pub struct SaveAs {
@@ -30,7 +31,15 @@ impl SaveAs {
             UserAction::Clear => self.input.clear(),
             UserAction::Copy => self.input.copy(),
             UserAction::Paste(value) => self.input.paste(value),
-            UserAction::Submit => return Some(Effect::Submit(self.input.text.clone())),
+            UserAction::Submit => {
+                // Trimmed text becomes the key. Whitespace at the ends never
+                // becomes part of a filename.
+                let key = self.input.text.trim();
+                // Invalid or empty keys do nothing. The render hint says why.
+                if is_valid_key(key) {
+                    return Some(Effect::Submit(key.to_string()));
+                }
+            }
             UserAction::Quit => return Some(Effect::Close),
             _ => return None,
         }
@@ -38,10 +47,16 @@ impl SaveAs {
     }
 
     pub fn render(&self, frame: &mut Frame) {
-        // Center the popup on the frame, capped at 60x20 cells.
+        // Trimmed text is the key that Submit would write.
+        let raw = self.input.text.as_str();
+        let key = raw.trim();
+        let invalid = !key.is_empty() && !is_valid_key(key);
+
+        // Center the popup on the frame, capped at 60 cells wide. The popup
+        // grows one row to hold the invalid-key hint.
         let frame_area = frame.area();
         let width = frame_area.width.min(60);
-        let height = frame_area.height.min(3);
+        let height = frame_area.height.min(if invalid { 4 } else { 3 });
         let area = Rect {
             x: frame_area.x + (frame_area.width - width) / 2,
             y: frame_area.y + (frame_area.height - height) / 2,
@@ -58,17 +73,32 @@ impl SaveAs {
         frame.render_widget(Clear, area);
         frame.render_widget(block, area);
 
-        let text = self.input.text.as_str();
+        // One line for the input, one spare line for the hint. The hint area
+        // is zero rows tall unless `invalid` grew the popup.
+        let [input_area, hint_area] =
+            Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
 
         let header = Line::from(vec![
             Span::styled("> ", Style::default().fg(Color::Yellow)),
-            Span::raw(text.to_string()),
+            Span::raw(raw.to_string()),
         ]);
-        frame.render_widget(header, inner);
-        // Pin the terminal cursor at the end of the query.
+        frame.render_widget(header, input_area);
+        // Pin the terminal cursor at the end of the input.
         frame.set_cursor_position(Position {
-            x: inner.x + 2 + text.chars().count() as u16,
-            y: inner.y,
+            x: input_area.x + 2 + raw.chars().count() as u16,
+            y: input_area.y,
         });
+
+        // Same hint as the session picker, so both popups explain a dead
+        // Enter the same way.
+        if invalid {
+            frame.render_widget(
+                Line::from(Span::styled(
+                    format!("invalid key \"{key}\""),
+                    Style::default().fg(Color::Red),
+                )),
+                hint_area,
+            );
+        }
     }
 }

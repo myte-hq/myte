@@ -7,6 +7,7 @@ use std::marker::PhantomData;
 
 use crate::campaign::{Campaign, Categorize, Label, Stored};
 use crate::command::{ArgsSchema, Command, Invoke};
+use crate::document::Print;
 use crate::icons;
 use serde::Serialize;
 
@@ -75,19 +76,22 @@ impl<T: Create + Label + Categorize> Command for CreateCommand<T> {
 }
 
 /// User and agent facing consistent report shape for creating campaign data through commands.
-#[derive(Debug, Default, Clone, Serialize)]
+#[derive(Debug, Default, Clone)]
 pub struct CreateReport {
     /// The category of entry that was created.
     category: String,
-    /// The address of the new entry.
-    address: String,
     /// The label of the new entry.
     label: String,
+    /// The address of the new entry.
+    address: String,
 }
 
-impl Display for CreateReport {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        writeln!(f, "{0} {1}", icons::id(), self.address)?;
-        Ok(())
+impl Print for CreateReport {
+    fn print<'a>(&'a self, doc: &mut crate::document::Document<'a>) {
+        doc.pairs(vec![
+            ("Category", self.category.as_str()),
+            ("Label", self.label.as_str()),
+            ("Address", self.address.as_str()),
+        ]);
     }
 }

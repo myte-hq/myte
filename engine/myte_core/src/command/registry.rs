@@ -5,6 +5,7 @@ use ts_rs::TS;
 
 use crate::campaign::Campaign;
 use crate::command::{Command, all};
+use crate::document::Print;
 
 /// Errors that can be caused when running a campaign command via registry.
 #[derive(Debug, thiserror::Error)]
@@ -19,14 +20,6 @@ pub enum CommandError {
         /// Name of the command that received the args.
         name: String,
         /// Why the args are invalid.
-        reason: String,
-    },
-    /// The command produced output data that failed to serialize to JSON.
-    #[error("Invalid JSON produced by command '{name}' ({reason}).")]
-    InvalidOutput {
-        /// Name of the command that produced the output.
-        name: String,
-        /// Why the output failed to serialize.
         reason: String,
     },
     #[error("Command {name} failed: {source}")]
@@ -67,21 +60,13 @@ impl<T: Command> CommandDyn for T {
     fn invoke(&self, args: &Value, campaign: &mut Campaign) -> Result<CommandOutput, CommandError> {
         let args = parse_args_or_fail::<T>(args)?;
         T::invoke(self, args, campaign)
-            .map(|output| {
-                let message = output.to_string();
-                match serde_json::to_value(output) {
-                    Ok(data) => Ok(CommandOutput { message, data }),
-                    Err(error) => Err(CommandError::InvalidOutput {
-                        name: self.name().to_string(),
-                        reason: error.to_string(),
-                    }),
-                }
+            .map(|output| CommandOutput {
+                message: output.to_markdown(),
             })
             .map_err(|err| CommandError::Failed {
                 name: self.name().to_string(),
                 source: Box::new(err),
             })
-            .flatten()
     }
 
     fn mutates(&self) -> bool {
@@ -119,7 +104,6 @@ pub struct CommandEntry {
 /// Output of a command invoked through the registry.
 pub struct CommandOutput {
     message: String,
-    data: serde_json::Value,
 }
 
 impl CommandEntry {

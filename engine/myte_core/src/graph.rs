@@ -6,6 +6,7 @@ use ts_rs::TS;
 
 use crate::campaign::Campaign;
 use crate::command::{Command, Invoke, Register};
+use crate::document::Print;
 use crate::field::{LineField, TextField};
 use crate::graph::link::Adjacency;
 use crate::graph::link::OneToMany;
@@ -66,12 +67,17 @@ pub struct ConnectLocationArgs {
     distance: TextField,
 }
 
-#[derive(Display, Serialize)]
 pub enum ConnectLocationOutput {
-    #[display("Locations connected")]
     Connected,
-    #[display("Existing connection replaced")]
     Replaced,
+}
+impl Print for ConnectLocationOutput {
+    fn print<'a>(&'a self, doc: &mut crate::document::Document<'a>) {
+        doc.paragraph(match self {
+            ConnectLocationOutput::Connected => "Locations connected.",
+            ConnectLocationOutput::Replaced => "Replaced an existing connection.",
+        });
+    }
 }
 
 /// Args for the `disconnect_locations` command. See [`DisconnectLocations`].
