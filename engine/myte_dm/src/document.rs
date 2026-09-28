@@ -144,6 +144,7 @@ impl<'a> Document<'a> {
             if let Some(header) = &section.header {
                 s.push_str("## ");
                 s.push_str(header);
+                s.push_str("\n\n");
             }
             for block in &section.blocks {
                 match block {
@@ -193,8 +194,8 @@ impl<'a> Document<'a> {
                         }
                     }
                 }
-                // Always trailing newline
-                s.push('\n');
+                s.push('\n'); // Newline after block contents
+                s.push('\n'); // Blank line btwn blocks
             }
         }
         s
