@@ -16,8 +16,8 @@ pub fn worldsmith() -> Persona {
         TemplateRef::from("preamble/worldsmith.md"),
     )
     .with_doc(TemplateRef::from("docs/engine.md"))
-    .with_doc(TemplateRef::from("docs/campaign.md"))
     .with_doc(TemplateRef::from("docs/workers.md"))
+    .with_doc(TemplateRef::from("docs/campaign.md"))
     .with_cmd_group(lore::commands)
     .with_cmd_group(graph::commands)
 }

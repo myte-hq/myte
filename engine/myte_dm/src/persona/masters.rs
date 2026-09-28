@@ -20,10 +20,11 @@ pub fn lore_assistant() -> Persona {
         "Assists in worldbuilding and lore creation.",
         TemplateRef::from("preamble/lore-assistant.md"),
     )
+    // Often-changing templates go last, to improve caching.
     .with_doc(TemplateRef::from("docs/engine.md"))
-    .with_doc(TemplateRef::from("docs/campaign.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
     .with_doc(TemplateRef::from("docs/visible.md"))
+    .with_doc(TemplateRef::from("docs/campaign.md"))
     // Allow the loremaster himself to edit the brief, rules and metadata.
     .with_cmd_group(brief::commands)
     .with_cmd_group(rule::commands)

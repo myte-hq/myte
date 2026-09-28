@@ -11,7 +11,6 @@ use rig_core::agent::PromptResponse;
 use rig_core::client::CompletionClient;
 use rig_core::prelude::{Prompt, StreamingPrompt};
 use serde::{Deserialize, Serialize};
-use tera::Tera;
 use ts_rs::TS;
 
 use crate::config::Config;
@@ -20,6 +19,7 @@ use crate::persona::Persona;
 use crate::prompt::{PromptEvent, PromptInput, PromptOutput, extract_prompt_output};
 use crate::provider::ProviderClient;
 use crate::round::{AgentFactory, CommandRecord, RoundLedger, RoundState};
+use crate::templating::Templates;
 use crate::tools::{AgentToolEnv, WorkerId};
 use crate::{EngineResult, templating};
 
@@ -30,15 +30,15 @@ const TOOL_CONCURRENCY: usize = 4;
 pub type EnginePromptStream = BoxStream<'static, EnginePromptEvent>;
 
 /// Persistent engine state; holds several key assets:
-/// - engine configuration
-/// - a connection to an LLM provider
-/// - a command registry for running commands on campaigns
-/// - a templating engine (`tera`) where templates are cached
 pub struct Engine {
-    client: ProviderClient,
-    commands: CommandRegistry,
+    /// Shared engine configuration.
     config: Arc<Config>,
-    tera: Arc<Tera>,
+    /// A live connection to an LLM provider.
+    client: ProviderClient,
+    /// Registry for running commands on campaigns.
+    commands: CommandRegistry,
+    /// Cache of templates used to render agent context documents.
+    templates: Templates,
 }
 
 impl Engine {
@@ -50,23 +50,18 @@ impl Engine {
             client,
             commands: CommandRegistry::default(),
             config: Arc::new(config),
-            tera: Arc::new(templating::create_tera_instance()),
+            templates: Templates::new(),
         })
     }
 
     /// Insert (or replace) a LLM context template.
     pub fn add_template(&mut self, name: &str, content: &str) {
-        // Arc::get_mut works if this is the sole owner;
-        // otherwise use Arc<Mutex<Tera>> or load all templates before sharing.
-        Arc::get_mut(&mut self.tera)
-            .expect("templates must be loaded before prompting")
-            .add_raw_template(name, content)
-            .unwrap();
+        self.templates.insert(name, content);
     }
 
     /// List loaded LLM context templates.
     pub fn list_loaded_templates(&self) -> impl Iterator<Item = &str> {
-        self.tera.get_template_names()
+        self.templates.list_names()
     }
 
     /// Get a command by name if it exists (snake_case)
@@ -95,7 +90,7 @@ impl Engine {
     pub async fn stream_prompt(&self, input: PromptInput) -> EngineResult<EnginePromptStream> {
         let (event_tx, event_rx) = futures::channel::mpsc::unbounded();
         let sink = EventSink::from_sender(event_tx);
-        let (persona, env) = self.prepare_round(&input, sink);
+        let (persona, env) = self.prepare_round(&input, sink)?;
         let input_text = input.mode.as_input_text();
         let stream = self
             .client
@@ -108,7 +103,7 @@ impl Engine {
     /// Start prompting the DM by just awaiting the end result without streaming.
     /// Bad UX; but useful for testing, experimentation, summaries
     pub async fn prompt(&self, input: PromptInput) -> EngineResult<PromptOutput> {
-        let (persona, prompt_cx) = self.prepare_round(&input, EventSink::mute());
+        let (persona, prompt_cx) = self.prepare_round(&input, EventSink::mute())?;
         let input_text = input.mode.as_input_text();
         self.client
             .prompt(persona, prompt_cx, &input_text, &input.history)
@@ -116,11 +111,16 @@ impl Engine {
     }
 
     /// Prepare a persona and environment for running the agent loop.
-    fn prepare_round(&self, input: &PromptInput, sink: EventSink) -> (Persona, AgentToolEnv) {
+    /// May fail if creating a tera instance the from current list of templates fails.
+    fn prepare_round(
+        &self,
+        input: &PromptInput,
+        sink: EventSink,
+    ) -> EngineResult<(Persona, AgentToolEnv)> {
         let state = RoundState::new(input.campaign.clone());
         let ledger = RoundLedger::new();
         let factory = AgentFactory::new(
-            templating::prepare_round(&self.tera, &state),
+            Arc::new(templating::create_tera_instance(&self.templates, &state)?),
             self.config.clone(),
             state,
         );
@@ -130,7 +130,7 @@ impl Engine {
             sink,
             factory,
         };
-        (input.mode.build_persona(), env)
+        Ok((input.mode.build_persona(), env))
     }
 }
 
