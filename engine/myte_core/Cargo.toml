@@ -14,3 +14,4 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 ts-rs.workspace = true
+unicode-ellipsis = "0.6.0"

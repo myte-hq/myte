@@ -2,5 +2,6 @@
 
 /**
  * One-line text field for names, etc - 80 character cap.
+ * The type is set up so that all input is automatically truncated.
  */
 export type LineField = string

@@ -3,6 +3,7 @@
 //!
 //! The active master is selected by [`PromptMode`](crate::prompt::PromptMode).
 
+use myte_core::campaign::SetCampaignTitle;
 use myte_core::{brief, meta, rule};
 
 use crate::persona::{Role, TemplateRef, workers};
@@ -26,6 +27,7 @@ pub fn lore_assistant() -> Persona {
     .with_doc(TemplateRef::from("docs/visible.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
     // Allow the loremaster himself to edit the brief, rules and metadata.
+    .with_cmd(SetCampaignTitle)
     .with_cmd_group(brief::commands)
     .with_cmd_group(rule::commands)
     .with_cmd_group(meta::commands)

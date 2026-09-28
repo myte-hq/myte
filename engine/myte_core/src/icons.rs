@@ -84,3 +84,8 @@ pub const fn delete() -> &'static str {
 pub const fn metadata() -> &'static str {
     "🏷️"
 }
+
+/// Icon for campaign identity operations: `"🎫"`.
+pub const fn campaign() -> &'static str {
+    "🎫"
+}

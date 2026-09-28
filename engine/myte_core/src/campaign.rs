@@ -28,14 +28,18 @@
 //!   the scene, curating a relevant subset of the full campaign state to avoid polluting agent context.
 
 use std::borrow::Cow;
+use std::convert::Infallible;
 use std::fmt::Display;
 
+use derive_more::Display;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::brief::Brief;
+use crate::command::{Command, Invoke};
 use crate::field::LineField;
 use crate::graph::WorldGraph;
+use crate::icons;
 use crate::id::Id;
 use crate::lore::Lorebook;
 use crate::meta::Metadata;
@@ -165,5 +169,45 @@ pub struct Singleton;
 impl Display for Singleton {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "")
+    }
+}
+
+/// Command to set the campaign title
+pub struct SetCampaignTitle;
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SetCampaignTitleArgs {
+    /// New title for this campaign.
+    title: LineField,
+}
+
+#[derive(Serialize, Display)]
+#[display("Campaign title updated.")]
+pub struct SetCampaignTitleOutput;
+
+impl Command for SetCampaignTitle {
+    const CMD_NAME: &'static str = "set_campaign_title";
+
+    fn description(&self) -> String {
+        "Set the campaign title.".to_string()
+    }
+
+    fn icon(&self) -> std::borrow::Cow<'_, str> {
+        format!("{0}{1}", icons::edit(), icons::campaign()).into()
+    }
+
+    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
+        format!("Set campaign title to {0}", args.title)
+    }
+}
+
+impl Invoke for SetCampaignTitle {
+    type Args = SetCampaignTitleArgs;
+    type Output = SetCampaignTitleOutput;
+    type Error = Infallible;
+
+    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        c.title = args.title;
+        Ok(SetCampaignTitleOutput)
     }
 }

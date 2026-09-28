@@ -7,7 +7,7 @@ use std::result::Result;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::campaign::Campaign;
+use crate::campaign::{Campaign, SetCampaignTitle};
 use crate::{brief, graph, lore, meta, rule};
 
 mod registry;
@@ -16,6 +16,7 @@ pub use registry::{CommandEntry, CommandError, CommandOutput, CommandRegistry, R
 
 /// Register *all* commands.
 pub fn all<T: Register>(reg: &mut T) {
+    reg.register(SetCampaignTitle);
     reg.register_group(brief::commands);
     reg.register_group(rule::commands);
     reg.register_group(lore::commands);

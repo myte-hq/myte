@@ -9,9 +9,7 @@ mod edit;
 pub use create::{Create, CreateCommand, CreateReport};
 pub use edit::{Edit, EditCommand, EditReport};
 
-fn to_value<T: Serialize>(input: &T) -> serde_json::Value {
-    serde_json::to_value(input).unwrap_or_default()
-}
+use crate::campaign::Label;
 
 /// Patch for optional fields (`Option<T>`).
 /// Omit to keep. null to clear. Set to replace.
@@ -20,14 +18,14 @@ fn to_value<T: Serialize>(input: &T) -> serde_json::Value {
 #[serde(transparent)]
 pub struct Patch<T>(pub Option<T>);
 
-impl<T: Serialize> Patch<T> {
+impl<T: Label> Patch<T> {
     /// Apply the patch to a target value. `None` keeps the current value.
     pub fn apply(self, target: &mut T) -> FieldReport {
         match self.0 {
             None => FieldReport::Unchanged,
             Some(value) => {
-                let from = to_value(&target);
-                let to = to_value(&value);
+                let from = target.label().to_string();
+                let to = value.label().to_string();
 
                 *target = value;
 
@@ -55,9 +53,9 @@ pub enum FieldReport {
     Unchanged,
     /// The field value changed.
     Changed {
-        /// Previous value as JSON.
-        from: serde_json::Value,
-        /// New value as JSON.
-        to: serde_json::Value,
+        /// Label of previous value.
+        from: String,
+        /// Label of current value.
+        to: String,
     },
 }

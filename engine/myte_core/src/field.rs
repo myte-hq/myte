@@ -8,13 +8,17 @@ use ts_rs::TS;
 
 use crate::campaign::Label;
 
+/// Target line width for in-engine formatting.
+/// Mostly improves legibility in agent context (and thus output), and command messages etc.
+const LINE_WIDTH: usize = 80;
+
 /// Standard text field for prose.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(transparent)]
 #[ts(type = "string")]
 pub struct TextField {
     /// The text content.
-    pub text: String,
+    text: String,
 }
 
 impl TextField {
@@ -45,20 +49,18 @@ impl std::fmt::Display for TextField {
 
 impl Label for TextField {
     fn label(&self) -> Cow<'_, str> {
-        // TODO: Trunctate for labels! Esp in edit report, long text is ugly.
-        self.as_str().into()
+        unicode_ellipsis::truncate_str(self.as_str(), LINE_WIDTH)
     }
 }
 
-const MAX_LINE_LENGTH: usize = 80;
-
 /// One-line text field for names, etc - 80 character cap.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, TS)]
-#[serde(transparent)]
+/// The type is set up so that all input is automatically truncated.
+#[derive(Clone, Debug, Default, JsonSchema, TS)]
 #[ts(type = "string")]
+#[schemars(with = "String")]
 pub struct LineField {
     /// The line content.
-    pub text: String,
+    text: String,
 }
 
 impl LineField {
@@ -70,13 +72,17 @@ impl LineField {
 impl From<&str> for LineField {
     fn from(text: &str) -> Self {
         LineField {
-            text: text.to_string(),
+            text: unicode_ellipsis::truncate_str(text, LINE_WIDTH).to_string(),
         }
     }
 }
 
 impl From<String> for LineField {
     fn from(text: String) -> Self {
+        let text = match unicode_ellipsis::truncate_str(&text, LINE_WIDTH) {
+            Cow::Borrowed(_) => text,
+            Cow::Owned(cut) => cut,
+        };
         LineField { text }
     }
 }
@@ -89,7 +95,26 @@ impl std::fmt::Display for LineField {
 
 impl Label for LineField {
     fn label(&self) -> Cow<'_, str> {
+        // Invariant: Constructors auto-trim input.
         self.as_str().into()
+    }
+}
+
+impl Serialize for LineField {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        unicode_ellipsis::truncate_str(&self.text, LINE_WIDTH).serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for LineField {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        Ok(LineField::from(String::deserialize(deserializer)?))
     }
 }
 
@@ -97,9 +122,9 @@ impl Label for LineField {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]
 pub struct NameField {
     /// Primary name, used as label.
-    pub base: String,
+    base: String,
     /// Alternative names, used for querying.
-    pub alts: Vec<String>,
+    alts: Vec<String>,
 }
 
 impl NameField {
