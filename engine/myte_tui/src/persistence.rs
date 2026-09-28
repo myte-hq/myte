@@ -41,6 +41,20 @@ pub fn load_session(key: &str) -> Result<Session> {
     Ok(session)
 }
 
+/// Characters a session key may contain besides letters and numbers.
+/// The key becomes a filename: `{key}.json`. Keep this list restrictive.
+const KEY_EXTRA_CHARS: &[char] = &['-', '_', ' ', '\''];
+
+/// A valid key is non-empty, and contains only letters, numbers, or
+/// `KEY_EXTRA_CHARS`. This keeps path separators and dots away from the
+/// filesystem layer.
+pub fn is_valid_key(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_alphanumeric() || KEY_EXTRA_CHARS.contains(&c))
+}
+
 pub struct SessionListItem {
     pub key: String,
     pub kind: SessionListItemKind,

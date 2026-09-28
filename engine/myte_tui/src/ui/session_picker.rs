@@ -3,7 +3,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem};
 
 use crate::action::UserAction;
-use crate::persistence::{find_sessions, SessionListItem, SessionListItemKind};
+use crate::persistence::{find_sessions, is_valid_key, SessionListItem, SessionListItemKind};
 use crate::session::{GameMode, Session};
 use crate::state::user_input::UserInput;
 
@@ -57,15 +57,17 @@ impl SessionPicker {
                         };
                         Some(Effect::Pick(session))
                     }
-                    // The query matches no saved session. Enter starts a fresh
-                    // session under that key. Pick drives the same swap in the
-                    // caller as loading an existing session does.
-                    None if !query.is_empty() => Some(Effect::Pick(Session::new(
+                    // The query matches no saved session. Enter starts a
+                    // fresh session under that key. Pick drives the same swap
+                    // in the caller as loading an existing session does.
+                    // is_valid_key also rejects the empty query, so a bare
+                    // Enter on an empty list stays a no-op.
+                    None if is_valid_key(query) => Some(Effect::Pick(Session::new(
                         query.to_string(),
                         GameMode::Edit,
                         Box::default(),
                     ))),
-                    // Empty query with no choices: nothing to select or create.
+                    // Empty query or disallowed characters: nothing to create.
                     None => None,
                 };
             }
@@ -129,13 +131,22 @@ impl SessionPicker {
             .iter()
             .map(|session| render_list_item(session))
             .collect();
-        // Zero matches on a non-empty query: Enter creates a fresh session
-        // under that key. Show that row instead of an empty list.
+        // Zero matches on a non-empty query: Enter would create a fresh
+        // session under that key. Valid keys show a create hint, invalid
+        // keys show why Enter does nothing.
         if items.is_empty() && !query.is_empty() {
-            items.push(ListItem::new(Line::from(Span::styled(
-                format!("Enter: new session \"{query}\""),
-                Style::default().fg(Color::DarkGray),
-            ))));
+            let (text, style) = if is_valid_key(query) {
+                (
+                    format!("Enter: new session \"{query}\""),
+                    Style::default().fg(Color::DarkGray),
+                )
+            } else {
+                (
+                    format!("invalid key \"{query}\""),
+                    Style::default().fg(Color::Red),
+                )
+            };
+            items.push(ListItem::new(Line::from(Span::styled(text, style))));
         }
         let widget = List::new(items);
         frame.render_widget(widget, list_area);
