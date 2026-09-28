@@ -5,4 +5,4 @@ Assume the following campaign details are always know by the user in their inter
 
 ---
 
-For campaign details outside of this list, you may convey as you like; graphs, tables, prose - just keep it brief and to the point.
+For campaign details outside of this list, you must share it with the user using graphs, tables, and prose. Keep it vague by default - only output details if the user asks.
