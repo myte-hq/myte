@@ -20,3 +20,7 @@ pub mod graph;
 pub mod lore;
 pub mod meta;
 pub mod rule;
+
+// Views
+pub mod document;
+pub mod manifest;

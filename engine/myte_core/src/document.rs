@@ -5,11 +5,7 @@
 
 use std::borrow::Cow;
 
-/// Accumulates structured borrowed text for rendering to markdown.
-pub struct Document<'a> {
-    pub title: Cow<'a, str>,
-    pub sections: Vec<Section<'a>>,
-}
+use serde::Serialize;
 
 /// Print a document-representation of this type. Printed docs borrow data from their source.
 /// Documents can be combined to form longer documents, and rendered as Markdown-ready strings.
@@ -18,14 +14,25 @@ pub trait Print {
     fn print<'a>(&'a self, doc: &mut Document<'a>);
 }
 
+/// Accumulates structured borrowed text for rendering to markdown.
+/// The document consists of sections, each with blocks. Blocks may contain nested sections.
+#[derive(Serialize)]
+pub struct Document<'a> {
+    sections: Vec<Section<'a>>,
+}
+
 /// Sections within documents.
-#[derive(Default)]
+#[derive(Default, Serialize)]
 pub struct Section<'a> {
-    pub header: Option<Cow<'a, str>>,
-    pub blocks: Vec<Block<'a>>,
+    header: Option<Cow<'a, str>>,
+    blocks: Vec<Block<'a>>,
+    /// Ended marker used internally by [`Document`] as a nesting cursor.
+    #[serde(skip)]
+    ended: bool,
 }
 
 /// Blocks within sections.
+#[derive(Serialize)]
 pub enum Block<'a> {
     /// Plain text paragraph, nicely formatted with word wrapping.
     Paragraph(Cow<'a, str>),
@@ -37,23 +44,51 @@ pub enum Block<'a> {
     List(Vec<Cow<'a, str>>),
     /// Ordered list.
     Ordered(Vec<Cow<'a, str>>),
-    // TODO: Tables? idk
+    /// Nested section.
+    Nested(Section<'a>),
+}
+
+impl<'a> Section<'a> {
+    fn open_cursor(&mut self) -> Option<&mut Self> {
+        if self.ended {
+            return None;
+        }
+        let Some(child) = self
+            .blocks
+            .iter()
+            .rposition(|b| matches!(b, Block::Nested(s) if !s.ended))
+        else {
+            return Some(self);
+        };
+        if let Block::Nested(inner) = &mut self.blocks[child] {
+            return inner.open_cursor();
+        }
+        unreachable!("rposition only matches Nested blocks")
+    }
 }
 
 impl<'a> Document<'a> {
-    pub fn new<S: Into<Cow<'a, str>>>(title: S) -> Self {
+    pub fn new() -> Self {
         Self {
-            title: title.into(),
             sections: Vec::new(),
         }
     }
 
+    fn open_cursor(&mut self) -> Option<&mut Section<'a>> {
+        self.sections
+            .iter_mut()
+            .rev()
+            .find_map(Section::open_cursor)
+    }
+
     fn push_block(&mut self, block: Block<'a>) {
-        if let Some(last_section) = self.sections.last_mut() {
-            last_section.blocks.push(block);
+        if let Some(cursor) = self.open_cursor() {
+            cursor.blocks.push(block);
         } else {
-            let prelude_section = self.sections.push_mut(Section::default());
-            prelude_section.blocks.push(block);
+            self.sections
+                .push_mut(Section::default())
+                .blocks
+                .push(block);
         }
     }
 
@@ -62,11 +97,42 @@ impl<'a> Document<'a> {
     }
 
     /// Begin a new section with a header.
-    pub fn section<S: Into<Cow<'a, str>>>(&mut self, header: S) {
-        self.sections.push(Section {
+    fn begin<S: Into<Cow<'a, str>>>(&mut self, header: S) {
+        if let Some(last) = self.sections.last_mut()
+            && last.header.is_none()
+        {
+            last.ended = true;
+        }
+
+        let section = Section {
             header: Some(header.into()),
             blocks: Vec::new(),
-        });
+            ended: false,
+        };
+
+        match self.open_cursor() {
+            Some(cursor) => cursor.blocks.push(Block::Nested(section)),
+            None => self.sections.push(section),
+        }
+    }
+
+    /// Ends the current section.
+    fn end(&mut self) {
+        if let Some(cursor) = self.open_cursor() {
+            cursor.ended = true;
+        }
+    }
+
+    /// Begins and ends a section at the edges of a closure.
+    pub fn section<S, F, R>(&mut self, header: S, f: F) -> R
+    where
+        S: Into<Cow<'a, str>>,
+        F: FnOnce(&mut Document<'a>) -> R,
+    {
+        self.begin(header);
+        let out = f(&mut *self);
+        self.end();
+        out
     }
 
     /// Push a paragraph block from `text`.
@@ -135,14 +201,18 @@ impl<'a> Document<'a> {
         self.push_block(Block::Ordered(items.into_iter().map(Into::into).collect()));
     }
 
+    pub fn render_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string(self)
+    }
+
     pub fn render_markdown(&self) -> String {
         let mut s = String::new();
-        s.push_str("# ");
-        s.push_str(&self.title);
-        s.push_str("\n\n");
-        for section in &self.sections {
+        fn render_section(depth: usize, section: &Section, s: &mut String) {
             if let Some(header) = &section.header {
-                s.push_str("## ");
+                for _ in 0..depth + 2 {
+                    s.push('#');
+                }
+                s.push(' ');
                 s.push_str(header);
                 s.push_str("\n\n");
             }
@@ -193,11 +263,21 @@ impl<'a> Document<'a> {
                             first = false;
                         }
                     }
+                    Block::Nested(section) => render_section(depth + 1, section, s),
                 }
                 s.push('\n'); // Newline after block contents
                 s.push('\n'); // Blank line btwn blocks
             }
         }
+        for section in &self.sections {
+            render_section(0, section, &mut s);
+        }
         s
+    }
+}
+
+impl<'a> Default for Document<'a> {
+    fn default() -> Self {
+        Self::new()
     }
 }

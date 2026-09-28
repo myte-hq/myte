@@ -1,1 +1,3 @@
-{{ manifest() }}
+# Campaign manifest
+
+{{ campaign() }}

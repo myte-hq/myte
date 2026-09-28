@@ -3,7 +3,7 @@
 use crate::campaign::{Category, entry};
 use crate::command::Register;
 use crate::crud::Edit;
-use crate::field::{LineField, TextField};
+use crate::field::TextField;
 use crate::icons;
 
 /// Brief editing commands
