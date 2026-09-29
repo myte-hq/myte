@@ -14,6 +14,7 @@ mod chat_history;
 mod command_log;
 mod input_field;
 mod layout;
+mod markdown;
 mod status;
 mod work_tree;
 mod wrap;

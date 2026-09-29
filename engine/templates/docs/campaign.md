@@ -1,3 +1,4 @@
-# Campaign manifest
+# Campaign: {{ campaign.title }}
 
-{{ campaign() }}
+{{ brief() }}
+{{ house_rules() }}

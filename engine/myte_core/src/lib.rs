@@ -23,4 +23,4 @@ pub mod rule;
 
 // Views
 pub mod document;
-pub mod manifest;
+pub mod views;

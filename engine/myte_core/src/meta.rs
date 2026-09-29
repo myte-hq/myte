@@ -3,12 +3,11 @@
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 
-use derive_more::Display;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::campaign::{Campaign, Label};
-use crate::command::{Command, Invoke, Register, Success};
+use crate::command::{Command, Invoke, Register};
 use crate::icons;
 use crate::lore::{LoreId, LoreKind};
 use crate::meta::schema::{
@@ -210,7 +209,7 @@ impl Command for SetMetaField {
 
 impl Invoke for SetMetaField {
     type Args = SetMetaFieldArgs;
-    type Output = Success;
+    type Output = &'static str;
     type Error = MetaError;
 
     fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
@@ -218,7 +217,7 @@ impl Invoke for SetMetaField {
             return Err(MetaError::Missing(args.target));
         }
         c.meta.set_field(args.target, args.key, args.value)?;
-        Ok(Success)
+        Ok("Metadata updated.")
     }
 }
 

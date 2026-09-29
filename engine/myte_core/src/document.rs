@@ -7,6 +7,9 @@ use std::borrow::Cow;
 
 use serde::Serialize;
 
+use crate::campaign::Campaign;
+use crate::views::CampaignView;
+
 /// Print a document-representation of this type. Printed docs borrow data from their source.
 /// Documents can be combined to form longer documents, and rendered as Markdown-ready strings.
 pub trait Print {
@@ -19,7 +22,7 @@ pub trait Print {
     {
         let mut doc = Document::new();
         doc.print(self);
-        doc.render_markdown()
+        doc.render_markdown(0)
     }
 }
 
@@ -68,6 +71,8 @@ pub enum Block<'a> {
     Ordered(Vec<Cow<'a, str>>),
     /// Nested section.
     Nested(Section<'a>),
+    /// Separator
+    Separator,
 }
 
 impl<'a> Section<'a> {
@@ -118,8 +123,14 @@ impl<'a> Document<'a> {
         }
     }
 
+    /// Print a printable type into the document.
     pub fn print<P: Print>(&mut self, p: &'a P) {
         p.print(self)
+    }
+
+    /// Print a campaign view into the document.
+    pub fn campaign_view<V: CampaignView>(&mut self, v: &'a V, c: &'a Campaign) {
+        v.campaign_view(c, self)
     }
 
     /// Begin a new section with a header.
@@ -161,21 +172,17 @@ impl<'a> Document<'a> {
         out
     }
 
+    /// Push a separator.
+    pub fn separator(&mut self) {
+        self.push_block(Block::Separator);
+    }
+
     /// Push a paragraph block from `text`.
     pub fn paragraph<S: Into<Cow<'a, str>>>(&mut self, text: S) {
         self.push_block(Block::Paragraph(text.into()));
     }
 
     /// Push a list of pairs built from an iterator over `&str`.
-    ///
-    /// ```
-    /// use myte_dm::document::Document;
-    /// let mut doc = Document::new();
-    /// doc.pairs(vec![("one", "two"), ("three", "four")]);
-    /// assert_eq!(md, r#"**one**: two
-    /// **three**: four
-    /// "#);
-    //  ```
     pub fn pairs<S: Into<Cow<'a, str>>>(&mut self, items: impl IntoIterator<Item = (S, S)> + 'a) {
         self.push_block(Block::Pairs(
             items
@@ -186,37 +193,11 @@ impl<'a> Document<'a> {
     }
 
     /// Push an unordered list built from an iterator over `&str`.
-    ///
-    /// ```
-    /// use myte_dm::document::Document;
-    /// let mut doc = Document::new("List");
-    /// doc.list(vec!["one", "two", "three"]);
-    /// let md = doc.render_markdown();
-    ///
-    /// assert_eq!(md, r#"- one
-    /// - two
-    /// - three
-    /// "#);
-    /// ```
     pub fn list(&mut self, items: impl IntoIterator<Item = &'a str> + 'a) {
         self.push_block(Block::List(items.into_iter().map(Into::into).collect()));
     }
 
     /// Push an ordered list block built from an iterator over `&str`.
-    ///
-    /// ```
-    /// use myte_dm::document::Document;
-    /// let mut doc = Document::new("List");
-    /// doc.ordered_list(vec!["one", "two", "three"]);
-    /// let md = doc.render_markdown();
-    ///
-    /// assert_eq!(md, r#"# List
-    ///
-    /// 1. one
-    /// 2. two
-    /// 3. three
-    /// "#);
-    /// ```
     pub fn ordered_list(&mut self, items: impl IntoIterator<Item = &'a str> + 'a) {
         self.push_block(Block::Ordered(items.into_iter().map(Into::into).collect()));
     }
@@ -225,11 +206,11 @@ impl<'a> Document<'a> {
         serde_json::to_string(self)
     }
 
-    pub fn render_markdown(&self) -> String {
+    pub fn render_markdown(&self, initial_depth: usize) -> String {
         let mut s = String::new();
         fn render_section(depth: usize, section: &Section, s: &mut String) {
             if let Some(header) = &section.header {
-                for _ in 0..depth + 2 {
+                for _ in 0..depth + 1 {
                     s.push('#');
                 }
                 s.push(' ');
@@ -239,8 +220,11 @@ impl<'a> Document<'a> {
             for block in &section.blocks {
                 match block {
                     Block::Quote(text) => {
-                        s.push_str("> ");
-                        s.push_str(text);
+                        for line in text.lines() {
+                            s.push_str("> ");
+                            s.push_str(line);
+                            s.push('\n');
+                        }
                     }
 
                     Block::Paragraph(text) => s.push_str(text),
@@ -249,11 +233,11 @@ impl<'a> Document<'a> {
                         let mut first = true;
                         for (k, v) in items {
                             if !first {
-                                s.push('\n');
+                                s.push_str(" · ");
                             }
-                            s.push('*');
+                            s.push_str("**");
                             s.push_str(k);
-                            s.push_str("*: ");
+                            s.push_str("**: ");
                             s.push_str(v);
                             first = false;
                         }
@@ -284,13 +268,14 @@ impl<'a> Document<'a> {
                         }
                     }
                     Block::Nested(section) => render_section(depth + 1, section, s),
+                    Block::Separator => s.push_str("---"),
                 }
                 s.push('\n'); // Newline after block contents
                 s.push('\n'); // Blank line btwn blocks
             }
         }
         for section in &self.sections {
-            render_section(0, section, &mut s);
+            render_section(initial_depth, section, &mut s);
         }
         s
     }
@@ -299,5 +284,31 @@ impl<'a> Document<'a> {
 impl<'a> Default for Document<'a> {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairs_render_as_bold_key_value_pairs() {
+        let mut doc = Document::new();
+        doc.pairs(vec![("one", "two"), ("three", "four")]);
+        assert_eq!(doc.render_markdown(0), "**one**: two · **three**: four\n\n");
+    }
+
+    #[test]
+    fn list_renders_as_unordered_list() {
+        let mut doc = Document::new();
+        doc.list(vec!["one", "two", "three"]);
+        assert_eq!(doc.render_markdown(0), "- one\n- two\n- three\n\n");
+    }
+
+    #[test]
+    fn ordered_list_renders_as_numbered_list() {
+        let mut doc = Document::new();
+        doc.ordered_list(vec!["one", "two", "three"]);
+        assert_eq!(doc.render_markdown(0), "1. one\n2. two\n3. three\n\n");
     }
 }

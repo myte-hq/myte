@@ -6,9 +6,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use myte_core::campaign::Campaign;
 use myte_core::document::Document;
-use myte_core::manifest;
+use myte_core::views::{self, CampaignView};
 use tera::Tera;
 
 use crate::round::RoundState;
@@ -17,7 +16,11 @@ use crate::round::RoundState;
 /// The instance is fresh for the duration of the engine prompting round.
 pub fn create_tera_instance(templates: &Templates, state: &RoundState) -> tera::TeraResult<Tera> {
     let mut tera = Tera::new();
-    tera.register_function("campaign", render_campaign_view(manifest::campaign, state));
+    tera.register_function("brief", render_campaign_view(views::brief, state));
+    tera.register_function(
+        "house_rules",
+        render_campaign_view(views::house_rules, state),
+    );
 
     // Templates need function references etc to exist in the tera instance first.
     templates.register_all(&mut tera)?;
@@ -70,21 +73,6 @@ impl Default for Templates {
     }
 }
 
-/// Trait implemented for "views" of the campaign used for creating markdown text for agent context and tool results.
-pub trait CampaignView {
-    /// Create a [`Document`] using data borrowed from the campaign.
-    fn campaign_view<'a>(&'a self, campaign: &'a Campaign) -> Document<'a>;
-}
-
-impl<F> CampaignView for F
-where
-    F: for<'a> Fn(&'a Campaign) -> Document<'a>,
-{
-    fn campaign_view<'a>(&'a self, campaign: &'a Campaign) -> Document<'a> {
-        self(campaign)
-    }
-}
-
 /// Produce and print a campaign view as markdown using a shared [`RoundState`].
 fn render_campaign_view<V>(view: V, state: &RoundState) -> impl tera::Function<String>
 where
@@ -92,6 +80,11 @@ where
 {
     let state = state.clone();
     move |_, _: &tera::State| {
-        state.with_campaign(|campaign| view.campaign_view(campaign).render_markdown())
+        // View rendered as markdown with depth 1: Root sections become ## headers.
+        state.with_campaign(|campaign| {
+            let mut doc = Document::new();
+            doc.campaign_view(&view, campaign);
+            doc.render_markdown(1)
+        })
     }
 }

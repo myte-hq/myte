@@ -34,11 +34,7 @@ export type CommandRecord = {
    */
   mutated: boolean
   /**
-   * Short message detailing success/error reasons
+   * Rendered markdown of the output document, or the error text on failure.
    */
   message: string
-  /**
-   * On success, carries command output data as JSON
-   */
-  data: unknown | null
 }

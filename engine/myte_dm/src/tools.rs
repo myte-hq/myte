@@ -5,7 +5,7 @@ use std::sync::Arc;
 use derive_more::Display;
 use futures::StreamExt;
 use myte_core::command::Command;
-use myte_core::document::Print;
+use myte_core::document::Document;
 use rig_core::agent::MultiTurnStreamItem;
 use rig_core::client::CompletionClient;
 use rig_core::prelude::{Prompt, PromptError, StreamingPrompt};
@@ -24,10 +24,10 @@ use crate::round::{AgentFactory, RoundLedger, RoundState};
 /// Used to apply campaign commands and record results into the ledger and stream.
 #[derive(Clone)]
 pub struct CmdToolEnv {
-    pub worker_id: Option<WorkerId>,
-    pub sink: EventSink,
-    pub state: RoundState,
-    pub ledger: RoundLedger,
+    worker_id: Option<WorkerId>,
+    sink: EventSink,
+    state: RoundState,
+    ledger: RoundLedger,
 }
 
 #[derive(Debug, thiserror::Error, Serialize)]
@@ -35,7 +35,7 @@ pub struct CmdToolEnv {
 pub struct CmdFailure<E> {
     /// Unique command identifier string
     command_id: String,
-    /// Command output data
+    /// Command error type
     error: E,
 }
 
@@ -77,9 +77,17 @@ impl<T: Command> Tool for CmdTool<T> {
             self.env
                 .state
                 .invoke_command(&self.inner, args, self.env.worker_id.clone());
+
         self.env.ledger.record_command(record.clone());
-        self.env.sink.command(record);
-        result.map(|output| output.to_markdown())
+        self.env.sink.command(record.clone());
+
+        result.map(|output| {
+            let mut doc = Document::new();
+            doc.section(format!("{0} {1}", &record.icon, &record.summary), |doc| {
+                doc.print(&output);
+            });
+            doc.render_markdown(0)
+        })
     }
 }
 

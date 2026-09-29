@@ -26,7 +26,6 @@ entry! {
         pub voice: Option<TextField>,
     },
     singleton,
-    label = premise,
     stored = brief,
     categorize = {
         Category::Brief,

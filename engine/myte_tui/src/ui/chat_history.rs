@@ -6,6 +6,7 @@ use ratatui::widgets::Paragraph;
 
 use crate::state::AppState;
 use crate::ui::layout::PaneLayout;
+use crate::ui::markdown;
 use crate::ui::wrap::{box_lines, wrap_and_tint};
 
 pub fn build_chat_history_pane(state: &mut AppState, layout: &PaneLayout) -> impl Widget {
@@ -83,7 +84,7 @@ pub fn render_transcript<'a>(
                     lines.push(Line::default());
                 }
                 lines.extend(wrap_and_tint(
-                    tui_markdown::from_str(content),
+                    markdown::render(content),
                     width,
                     Style::default(),
                 ));
@@ -96,7 +97,7 @@ pub fn render_transcript<'a>(
                     match item {
                         UserContent::Text { text } => {
                             lines.extend(box_lines(
-                                tui_markdown::from_str(text),
+                                markdown::render(text),
                                 width,
                                 Style::default().bg(Color::Black),
                             ));
@@ -105,12 +106,10 @@ pub fn render_transcript<'a>(
                             for item in &result.content {
                                 match item {
                                     ToolResultContent::Text { text } => {
-                                        // TODO: Render a different color on error - it's not
-                                        // evident from the result content which results are errors...
                                         lines.extend(box_lines(
-                                            Text::from(text.as_str()),
+                                            markdown::render(text),
                                             width,
-                                            Style::default().fg(Color::Green).bg(Color::Black),
+                                            Style::default().bg(Color::Black),
                                         ));
                                     }
                                 }
@@ -127,7 +126,7 @@ pub fn render_transcript<'a>(
                     match item {
                         AssistantContent::Text { text } => {
                             lines.extend(wrap_and_tint(
-                                tui_markdown::from_str(text),
+                                markdown::render(text),
                                 width,
                                 Style::default(),
                             ));
@@ -138,7 +137,7 @@ pub fn render_transcript<'a>(
                                     match item {
                                         ReasoningContent::Text { text, .. } => {
                                             lines.extend(wrap_and_tint(
-                                                tui_markdown::from_str(text),
+                                                markdown::render(text),
                                                 width,
                                                 Style::default().fg(Color::Gray).italic(),
                                             ));

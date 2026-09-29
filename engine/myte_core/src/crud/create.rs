@@ -2,14 +2,12 @@
 
 use std::borrow::Cow;
 use std::convert::Infallible;
-use std::fmt::Display;
 use std::marker::PhantomData;
 
 use crate::campaign::{Campaign, Categorize, Label, Stored};
 use crate::command::{ArgsSchema, Command, Invoke};
 use crate::document::Print;
 use crate::icons;
-use serde::Serialize;
 
 /// Abstracts over the operation of creating an entry in the campaign.
 /// Any impl can be converted to a [`Command`].

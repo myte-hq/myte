@@ -31,13 +31,11 @@ use std::borrow::Cow;
 use std::convert::Infallible;
 use std::fmt::Display;
 
-use derive_more::Display;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::brief::Brief;
-use crate::command::{Command, Invoke, Success};
-use crate::document::Print;
+use crate::command::{Command, Invoke};
 use crate::field::LineField;
 use crate::graph::WorldGraph;
 use crate::icons;
@@ -182,13 +180,6 @@ pub struct SetCampaignTitleArgs {
     title: LineField,
 }
 
-pub struct SetCampaignTitleOutput;
-impl Print for SetCampaignTitleOutput {
-    fn print<'a>(&'a self, doc: &mut crate::document::Document<'a>) {
-        doc.paragraph("Campaign title updated.");
-    }
-}
-
 impl Command for SetCampaignTitle {
     const CMD_NAME: &'static str = "set_campaign_title";
 
@@ -207,11 +198,11 @@ impl Command for SetCampaignTitle {
 
 impl Invoke for SetCampaignTitle {
     type Args = SetCampaignTitleArgs;
-    type Output = SetCampaignTitleOutput;
+    type Output = &'static str;
     type Error = Infallible;
 
     fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
         c.title = args.title;
-        Ok(SetCampaignTitleOutput)
+        Ok("Campaign title updated.")
     }
 }

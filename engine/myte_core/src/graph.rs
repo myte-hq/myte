@@ -1,6 +1,5 @@
 //! Links lorebook entries together in link tables.
 
-use derive_more::Display;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -161,13 +160,13 @@ impl Command for DisconnectLocations {
 
 impl Invoke for DisconnectLocations {
     type Args = DisconnectLocationArgs;
-    type Output = String;
+    type Output = &'static str;
     type Error = GraphError;
 
     fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
         // TODO: Check first, print a nice message if no link was found.
         c.graph.location_links.disconnect(&args.left, &args.right);
-        Ok("Unlinked".to_string())
+        Ok("Locations disconnected.")
     }
 }
 
@@ -223,7 +222,7 @@ impl Invoke for AddLocationToRegion {
             args.location_id,
             MapMarker { role: args.role },
         );
-        Ok("OK")
+        Ok("Location added to region.")
     }
 }
 
@@ -235,16 +234,7 @@ pub struct RemoveLocationFromRegionArgs {
 
 /// Command: remove a location from the region it is attached to, if any.
 pub struct RemoveLocationFromRegion;
-impl Invoke for RemoveLocationFromRegion {
-    type Args = AddLocationToRegionArgs;
-    type Output = &'static str;
-    type Error = GraphError;
 
-    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
-        c.graph.region_map.remove(&args.location_id);
-        Ok("OK")
-    }
-}
 impl Command for RemoveLocationFromRegion {
     const CMD_NAME: &'static str = "remove_location_from_region";
 
@@ -264,5 +254,16 @@ impl Command for RemoveLocationFromRegion {
 
     fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         format!("Remove location {0} from region", args.location_id)
+    }
+}
+
+impl Invoke for RemoveLocationFromRegion {
+    type Args = AddLocationToRegionArgs;
+    type Output = &'static str;
+    type Error = GraphError;
+
+    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        c.graph.region_map.remove(&args.location_id);
+        Ok("Location removed from region.")
     }
 }

@@ -1,14 +1,13 @@
 //! Command pattern over tools that modify or query campaigns.
 
 use std::borrow::Cow;
-use std::fmt::Display;
 use std::result::Result;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::campaign::{Campaign, SetCampaignTitle};
-use crate::document::{Document, Print};
+use crate::document::Print;
 use crate::{brief, graph, lore, meta, rule};
 
 mod registry;
@@ -42,28 +41,6 @@ impl<T> ArgsSchema for T where
 pub trait OutputSchema: Print + Send + Sync + 'static {}
 
 impl<T> OutputSchema for T where T: Print + Send + Sync + 'static {}
-
-/// Simple output schema printing a success message.
-pub struct Success;
-
-impl Print for Success {
-    fn print<'a>(&'a self, doc: &mut Document<'a>) {
-        doc.paragraph("Success.");
-    }
-}
-
-impl Serialize for Success {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        #[derive(Serialize)]
-        struct Shape {
-            success: bool,
-        }
-        Shape { success: true }.serialize(serializer)
-    }
-}
 
 /// Represents a named function that can be applied to a campaign by the DM (as agent tools) or by users (via registry).
 pub trait Command: Invoke + Send + Sync + 'static {
