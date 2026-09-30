@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use indexmap::IndexMap;
 use myte_dm::engine::{EngineEvent, EnginePromptEvent};
@@ -9,7 +10,7 @@ use myte_dm::message::{
 use myte_dm::prompt::{PromptEvent, PromptOutput};
 use myte_dm::tools::WorkerId;
 use ratatui::style::{Color, Stylize};
-use ratatui::text::Line;
+use ratatui::text::Span;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
@@ -19,72 +20,13 @@ use crate::state::WorkerNode;
 pub struct StreamingState {
     pub messages: IndexMap<Option<WorkerId>, Vec<Message>>,
     pub status: StreamingStatus,
-    pub worker_status: HashMap<WorkerId, StreamingStatus>,
+    pub last_event: Instant,
+    pub worker_status: HashMap<WorkerId, WorkerStream>,
+    pub live_workers: HashMap<WorkerId, Option<WorkerId>>,
     pub pipe: UnboundedSender<EnginePromptEvent>,
     pub pending_tool_calls: HashMap<String, PendingToolCall>,
     pub active_worker: Option<WorkerId>,
     pub cancel_token: CancellationToken,
-}
-
-pub struct PendingToolCall {
-    /// Index into the assistant message's content Vec.
-    content_index: usize,
-    // Raw accumulated argument text.
-    arg_buffer: String,
-}
-
-#[derive(Default)]
-pub enum StreamingStatus {
-    #[default]
-    Ready,
-    Working,
-    Thinking,
-    Typing,
-    Waiting,
-    Paused,
-    Error(String),
-}
-
-impl StreamingStatus {
-    pub fn is_active(&self) -> bool {
-        matches!(
-            self,
-            StreamingStatus::Working
-                | StreamingStatus::Thinking
-                | StreamingStatus::Typing
-                | StreamingStatus::Waiting
-        )
-    }
-
-    pub fn is_paused(&self) -> bool {
-        matches!(self, StreamingStatus::Paused)
-    }
-
-    pub fn short_label(&self) -> Option<&str> {
-        match self {
-            StreamingStatus::Ready => None,
-            StreamingStatus::Working => Some("working"),
-            StreamingStatus::Thinking => Some("thinking"),
-            StreamingStatus::Typing => Some("typing"),
-            StreamingStatus::Waiting => Some("waiting"),
-            StreamingStatus::Paused => Some("paused"),
-            StreamingStatus::Error(_) => Some("error"),
-        }
-    }
-
-    pub fn displayed_message(&self) -> Option<Line<'_>> {
-        match self {
-            StreamingStatus::Ready => None,
-            StreamingStatus::Working => Some(Line::from("Working...").fg(Color::Blue).italic()),
-            StreamingStatus::Thinking => Some(Line::from("Thinking...").fg(Color::Gray).italic()),
-            StreamingStatus::Typing => Some(Line::from("Typing...").fg(Color::LightBlue).italic()),
-            StreamingStatus::Waiting => {
-                Some(Line::from("Waiting...").fg(Color::LightGreen).italic())
-            }
-            StreamingStatus::Paused => Some(Line::from("Paused...").fg(Color::Yellow).italic()),
-            StreamingStatus::Error(error) => Some(Line::from(error.as_str()).fg(Color::Red).bold()),
-        }
-    }
 }
 
 impl StreamingState {
@@ -92,7 +34,9 @@ impl StreamingState {
         Self {
             messages: IndexMap::new(),
             status: StreamingStatus::default(),
+            last_event: Instant::now(),
             worker_status: HashMap::new(),
+            live_workers: HashMap::new(),
             pipe,
             pending_tool_calls: HashMap::new(),
             active_worker: None,
@@ -103,7 +47,9 @@ impl StreamingState {
     pub fn reset(&mut self) {
         self.messages.clear();
         self.status = StreamingStatus::Ready;
+        self.last_event = Instant::now();
         self.worker_status.clear();
+        self.live_workers.clear();
         self.pending_tool_calls.clear();
         self.active_worker = None;
         self.cancel_token.cancel();
@@ -115,6 +61,59 @@ impl StreamingState {
             self.status,
             StreamingStatus::Ready | StreamingStatus::Error(..)
         )
+    }
+
+    fn is_delegated(&self, me: Option<&WorkerId>) -> bool {
+        match me {
+            None => !self.live_workers.is_empty(),
+            Some(me) => self
+                .live_workers
+                .keys()
+                .any(|w| self.has_live_ancestor(w, me)),
+        }
+    }
+
+    fn has_live_ancestor(&self, w: &WorkerId, anc: &WorkerId) -> bool {
+        let mut cur = self.live_workers.get(w);
+        while let Some(parent) = cur.and_then(Option::as_ref) {
+            if parent == anc {
+                return true;
+            }
+            cur = self.live_workers.get(parent);
+        }
+        false
+    }
+
+    fn last_activity(&self, agent: Option<&WorkerId>) -> Instant {
+        agent
+            .and_then(|id| self.worker_status.get(id))
+            .map(|w| w.last_event)
+            .unwrap_or(self.last_event)
+    }
+
+    pub fn status_for(&self, agent: Option<&WorkerId>) -> &StreamingStatus {
+        if self.is_delegated(agent) {
+            return &StreamingStatus::Paused;
+        }
+
+        let base = match agent {
+            None => &self.status,
+            Some(id) => self
+                .worker_status
+                .get(id)
+                .map(|s| &s.status)
+                .unwrap_or(&StreamingStatus::Waiting),
+        };
+
+        const PROVIDER_SILENCE_AFTER: Duration = Duration::from_secs(1);
+        match base {
+            StreamingStatus::Typing | StreamingStatus::Thinking | StreamingStatus::Calling
+                if self.last_activity(agent).elapsed() > PROVIDER_SILENCE_AFTER =>
+            {
+                &StreamingStatus::Waiting
+            }
+            other => other,
+        }
     }
 
     pub fn on_stream_event(
@@ -131,8 +130,20 @@ impl StreamingState {
         match event {
             EnginePromptEvent::Prompt { ev, worker_id } => {
                 if let Some(id) = &worker_id {
-                    self.worker_status
-                        .insert(id.clone(), status_from_event(&ev));
+                    if let Some(w) = self.worker_status.get_mut(id) {
+                        if let Some(status) = status_from_event(&ev) {
+                            w.status = status;
+                        }
+                        w.last_event = Instant::now();
+                    } else {
+                        self.worker_status.insert(
+                            id.clone(),
+                            WorkerStream {
+                                last_event: Instant::now(),
+                                status: status_from_event(&ev).unwrap_or(StreamingStatus::Waiting),
+                            },
+                        );
+                    }
                 } else {
                     self.update_streaming_status(&ev);
                 }
@@ -141,19 +152,24 @@ impl StreamingState {
             EnginePromptEvent::Engine { ev } => {
                 match &ev {
                     EngineEvent::WorkerStart { id, parent_id, .. } => {
-                        self.worker_status
-                            .insert(id.clone(), StreamingStatus::Working);
-                        match parent_id {
-                            None => self.status = StreamingStatus::Paused,
-                            Some(pid) => {
-                                self.worker_status
-                                    .insert(pid.clone(), StreamingStatus::Paused);
-                            }
-                        }
+                        // Feed the delegation tree. The parent's Paused
+                        // state is derived from live_workers in
+                        // status_for, never written directly.
+                        self.live_workers.insert(id.clone(), parent_id.clone());
+                        self.worker_status.insert(
+                            id.clone(),
+                            WorkerStream {
+                                status: StreamingStatus::Working,
+                                last_event: Instant::now(),
+                            },
+                        );
                     }
                     EngineEvent::WorkerEnd { id } => {
-                        self.worker_status
-                            .insert(id.clone(), StreamingStatus::Ready);
+                        self.live_workers.remove(id);
+                        // Keep the entry: "done" must outlive the worker.
+                        if let Some(w) = self.worker_status.get_mut(id) {
+                            w.status = StreamingStatus::Done;
+                        }
                     }
                     _ => {}
                 }
@@ -161,13 +177,21 @@ impl StreamingState {
             }
             EnginePromptEvent::End { output } => self.on_stream_end(Ok(output), session),
         }
+        self.last_event = Instant::now();
     }
 
     fn on_stream_end(&mut self, result: Result<PromptOutput, String>, session: &mut Session) {
         self.pending_tool_calls.clear();
-        self.worker_status.clear();
+        // Worker entries persist: WorkerEnd has already marked them Done
+        // and the status line needs them after the stream ends.
 
         self.status = if let Err(error) = &result {
+            // The stream died; any worker still running died with it.
+            for w in self.worker_status.values_mut() {
+                if w.status.is_running() {
+                    w.status = StreamingStatus::Error(error.clone());
+                }
+            }
             StreamingStatus::Error(error.clone())
         } else {
             StreamingStatus::Ready
@@ -193,7 +217,9 @@ impl StreamingState {
     }
 
     fn update_streaming_status(&mut self, event: &PromptEvent) {
-        self.status = status_from_event(event);
+        if let Some(status) = status_from_event(event) {
+            self.status = status;
+        }
     }
 
     fn accumulate_prompt_event(&mut self, event: &PromptEvent, worker_id: Option<WorkerId>) {
@@ -272,12 +298,33 @@ impl StreamingState {
     }
 }
 
-fn status_from_event(event: &PromptEvent) -> StreamingStatus {
+pub struct PendingToolCall {
+    /// Index into the assistant message's content Vec.
+    content_index: usize,
+    // Raw accumulated argument text.
+    arg_buffer: String,
+}
+
+pub struct WorkerStream {
+    pub status: StreamingStatus,
+    pub last_event: Instant,
+}
+
+fn status_from_event(event: &PromptEvent) -> Option<StreamingStatus> {
     match event {
-        PromptEvent::TextDelta { .. } => StreamingStatus::Typing,
-        PromptEvent::ReasoningDelta { .. } => StreamingStatus::Thinking,
-        PromptEvent::ToolCall { .. } => StreamingStatus::Waiting,
-        _ => StreamingStatus::Working,
+        PromptEvent::TextDelta { .. } => Some(StreamingStatus::Typing),
+        PromptEvent::ReasoningDelta { .. } | PromptEvent::ReasoningBlock { .. } => {
+            Some(StreamingStatus::Thinking)
+        }
+        PromptEvent::ToolCallBegin { .. } | PromptEvent::ToolCallDelta { .. } => {
+            Some(StreamingStatus::Calling)
+        }
+        PromptEvent::ToolCall { .. } | PromptEvent::ToolExecution { .. } => {
+            Some(StreamingStatus::Working)
+        }
+        PromptEvent::ToolResult { .. } => Some(StreamingStatus::Waiting),
+        PromptEvent::Error { message } => Some(StreamingStatus::Error(message.clone())),
+        _ => None,
     }
 }
 
@@ -404,4 +451,85 @@ fn push_tool_result(tool_result: &ToolResult, messages: &mut Vec<Message>) {
             result: tool_result.clone(),
         }],
     });
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub enum StreamingStatus {
+    /// Nothing is happening
+    #[default]
+    Ready,
+    /// Engine is executing tools
+    Working,
+    /// Provider streams reasoning
+    Thinking,
+    /// Provider streams text
+    Typing,
+    /// Provider streams tool call args
+    Calling,
+    /// Request in flight, no recent events
+    Waiting,
+    /// The stream is paused due to a worker being active.
+    Paused,
+    /// A worker finished streaming. The master never uses this.
+    Done,
+    Error(String),
+}
+
+impl StreamingStatus {
+    /// Actively part of the ongoing stream; counts in the status line.
+    pub fn is_running(&self) -> bool {
+        matches!(
+            self,
+            StreamingStatus::Working
+                | StreamingStatus::Thinking
+                | StreamingStatus::Typing
+                | StreamingStatus::Calling
+                | StreamingStatus::Waiting
+                | StreamingStatus::Paused
+        )
+    }
+
+    pub fn is_active(&self) -> bool {
+        matches!(
+            self,
+            StreamingStatus::Working
+                | StreamingStatus::Thinking
+                | StreamingStatus::Typing
+                | StreamingStatus::Waiting
+        )
+    }
+
+    pub fn is_paused(&self) -> bool {
+        matches!(self, StreamingStatus::Paused)
+    }
+
+    pub fn short_label(&self) -> Option<&str> {
+        match self {
+            StreamingStatus::Ready => None,
+            StreamingStatus::Working => Some("working"),
+            StreamingStatus::Thinking => Some("thinking"),
+            StreamingStatus::Typing => Some("typing"),
+            StreamingStatus::Calling => Some("calling"),
+            StreamingStatus::Waiting => Some("waiting"),
+            StreamingStatus::Paused => Some("paused"),
+            StreamingStatus::Done => Some("done"),
+            StreamingStatus::Error(_) => Some("error"),
+        }
+    }
+
+    pub fn displayed_message(&self) -> Option<Span<'_>> {
+        match self {
+            StreamingStatus::Ready => Some(Span::from("⏺  Ready.").fg(Color::Green).bold()),
+            StreamingStatus::Working => Some(Span::from("⏭  Working…").fg(Color::Blue).italic()),
+            StreamingStatus::Thinking => Some(Span::from("▶  Thinking…").fg(Color::Gray).italic()),
+            StreamingStatus::Typing => Some(Span::from("⏩︎ Typing…").fg(Color::LightBlue).italic()),
+            StreamingStatus::Calling => Some(Span::from("⏭  Calling…").fg(Color::Magenta).italic()),
+            StreamingStatus::Waiting => {
+                Some(Span::from("🔃︎ Waiting…").fg(Color::LightGreen).italic())
+            }
+            StreamingStatus::Paused => Some(Span::from("⏸ Paused.").fg(Color::Yellow).italic()),
+            StreamingStatus::Done => Some(Span::from("✓ Done.").fg(Color::DarkGray).italic()),
+            StreamingStatus::Error(error) => Some(Span::from(error.as_str()).fg(Color::Red).bold()),
+        }
+    }
 }

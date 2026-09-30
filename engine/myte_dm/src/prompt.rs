@@ -242,7 +242,7 @@ pub fn map_to_event<R>(
                 // Unknown content is discarded
                 StreamedAssistantContent::Unknown(..) => None,
             },
-            // NOTE: Add event branch here for e.g. ticking a frontend usage counter each call instead of at the end..
+            // NOTE: Add event branch here for e.g. ticking a frontend usage
             MultiTurnStreamItem::CompletionCall(..) => None,
 
             // Tool exec handling (tools return "user items")

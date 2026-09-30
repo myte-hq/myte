@@ -81,9 +81,9 @@ impl ChatLog {
         self.master.is_empty() && self.workers.values().all(|chat| chat.is_empty())
     }
 
-    pub fn messages(&self, worker_id: Option<WorkerId>) -> Option<&Vec<Message>> {
+    pub fn messages(&self, worker_id: Option<&WorkerId>) -> Option<&Vec<Message>> {
         match worker_id {
-            Some(id) => self.workers.get(&id),
+            Some(id) => self.workers.get(id),
             None => Some(&self.master),
         }
     }
@@ -154,7 +154,7 @@ impl Session {
         self.active_round_mut().turns.last_mut()
     }
 
-    pub fn active_chat_history(&self, worker_id: Option<WorkerId>) -> &[Message] {
+    pub fn active_chat_history(&self, worker_id: Option<&WorkerId>) -> &[Message] {
         let active_turn = self.active_turn();
         match self.mode {
             GameMode::Edit => active_turn

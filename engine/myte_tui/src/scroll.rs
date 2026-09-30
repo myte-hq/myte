@@ -1,4 +1,4 @@
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Scroll {
     pub offset: u16,
     pub sticky: bool,
@@ -65,6 +65,8 @@ impl Scroll {
         self.sticky = true;
     }
 
+    /// Readjust the scroll state to fit within `[ 0..(max(0, total-height - viewport_height)) ]`.
+    /// Call to ensure scrolling stays within bounds and that jump actions use the most recent viewport height.
     pub fn readjust(&mut self, viewport_height: u16, total_height: u16) {
         let max_scroll = total_height.saturating_sub(viewport_height);
         if self.sticky {

@@ -1,28 +1,104 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::widgets::{Block, Borders};
 
 use crate::session::Session;
+use crate::state::streaming::StreamingState;
 
-pub fn render_status_lines<'a>(session: &'a Session) -> Text<'a> {
-    let mut first_line = Vec::new();
+pub fn build_status_line<'a>(
+    session: &'a Session,
+    streaming: &'a StreamingState,
+) -> StatusLine<'a> {
+    let mut left = Vec::new();
 
     if let Some(title) = &session.title {
-        first_line.push(Span::from(title).fg(Color::Yellow));
-        first_line.push(Span::from(" · "));
+        left.push(Span::from(title).fg(Color::Green));
+        left.push(Span::from(" · "));
     }
 
     let campaign = session.active_campaign();
     let title = campaign.title.to_string();
 
-    first_line.push(Span::from(title).fg(Color::Blue));
+    left.push(Span::from(title).fg(Color::Blue).bold());
 
-    Text::from(vec![Line::from(first_line)])
+    let mut right = Vec::new();
+
+    if let Some(status_msg) = streaming.status_for(None).displayed_message() {
+        right.push(status_msg);
+    }
+
+    let worker_count = streaming
+        .worker_status
+        .values()
+        .filter(|w| w.status.is_running())
+        .count();
+
+    if worker_count > 0 {
+        right.push(
+            Span::from(format!(
+                " {} {} running.",
+                worker_count,
+                if worker_count == 1 {
+                    "worker"
+                } else {
+                    "workers"
+                }
+            ))
+            .fg(Color::Gray),
+        );
+    }
+
+    StatusLine {
+        left: Line::from(left),
+        right: Line::from(right),
+    }
 }
 
-pub fn build_status_pane(status: Text<'_>) -> impl Widget {
-    Paragraph::new(status).block(
-        Block::new()
+pub struct StatusLine<'a> {
+    left: Line<'a>,
+    right: Line<'a>,
+}
+
+impl Widget for StatusLine<'_> {
+    fn render(self, area: Rect, buf: &mut Buffer)
+    where
+        Self: Sized,
+    {
+        let block = Block::new()
             .borders(Borders::TOP | Borders::BOTTOM)
-            .border_style(Style::default().fg(Color::Gray)),
-    )
+            .border_style(Style::default().fg(Color::Gray));
+
+        let inner = block.inner(area);
+        block.render(area, buf);
+
+        let (left_w, right_w) = resolve_areas(inner.width, self.right.width() as u16);
+
+        self.left.render(
+            Rect {
+                x: inner.x,
+                y: inner.y,
+                width: left_w,
+                height: 1,
+            },
+            buf,
+        );
+
+        if right_w > 0 {
+            self.right.render(
+                Rect {
+                    x: inner.x + inner.width - right_w,
+                    y: inner.y,
+                    width: right_w,
+                    height: 1,
+                },
+                buf,
+            )
+        }
+    }
+}
+
+fn resolve_areas(inner_w: u16, right_w: u16) -> (u16, u16) {
+    match inner_w.checked_sub(right_w + 1) {
+        Some(left_budget) => (left_budget, right_w),
+        None => (0, inner_w),
+    }
 }

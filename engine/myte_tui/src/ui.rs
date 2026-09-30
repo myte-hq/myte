@@ -1,13 +1,13 @@
-use ratatui::layout::Margin;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders};
 
+use crate::pane::Pane;
 use crate::state::{AppState, Popup};
-use crate::ui::chat_history::build_chat_history_pane;
+use crate::ui::chat_history::{build_chat_history_pane, render_transcript};
 use crate::ui::command_log::{build_command_log_pane, render_command_log};
 use crate::ui::input_field::{build_input_field, render_input_lines};
-use crate::ui::layout::PaneLayout;
-use crate::ui::status::{build_status_pane, render_status_lines};
+use crate::ui::layout::UiLayout;
+use crate::ui::status::build_status_line;
 use crate::ui::work_tree::{build_worker_tree_pane, render_worker_tree};
 
 mod chat_history;
@@ -22,56 +22,81 @@ mod wrap;
 pub mod save_as;
 pub mod session_picker;
 
+/// Render the entire interface onto `frame` using `state`.
 pub fn render(frame: &mut Frame, state: &mut AppState) {
     let area = frame.area();
 
-    // Wrap to the main column's width, not the full frame width.
-    // In landscape the sidebar takes a third of the frame, and a wider
-    // wrap width makes lines overflow into it and get clipped.
-    let line_width = PaneLayout::main_width(area).saturating_sub(2) as usize;
+    let layout = UiLayout::new(area, &state.panes);
 
-    // Build the pane layout - affected by status + input line count, so they are rendered first.
-    let input_lines = render_input_lines(&state.user_input.text, line_width);
-    let status_lines = render_status_lines(&state.session);
-    let layout = PaneLayout::new(frame.area(), input_lines.len(), status_lines.lines.len());
-
-    // Side effect: using this layout, set the cursor position
-    update_cursor_pos(frame, &layout, &input_lines);
-
-    // Status head
-    frame.render_widget(build_status_pane(status_lines), layout.status_head);
-
-    // Worker tree
     frame.render_widget(
-        build_worker_tree_pane(render_worker_tree(state), layout.worker_tree),
-        layout.worker_tree,
+        build_status_line(&state.session, &state.streaming),
+        layout.top_bar,
     );
 
-    // Command log
-    frame.render_widget(
-        build_command_log_pane(
-            render_command_log(&state.session.active_turn().command_log, &state.worker_list),
-            layout.command_log,
-        ),
-        layout.command_log,
-    );
+    for (pane, pane_state, area) in state
+        .panes
+        .iter_mut()
+        .zip(layout.panes)
+        .map(|((k, v), a)| (k, v, a))
+    {
+        match pane {
+            Pane::Chat => {
+                let input_lines = render_input_lines(&pane_state.input.text, area.width as usize);
 
-    // Input field
-    let input_border_color = if state.streaming.is_streaming() {
-        Color::Gray
-    } else {
-        Color::Blue
-    };
-    frame.render_widget(
-        build_input_field(input_lines, input_border_color),
-        layout.input_field,
-    );
+                let [chat_area, input_area] = *Layout::new(
+                    Direction::Vertical,
+                    [
+                        Constraint::Fill(1),
+                        Constraint::Length(input_lines.len() as u16 + 2),
+                    ],
+                )
+                .split(area) else {
+                    unreachable!()
+                };
 
-    // Chat history
-    frame.render_widget(
-        build_chat_history_pane(state, &layout),
-        layout.chat_history.inner(Margin::new(1, 0)),
-    );
+                // Trimming
+                let chat_area = chat_area.inner(Margin::new(1, 0));
+
+                update_cursor_pos(frame, input_area, &input_lines);
+
+                let input_border_color = if state.streaming.is_streaming() {
+                    Color::Gray
+                } else {
+                    Color::Blue
+                };
+                frame.render_widget(
+                    build_input_field(input_lines, input_border_color),
+                    input_area,
+                );
+
+                let stable_msgs = state
+                    .session
+                    .active_chat_history(state.selected_worker.as_ref());
+
+                let streaming_msgs = state
+                    .streaming
+                    .messages
+                    .get(&state.selected_worker)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+
+                let messages = stable_msgs.iter().chain(streaming_msgs.iter());
+
+                let transcript =
+                    render_transcript(messages, state.show_reasoning, chat_area.width.into());
+
+                pane_state
+                    .scroll
+                    .readjust(chat_area.height, transcript.len() as u16);
+
+                frame.render_widget(build_chat_history_pane(transcript, pane_state), chat_area);
+            }
+            Pane::Checkpoints => todo!(),
+            Pane::Campaign => todo!(),
+            Pane::Agents => todo!(),
+            Pane::Log => todo!(),
+        }
+    }
 
     // Popup as overlay
     if let Some(popup) = &state.popup {
@@ -92,8 +117,10 @@ where
         .border_style(Style::default().fg(Color::Gray))
 }
 
-fn update_cursor_pos(frame: &mut Frame, layout: &PaneLayout, input_lines: &[Line<'_>]) {
+fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_>]) {
     let last_line_width = input_lines.last().map(|l| l.width()).unwrap_or(0);
-    let cursor_y = layout.input_field.y + layout.input_field.height.saturating_sub(2);
-    frame.set_cursor_position((last_line_width as u16, cursor_y));
+    let cursor_y = input_area.y + input_area.height.saturating_sub(2);
+    // The input block borders top and bottom only, so the cursor column
+    // needs the pane offset, no border offset.
+    frame.set_cursor_position((input_area.x + last_line_width as u16, cursor_y));
 }

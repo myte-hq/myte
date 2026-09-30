@@ -3,7 +3,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem};
 
 use crate::action::UserAction;
-use crate::persistence::{find_sessions, is_valid_key, SessionListItem, SessionListItemKind};
+use crate::persistence::{SessionListItem, SessionListItemKind, find_sessions, is_valid_key};
 use crate::session::{GameMode, Session};
 use crate::state::user_input::UserInput;
 
@@ -131,20 +131,15 @@ impl SessionPicker {
             .iter()
             .map(|session| render_list_item(session))
             .collect();
+
         // Zero matches on a non-empty query: Enter would create a fresh
         // session under that key. Valid keys show a create hint, invalid
         // keys show why Enter does nothing.
         if items.is_empty() && !query.is_empty() {
             let (text, style) = if is_valid_key(query) {
-                (
-                    format!("Enter: new session \"{query}\""),
-                    Style::default().fg(Color::DarkGray),
-                )
+                ("Enter: new session", Style::default().fg(Color::DarkGray))
             } else {
-                (
-                    format!("invalid key \"{query}\""),
-                    Style::default().fg(Color::Red),
-                )
+                ("Invalid session name", Style::default().fg(Color::Red))
             };
             items.push(ListItem::new(Line::from(Span::styled(text, style))));
         }

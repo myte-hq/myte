@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::time::Duration;
 
 use color_eyre::eyre::Result;
 use futures::StreamExt;
@@ -23,6 +24,7 @@ where
 {
     let (stream_event_tx, mut stream_event_rx) = unbounded_channel();
     let mut crossterm_events = crossterm::event::EventStream::new();
+    let mut status_tick = tokio::time::interval(Duration::from_millis(250));
 
     let config = build_config()?;
     let mut engine = Engine::new(config)?;
@@ -38,6 +40,7 @@ where
         tokio::select! {
             biased;
 
+            _ = status_tick.tick() => {}
             Some(Ok(ev)) = crossterm_events.next() => {
                 if let Some(action) = crate::input::on_event(ev) {
                     state.on_user_action(action);

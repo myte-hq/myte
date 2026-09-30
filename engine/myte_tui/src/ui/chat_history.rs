@@ -1,83 +1,68 @@
+use std::collections::HashMap;
+
 use myte_dm::message::{
-    AssistantContent, Message, ReasoningContent, ToolResultContent, UserContent,
+    AssistantContent, Message, ReasoningContent, ToolResult, ToolResultContent, UserContent,
 };
 use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
 
-use crate::state::AppState;
-use crate::ui::layout::PaneLayout;
+use crate::pane::PaneState;
 use crate::ui::markdown;
-use crate::ui::wrap::{box_lines, wrap_and_tint};
+use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 
-pub fn build_chat_history_pane(state: &mut AppState, layout: &PaneLayout) -> impl Widget {
-    let chat_history_inner = layout.chat_history.inner(Margin::new(1, 0));
-    let content_width = chat_history_inner.width as usize;
-    let content_height = chat_history_inner.height;
-
-    let mut all_lines: Vec<Line> = Vec::new();
-
-    let stable_msgs = state
-        .session
-        .active_chat_history(state.selected_worker.clone());
-    all_lines.extend(render_transcript(
-        content_width,
-        stable_msgs,
-        state.show_reasoning,
-    ));
-
-    let streaming_msgs = state
-        .streaming
-        .messages
-        .get(&state.selected_worker)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-
-    // render_transcript only separates items within one call - its blank-line
-    // check sees a fresh vec each time. Insert the separator at the batch
-    // seam so a streaming user message does not touch the last stable line.
-    let streaming_lines = render_transcript(content_width, streaming_msgs, state.show_reasoning);
-    if !all_lines.is_empty() && !streaming_lines.is_empty() {
-        all_lines.push(Line::default());
-    }
-    all_lines.extend(streaming_lines);
-
-    // NOTE: Status at bottom of chat is turned off, not good UX, duplicates "Thinking..." text when show_reasoning == false
-
-    // let current_status = match &state.selected_worker {
-    //     None => &state.streaming.status,
-    //     Some(id) => state
-    //         .streaming
-    //         .worker_status
-    //         .get(id)
-    //         .unwrap_or(&state.streaming.status),
-    // };
-
-    // if let Some(msg) = current_status.displayed_message() {
-    //     all_lines.push(Line::default());
-    //     all_lines.push(msg);
-    // }
-
-    if all_lines.is_empty() {
-        all_lines.push(Line::from("Loaded templates:").bold());
-        all_lines.extend(state.engine.list_loaded_templates().map(Line::from))
-    }
-
-    let combined = Text::from(all_lines);
-    let total_height = combined.lines.len() as u16;
-
-    // Side effect: Readjust scroll using calculated heights
-    state.scroll.readjust(content_height, total_height);
-
-    Paragraph::new(combined).scroll((state.scroll.offset, 0))
+pub fn build_chat_history_pane<'a>(
+    transcript: Vec<Line<'a>>,
+    pane_state: &PaneState,
+) -> impl Widget {
+    Paragraph::new(Text::from(transcript)).scroll((pane_state.scroll.offset, 0))
 }
 
 pub fn render_transcript<'a>(
-    width: usize,
-    messages: &'a [Message],
+    messages: impl IntoIterator<Item = &'a Message>,
     show_reasoning: bool,
+    width: usize,
 ) -> Vec<Line<'a>> {
+    let messages: Vec<&'a Message> = messages.into_iter().collect();
+
+    struct CallView<'a> {
+        result: Option<&'a ToolResult>,
+    }
+
+    let mut index: HashMap<&'a str, usize> = HashMap::new();
+    let mut calls: Vec<CallView<'a>> = Vec::new();
+
+    // Pass 1a: find and mark tool calls
+    for &message in &messages {
+        let Message::Assistant { content, .. } = message else {
+            continue;
+        };
+        for item in content {
+            let AssistantContent::ToolCall { tool_call } = item else {
+                continue;
+            };
+            let slot = calls.len();
+            index.insert(&tool_call.id, slot);
+            calls.push(CallView { result: None });
+        }
+    }
+
+    // Pass 1b: find and mark tool results
+    for &message in &messages {
+        let Message::User { content, .. } = message else {
+            continue;
+        };
+        for item in content {
+            let UserContent::ToolResult { result } = item else {
+                continue;
+            };
+            if let Some(&slot) = index.get(result.id.as_str()) {
+                calls[slot].result = Some(result);
+            }
+        }
+    }
+
     let mut lines = Vec::new();
-    for message in messages.iter() {
+    for message in messages.into_iter() {
         match message {
             Message::System { content } => {
                 if !lines.is_empty() {
@@ -91,6 +76,13 @@ pub fn render_transcript<'a>(
             }
             Message::User { content } => {
                 for item in content {
+                    // A paired result renders next to its tool call.
+                    // Only orphans (no call in this transcript) render here.
+                    if let UserContent::ToolResult { result } = item {
+                        if index.contains_key(result.id.as_str()) {
+                            continue;
+                        }
+                    }
                     if !lines.is_empty() {
                         lines.push(Line::default());
                     }
@@ -103,17 +95,7 @@ pub fn render_transcript<'a>(
                             ));
                         }
                         UserContent::ToolResult { result } => {
-                            for item in &result.content {
-                                match item {
-                                    ToolResultContent::Text { text } => {
-                                        lines.extend(box_lines(
-                                            markdown::render(text),
-                                            width,
-                                            Style::default().bg(Color::Black),
-                                        ));
-                                    }
-                                }
-                            }
+                            lines.extend(result_lines(result, width));
                         }
                     }
                 }
@@ -167,24 +149,59 @@ pub fn render_transcript<'a>(
                                     }
                                 }
                             } else {
-                                lines.push(Line::from("Thinking...").fg(Color::Gray).italic());
+                                lines.push(Line::from("Thinking…").fg(Color::Gray).italic());
                             }
                         }
                         AssistantContent::ToolCall { tool_call } => {
-                            lines.extend(box_lines(
-                                Text::from(format!(
-                                    "{}:\n{}",
-                                    tool_call.function.name,
-                                    format_tool_arguments(&tool_call.function.arguments)
-                                )),
+                            let result = index
+                                .get(tool_call.id.as_str())
+                                .and_then(|&s| calls[s].result);
+
+                            let label = if result.is_some() {
+                                tool_call.function.name.clone()
+                            } else {
+                                format!("{} · running…", tool_call.function.name)
+                            };
+
+                            lines.extend(bordered_lines(
+                                Text::from(format_tool_arguments(&tool_call.function.arguments)),
                                 width,
-                                Style::default().fg(Color::Blue).bg(Color::Black),
+                                Some(&label),
+                                Style::default().fg(Color::Cyan),
+                                Style::default(),
                             ));
+
+                            // The result hugs its call: no blank line
+                            // between the two frames.
+                            if let Some(result) = result {
+                                lines.extend(result_lines(result, width));
+                            }
                         }
                     }
                 }
             }
         };
+    }
+    lines
+}
+
+/// Bordered rendering of a tool result. Shared by the orphan result
+/// block in the user-message flow and the result block rendered
+/// directly under its tool call.
+fn result_lines(result: &ToolResult, width: usize) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    for item in &result.content {
+        match item {
+            ToolResultContent::Text { text } => {
+                lines.extend(bordered_lines(
+                    markdown::render(text),
+                    width,
+                    Some("result"),
+                    Style::default().fg(Color::DarkGray),
+                    Style::default(),
+                ));
+            }
+        }
     }
     lines
 }

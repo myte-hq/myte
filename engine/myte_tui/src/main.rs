@@ -32,6 +32,8 @@ mod action;
 mod app;
 /// Derive user action from terminal input
 mod input;
+/// Interface panes
+mod pane;
 /// Save and load sessions
 mod persistence;
 /// Text scrolling state

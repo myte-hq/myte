@@ -60,11 +60,6 @@ pub fn render_command_log<'a>(
         for msg_line in entry.message.lines() {
             lines.push(Line::from(msg_line).fg(color));
         }
-        // if let Some(data) = &entry.data {
-        //     for line in format_tool_arguments(data).lines() {
-        //         lines.push(Line::from(line.to_owned()).fg(Color::Gray));
-        //     }
-        // }
     }
     Text::from(lines)
 }

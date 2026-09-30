@@ -1645,6 +1645,7 @@ version = "0.0.1"
 dependencies = [
  "color-eyre",
  "crossterm",
+ "derive_more",
  "directories",
  "dotenvy",
  "futures",

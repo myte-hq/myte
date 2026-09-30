@@ -139,6 +139,54 @@ pub fn wrap_and_tint(text: Text, width: usize, base: Style) -> Vec<Line<'static>
     result
 }
 
+/// Surround wrapped text with single-line box-drawing borders.
+/// `border` styles the frame, `base` styles the padded interior.
+/// `label`, when given, is drawn bold into the top border as
+/// `┌─ label ────┐` and the body starts below it. Emits only the
+/// frame; callers insert surrounding blank lines.
+pub fn bordered_lines(
+    text: Text<'_>,
+    width: usize,
+    label: Option<&str>,
+    border: Style,
+    base: Style,
+) -> Vec<Line<'static>> {
+    // "│ " + content + " │" consumes 4 columns.
+    let inner = width.saturating_sub(4);
+    let wrapped = wrap_and_tint(text, inner, base);
+
+    let bar = "─".repeat(width.saturating_sub(2));
+    let mut out = Vec::with_capacity(wrapped.len() + 2);
+
+    // Top border: plain, or labeled. Labeled overhead beyond the label
+    // is 5 columns (`┌─ `, ` `, `┐`). A label that cannot fit falls back
+    // to the plain frame rather than breaking the width contract.
+    let top = match label {
+        Some(l) if width >= l.width() + 5 => Line::from(vec![
+            Span::styled("┌─ ", border),
+            Span::styled(l.to_string(), border.add_modifier(Modifier::BOLD)),
+            Span::styled(format!(" {}┐", "─".repeat(width - l.width() - 5)), border),
+        ]),
+        _ => Line::from(Span::styled(format!("┌{bar}┐"), border)),
+    };
+    out.push(top);
+
+    for line in wrapped {
+        let mut spans = vec![Span::styled("│ ", border)];
+        let lw = line.width();
+        spans.extend(line.spans);
+        // saturating_sub keeps the pad at zero when a line overflows
+        // `inner` (unwrapped markdown tables); the right border of such
+        // rows is clipped by Paragraph instead of pushed off-screen.
+        spans.push(Span::styled(" ".repeat(inner.saturating_sub(lw)), base));
+        spans.push(Span::styled(" │", border));
+        out.push(Line::from(spans));
+    }
+
+    out.push(Line::from(Span::styled(format!("└{bar}┘"), border)));
+    out
+}
+
 /// Draw the background of a Text / base style as a rectangular box.
 pub fn box_lines(text: Text<'_>, width: usize, base: Style) -> Vec<Line<'static>> {
     let inner = width.saturating_sub(2);

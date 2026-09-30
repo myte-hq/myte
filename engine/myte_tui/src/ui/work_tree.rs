@@ -35,11 +35,7 @@ fn render_children(
 ) {
     for (id, node) in &state.worker_list {
         if node.parent.as_ref() == parent {
-            let status = state
-                .streaming
-                .worker_status
-                .get(id)
-                .unwrap_or(&StreamingStatus::Ready);
+            let status = state.streaming.status_for(Some(id));
             lines.push(worker_line(
                 &node.name,
                 Some(&node.title),
@@ -68,8 +64,10 @@ fn worker_line(
         StreamingStatus::Typing
         | StreamingStatus::Thinking
         | StreamingStatus::Working
+        | StreamingStatus::Calling
         | StreamingStatus::Waiting => ("\u{25b6}", Color::Green),
         StreamingStatus::Paused => ("\u{23f8}", Color::Yellow),
+        StreamingStatus::Done => ("\u{2713}", Color::DarkGray),
         StreamingStatus::Ready => ("", Color::DarkGray),
         StreamingStatus::Error(_) => ("\u{2717}", Color::Red),
     };
