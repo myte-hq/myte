@@ -11,6 +11,7 @@ directories = "6.0.0"
 dotenvy = "0.15.7"
 futures = "0.3.32"
 indexmap.workspace = true
+itertools = "0.15.0"
 myte_core = { path = "../myte_core" }
 myte_dm = { path = "../myte_dm" }
 nonempty = { version = "0.12.0", features = ["serialize"] }

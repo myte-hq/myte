@@ -139,7 +139,7 @@ impl SessionPicker {
             let (text, style) = if is_valid_key(query) {
                 ("Enter: new session", Style::default().fg(Color::DarkGray))
             } else {
-                ("Invalid session name", Style::default().fg(Color::Red))
+                ("Invalid session key", Style::default().fg(Color::Red))
             };
             items.push(ListItem::new(Line::from(Span::styled(text, style))));
         }
@@ -153,13 +153,9 @@ fn render_list_item<'a>(item: &'a SessionListItem) -> ListItem<'a> {
         Span::from(item.key.as_str()).bold(),
         Span::from(" "),
         match &item.kind {
-            SessionListItemKind::Valid(session) => Span::from(
-                session
-                    .title
-                    .clone()
-                    .unwrap_or("<unnamed session>".to_string()),
-            )
-            .gray(),
+            SessionListItemKind::Valid(session) => {
+                Span::from(session.active_campaign().title.to_string()).gray()
+            }
             SessionListItemKind::Invalid(error) => Span::from(error).red(),
             SessionListItemKind::OtherFileExtension => Span::from("<other file ext>").gray(),
         },

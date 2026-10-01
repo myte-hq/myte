@@ -10,14 +10,10 @@ pub fn build_status_line<'a>(
 ) -> StatusLine<'a> {
     let mut left = Vec::new();
 
-    if let Some(title) = &session.title {
-        left.push(Span::from(title).fg(Color::Green));
-        left.push(Span::from(" · "));
-    }
-
     let campaign = session.active_campaign();
     let title = campaign.title.to_string();
 
+    left.push(Span::from(&session.key).fg(Color::Yellow).italic());
     left.push(Span::from(title).fg(Color::Blue).bold());
 
     let mut right = Vec::new();
@@ -35,7 +31,7 @@ pub fn build_status_line<'a>(
     if worker_count > 0 {
         right.push(
             Span::from(format!(
-                " {} {} running.",
+                "{} {} running.",
                 worker_count,
                 if worker_count == 1 {
                     "worker"
@@ -48,8 +44,8 @@ pub fn build_status_line<'a>(
     }
 
     StatusLine {
-        left: Line::from(left),
-        right: Line::from(right),
+        left: Line::from(itertools::intersperse(left, Span::from(" · ")).collect::<Vec<_>>()),
+        right: Line::from(itertools::intersperse(right, Span::from(" · ")).collect::<Vec<_>>()),
     }
 }
 

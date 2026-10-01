@@ -1650,6 +1650,7 @@ dependencies = [
  "dotenvy",
  "futures",
  "indexmap",
+ "itertools 0.15.0",
  "myte_core",
  "myte_dm",
  "nonempty",
