@@ -13,8 +13,10 @@ pub fn build_status_line<'a>(
     let campaign = session.active_campaign();
     let title = campaign.title.to_string();
 
-    left.push(Span::from(&session.key).fg(Color::Yellow).italic());
-    left.push(Span::from(title).fg(Color::Blue).bold());
+    left.push(Span::from(&session.key).fg(Color::Cyan).italic());
+    if !title.is_empty() {
+        left.push(Span::from(title).fg(Color::Blue).bold());
+    }
 
     let mut right = Vec::new();
 
