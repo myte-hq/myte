@@ -257,7 +257,7 @@ impl StreamingState {
                 internal_call_id,
                 name,
             } => {
-                push_tool_call_begin(id, name, content);
+                push_tool_call_begin(id, internal_call_id, name, content);
                 pending_tool_calls.insert(
                     internal_call_id.clone(),
                     PendingToolCall {
@@ -402,11 +402,20 @@ fn push_reasoning_block(block: &Reasoning, content: &mut Vec<AssistantContent>) 
     }
 }
 
-fn push_tool_call_begin(id: &str, name: &str, content: &mut Vec<AssistantContent>) {
+fn push_tool_call_begin(
+    id: &str,
+    internal_call_id: &str,
+    name: &str,
+    content: &mut Vec<AssistantContent>,
+) {
     content.push(AssistantContent::ToolCall {
         tool_call: ToolCall {
             id: id.to_string(),
             call_id: None,
+            // The final ToolCall event re-stamps this on replacement; the
+            // placeholder must already carry it so a result can never
+            // arrive to a keyless call.
+            internal_call_id: Some(internal_call_id.to_string()),
             function: ToolFunction {
                 name: name.to_string(),
                 arguments: serde_json::Value::Null,

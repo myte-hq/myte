@@ -132,6 +132,11 @@ pub struct ToolResult {
     /// Provider-specific call ID, when distinct from `id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
+    /// Engine-generated correlation key. The only field display code may pair
+    /// call and result on. `None` in legacy transcripts and in messages
+    /// imported from a final response.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub internal_call_id: Option<String>,
     /// One or more content items produced by the tool.
     pub content: Vec<ToolResultContent>,
 }
@@ -156,6 +161,11 @@ pub struct ToolCall {
     /// Provider-specific call ID used by some APIs for tool result correlation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
+    /// Engine-generated correlation key. The only field display code may pair
+    /// call and result on. `None` in legacy transcripts and in messages
+    /// imported from a final response.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub internal_call_id: Option<String>,
     /// Function name and JSON arguments requested by the model.
     pub function: ToolFunction,
     /// Optional cryptographic signature for the tool call.
@@ -167,6 +177,9 @@ impl From<rig::ToolCall> for ToolCall {
         ToolCall {
             id: value.id,
             call_id: value.call_id,
+            // Stamped later by `prompt::map_to_event` on streamed events;
+            // rig's own message types never carry it.
+            internal_call_id: None,
             function: ToolFunction {
                 name: value.function.name,
                 arguments: value.function.arguments,
@@ -268,6 +281,8 @@ impl From<rig::ToolResult> for ToolResult {
         ToolResult {
             id: value.id,
             call_id: value.call_id,
+            // Stamped later by `prompt::map_to_event` on streamed events.
+            internal_call_id: None,
             content: value
                 .content
                 .into_iter()

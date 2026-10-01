@@ -14,6 +14,16 @@ use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 /// styles from markdown still beat this base, so code keeps its colors.
 const TOOL: Style = Style::new().fg(Color::DarkGray);
 
+/// The one key display code may pair a call and its result on. The
+/// engine-generated internal call id wins; the provider id is the
+/// fallback for transcripts that predate internal ids (legacy sessions,
+/// final-response imports). Never pair on `id` alone: rig leaves it
+/// empty for some providers and duplicates it for others, which
+/// collapsed every call onto a single result.
+fn pair_key<'a>(internal_call_id: &'a Option<String>, id: &'a str) -> &'a str {
+    internal_call_id.as_deref().unwrap_or(id)
+}
+
 pub fn build_chat_history_pane<'a>(
     transcript: Vec<Line<'a>>,
     pane_state: &PaneState,
@@ -45,7 +55,10 @@ pub fn render_transcript<'a>(
                 continue;
             };
             let slot = calls.len();
-            index.insert(&tool_call.id, slot);
+            index.insert(
+                pair_key(&tool_call.internal_call_id, &tool_call.id),
+                slot,
+            );
             calls.push(CallView { result: None });
         }
     }
@@ -59,7 +72,7 @@ pub fn render_transcript<'a>(
             let UserContent::ToolResult { result } = item else {
                 continue;
             };
-            if let Some(&slot) = index.get(result.id.as_str()) {
+            if let Some(&slot) = index.get(pair_key(&result.internal_call_id, &result.id)) {
                 calls[slot].result = Some(result);
             }
         }
@@ -83,7 +96,7 @@ pub fn render_transcript<'a>(
                     // A paired result renders next to its tool call.
                     // Only orphans (no call in this transcript) render here.
                     if let UserContent::ToolResult { result } = item {
-                        if index.contains_key(result.id.as_str()) {
+                        if index.contains_key(pair_key(&result.internal_call_id, &result.id)) {
                             continue;
                         }
                     }
@@ -158,7 +171,7 @@ pub fn render_transcript<'a>(
                         }
                         AssistantContent::ToolCall { tool_call } => {
                             let result = index
-                                .get(tool_call.id.as_str())
+                                .get(pair_key(&tool_call.internal_call_id, &tool_call.id))
                                 .and_then(|&s| calls[s].result);
 
                             let label = if result.is_some() {

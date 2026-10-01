@@ -228,10 +228,16 @@ pub fn map_to_event<R>(
                 StreamedAssistantContent::ToolCall {
                     tool_call,
                     internal_call_id,
-                } => Some(PromptEvent::ToolCall {
-                    tool_call: tool_call.into(),
-                    internal_call_id,
-                }),
+                } => {
+                    // Stamp the correlation key onto the call itself so any
+                    // consumer folding events into messages keeps the pairing.
+                    let mut tool_call = ToolCall::from(tool_call);
+                    tool_call.internal_call_id = Some(internal_call_id.clone());
+                    Some(PromptEvent::ToolCall {
+                        tool_call,
+                        internal_call_id,
+                    })
+                }
                 StreamedAssistantContent::Reasoning(reasoning) => {
                     Some(PromptEvent::ReasoningBlock {
                         reasoning: Reasoning::from(reasoning),
@@ -249,17 +255,25 @@ pub fn map_to_event<R>(
             MultiTurnStreamItem::ToolExecutionStart {
                 tool_call,
                 internal_call_id,
-            } => Some(PromptEvent::ToolExecution {
-                tool_call: ToolCall::from(tool_call),
-                internal_call_id,
-            }),
+            } => {
+                let mut tool_call = ToolCall::from(tool_call);
+                tool_call.internal_call_id = Some(internal_call_id.clone());
+                Some(PromptEvent::ToolExecution {
+                    tool_call,
+                    internal_call_id,
+                })
+            }
             MultiTurnStreamItem::StreamUserItem(StreamedUserContent::ToolResult {
                 tool_result,
                 internal_call_id,
-            }) => Some(PromptEvent::ToolResult {
-                tool_result: ToolResult::from(tool_result),
-                internal_call_id,
-            }),
+            }) => {
+                let mut tool_result = ToolResult::from(tool_result);
+                tool_result.internal_call_id = Some(internal_call_id.clone());
+                Some(PromptEvent::ToolResult {
+                    tool_result,
+                    internal_call_id,
+                })
+            }
 
             MultiTurnStreamItem::FinalResponse(fin) => Some(PromptEvent::FinalResponse {
                 new_messages: import_rig_messages(fin.messages.unwrap_or_default()),

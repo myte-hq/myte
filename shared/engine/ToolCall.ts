@@ -14,6 +14,12 @@ export type ToolCall = {
    */
   callId?: string | null
   /**
+   * Engine-generated correlation key. The only field display code may pair
+   * call and result on. `None` in legacy transcripts and in messages
+   * imported from a final response.
+   */
+  internalCallId?: string | null
+  /**
    * Function name and JSON arguments requested by the model.
    */
   function: ToolFunction
