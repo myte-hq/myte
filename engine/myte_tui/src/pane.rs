@@ -2,7 +2,8 @@ use indexmap::IndexMap;
 use myte_dm::tools::WorkerId;
 
 use crate::scroll::Scroll;
-use crate::session::{CheckpointId, SessionKey};
+use crate::session::SessionKey;
+use crate::session::checkpoint::CheckpointId;
 use crate::state::user_input::UserInput;
 
 pub struct Panes {
@@ -14,7 +15,7 @@ pub struct Panes {
 impl Panes {
     pub fn new() -> Self {
         let mut open = IndexMap::new();
-        open.insert(Pane::Sessions, PaneState::default());
+        open.insert(Pane::SessionPicker, PaneState::default());
         Self { open, focused: 0 }
     }
 
@@ -118,16 +119,16 @@ pub enum Pane {
     /// Tracing output
     ConsoleLog,
     /// Session picker - outermost layer
-    Sessions,
+    SessionPicker,
     /// Session checkpoint tree
     Checkpoints(SessionKey),
     /// Checkpoint hub view - entry point to chats, campaign, command logs.
     /// Could also show party.
     Hub(SessionKey, CheckpointId),
-    /// Checkpoint master agent chat
-    Chat(SessionKey, CheckpointId),
     /// Campaign state browser for this checkpoint
     Campaign(SessionKey, CheckpointId),
+    /// Checkpoint master agent chat
+    MainChat(SessionKey, CheckpointId),
     /// Read-only worker agent chat
     WorkerChat(SessionKey, CheckpointId, WorkerId),
     /// View commands invoked by a specific worker agent
@@ -137,10 +138,10 @@ pub enum Pane {
 impl Pane {
     pub fn session_key(&self) -> Option<&SessionKey> {
         match self {
-            Pane::Sessions => None,
+            Pane::SessionPicker => None,
             Pane::Checkpoints(sid) => Some(sid),
             Pane::Hub(sid, ..) => Some(sid),
-            Pane::Chat(sid, ..) => Some(sid),
+            Pane::MainChat(sid, ..) => Some(sid),
             Pane::Campaign(sid, ..) => Some(sid),
             Pane::WorkerChat(sid, ..) => Some(sid),
             Pane::WorkerCommands(sid, ..) => Some(sid),
@@ -151,10 +152,10 @@ impl Pane {
     pub fn checkpoint_id(&self) -> Option<&CheckpointId> {
         match self {
             Pane::ConsoleLog => None,
-            Pane::Sessions => None,
+            Pane::SessionPicker => None,
             Pane::Checkpoints(..) => None,
             Pane::Hub(_, cid, ..) => Some(cid),
-            Pane::Chat(_, cid, ..) => Some(cid),
+            Pane::MainChat(_, cid, ..) => Some(cid),
             Pane::Campaign(_, cid, ..) => Some(cid),
             Pane::WorkerChat(_, cid, ..) => Some(cid),
             Pane::WorkerCommands(_, cid, ..) => Some(cid),
@@ -164,10 +165,10 @@ impl Pane {
     pub fn title(&self) -> &'static str {
         match self {
             Pane::ConsoleLog => "Console Log",
-            Pane::Sessions => "Sessions",
+            Pane::SessionPicker => "Sessions",
             Pane::Checkpoints(..) => "Checkpoints",
             Pane::Hub(..) => "Hub",
-            Pane::Chat(..) => "Chat",
+            Pane::MainChat(..) => "Chat",
             Pane::Campaign(..) => "Campaign",
             Pane::WorkerChat(..) => "Worker Chat",
             Pane::WorkerCommands(..) => "Worker Commands",
@@ -177,10 +178,10 @@ impl Pane {
     pub fn zoom_out(&self) -> Option<Pane> {
         match self {
             Pane::ConsoleLog => None,
-            Pane::Sessions => None,
-            Pane::Checkpoints(..) => Some(Pane::Sessions),
+            Pane::SessionPicker => None,
+            Pane::Checkpoints(..) => Some(Pane::SessionPicker),
             Pane::Hub(sid, ..) => Some(Pane::Checkpoints(sid.clone())),
-            Pane::Chat(sid, cid)
+            Pane::MainChat(sid, cid)
             | Pane::Campaign(sid, cid)
             | Pane::WorkerChat(sid, cid, ..)
             | Pane::WorkerCommands(sid, cid, ..) => Some(Pane::Hub(sid.clone(), cid.clone())),

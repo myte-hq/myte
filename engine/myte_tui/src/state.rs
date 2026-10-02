@@ -138,7 +138,7 @@ impl AppState {
                 }
 
                 UserAction::Submit => match self.panes.focused_pane() {
-                    Pane::Sessions => self.on_pick_session(),
+                    Pane::SessionPicker => self.on_pick_session(),
                     Pane::Checkpoints(..) => self.on_pick_checkpoint(),
                     _ => self.on_submit(),
                 },
@@ -180,8 +180,9 @@ impl AppState {
         let input = &self.panes.focused_state_mut().input;
         let effect = session_picker::submit(&self.session_dir, input);
         let key = match &effect {
-            Some(session_picker::Effect::Load(key))
-            | Some(session_picker::Effect::Create(key)) => key.clone(),
+            Some(session_picker::Effect::Load(key)) | Some(session_picker::Effect::Create(key)) => {
+                key.clone()
+            }
             None => return,
         };
 
@@ -245,7 +246,7 @@ impl AppState {
         }
         // Chat renders the cursor checkpoint: moving the cursor is the rewind.
         session.checkpoint_cursor = cid.clone();
-        self.panes.replace_focused(Pane::Chat(sid, cid));
+        self.panes.replace_focused(Pane::MainChat(sid, cid));
     }
 
     pub fn on_cancel(&mut self) {

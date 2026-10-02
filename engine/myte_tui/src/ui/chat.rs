@@ -8,7 +8,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::pane::PaneState;
-use crate::session::Session;
+use crate::session::{CheckpointId, Session};
 use crate::state::streaming::StreamingState;
 use crate::ui::markdown;
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
@@ -22,42 +22,57 @@ pub fn render(
     pane_state: &mut PaneState,
     area: Rect,
     session: &Session,
+    checkpoint: &CheckpointId,
     streaming: &StreamingState,
     selected_worker: &Option<WorkerId>,
     show_reasoning: bool,
 ) {
     let input_lines = render_input_lines(&pane_state.input.text, area.width as usize);
+    let checkpoint_is_active = checkpoint == &session.checkpoint_cursor;
 
-    let [chat_area, input_area] = *Layout::new(
-        Direction::Vertical,
-        [
-            Constraint::Fill(1),
-            Constraint::Length(input_lines.len() as u16 + 2),
-        ],
-    )
-    .split(area) else {
-        unreachable!()
-    };
-    let chat_area = chat_area.inner(Margin::new(1, 0));
+    let chat_area = if checkpoint_is_active {
+        let [chat_area, input_area] = *Layout::new(
+            Direction::Vertical,
+            [
+                Constraint::Fill(1),
+                Constraint::Length(input_lines.len() as u16 + 2),
+            ],
+        )
+        .split(area) else {
+            unreachable!()
+        };
 
-    crate::ui::update_cursor_pos(frame, input_area, &input_lines);
-    let input_border_color = if streaming.is_streaming() {
-        Color::Gray
+        crate::ui::update_cursor_pos(frame, input_area, &input_lines);
+        let input_border_color = if streaming.is_streaming() {
+            Color::Gray
+        } else {
+            Color::Blue
+        };
+        frame.render_widget(
+            build_input_field(input_lines, input_border_color),
+            input_area,
+        );
+        chat_area
     } else {
-        Color::Blue
-    };
-    frame.render_widget(
-        build_input_field(input_lines, input_border_color),
-        input_area,
-    );
+        area
+    }
+    .inner(Margin::new(1, 0));
 
-    let stable_msgs = session.active_chat(selected_worker.as_ref());
-    let streaming_msgs = streaming
-        .messages
-        .get(selected_worker)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    let messages = stable_msgs.iter().chain(streaming_msgs.iter());
+    let messages: Vec<&Message> = if checkpoint_is_active {
+        let stable_msgs = session.active_chat(selected_worker.as_ref());
+        let streaming_msgs = streaming
+            .messages
+            .get(selected_worker)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        stable_msgs.iter().chain(streaming_msgs.iter()).collect()
+    } else {
+        session
+            .active_chat(selected_worker.as_ref())
+            .iter()
+            .collect()
+    };
+
     let transcript = render_transcript(messages, show_reasoning, chat_area.width.into());
 
     pane_state

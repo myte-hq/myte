@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::widgets::{Block, Borders};
 use tui_spinner::CircleSpinner;
 
 use crate::pane::Pane;
@@ -31,7 +31,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
         frame.render_widget(StatusLine::for_session(session, streaming), layout.top_bar);
     } else {
         match state.panes.focused_pane() {
-            Pane::Sessions => frame.render_widget(
+            Pane::SessionPicker => frame.render_widget(
                 StatusLine::new(Line::from("MYTE").green(), Line::from("ENGINE").blue()),
                 layout.top_bar,
             ),
@@ -50,16 +50,17 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
         .map(|((k, v), a)| (k, v, a))
     {
         match &pane {
-            Pane::Sessions => {
+            Pane::SessionPicker => {
                 session_picker::render(frame, area, &state.session_dir, &pane_state.input)
             }
-            Pane::Chat(sid, cid) => {
+            Pane::MainChat(sid, cid) => {
                 if let Some((session, streaming)) = state.sessions.get(sid) {
                     chat::render(
                         frame,
                         pane_state,
                         area,
                         session,
+                        cid,
                         streaming,
                         &None,
                         state.show_reasoning,
@@ -71,12 +72,9 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
                     checkpoints::render(frame, pane_state, area, session);
                 }
             }
-            Pane::ConsoleLog => {
-                frame.render_widget(Paragraph::new("Log"), area);
-            }
-            Pane::Hub(sid, cid) => todo!(),
+            Pane::ConsoleLog => {}
+            Pane::Hub(sid, cid) => {}
             Pane::Campaign(sid, cid) => todo!(),
-            Pane::Agents(sid, cid) => todo!(),
             Pane::WorkerChat(sid, cid, worker_id) => {
                 if let Some((session, streaming)) = state.sessions.get(sid) {
                     chat::render(
@@ -84,6 +82,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
                         pane_state,
                         area,
                         session,
+                        cid,
                         streaming,
                         &Some(worker_id.clone()),
                         state.show_reasoning,
