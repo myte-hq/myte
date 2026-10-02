@@ -24,8 +24,6 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::prelude::Backend;
 
-use crate::session::DEFAULT_SESSION_KEY;
-
 /// Bounded set of user actions
 mod action;
 /// Main application loop

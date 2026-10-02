@@ -20,17 +20,17 @@ const TOOL: Style = Style::new().fg(Color::DarkGray);
 pub fn render(
     frame: &mut Frame,
     pane_state: &mut PaneState,
+    focused: bool,
     area: Rect,
     session: &Session,
-    checkpoint: &CheckpointId,
     streaming: &StreamingState,
-    selected_worker: &Option<WorkerId>,
+    target: &Option<WorkerId>,
     show_reasoning: bool,
 ) {
     let input_lines = render_input_lines(&pane_state.input.text, area.width as usize);
-    let checkpoint_is_active = checkpoint == &session.checkpoint_cursor;
+    let allow_input = target.is_none();
 
-    let chat_area = if checkpoint_is_active {
+    let chat_area = if allow_input {
         let [chat_area, input_area] = *Layout::new(
             Direction::Vertical,
             [
@@ -42,11 +42,16 @@ pub fn render(
             unreachable!()
         };
 
-        crate::ui::update_cursor_pos(frame, input_area, &input_lines);
-        let input_border_color = if streaming.is_streaming() {
-            Color::Gray
-        } else {
+        // Blue border means: the next keystroke lands here. A streaming
+        // input accepts nothing, and an unfocused pane owns neither the
+        // keyboard nor the terminal cursor.
+        if focused {
+            crate::ui::update_cursor_pos(frame, input_area, &input_lines);
+        }
+        let input_border_color = if focused && !streaming.is_streaming() {
             Color::Blue
+        } else {
+            Color::Gray
         };
         frame.render_widget(
             build_input_field(input_lines, input_border_color),
@@ -58,21 +63,14 @@ pub fn render(
     }
     .inner(Margin::new(1, 0));
 
-    let messages: Vec<&Message> = if checkpoint_is_active {
-        let stable_msgs = session.active_chat(selected_worker.as_ref());
-        let streaming_msgs = streaming
-            .messages
-            .get(selected_worker)
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        stable_msgs.iter().chain(streaming_msgs.iter()).collect()
-    } else {
-        session
-            .active_chat(selected_worker.as_ref())
-            .iter()
-            .collect()
-    };
+    let stable_msgs = session.active_chat(target.as_ref());
+    let streaming_msgs = streaming
+        .messages
+        .get(target)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
 
+    let messages = stable_msgs.iter().chain(streaming_msgs.iter());
     let transcript = render_transcript(messages, show_reasoning, chat_area.width.into());
 
     pane_state

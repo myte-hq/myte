@@ -1,5 +1,5 @@
 use color_eyre::eyre::Result;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::mpsc;
 
@@ -12,16 +12,16 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::action::UserAction;
 use crate::pane::{Pane, Panes};
 use crate::persistence::{self, SessionListItem, SessionListItemKind, find_sessions};
-use crate::session::{DEFAULT_SESSION_KEY, GameMode, Session, SessionKey};
+use crate::session::{GameMode, Session};
 use crate::state::streaming::{StreamingState, StreamingStatus};
-use crate::ui::checkpoints;
+use crate::ui::hub;
 use crate::ui::save_as;
 use crate::ui::session_picker;
 
 pub mod streaming;
 pub mod user_input;
 
-pub type StreamingPipe = UnboundedSender<(SessionKey, EnginePromptEvent)>;
+pub type StreamingPipe = UnboundedSender<EnginePromptEvent>;
 
 pub struct AppState {
     // Model
@@ -29,7 +29,7 @@ pub struct AppState {
     pub engine: Arc<Engine>,
     pub streaming_pipe: StreamingPipe,
     pub session_dir: Vec<SessionListItem>,
-    pub sessions: HashMap<SessionKey, LiveSession>,
+    pub session: Option<LiveSession>,
     pub log_lines: VecDeque<String>,
 
     // Configuration
@@ -41,26 +41,6 @@ pub struct AppState {
 }
 
 pub type LiveSession = (Session, StreamingState);
-
-pub fn active_session<'a>(
-    panes: &Panes,
-    sessions: &'a HashMap<SessionKey, LiveSession>,
-) -> Option<&'a LiveSession> {
-    panes
-        .focused_pane()
-        .session_key()
-        .and_then(|key| sessions.get(key))
-}
-
-pub fn active_session_mut<'a>(
-    panes: &Panes,
-    sessions: &'a mut HashMap<SessionKey, LiveSession>,
-) -> Option<&'a mut LiveSession> {
-    panes
-        .focused_pane()
-        .session_key()
-        .and_then(|key| sessions.get_mut(key))
-}
 
 /// Max retained trace lines. Diagnostics must not grow memory without bound.
 const LOG_LINE_CAP: usize = 5_000;
@@ -75,7 +55,7 @@ impl AppState {
             quit: false,
             engine: Arc::new(engine),
             session_dir: find_sessions()?,
-            sessions: HashMap::new(),
+            session: None,
             log_lines: VecDeque::new(),
 
             show_reasoning: false,
@@ -86,13 +66,13 @@ impl AppState {
         })
     }
 
-    /// Persist every live session. Errors are logged, not raised: a
+    /// Persist the live session. Errors are logged, not raised: a
     /// failed save must not block navigation or quit.
-    fn autosave_sessions(&self) {
-        for (key, (session, _)) in &self.sessions {
-            if let Err(err) = persistence::save_session(session, key) {
-                tracing::warn!("cannot save {key}: {err}");
-            }
+    fn autosave_session(&self) {
+        if let Some((session, streaming)) = &self.session
+            && let Err(err) = persistence::save_session(session, &streaming.session_key)
+        {
+            tracing::warn!("cannot save {}: {err}", streaming.session_key);
         }
     }
 
@@ -118,18 +98,39 @@ impl AppState {
                         }
                         save_as::Effect::Submit(key) => {
                             self.popup = None;
-                            // TODO: create new live session under the new key
-                            // self.session.key = key;
-                            // let _ = persistence::save_session(&self.session);
+                            // Save-as copies: the new key becomes current,
+                            // the old file stays on disk as an archive.
+                            if let Some((session, streaming)) = &mut self.session {
+                                streaming.session_key = key.clone();
+                                if let Err(err) = persistence::save_session(session, &key) {
+                                    tracing::warn!("cannot save {key}: {err}");
+                                }
+                                if !self.session_dir.iter().any(|item| item.key == key) {
+                                    self.session_dir.push(SessionListItem {
+                                        key,
+                                        kind: SessionListItemKind::Valid {
+                                            title: session.active_campaign().title.to_string(),
+                                        },
+                                    });
+                                }
+                            }
                         }
                     }
                 }
             }
             None => match action {
+                UserAction::Down => self.panes.focused_state_mut().select_next(),
+                UserAction::Up => self.panes.focused_state_mut().select_prev(),
+                UserAction::Left => self.panes.focused_state_mut().select_left(),
+                UserAction::Right => self.panes.focused_state_mut().select_right(),
+
+                UserAction::Next => self.panes.focus_next(),
+                UserAction::Prev => self.panes.focus_prev(),
+
                 UserAction::Close => {
-                    // Every ESC is a safe point: persist all live sessions
+                    // Every ESC is a safe point: persist the live session
                     // before the pane tree changes or the app quits.
-                    self.autosave_sessions();
+                    self.autosave_session();
                     if let Some(new_pane) = self.panes.focused_pane().zoom_out() {
                         self.panes.replace_focused(new_pane);
                     } else if self.panes.close_focused().is_none() {
@@ -139,12 +140,17 @@ impl AppState {
 
                 UserAction::Submit => match self.panes.focused_pane() {
                     Pane::SessionPicker => self.on_pick_session(),
-                    Pane::Checkpoints(..) => self.on_pick_checkpoint(),
+                    Pane::Hub => self.on_pick_checkpoint(),
                     _ => self.on_submit(),
                 },
                 UserAction::Open => match self.panes.focused_pane() {
                     _ => {}
                 },
+                // Spawn inserts at the focused index, so the console log
+                // lands focused. A second press is a no-op (single pane).
+                UserAction::ConsoleLog => {
+                    self.panes.spawn(Pane::ConsoleLog);
+                }
                 UserAction::Cancel => match self.panes.focused_pane() {
                     _ => self.on_cancel(),
                 },
@@ -166,11 +172,12 @@ impl AppState {
                 UserAction::ScrollDown => self.panes.focused_state_mut().scroll.scroll_down(),
                 UserAction::Top => self.panes.focused_state_mut().scroll.top(),
                 UserAction::Bottom => self.panes.focused_state_mut().scroll.bottom(),
-                UserAction::Next => self.panes.focused_state_mut().select_next(),
-                UserAction::Prev => self.panes.focused_state_mut().select_prev(),
                 UserAction::ShowReasoning => self.show_reasoning = !self.show_reasoning,
                 UserAction::SaveAs => {
-                    // self.popup = Some(Popup::SaveAs(save_as::SaveAs::new(&self.session.key)))
+                    if let Some((_, streaming)) = &self.session {
+                        self.popup =
+                            Some(Popup::SaveAs(save_as::SaveAs::new(&streaming.session_key)))
+                    }
                 }
             },
         }
@@ -186,9 +193,22 @@ impl AppState {
             None => return,
         };
 
-        // A live session is the source of truth for its key: resume it.
-        // Load would read staler disk state, Create would blank the session.
-        if !self.sessions.contains_key(&key) {
+        // The live session is the source of truth for its key: re-picking
+        // the same key resumes it instead of reloading staler disk state.
+        let current_key = self.session.as_ref().map(|(_, s)| s.session_key.as_str());
+        if current_key != Some(key.as_str()) {
+            // Stream events land in the single session slot. Switching
+            // mid-stream would route the old stream into the new session,
+            // so the picker refuses to switch until the stream ends.
+            // Same-key picks resume and stay allowed.
+            if self.session.as_ref().is_some_and(|(_, s)| s.is_streaming()) {
+                tracing::warn!("cannot switch sessions while streaming");
+                return;
+            }
+            // Switching sessions evicts the old one from memory. Persist it
+            // first so a later pick loads fresh state.
+            self.autosave_session();
+
             let session = match effect {
                 Some(session_picker::Effect::Load(_)) => match persistence::load_session(&key) {
                     Ok(session) => session,
@@ -203,7 +223,7 @@ impl AppState {
             };
 
             // The picker renders session_dir only: register new sessions
-            // there, or they vanish from the list when their pane closes.
+            // there, or they vanish from the list.
             if !self.session_dir.iter().any(|item| item.key == key) {
                 self.session_dir.push(SessionListItem {
                     key: key.clone(),
@@ -213,50 +233,47 @@ impl AppState {
                 });
             }
 
-            self.sessions.insert(
-                key.clone(),
-                (
-                    session,
-                    StreamingState::new(key.clone(), self.streaming_pipe.clone()),
-                ),
-            );
+            self.session = Some((
+                session,
+                StreamingState::new(key.clone(), self.streaming_pipe.clone()),
+            ));
         }
 
-        self.panes.replace_focused(Pane::Checkpoints(key));
+        self.panes.replace_focused(Pane::Hub);
     }
 
     /// Rewind to the selected checkpoint and swap the tree pane for its
     /// chat history.
     fn on_pick_checkpoint(&mut self) {
-        let Pane::Checkpoints(sid) = self.panes.focused_pane().clone() else {
+        if self.panes.focused_pane() != &Pane::Hub {
             return;
-        };
+        }
         let selection = self.panes.focused_state().selection;
-        let Some((session, streaming)) = self.sessions.get_mut(&sid) else {
+        let Some((session, streaming)) = &mut self.session else {
             return;
         };
-        let Some(cid) = checkpoints::selected_checkpoint(session, selection) else {
+        let Some(checkpoint_id) = hub::selected_checkpoint(session, selection) else {
             return;
         };
         // Streaming writes into the cursor checkpoint, so rewinding
         // mid-stream would reroute engine output into the wrong tree node.
         // Entering the cursor checkpoint itself moves nothing: safe.
-        if streaming.is_streaming() && cid != session.checkpoint_cursor {
+        if streaming.is_streaming() && checkpoint_id != session.checkpoint_cursor {
             return;
         }
         // Chat renders the cursor checkpoint: moving the cursor is the rewind.
-        session.checkpoint_cursor = cid.clone();
-        self.panes.replace_focused(Pane::MainChat(sid, cid));
+        session.checkpoint_cursor = checkpoint_id;
+        self.panes.replace_focused(Pane::Chat);
     }
 
     pub fn on_cancel(&mut self) {
-        if let Some(active) = active_session_mut(&self.panes, &mut self.sessions) {
-            active.1.reset();
+        if let Some((_, streaming)) = &mut self.session {
+            streaming.reset();
         }
     }
 
     pub fn on_submit(&mut self) {
-        let Some((session, streaming)) = active_session_mut(&self.panes, &mut self.sessions) else {
+        let Some((session, streaming)) = &mut self.session else {
             return;
         };
 
@@ -281,7 +298,7 @@ impl AppState {
     }
 
     pub fn begin_streaming(&mut self, prompt: PromptInput) {
-        let Some((_, streaming)) = active_session_mut(&self.panes, &mut self.sessions) else {
+        let Some((_, streaming)) = &mut self.session else {
             return;
         };
 
@@ -300,7 +317,6 @@ impl AppState {
         // Streaming runs as a detached async task and reports back to the app via a channel.
         let engine = self.engine.clone();
         let cancel = streaming.cancel_token.clone();
-        let session_key = streaming.session_key.clone();
         tokio::spawn(async move {
             match engine.stream_prompt(prompt).await {
                 Ok(mut stream) => loop {
@@ -309,7 +325,7 @@ impl AppState {
                         _ = cancel.cancelled() => break,
                         event = stream.next() => {
                             match event {
-                                Some(ev) => {result_sender.send((session_key.clone(), ev)).ok();}
+                                Some(ev) => {result_sender.send(ev).ok();}
                                 None => break,
                             }
                         }
@@ -317,20 +333,17 @@ impl AppState {
                 },
                 Err(error) => {
                     result_sender
-                        .send((
-                            session_key.clone(),
-                            EnginePromptEvent::master_prompt(PromptEvent::Error {
-                                message: error.to_string(),
-                            }),
-                        ))
+                        .send(EnginePromptEvent::master_prompt(PromptEvent::Error {
+                            message: error.to_string(),
+                        }))
                         .expect("Stream channel closed");
                 }
             }
         });
     }
 
-    pub fn on_stream_event(&mut self, session_key: &str, ev: EnginePromptEvent) {
-        if let Some((session, streaming)) = self.sessions.get_mut(session_key) {
+    pub fn on_stream_event(&mut self, ev: EnginePromptEvent) {
+        if let Some((session, streaming)) = &mut self.session {
             streaming.on_stream_event(ev, session)
         }
     }

@@ -63,8 +63,8 @@ pub fn render_command_log<'a>(
     Text::from(lines)
 }
 
-pub fn build_command_log_pane<'a>(text: Text<'a>, area: Rect) -> impl Widget {
-    let block = crate::ui::sidebar_block("Command log");
+pub fn build_command_log_pane<'a>(text: Text<'a>, area: Rect, focused: bool) -> impl Widget {
+    let block = crate::ui::pane_block("Command log", focused);
 
     // Derive the inner rect from the block itself: its TOP border eats one
     // row from the text area, so scroll math based on the raw `area` height

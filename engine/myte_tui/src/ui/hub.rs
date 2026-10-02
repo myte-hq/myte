@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::prelude::*;
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::pane::PaneState;
 use crate::session::{Checkpoint, CheckpointId, Session};
@@ -19,7 +19,13 @@ struct Row<'a> {
     last: bool,
 }
 
-pub fn render(frame: &mut Frame, pane_state: &mut PaneState, area: Rect, session: &Session) {
+pub fn render(
+    frame: &mut Frame,
+    pane_state: &mut PaneState,
+    focused: bool,
+    area: Rect,
+    session: &Session,
+) {
     let rows = build_rows(session);
     if rows.is_empty() {
         frame.render_widget(Paragraph::new("no checkpoints"), area);
@@ -41,7 +47,10 @@ pub fn render(frame: &mut Frame, pane_state: &mut PaneState, area: Rect, session
         .map(|(i, row)| row_line(row, Some(i) == cursor_row, i == selected))
         .collect::<Vec<_>>();
 
-    let block = crate::ui::sidebar_block("Checkpoints");
+    let block = Block::new()
+        .title("Session Hub")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(if focused { Color::Blue } else { Color::Gray }));
     let inner = block.inner(area);
     pane_state.scroll.readjust(inner.height, total as u16);
 

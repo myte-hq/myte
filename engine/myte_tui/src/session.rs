@@ -6,11 +6,9 @@ use myte_dm::prompt::PromptOutput;
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
 
-use crate::session::checkpoint::{Checkpoint, CheckpointId, GameMode};
+pub use crate::session::checkpoint::{Checkpoint, CheckpointId, GameMode, WorkerNode};
 
 pub mod checkpoint;
-
-pub const DEFAULT_SESSION_KEY: &str = "default";
 
 /// Session key, plain string.
 pub type SessionKey = String;

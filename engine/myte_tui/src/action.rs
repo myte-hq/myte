@@ -1,11 +1,21 @@
 pub enum UserAction {
-    Next,
-    Prev,
+    Down,
+    Up,
+    Left,
+    Right,
+
     Cancel,
     Submit,
+
     Open,
     Close,
     SaveAs,
+
+    Next,
+    Prev,
+
+    // Pane spawns
+    ConsoleLog,
 
     // Option toggle binds
     ShowReasoning,

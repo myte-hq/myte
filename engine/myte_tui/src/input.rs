@@ -38,6 +38,11 @@ fn base_bindings(ev: KeyEvent) -> Option<UserAction> {
             KeyCode::Enter => Some(UserAction::Submit),
             KeyCode::Backspace => Some(UserAction::EraseSymbol),
 
+            KeyCode::Up => Some(UserAction::Up),
+            KeyCode::Down => Some(UserAction::Down),
+            KeyCode::Left => Some(UserAction::Left),
+            KeyCode::Right => Some(UserAction::Right),
+
             // Page scroll
             KeyCode::PageUp => Some(UserAction::PageUp),
             KeyCode::PageDown => Some(UserAction::PageDown),
@@ -53,6 +58,7 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<UserAction> {
         KeyCode::Char('n') => Some(UserAction::Next),
         KeyCode::Char('c') => Some(UserAction::Cancel),
         KeyCode::Char('o') => Some(UserAction::Open),
+        KeyCode::Char('l') => Some(UserAction::ConsoleLog),
         KeyCode::Char(' ') => Some(UserAction::Submit),
 
         // Option toggle binds

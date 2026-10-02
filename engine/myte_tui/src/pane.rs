@@ -2,8 +2,6 @@ use indexmap::IndexMap;
 use myte_dm::tools::WorkerId;
 
 use crate::scroll::Scroll;
-use crate::session::SessionKey;
-use crate::session::checkpoint::CheckpointId;
 use crate::state::user_input::UserInput;
 
 pub struct Panes {
@@ -79,26 +77,34 @@ impl Panes {
         self.focused = self.prev();
     }
 
-    pub fn spawn(&mut self, pane: Pane) -> bool {
-        if !self.open.contains_key(&pane) {
-            self.open
-                .shift_insert(self.focused, pane, PaneState::default());
-            true
-        } else {
-            false
+    /// Open a pane right of the focused one and move focus onto it.
+    /// Pane order is the drill-down trail: outermost view on the left,
+    /// innermost on the right. Spawning follows the new pane so the user
+    /// interacts with what they just opened.
+    pub fn spawn(&mut self, pane: Pane) {
+        if let Some((index, ..)) = self.open.get_full(&pane) {
+            // Already open: reuse it, do not push a duplicate onto the trail.
+            self.focused = index;
+            return;
         }
+        self.open
+            .shift_insert(self.focused + 1, pane, PaneState::default());
+        self.focused += 1;
     }
 
+    /// Swap the focused pane for `pane`, keeping its slot in the trail.
+    /// Insert right of the focused slot, then remove the old pane: the new
+    /// pane lands at the same index, so neighbors never shift visually.
     pub fn replace_focused(&mut self, pane: Pane) -> Option<Pane> {
         if self.open.contains_key(&pane) {
             return None;
         }
 
         self.open
-            .shift_insert(self.focused, pane, PaneState::default());
+            .shift_insert(self.focused + 1, pane, PaneState::default());
 
         self.open
-            .shift_remove_index(self.focused + 1)
+            .shift_remove_index(self.focused)
             .map(|(old, _)| old)
     }
 
@@ -108,70 +114,42 @@ impl Panes {
         if self.open.len() <= 1 {
             return None;
         }
+        let removed = self.open.shift_remove_index(self.focused).map(|(k, _)| k);
+        // Clamp after removal: closing the rightmost pane drops focus onto
+        // its left neighbor, one zoom level out.
         self.focused = self.focused.min(self.open.len() - 1);
-        self.open.shift_remove_index(self.focused).map(|(k, _)| k)
+        removed
     }
 }
 
-/// Pane identifier, used to select pane widget + data source
+/// Pane identifier, used to select pane widget + data source.
+/// There is exactly one live session, so panes carry no session key.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Pane {
     /// Tracing output
     ConsoleLog,
     /// Session picker - outermost layer
     SessionPicker,
-    /// Session checkpoint tree
-    Checkpoints(SessionKey),
-    /// Checkpoint hub view - entry point to chats, campaign, command logs.
-    /// Could also show party.
-    Hub(SessionKey, CheckpointId),
-    /// Campaign state browser for this checkpoint
-    Campaign(SessionKey, CheckpointId),
-    /// Checkpoint master agent chat
-    MainChat(SessionKey, CheckpointId),
-    /// Read-only worker agent chat
-    WorkerChat(SessionKey, CheckpointId, WorkerId),
-    /// View commands invoked by a specific worker agent
-    WorkerCommands(SessionKey, CheckpointId, WorkerId),
+    /// Checkpoint hub view - lists checkpoints.
+    /// Entry point to chats, campaign, command logs.
+    Hub,
+    /// Campaign state browser for the active checkpoint
+    Campaign,
+    /// Master agent chat
+    Chat,
+    /// View worker chat history and commands
+    Worker(WorkerId),
 }
 
 impl Pane {
-    pub fn session_key(&self) -> Option<&SessionKey> {
-        match self {
-            Pane::SessionPicker => None,
-            Pane::Checkpoints(sid) => Some(sid),
-            Pane::Hub(sid, ..) => Some(sid),
-            Pane::MainChat(sid, ..) => Some(sid),
-            Pane::Campaign(sid, ..) => Some(sid),
-            Pane::WorkerChat(sid, ..) => Some(sid),
-            Pane::WorkerCommands(sid, ..) => Some(sid),
-            Pane::ConsoleLog => None,
-        }
-    }
-
-    pub fn checkpoint_id(&self) -> Option<&CheckpointId> {
-        match self {
-            Pane::ConsoleLog => None,
-            Pane::SessionPicker => None,
-            Pane::Checkpoints(..) => None,
-            Pane::Hub(_, cid, ..) => Some(cid),
-            Pane::MainChat(_, cid, ..) => Some(cid),
-            Pane::Campaign(_, cid, ..) => Some(cid),
-            Pane::WorkerChat(_, cid, ..) => Some(cid),
-            Pane::WorkerCommands(_, cid, ..) => Some(cid),
-        }
-    }
-
     pub fn title(&self) -> &'static str {
         match self {
             Pane::ConsoleLog => "Console Log",
             Pane::SessionPicker => "Sessions",
-            Pane::Checkpoints(..) => "Checkpoints",
-            Pane::Hub(..) => "Hub",
-            Pane::MainChat(..) => "Chat",
-            Pane::Campaign(..) => "Campaign",
-            Pane::WorkerChat(..) => "Worker Chat",
-            Pane::WorkerCommands(..) => "Worker Commands",
+            Pane::Hub => "Hub",
+            Pane::Chat => "Chat",
+            Pane::Campaign => "Campaign",
+            Pane::Worker(..) => "Worker Output",
         }
     }
 
@@ -179,12 +157,8 @@ impl Pane {
         match self {
             Pane::ConsoleLog => None,
             Pane::SessionPicker => None,
-            Pane::Checkpoints(..) => Some(Pane::SessionPicker),
-            Pane::Hub(sid, ..) => Some(Pane::Checkpoints(sid.clone())),
-            Pane::MainChat(sid, cid)
-            | Pane::Campaign(sid, cid)
-            | Pane::WorkerChat(sid, cid, ..)
-            | Pane::WorkerCommands(sid, cid, ..) => Some(Pane::Hub(sid.clone(), cid.clone())),
+            Pane::Hub => Some(Pane::SessionPicker),
+            Pane::Chat | Pane::Campaign | Pane::Worker(..) => Some(Pane::Hub),
         }
     }
 }
@@ -224,4 +198,10 @@ impl PaneState {
         }
         self.scroll.sticky = false;
     }
+
+    /// Shift selection to the left in current row.
+    pub fn select_left(&mut self) {}
+
+    /// Shift selection to the right in current row.
+    pub fn select_right(&mut self) {}
 }

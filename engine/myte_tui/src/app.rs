@@ -47,8 +47,8 @@ where
                     }
                 }
             }
-            Some((session_key, ev)) = streaming_pipe_rx.recv() => {
-                state.on_stream_event(&session_key, ev);
+            Some(ev) = streaming_pipe_rx.recv() => {
+                state.on_stream_event(ev);
             }
         }
     }

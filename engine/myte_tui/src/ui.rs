@@ -1,17 +1,18 @@
 use std::time::Duration;
 
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders};
+use ratatui::widgets::{Block, BorderType, Borders};
 use tui_spinner::CircleSpinner;
 
 use crate::pane::Pane;
-use crate::state::{self, AppState, Popup};
+use crate::state::{AppState, Popup};
 use crate::ui::layout::UiLayout;
 use crate::ui::status::StatusLine;
 
 mod chat;
-pub mod checkpoints;
 mod command_log;
+mod console_log;
+pub mod hub;
 mod layout;
 mod markdown;
 mod status;
@@ -27,69 +28,68 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
 
     let layout = UiLayout::new(area, &state.panes);
 
-    if let Some((session, streaming)) = state::active_session(&state.panes, &state.sessions) {
+    if let Some((session, streaming)) = &state.session {
         frame.render_widget(StatusLine::for_session(session, streaming), layout.top_bar);
     } else {
-        match state.panes.focused_pane() {
-            Pane::SessionPicker => frame.render_widget(
-                StatusLine::new(Line::from("MYTE").green(), Line::from("ENGINE").blue()),
-                layout.top_bar,
+        frame.render_widget(
+            StatusLine::new(
+                Line::from("MYTE ENGINE").green().bold(),
+                Line::from("by mytesmedjen").blue().italic(),
             ),
-            Pane::ConsoleLog => frame.render_widget(
-                StatusLine::new(Line::from("Console log").green(), Line::default()),
-                layout.top_bar,
-            ),
-            _ => {}
-        }
+            layout.top_bar,
+        );
     }
 
+    let live = state.session.as_ref();
+    let focused_pane = state.panes.focused_pane().clone();
     for (pane, pane_state, area) in state
         .panes
         .iter_mut()
         .zip(layout.panes)
         .map(|((k, v), a)| (k, v, a))
     {
+        let focused = pane == &focused_pane;
         match &pane {
             Pane::SessionPicker => {
-                session_picker::render(frame, area, &state.session_dir, &pane_state.input)
+                session_picker::render(frame, area, &state.session_dir, &pane_state.input, focused)
             }
-            Pane::MainChat(sid, cid) => {
-                if let Some((session, streaming)) = state.sessions.get(sid) {
+            Pane::ConsoleLog => {
+                console_log::render(frame, pane_state, focused, area, &state.log_lines)
+            }
+            Pane::Chat => {
+                if let Some((session, streaming)) = live {
                     chat::render(
                         frame,
                         pane_state,
+                        focused,
                         area,
                         session,
-                        cid,
                         streaming,
                         &None,
                         state.show_reasoning,
                     )
                 }
             }
-            Pane::Checkpoints(sid) => {
-                if let Some((session, _)) = state.sessions.get(sid) {
-                    checkpoints::render(frame, pane_state, area, session);
+            Pane::Hub => {
+                if let Some((session, _)) = live {
+                    hub::render(frame, pane_state, focused, area, session);
                 }
             }
-            Pane::ConsoleLog => {}
-            Pane::Hub(sid, cid) => {}
-            Pane::Campaign(sid, cid) => todo!(),
-            Pane::WorkerChat(sid, cid, worker_id) => {
-                if let Some((session, streaming)) = state.sessions.get(sid) {
+            Pane::Campaign => todo!(),
+            Pane::Worker(worker_id) => {
+                if let Some((session, streaming)) = live {
                     chat::render(
                         frame,
                         pane_state,
+                        focused,
                         area,
                         session,
-                        cid,
                         streaming,
                         &Some(worker_id.clone()),
                         state.show_reasoning,
                     )
                 }
             }
-            Pane::WorkerCommands(sid, cid, worker_id) => todo!(),
         }
     }
 
@@ -101,7 +101,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
     }
 
     // Spinner as overlay
-    if let Some((_, streaming)) = state::active_session(&state.panes, &state.sessions)
+    if let Some((_, streaming)) = &state.session
         && streaming.is_streaming()
     {
         const SPINNER_FRAME: Duration = Duration::from_millis(100);
@@ -125,14 +125,15 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
     }
 }
 
-fn sidebar_block<'a, T>(title: T) -> Block<'a>
+fn pane_block<'a, T>(title: T, focused: bool) -> Block<'a>
 where
     T: Into<Line<'a>>,
 {
     Block::new()
         .title(title)
-        .borders(Borders::LEFT | Borders::TOP)
-        .border_style(Style::default().fg(Color::Gray))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(if focused { Color::Blue } else { Color::Gray }))
 }
 
 fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_>]) {

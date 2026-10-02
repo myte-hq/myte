@@ -3,6 +3,7 @@ use ratatui::widgets::{Block, Borders, Clear, List, ListItem};
 
 use crate::persistence::{SessionListItem, SessionListItemKind, is_valid_key};
 use crate::state::user_input::UserInput;
+use crate::ui;
 
 pub enum Effect {
     Load(String),
@@ -21,11 +22,14 @@ pub fn submit(choices: &[SessionListItem], input: &UserInput) -> Option<Effect> 
     }
 }
 
-pub fn render(frame: &mut Frame, area: Rect, choices: &[SessionListItem], input: &UserInput) {
-    let block = Block::new()
-        .title("Session picker...")
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Gray));
+pub fn render(
+    frame: &mut Frame,
+    area: Rect,
+    choices: &[SessionListItem],
+    input: &UserInput,
+    focused: bool,
+) {
+    let block = ui::pane_block("Session Select", focused);
     let inner = block.inner(area);
 
     frame.render_widget(Clear, area);
@@ -53,11 +57,14 @@ pub fn render(frame: &mut Frame, area: Rect, choices: &[SessionListItem], input:
         ),
     ]);
     frame.render_widget(header, search_area);
-    // Pin the terminal cursor at the end of the query.
-    frame.set_cursor_position(Position {
-        x: search_area.x + 2 + raw.chars().count() as u16,
-        y: search_area.y,
-    });
+    // Pin the terminal cursor at the end of the query, but only while
+    // focused: an unfocused pane must not own the cursor.
+    if focused {
+        frame.set_cursor_position(Position {
+            x: search_area.x + 2 + raw.chars().count() as u16,
+            y: search_area.y,
+        });
+    }
 
     let mut items: Vec<ListItem> = matches
         .iter()
