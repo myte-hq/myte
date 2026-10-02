@@ -191,4 +191,32 @@ pub struct PaneState {
     pub scroll: Scroll,
     /// User text input.
     pub input: UserInput,
+    /// Selected row for list-style panes. `None` lets the pane pick a
+    /// data-driven default (e.g. the active checkpoint).
+    pub selection: Option<u16>,
+}
+
+impl PaneState {
+    /// Move the selection one row down, keeping it inside the viewport.
+    pub fn select_next(&mut self) {
+        let next = self.selection.map_or(0, |i| i.saturating_add(1));
+        self.selection = Some(next);
+        // `viewport_height` is the render loop's last measurement, the same
+        // convention the scroll jump actions already rely on.
+        let viewport = self.scroll.viewport_height;
+        if viewport > 0 && next >= self.scroll.offset + viewport {
+            self.scroll.offset = next + 1 - viewport;
+        }
+        self.scroll.sticky = false;
+    }
+
+    /// Move the selection one row up, keeping it inside the viewport.
+    pub fn select_prev(&mut self) {
+        let prev = self.selection.map_or(0, |i| i.saturating_sub(1));
+        self.selection = Some(prev);
+        if prev < self.scroll.offset {
+            self.scroll.offset = prev;
+        }
+        self.scroll.sticky = false;
+    }
 }

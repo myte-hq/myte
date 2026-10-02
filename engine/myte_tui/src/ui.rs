@@ -10,7 +10,7 @@ use crate::ui::layout::UiLayout;
 use crate::ui::status::StatusLine;
 
 mod chat;
-mod checkpoints;
+pub mod checkpoints;
 mod command_log;
 mod layout;
 mod markdown;
@@ -68,7 +68,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
             }
             Pane::Checkpoints(sid) => {
                 if let Some((session, _)) = state.sessions.get(sid) {
-                    checkpoints::render(frame, area, session);
+                    checkpoints::render(frame, pane_state, area, session);
                 }
             }
             Pane::ConsoleLog => {

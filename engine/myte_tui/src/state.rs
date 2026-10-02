@@ -14,6 +14,7 @@ use crate::pane::{Pane, Panes};
 use crate::persistence::{self, SessionListItem, find_sessions};
 use crate::session::{DEFAULT_SESSION_KEY, GameMode, Session, SessionKey};
 use crate::state::streaming::{StreamingState, StreamingStatus};
+use crate::ui::checkpoints;
 use crate::ui::save_as;
 use crate::ui::session_picker;
 
@@ -123,6 +124,7 @@ impl AppState {
 
                 UserAction::Submit => match self.panes.focused_pane() {
                     Pane::Sessions => self.on_pick_session(),
+                    Pane::Checkpoints(..) => self.on_pick_checkpoint(),
                     _ => self.on_submit(),
                 },
                 UserAction::Open => match self.panes.focused_pane() {
@@ -149,8 +151,8 @@ impl AppState {
                 UserAction::ScrollDown => self.panes.focused_state_mut().scroll.scroll_down(),
                 UserAction::Top => self.panes.focused_state_mut().scroll.top(),
                 UserAction::Bottom => self.panes.focused_state_mut().scroll.bottom(),
-                UserAction::Next => {}
-                UserAction::Prev => {}
+                UserAction::Next => self.panes.focused_state_mut().select_next(),
+                UserAction::Prev => self.panes.focused_state_mut().select_prev(),
                 UserAction::ShowReasoning => self.show_reasoning = !self.show_reasoning,
                 UserAction::SaveAs => {
                     // self.popup = Some(Popup::SaveAs(save_as::SaveAs::new(&self.session.key)))
@@ -182,6 +184,29 @@ impl AppState {
             );
             self.panes.replace_focused(Pane::Checkpoints(key.clone()));
         }
+    }
+
+    /// Rewind to the selected checkpoint and swap the tree pane for its
+    /// chat history.
+    fn on_pick_checkpoint(&mut self) {
+        let Pane::Checkpoints(sid) = self.panes.focused_pane().clone() else {
+            return;
+        };
+        let selection = self.panes.focused_state().selection;
+        let Some((session, streaming)) = self.sessions.get_mut(&sid) else {
+            return;
+        };
+        // Streaming writes into the cursor checkpoint, so rewinding
+        // mid-stream would reroute engine output into the wrong tree node.
+        if streaming.is_streaming() {
+            return;
+        }
+        let Some(cid) = checkpoints::selected_checkpoint(session, selection) else {
+            return;
+        };
+        // Chat renders the cursor checkpoint: moving the cursor is the rewind.
+        session.checkpoint_cursor = cid.clone();
+        self.panes.replace_focused(Pane::Chat(sid, cid));
     }
 
     pub fn on_cancel(&mut self) {
