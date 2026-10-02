@@ -188,9 +188,5 @@ fn row_line(row: &Row, cursor: bool, selected: bool) -> Line<'static> {
     }
 
     let line = Line::from(spans);
-    if selected {
-        line.bg(Color::DarkGray)
-    } else {
-        line
-    }
+    if selected { line.bold() } else { line }
 }

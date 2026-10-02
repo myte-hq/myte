@@ -121,17 +121,14 @@ pub enum Pane {
     Sessions,
     /// Session checkpoint tree
     Checkpoints(SessionKey),
-    /// Session checkpoint tree
+    /// Checkpoint hub view - entry point to chats, campaign, command logs.
+    /// Could also show party.
     Hub(SessionKey, CheckpointId),
-    /// Dungeon master chat - main screen of a checkpoint
+    /// Checkpoint master agent chat
     Chat(SessionKey, CheckpointId),
     /// Campaign state browser for this checkpoint
     Campaign(SessionKey, CheckpointId),
-    /// Commands invoked in this checkpoint
-    CommandLog(SessionKey, CheckpointId),
-    /// View agent run tree for this checkpoint
-    Agents(SessionKey, CheckpointId),
-    /// View worker chat log with live streaming
+    /// Read-only worker agent chat
     WorkerChat(SessionKey, CheckpointId, WorkerId),
     /// View commands invoked by a specific worker agent
     WorkerCommands(SessionKey, CheckpointId, WorkerId),
@@ -145,8 +142,6 @@ impl Pane {
             Pane::Hub(sid, ..) => Some(sid),
             Pane::Chat(sid, ..) => Some(sid),
             Pane::Campaign(sid, ..) => Some(sid),
-            Pane::CommandLog(sid, ..) => Some(sid),
-            Pane::Agents(sid, ..) => Some(sid),
             Pane::WorkerChat(sid, ..) => Some(sid),
             Pane::WorkerCommands(sid, ..) => Some(sid),
             Pane::ConsoleLog => None,
@@ -161,8 +156,6 @@ impl Pane {
             Pane::Hub(_, cid, ..) => Some(cid),
             Pane::Chat(_, cid, ..) => Some(cid),
             Pane::Campaign(_, cid, ..) => Some(cid),
-            Pane::CommandLog(_, cid, ..) => Some(cid),
-            Pane::Agents(_, cid, ..) => Some(cid),
             Pane::WorkerChat(_, cid, ..) => Some(cid),
             Pane::WorkerCommands(_, cid, ..) => Some(cid),
         }
@@ -176,8 +169,6 @@ impl Pane {
             Pane::Hub(..) => "Hub",
             Pane::Chat(..) => "Chat",
             Pane::Campaign(..) => "Campaign",
-            Pane::CommandLog(..) => "Commands",
-            Pane::Agents(..) => "Agents",
             Pane::WorkerChat(..) => "Worker Chat",
             Pane::WorkerCommands(..) => "Worker Commands",
         }
@@ -191,11 +182,8 @@ impl Pane {
             Pane::Hub(sid, ..) => Some(Pane::Checkpoints(sid.clone())),
             Pane::Chat(sid, cid)
             | Pane::Campaign(sid, cid)
-            | Pane::CommandLog(sid, cid)
-            | Pane::Agents(sid, cid) => Some(Pane::Checkpoints(sid.clone())),
-            Pane::WorkerChat(sid, cid, ..) | Pane::WorkerCommands(sid, cid, ..) => {
-                Some(Pane::Agents(sid.clone(), cid.clone()))
-            }
+            | Pane::WorkerChat(sid, cid, ..)
+            | Pane::WorkerCommands(sid, cid, ..) => Some(Pane::Hub(sid.clone(), cid.clone())),
         }
     }
 }

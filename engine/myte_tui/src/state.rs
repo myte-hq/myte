@@ -11,7 +11,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::UserAction;
 use crate::pane::{Pane, Panes};
-use crate::persistence::{self, SessionListItem, find_sessions};
+use crate::persistence::{self, SessionListItem, SessionListItemKind, find_sessions};
 use crate::session::{DEFAULT_SESSION_KEY, GameMode, Session, SessionKey};
 use crate::state::streaming::{StreamingState, StreamingStatus};
 use crate::ui::checkpoints;
@@ -86,6 +86,16 @@ impl AppState {
         })
     }
 
+    /// Persist every live session. Errors are logged, not raised: a
+    /// failed save must not block navigation or quit.
+    fn autosave_sessions(&self) {
+        for (key, (session, _)) in &self.sessions {
+            if let Err(err) = persistence::save_session(session, key) {
+                tracing::warn!("cannot save {key}: {err}");
+            }
+        }
+    }
+
     /// Pull pending trace lines into `log_lines`.
     pub fn drain_logs(&mut self, log_rx: &mpsc::Receiver<String>) {
         // try_iter does not block: the draw loop must never wait on logs.
@@ -117,6 +127,9 @@ impl AppState {
             }
             None => match action {
                 UserAction::Close => {
+                    // Every ESC is a safe point: persist all live sessions
+                    // before the pane tree changes or the app quits.
+                    self.autosave_sessions();
                     if let Some(new_pane) = self.panes.focused_pane().zoom_out() {
                         self.panes.replace_focused(new_pane);
                     } else if self.panes.close_focused().is_none() {
@@ -165,18 +178,40 @@ impl AppState {
 
     fn on_pick_session(&mut self) {
         let input = &self.panes.focused_state_mut().input;
-        let new = match session_picker::submit(&self.session_dir, input) {
-            Some(session_picker::Effect::Load(key)) => match persistence::load_session(&key) {
-                Ok(session) => Some((key, session)),
-                Err(err) => {
-                    tracing::warn!("cannot load {key}: {err}");
-                    None
-                }
-            },
-            Some(session_picker::Effect::Create(key)) => Some((key, Session::new(Box::default()))),
-            None => None,
+        let effect = session_picker::submit(&self.session_dir, input);
+        let key = match &effect {
+            Some(session_picker::Effect::Load(key))
+            | Some(session_picker::Effect::Create(key)) => key.clone(),
+            None => return,
         };
-        if let Some((key, session)) = new {
+
+        // A live session is the source of truth for its key: resume it.
+        // Load would read staler disk state, Create would blank the session.
+        if !self.sessions.contains_key(&key) {
+            let session = match effect {
+                Some(session_picker::Effect::Load(_)) => match persistence::load_session(&key) {
+                    Ok(session) => session,
+                    Err(err) => {
+                        tracing::warn!("cannot load {key}: {err}");
+                        return;
+                    }
+                },
+                // submit only yields Create for keys absent from session_dir,
+                // so this is a genuinely new session.
+                _ => Session::new(Box::default()),
+            };
+
+            // The picker renders session_dir only: register new sessions
+            // there, or they vanish from the list when their pane closes.
+            if !self.session_dir.iter().any(|item| item.key == key) {
+                self.session_dir.push(SessionListItem {
+                    key: key.clone(),
+                    kind: SessionListItemKind::Valid {
+                        title: session.active_campaign().title.to_string(),
+                    },
+                });
+            }
+
             self.sessions.insert(
                 key.clone(),
                 (
@@ -184,8 +219,9 @@ impl AppState {
                     StreamingState::new(key.clone(), self.streaming_pipe.clone()),
                 ),
             );
-            self.panes.replace_focused(Pane::Checkpoints(key.clone()));
         }
+
+        self.panes.replace_focused(Pane::Checkpoints(key));
     }
 
     /// Rewind to the selected checkpoint and swap the tree pane for its
@@ -198,14 +234,15 @@ impl AppState {
         let Some((session, streaming)) = self.sessions.get_mut(&sid) else {
             return;
         };
-        // Streaming writes into the cursor checkpoint, so rewinding
-        // mid-stream would reroute engine output into the wrong tree node.
-        if streaming.is_streaming() {
-            return;
-        }
         let Some(cid) = checkpoints::selected_checkpoint(session, selection) else {
             return;
         };
+        // Streaming writes into the cursor checkpoint, so rewinding
+        // mid-stream would reroute engine output into the wrong tree node.
+        // Entering the cursor checkpoint itself moves nothing: safe.
+        if streaming.is_streaming() && cid != session.checkpoint_cursor {
+            return;
+        }
         // Chat renders the cursor checkpoint: moving the cursor is the rewind.
         session.checkpoint_cursor = cid.clone();
         self.panes.replace_focused(Pane::Chat(sid, cid));

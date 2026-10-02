@@ -76,7 +76,6 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
             }
             Pane::Hub(sid, cid) => todo!(),
             Pane::Campaign(sid, cid) => todo!(),
-            Pane::CommandLog(sid, cid) => todo!(),
             Pane::Agents(sid, cid) => todo!(),
             Pane::WorkerChat(sid, cid, worker_id) => {
                 if let Some((session, streaming)) = state.sessions.get(sid) {

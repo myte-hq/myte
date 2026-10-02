@@ -53,10 +53,6 @@ where
         }
     }
 
-    // TODO: autosave from within state
-    // if !state.session.is_empty() {
-    //     crate::persistence::save_session(&state.session)?;
-    // }
     Ok(())
 }
 
