@@ -17,7 +17,7 @@ use tera::Tera;
 use ts_rs::TS;
 
 use crate::config::Config;
-use crate::message::Message;
+use crate::message::{Message, stamp_correlation_keys};
 use crate::persona::{Persona, Role};
 use crate::templating;
 use crate::tools::{AgentToolEnv, WorkerId, WorkerTool};
@@ -113,7 +113,8 @@ impl RoundLedger {
     }
 
     /// Record a worker transcript at the end of its prompt run.
-    pub fn record_worker_transcript(&self, worker_id: &WorkerId, messages: Vec<Message>) {
+    pub fn record_worker_transcript(&self, worker_id: &WorkerId, mut messages: Vec<Message>) {
+        stamp_correlation_keys(&mut messages);
         self.worker_transcripts
             .lock()
             .unwrap()

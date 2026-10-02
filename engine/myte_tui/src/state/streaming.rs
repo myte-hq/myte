@@ -415,7 +415,7 @@ fn push_tool_call_begin(
             // The final ToolCall event re-stamps this on replacement; the
             // placeholder must already carry it so a result can never
             // arrive to a keyless call.
-            internal_call_id: Some(internal_call_id.to_string()),
+            internal_call_id: internal_call_id.to_string(),
             function: ToolFunction {
                 name: name.to_string(),
                 arguments: serde_json::Value::Null,

@@ -7,6 +7,7 @@ import type { ToolFunction } from "./ToolFunction"
 export type ToolCall = {
   /**
    * Provider-supplied tool call ID.
+   * This ID is not guaranteed to be unique per tool call.
    */
   id: string
   /**
@@ -14,11 +15,10 @@ export type ToolCall = {
    */
   callId?: string | null
   /**
-   * Engine-generated correlation key. The only field display code may pair
-   * call and result on. `None` in legacy transcripts and in messages
-   * imported from a final response.
+   * Engine-generated correlation key, guaranteed to be unique
+   * per tool call and may match one ToolResult.
    */
-  internalCallId?: string | null
+  internalCallId: string
   /**
    * Function name and JSON arguments requested by the model.
    */

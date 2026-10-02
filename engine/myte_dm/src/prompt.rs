@@ -232,7 +232,7 @@ pub fn map_to_event<R>(
                     // Stamp the correlation key onto the call itself so any
                     // consumer folding events into messages keeps the pairing.
                     let mut tool_call = ToolCall::from(tool_call);
-                    tool_call.internal_call_id = Some(internal_call_id.clone());
+                    tool_call.internal_call_id = internal_call_id.clone();
                     Some(PromptEvent::ToolCall {
                         tool_call,
                         internal_call_id,
@@ -257,7 +257,7 @@ pub fn map_to_event<R>(
                 internal_call_id,
             } => {
                 let mut tool_call = ToolCall::from(tool_call);
-                tool_call.internal_call_id = Some(internal_call_id.clone());
+                tool_call.internal_call_id = internal_call_id.clone();
                 Some(PromptEvent::ToolExecution {
                     tool_call,
                     internal_call_id,
@@ -268,7 +268,7 @@ pub fn map_to_event<R>(
                 internal_call_id,
             }) => {
                 let mut tool_result = ToolResult::from(tool_result);
-                tool_result.internal_call_id = Some(internal_call_id.clone());
+                tool_result.internal_call_id = internal_call_id.clone();
                 Some(PromptEvent::ToolResult {
                     tool_result,
                     internal_call_id,

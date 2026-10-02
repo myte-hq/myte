@@ -4,6 +4,8 @@
 //! Mirror of `rig` message module types with minor tweaks and TS export.
 //! Converting from `rig` messages is lossy. Only text content is kept - for simplicity, can be implemented later.
 
+use std::collections::{HashMap, VecDeque};
+
 use rig_core::agent::Text;
 use rig_core::{OneOrMany, message as rig};
 use serde::{Deserialize, Serialize};
@@ -12,13 +14,52 @@ use ts_rs::TS;
 /// Convert `rig` history messages into myte [`Message`]s.
 /// Lossy: non-text content such as images, audio and documents is dropped.
 pub fn import_rig_messages(messages: Vec<rig::Message>) -> Vec<Message> {
-    messages.into_iter().map(Message::from).collect()
+    let mut messages = messages.into_iter().map(Message::from).collect::<Vec<_>>();
+    stamp_correlation_keys(&mut messages);
+    messages
 }
 
 /// Convert myte [`Message`]s back into `rig` messages,
 /// ready to feed into a follow-up prompt.
 pub fn export_rig_messages(messages: Vec<Message>) -> Vec<rig::Message> {
     messages.into_iter().map(rig::Message::from).collect()
+}
+
+/// Loops through messages, tracking agent tool calls and generating new correlation
+/// keys (internal_call_id) for each tool call - tool result pair.
+/// Relies on the ordering of tool calls and tool matching 1:1.
+pub fn stamp_correlation_keys(messages: &mut [Message]) {
+    let mut open: HashMap<String, VecDeque<String>> = HashMap::new();
+    for message in messages {
+        match message {
+            Message::Assistant { content, .. } => {
+                open.clear();
+                for item in content.iter_mut() {
+                    if let AssistantContent::ToolCall { tool_call } = item {
+                        let key = nanoid::nanoid!();
+
+                        open.entry(tool_call.id.clone())
+                            .or_default()
+                            .push_back(key.clone());
+                        tool_call.internal_call_id = key;
+                    }
+                }
+            }
+            Message::User { content } => {
+                for item in content.iter_mut() {
+                    if let UserContent::ToolResult { result } = item {
+                        let key = open
+                            .get_mut(&result.id)
+                            .and_then(VecDeque::pop_front)
+                            // Result with no matching tool call; mint a new key.
+                            .unwrap_or_else(|| nanoid::nanoid!());
+                        result.internal_call_id = key;
+                    }
+                }
+            }
+            Message::System { .. } => {}
+        }
+    }
 }
 
 // ------- TYPE DEFINITIONS -------
@@ -123,47 +164,19 @@ pub struct Reasoning {
     pub content: Vec<ReasoningContent>,
 }
 
-/// Tool result content containing information about a tool call and it's resulting content.
-#[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolResult {
-    /// Tool call ID that this result answers.
-    pub id: String,
-    /// Provider-specific call ID, when distinct from `id`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub call_id: Option<String>,
-    /// Internal call id provided when streaming.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub internal_call_id: Option<String>,
-    /// One or more content items produced by the tool.
-    pub content: Vec<ToolResultContent>,
-}
-
-/// Describes the content of a tool result.
-#[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum ToolResultContent {
-    /// Plain text tool output.
-    Text {
-        /// The text content.
-        text: String,
-    },
-}
-
 /// Describes a tool call with an id and function to call, generally produced by a provider.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolCall {
     /// Provider-supplied tool call ID.
+    /// This ID is not guaranteed to be unique per tool call.
     pub id: String,
     /// Provider-specific call ID used by some APIs for tool result correlation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
-    /// Engine-generated correlation key. The only field display code may pair
-    /// call and result on. `None` in legacy transcripts and in messages
-    /// imported from a final response.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub internal_call_id: Option<String>,
+    /// Engine-generated correlation key, guaranteed to be unique
+    /// per tool call and may match one ToolResult.
+    pub internal_call_id: String,
     /// Function name and JSON arguments requested by the model.
     pub function: ToolFunction,
     /// Optional cryptographic signature for the tool call.
@@ -175,8 +188,9 @@ impl From<rig::ToolCall> for ToolCall {
         ToolCall {
             id: value.id,
             call_id: value.call_id,
-            // Only Some for streamed events (rig's Message does not carry internal_call_id)
-            internal_call_id: None,
+            // NOTE: internal ID is empty until stamped,
+            // see stamp_correlation_keys.
+            internal_call_id: String::new(),
             function: ToolFunction {
                 name: value.function.name,
                 arguments: value.function.arguments,
@@ -194,6 +208,32 @@ pub struct ToolFunction {
     /// JSON arguments for the tool/function.
     #[ts(type = "unknown")]
     pub arguments: serde_json::Value,
+}
+
+/// Tool result content containing information about a tool call and it's resulting content.
+#[derive(Clone, Debug, Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolResult {
+    /// Tool call ID that this result answers.
+    pub id: String,
+    /// Provider-specific call ID, when distinct from `id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_id: Option<String>,
+    /// Engine-provided internal call id for correlation with tool calls.
+    pub internal_call_id: String,
+    /// One or more content items produced by the tool.
+    pub content: Vec<ToolResultContent>,
+}
+
+/// Describes the content of a tool result.
+#[derive(Clone, Debug, Deserialize, Serialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ToolResultContent {
+    /// Plain text tool output.
+    Text {
+        /// The text content.
+        text: String,
+    },
 }
 
 // ------- INBOUND: Rig to Myte --------
@@ -278,8 +318,8 @@ impl From<rig::ToolResult> for ToolResult {
         ToolResult {
             id: value.id,
             call_id: value.call_id,
-            // Stamped later by `prompt::map_to_event` on streamed events.
-            internal_call_id: None,
+            // Stamped later by `stamp_correlation_keys`.
+            internal_call_id: String::new(),
             content: value
                 .content
                 .into_iter()

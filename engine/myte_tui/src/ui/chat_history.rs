@@ -14,10 +14,6 @@ use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 /// styles from markdown still beat this base, so code keeps its colors.
 const TOOL: Style = Style::new().fg(Color::DarkGray);
 
-fn pair_key<'a>(internal_call_id: &'a Option<String>, id: &'a str) -> &'a str {
-    internal_call_id.as_deref().unwrap_or(id)
-}
-
 pub fn build_chat_history_pane<'a>(
     transcript: Vec<Line<'a>>,
     pane_state: &PaneState,
@@ -49,7 +45,7 @@ pub fn render_transcript<'a>(
                 continue;
             };
             let slot = calls.len();
-            index.insert(pair_key(&tool_call.internal_call_id, &tool_call.id), slot);
+            index.insert(&tool_call.internal_call_id, slot);
             calls.push(CallView { result: None });
         }
     }
@@ -63,7 +59,7 @@ pub fn render_transcript<'a>(
             let UserContent::ToolResult { result } = item else {
                 continue;
             };
-            if let Some(&slot) = index.get(pair_key(&result.internal_call_id, &result.id)) {
+            if let Some(&slot) = index.get(result.internal_call_id.as_str()) {
                 calls[slot].result = Some(result);
             }
         }
@@ -86,10 +82,10 @@ pub fn render_transcript<'a>(
                 for item in content {
                     // A paired result renders next to its tool call.
                     // Only orphans (no call in this transcript) render here.
-                    if let UserContent::ToolResult { result } = item {
-                        if index.contains_key(pair_key(&result.internal_call_id, &result.id)) {
-                            continue;
-                        }
+                    if let UserContent::ToolResult { result } = item
+                        && index.contains_key(result.internal_call_id.as_str())
+                    {
+                        continue;
                     }
                     if !lines.is_empty() {
                         lines.push(Line::default());
@@ -162,7 +158,7 @@ pub fn render_transcript<'a>(
                         }
                         AssistantContent::ToolCall { tool_call } => {
                             let result = index
-                                .get(pair_key(&tool_call.internal_call_id, &tool_call.id))
+                                .get(tool_call.internal_call_id.as_str())
                                 .and_then(|&s| calls[s].result);
 
                             let label = if result.is_some() {

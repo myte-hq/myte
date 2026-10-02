@@ -14,11 +14,9 @@ export type ToolResult = {
    */
   callId?: string | null
   /**
-   * Engine-generated correlation key. The only field display code may pair
-   * call and result on. `None` in legacy transcripts and in messages
-   * imported from a final response.
+   * Engine-provided internal call id for correlation with tool calls.
    */
-  internalCallId?: string | null
+  internalCallId: string
   /**
    * One or more content items produced by the tool.
    */
