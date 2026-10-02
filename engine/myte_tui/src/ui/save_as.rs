@@ -40,7 +40,7 @@ impl SaveAs {
                     return Some(Effect::Submit(key.to_string()));
                 }
             }
-            UserAction::Quit => return Some(Effect::Close),
+            UserAction::Close => return Some(Effect::Close),
             _ => return None,
         }
         None

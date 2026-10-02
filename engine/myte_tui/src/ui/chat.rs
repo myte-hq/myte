@@ -3,10 +3,13 @@ use std::collections::HashMap;
 use myte_dm::message::{
     AssistantContent, Message, ReasoningContent, ToolResult, ToolResultContent, UserContent,
 };
+use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::pane::PaneState;
+use crate::session::Session;
+use crate::state::streaming::StreamingState;
 use crate::ui::markdown;
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 
@@ -14,14 +17,61 @@ use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 /// styles from markdown still beat this base, so code keeps its colors.
 const TOOL: Style = Style::new().fg(Color::DarkGray);
 
-pub fn build_chat_history_pane<'a>(
-    transcript: Vec<Line<'a>>,
-    pane_state: &PaneState,
-) -> impl Widget {
+pub fn render(
+    frame: &mut Frame,
+    pane_state: &mut PaneState,
+    area: Rect,
+    session: &Session,
+    streaming: &StreamingState,
+    selected_worker: &Option<WorkerId>,
+    show_reasoning: bool,
+) {
+    let input_lines = render_input_lines(&pane_state.input.text, area.width as usize);
+
+    let [chat_area, input_area] = *Layout::new(
+        Direction::Vertical,
+        [
+            Constraint::Fill(1),
+            Constraint::Length(input_lines.len() as u16 + 2),
+        ],
+    )
+    .split(area) else {
+        unreachable!()
+    };
+    let chat_area = chat_area.inner(Margin::new(1, 0));
+
+    crate::ui::update_cursor_pos(frame, input_area, &input_lines);
+    let input_border_color = if streaming.is_streaming() {
+        Color::Gray
+    } else {
+        Color::Blue
+    };
+    frame.render_widget(
+        build_input_field(input_lines, input_border_color),
+        input_area,
+    );
+
+    let stable_msgs = session.active_chat(selected_worker.as_ref());
+    let streaming_msgs = streaming
+        .messages
+        .get(selected_worker)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let messages = stable_msgs.iter().chain(streaming_msgs.iter());
+    let transcript = render_transcript(messages, show_reasoning, chat_area.width.into());
+
+    pane_state
+        .scroll
+        .readjust(chat_area.height, transcript.len() as u16);
+
+    frame.render_widget(build_pane(transcript, pane_state), chat_area);
+}
+
+fn build_pane<'a>(transcript: Vec<Line<'a>>, pane_state: &PaneState) -> impl Widget {
     Paragraph::new(Text::from(transcript)).scroll((pane_state.scroll.offset, 0))
 }
 
-pub fn render_transcript<'a>(
+fn render_transcript<'a>(
     messages: impl IntoIterator<Item = &'a Message>,
     show_reasoning: bool,
     width: usize,
@@ -65,6 +115,7 @@ pub fn render_transcript<'a>(
         }
     }
 
+    // Pass 2: render messages
     let mut lines = Vec::new();
     for message in messages.into_iter() {
         match message {
@@ -289,4 +340,23 @@ fn scalar_span(value: &serde_json::Value) -> Span<'static> {
         }
         other => Span::raw(serde_json::to_string(other).unwrap_or_else(|_| other.to_string())),
     }
+}
+
+fn render_input_lines(user_input: &str, width: usize) -> Vec<Line<'_>> {
+    // Use split('\n') instead of Text::from (which calls str::lines()).
+    // str::lines() drops a trailing newline, so the cursor would land on
+    // the wrong line when user_input ends with '\n'.
+    wrap_and_tint(
+        Text::from(user_input.split('\n').map(Line::from).collect::<Vec<_>>()),
+        width,
+        Style::default(),
+    )
+}
+
+fn build_input_field(input_lines: Vec<Line<'_>>, border_color: Color) -> impl Widget {
+    Paragraph::new(Text::from(input_lines)).block(
+        Block::new()
+            .borders(Borders::TOP | Borders::BOTTOM)
+            .border_style(Style::default().fg(border_color)),
+    )
 }

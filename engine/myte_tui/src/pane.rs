@@ -1,7 +1,8 @@
-use derive_more::Display;
 use indexmap::IndexMap;
+use myte_dm::tools::WorkerId;
 
 use crate::scroll::Scroll;
+use crate::session::{CheckpointId, SessionKey};
 use crate::state::user_input::UserInput;
 
 pub struct Panes {
@@ -13,7 +14,7 @@ pub struct Panes {
 impl Panes {
     pub fn new() -> Self {
         let mut open = IndexMap::new();
-        open.insert(Pane::Chat, PaneState::default());
+        open.insert(Pane::Sessions, PaneState::default());
         Self { open, focused: 0 }
     }
 
@@ -21,19 +22,19 @@ impl Panes {
         self.open.len()
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (Pane, &PaneState)> {
-        self.open.iter().map(|(k, v)| (*k, v))
+    pub fn iter(&self) -> impl Iterator<Item = (&Pane, &PaneState)> {
+        self.open.iter()
     }
 
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (Pane, &mut PaneState)> {
-        self.open.iter_mut().map(|(k, v)| (*k, v))
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&Pane, &mut PaneState)> {
+        self.open.iter_mut()
     }
 
-    /// Returns the enum variant of the currently focused pane.
-    pub fn focused_pane(&self) -> Pane {
+    /// Returns the pane id of the currently focused pane.
+    pub fn focused_pane(&self) -> &Pane {
         self.open
             .get_index(self.focused)
-            .map(|(pane, _)| *pane)
+            .map(|(pane, _)| pane)
             .expect("focused must remain within bounds")
     }
 
@@ -53,61 +54,141 @@ impl Panes {
             .expect("focused must remain within bounds")
     }
 
-    pub fn focus_next(&mut self) {
+    fn next(&self) -> usize {
         if self.focused >= self.open.len() - 1 {
-            self.focused = 0;
+            0
         } else {
-            self.focused += 1;
+            self.focused + 1
         }
+    }
+
+    fn prev(&self) -> usize {
+        if self.focused > 0 {
+            self.focused - 1
+        } else {
+            self.open.len() - 1
+        }
+    }
+
+    pub fn focus_next(&mut self) {
+        self.focused = self.next();
     }
 
     pub fn focus_prev(&mut self) {
-        if self.focused > 0 {
-            self.focused -= 1;
-        } else {
-            self.focused = self.open.len() - 1;
-        }
+        self.focused = self.prev();
     }
 
-    pub fn close_focused(&mut self) {
-        // Never close the last pane: `focused` must stay in bounds, and
-        // an empty map would make `len() - 1` below underflow.
-        if self.open.len() <= 1 {
-            return;
-        }
-        self.open.shift_remove_index(self.focused);
-        self.focused = self.focused.min(self.open.len() - 1);
-    }
-
-    pub fn open(&mut self, pane: Pane) {
+    pub fn spawn(&mut self, pane: Pane) -> bool {
         if !self.open.contains_key(&pane) {
             self.open
                 .shift_insert(self.focused, pane, PaneState::default());
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn replace_focused(&mut self, pane: Pane) -> Option<Pane> {
+        if self.open.contains_key(&pane) {
+            return None;
+        }
+
+        self.open
+            .shift_insert(self.focused, pane, PaneState::default());
+
+        self.open
+            .shift_remove_index(self.focused + 1)
+            .map(|(old, _)| old)
+    }
+
+    pub fn close_focused(&mut self) -> Option<Pane> {
+        // Never close the last pane: `focused` must stay in bounds, and
+        // an empty map would make `len() - 1` below underflow.
+        if self.open.len() <= 1 {
+            return None;
+        }
+        self.focused = self.focused.min(self.open.len() - 1);
+        self.open.shift_remove_index(self.focused).map(|(k, _)| k)
+    }
+}
+
+/// Pane identifier, used to select pane widget + data source
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Pane {
+    /// Session picker - outermost layer
+    Sessions,
+    /// Session checkpoint tree
+    Checkpoints(SessionKey),
+    /// Session checkpoint tree
+    Hub(SessionKey, CheckpointId),
+    /// Dungeon master chat - main screen of a checkpoint
+    Chat(SessionKey, CheckpointId),
+    /// Campaign state browser for this checkpoint
+    Campaign(SessionKey, CheckpointId),
+    /// Commands invoked in this checkpoint
+    CommandLog(SessionKey, CheckpointId),
+    /// View agent run tree for this checkpoint
+    Agents(SessionKey, CheckpointId),
+    /// View worker chat log with live streaming
+    WorkerChat(SessionKey, CheckpointId, WorkerId),
+    /// View commands invoked by a specific worker agent
+    WorkerCommands(SessionKey, CheckpointId, WorkerId),
+    /// Tracing output
+    ConsoleLog,
+}
+
+impl Pane {
+    pub fn session_key(&self) -> Option<&SessionKey> {
+        match self {
+            Pane::Sessions => None,
+            Pane::Checkpoints(sid) => Some(sid),
+            Pane::Hub(sid, ..) => Some(sid),
+            Pane::Chat(sid, ..) => Some(sid),
+            Pane::Campaign(sid, ..) => Some(sid),
+            Pane::CommandLog(sid, ..) => Some(sid),
+            Pane::Agents(sid, ..) => Some(sid),
+            Pane::WorkerChat(sid, ..) => Some(sid),
+            Pane::WorkerCommands(sid, ..) => Some(sid),
+            Pane::ConsoleLog => None,
+        }
+    }
+
+    pub fn checkpoint_id(&self) -> Option<&CheckpointId> {
+        match self {
+            Pane::Sessions => None,
+            Pane::Checkpoints(..) => None,
+            Pane::Hub(_, cid, ..) => Some(cid),
+            Pane::Chat(_, cid, ..) => Some(cid),
+            Pane::Campaign(_, cid, ..) => Some(cid),
+            Pane::CommandLog(_, cid, ..) => Some(cid),
+            Pane::Agents(_, cid, ..) => Some(cid),
+            Pane::WorkerChat(_, cid, ..) => Some(cid),
+            Pane::WorkerCommands(_, cid, ..) => Some(cid),
+            Pane::ConsoleLog => None,
+        }
+    }
+
+    pub fn title(&self) -> &'static str {
+        match self {
+            Pane::Sessions => "Sessions",
+            Pane::Checkpoints(..) => "Checkpoints",
+            Pane::Hub(..) => "Hub",
+            Pane::Chat(..) => "Chat",
+            Pane::Campaign(..) => "Campaign",
+            Pane::CommandLog(..) => "Commands",
+            Pane::Agents(..) => "Agents",
+            Pane::WorkerChat(..) => "Worker Chat",
+            Pane::WorkerCommands(..) => "Worker Commands",
+            Pane::ConsoleLog => "Console Log",
         }
     }
 }
 
-#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Pane {
-    /// Dungeon master chat
-    Chat,
-    /// Session checkpoint tree
-    Checkpoints,
-    /// Campaign state browser
-    Campaign,
-    /// Per-agent command log and context dump
-    Agents,
-    /// Tracing output
-    Log,
-}
-
-/// Bag of per-panel state.
-#[derive(Debug, Default, Clone)]
+/// Bag of per-panel state used to drive panel behaviour.
+#[derive(Default)]
 pub struct PaneState {
     /// Line-based scroll state.
     pub scroll: Scroll,
     /// User text input.
     pub input: UserInput,
-    /// String based user focus.
-    pub focus: Option<String>,
 }

@@ -4,56 +4,59 @@ use ratatui::widgets::{Block, Borders};
 use crate::session::Session;
 use crate::state::streaming::StreamingState;
 
-pub fn build_status_line<'a>(
-    session: &'a Session,
-    streaming: &'a StreamingState,
-) -> StatusLine<'a> {
-    let mut left = Vec::new();
-
-    let campaign = session.active_campaign();
-    let title = campaign.title.to_string();
-
-    left.push(Span::from(&session.key).fg(Color::Cyan).italic());
-    if !title.is_empty() {
-        left.push(Span::from(title).fg(Color::Blue).bold());
-    }
-
-    let mut right = Vec::new();
-
-    if let Some(status_msg) = streaming.status_for(None).displayed_message() {
-        right.push(status_msg);
-    }
-
-    let worker_count = streaming
-        .worker_status
-        .values()
-        .filter(|w| w.status.is_running())
-        .count();
-
-    if worker_count > 0 {
-        right.push(
-            Span::from(format!(
-                "{} {} running.",
-                worker_count,
-                if worker_count == 1 {
-                    "worker"
-                } else {
-                    "workers"
-                }
-            ))
-            .fg(Color::Gray),
-        );
-    }
-
-    StatusLine {
-        left: Line::from(itertools::intersperse(left, Span::from(" · ")).collect::<Vec<_>>()),
-        right: Line::from(itertools::intersperse(right, Span::from(" · ")).collect::<Vec<_>>()),
-    }
-}
-
 pub struct StatusLine<'a> {
     left: Line<'a>,
     right: Line<'a>,
+}
+
+impl<'a> StatusLine<'a> {
+    pub fn new(left: Line<'a>, right: Line<'a>) -> Self {
+        Self { left, right }
+    }
+
+    pub fn for_session(session: &'a Session, streaming: &'a StreamingState) -> Self {
+        let mut left = Vec::new();
+
+        let campaign = session.active_campaign();
+        let title = campaign.title.to_string();
+
+        left.push(Span::from(&streaming.session_key).fg(Color::Cyan).italic());
+        if !title.is_empty() {
+            left.push(Span::from(title).fg(Color::Blue).bold());
+        }
+
+        let mut right = Vec::new();
+
+        if let Some(status_msg) = streaming.status_for(None).displayed_message() {
+            right.push(status_msg);
+        }
+
+        let worker_count = streaming
+            .worker_status
+            .values()
+            .filter(|w| w.status.is_running())
+            .count();
+
+        if worker_count > 0 {
+            right.push(
+                Span::from(format!(
+                    "{} {} running.",
+                    worker_count,
+                    if worker_count == 1 {
+                        "worker"
+                    } else {
+                        "workers"
+                    }
+                ))
+                .fg(Color::Gray),
+            );
+        }
+
+        StatusLine {
+            left: Line::from(itertools::intersperse(left, Span::from(" · ")).collect::<Vec<_>>()),
+            right: Line::from(itertools::intersperse(right, Span::from(" · ")).collect::<Vec<_>>()),
+        }
+    }
 }
 
 impl Widget for StatusLine<'_> {

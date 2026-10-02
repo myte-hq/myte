@@ -6,7 +6,7 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Widget};
 
-use crate::state::WorkerNode;
+use crate::session::WorkerNode;
 use crate::ui::wrap::wrap_and_tint;
 
 pub fn render_command_log<'a>(
@@ -15,7 +15,6 @@ pub fn render_command_log<'a>(
 ) -> Text<'a> {
     let mut lines = Vec::new();
     for entry in log {
-        // lines.push(Line::from(std::iter::repeat_n('-', 32).collect::<String>()).fg(Color::Gray));
         let (name, color) = if let Some(worker_id) = &entry.worker_id {
             (
                 worker_list

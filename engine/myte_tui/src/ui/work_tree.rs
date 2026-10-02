@@ -1,15 +1,19 @@
+use indexmap::IndexMap;
 use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Color, Stylize};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Widget};
 
-use crate::state::AppState;
-use crate::state::streaming::StreamingStatus;
+use crate::session::WorkerNode;
+use crate::state::streaming::{StreamingState, StreamingStatus};
 use myte_dm::tools::WorkerId;
 
-pub fn render_worker_tree<'a>(state: &'a AppState) -> Text<'a> {
+pub fn render_worker_tree<'a>(
+    workers: &IndexMap<WorkerId, WorkerNode>,
+    streaming: &'a StreamingState,
+) -> Text<'a> {
     let mut lines = Vec::new();
-    let selected = state.selected_worker.as_ref();
+    let selected = None;
 
     let master_selected = selected.is_none();
     lines.push(worker_line(
@@ -17,25 +21,26 @@ pub fn render_worker_tree<'a>(state: &'a AppState) -> Text<'a> {
         None,
         Color::Yellow,
         None,
-        &state.streaming.status,
+        &streaming.status,
         0,
         master_selected,
     ));
-    render_children(state, None, 1, selected, &mut lines);
+    render_children(workers, streaming, None, 1, selected, &mut lines);
 
     Text::from(lines)
 }
 
 fn render_children(
-    state: &AppState,
+    workers: &IndexMap<WorkerId, WorkerNode>,
+    streaming: &StreamingState,
     parent: Option<&WorkerId>,
     depth: usize,
     selected: Option<&WorkerId>,
     lines: &mut Vec<Line<'static>>,
 ) {
-    for (id, node) in &state.worker_list {
+    for (id, node) in workers {
         if node.parent.as_ref() == parent {
-            let status = state.streaming.status_for(Some(id));
+            let status = streaming.status_for(Some(id));
             lines.push(worker_line(
                 &node.name,
                 Some(&node.title),
@@ -45,7 +50,7 @@ fn render_children(
                 depth,
                 selected == Some(id),
             ));
-            render_children(state, Some(id), depth + 1, selected, lines);
+            render_children(workers, streaming, Some(id), depth + 1, selected, lines);
         }
     }
 }

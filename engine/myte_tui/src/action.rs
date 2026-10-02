@@ -1,11 +1,26 @@
 pub enum UserAction {
-    Quit,
+    Next,
+    Prev,
+    Cancel,
+    Submit,
+    Open,
+    Close,
+    SaveAs,
+
+    // Option toggle binds
+    ShowReasoning,
+
+    // Input binds
     Input(char),
+    Paste(String),
     EraseSymbol,
     EraseWord,
-    Clear, // TODO: turn into clipboard cut?
-    Submit,
-    Cancel,
+    Clear,
+    Copy,
+
+    // Scroll binds
+    Top,
+    Bottom,
     PageUp,
     PageDown,
     JumpUp,
@@ -14,14 +29,4 @@ pub enum UserAction {
     LineDown,
     ScrollUp,
     ScrollDown,
-    Top,
-    Bottom,
-    Copy,
-    Paste(String),
-    Next,
-    Prev,
-    /// Show (or hide) reasoning
-    ShowReasoning,
-    SessionPicker,
-    SaveAs,
 }

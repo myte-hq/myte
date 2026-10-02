@@ -60,10 +60,8 @@ async fn main() -> Result<()> {
     color_eyre::install()?;
     dotenvy::dotenv()?;
 
-    let session = persistence::load_session(DEFAULT_SESSION_KEY).unwrap_or_default();
-
     let mut terminal = setup(std::io::stdout())?;
-    app::run(&mut terminal, session, log_rx).await?;
+    app::run(&mut terminal, log_rx).await?;
     teardown(&mut terminal)?;
 
     Ok(())

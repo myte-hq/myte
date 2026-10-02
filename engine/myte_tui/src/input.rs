@@ -34,9 +34,11 @@ fn base_bindings(ev: KeyEvent) -> Option<UserAction> {
         Some(UserAction::Input(char))
     } else {
         match ev.code {
-            KeyCode::Esc => Some(UserAction::Quit),
+            KeyCode::Esc => Some(UserAction::Close),
             KeyCode::Enter => Some(UserAction::Submit),
             KeyCode::Backspace => Some(UserAction::EraseSymbol),
+
+            // Page scroll
             KeyCode::PageUp => Some(UserAction::PageUp),
             KeyCode::PageDown => Some(UserAction::PageDown),
             _ => None,
@@ -46,23 +48,30 @@ fn base_bindings(ev: KeyEvent) -> Option<UserAction> {
 
 fn ctrl_bindings(ev: KeyEvent) -> Option<UserAction> {
     match ev.code {
-        KeyCode::Esc => Some(UserAction::Quit),
-        KeyCode::Char(' ') => Some(UserAction::Submit),
-        KeyCode::Char('b') => Some(UserAction::Bottom),
-        KeyCode::Char('g') => Some(UserAction::Top),
-        KeyCode::Char('x') => Some(UserAction::Clear),
-        KeyCode::Char('d') => Some(UserAction::JumpDown),
-        KeyCode::Char('j') => Some(UserAction::LineDown),
-        KeyCode::Char('k') => Some(UserAction::LineUp),
-        KeyCode::Char('n') => Some(UserAction::Next),
+        KeyCode::Esc => Some(UserAction::Close),
         KeyCode::Char('p') => Some(UserAction::Prev),
-        KeyCode::Char('t') => Some(UserAction::ShowReasoning),
-        KeyCode::Char('u') => Some(UserAction::JumpUp),
-        KeyCode::Char('w') => Some(UserAction::EraseWord),
+        KeyCode::Char('n') => Some(UserAction::Next),
         KeyCode::Char('c') => Some(UserAction::Cancel),
+        KeyCode::Char('o') => Some(UserAction::Open),
+        KeyCode::Char(' ') => Some(UserAction::Submit),
+
+        // Option toggle binds
+        KeyCode::Char('r') => Some(UserAction::ShowReasoning),
+
+        // Input binds
+        KeyCode::Char('x') => Some(UserAction::Clear),
+        KeyCode::Char('w') => Some(UserAction::EraseWord),
         KeyCode::Char('y') => Some(UserAction::Copy),
-        KeyCode::Char('o') => Some(UserAction::SessionPicker),
         KeyCode::Char('s') => Some(UserAction::SaveAs),
+
+        // Scroll binds
+        KeyCode::Char('t') => Some(UserAction::Top),
+        KeyCode::Char('b') => Some(UserAction::Bottom),
+        KeyCode::Char('u') => Some(UserAction::JumpUp),
+        KeyCode::Char('d') => Some(UserAction::JumpDown),
+        KeyCode::Char('k') => Some(UserAction::LineUp),
+        KeyCode::Char('j') => Some(UserAction::LineDown),
+
         _ => None,
     }
 }

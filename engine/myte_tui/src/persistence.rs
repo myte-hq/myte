@@ -12,11 +12,11 @@ fn session_dir() -> Option<PathBuf> {
     project_dirs().map(|dirs| dirs.data_dir().join("sessions"))
 }
 
-pub fn save_session(session: &Session) -> Result<()> {
+pub fn save_session(session: &Session, key: &str) -> Result<()> {
     let mut path =
         session_dir().ok_or_else(|| Report::msg("Could not determine session directory"))?;
     std::fs::create_dir_all(&path).wrap_err("Failed to create session directory")?;
-    path.push(format!("{}.json", session.key));
+    path.push(format!("{}.json", key));
 
     let json = serde_json::to_string_pretty(session).wrap_err("Failed to serialize session")?;
 
@@ -34,10 +34,7 @@ pub fn load_session(key: &str) -> Result<Session> {
     let json = std::fs::read_to_string(&path)
         .wrap_err_with(|| format!("Failed to read session from {}", path.display()))?;
 
-    let mut session: Session =
-        serde_json::from_str(&json).wrap_err("Failed to deserialize session")?;
-    session.key = key.to_string(); // Ensure the session key matches where it's loaded from.
-
+    let session: Session = serde_json::from_str(&json).wrap_err("Failed to deserialize session")?;
     Ok(session)
 }
 
@@ -61,8 +58,8 @@ pub struct SessionListItem {
 }
 
 pub enum SessionListItemKind {
-    Valid(Session),
-    Invalid(String),
+    Valid { title: String },
+    Invalid { error: String },
     OtherFileExtension,
 }
 
@@ -82,8 +79,13 @@ pub fn find_sessions() -> Result<Vec<SessionListItem>> {
         if is_file {
             let kind = if is_json {
                 match load_session(&key) {
-                    Ok(s) => SessionListItemKind::Valid(s),
-                    Err(err) => SessionListItemKind::Invalid(err.to_string()),
+                    Ok(s) => {
+                        let title = s.active_campaign().title.to_string();
+                        SessionListItemKind::Valid { title }
+                    }
+                    Err(err) => SessionListItemKind::Invalid {
+                        error: err.to_string(),
+                    },
                 }
             } else {
                 SessionListItemKind::OtherFileExtension

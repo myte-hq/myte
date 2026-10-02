@@ -11,37 +11,37 @@ use myte_dm::prompt::{PromptEvent, PromptOutput};
 use myte_dm::tools::WorkerId;
 use ratatui::style::{Color, Stylize};
 use ratatui::text::Span;
-use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
-use crate::session::Session;
-use crate::state::WorkerNode;
+use crate::session::{Session, SessionKey, WorkerNode};
+use crate::state::StreamingPipe;
 
 pub struct StreamingState {
+    pub session_key: SessionKey,
+    pub pipe: StreamingPipe,
     pub started_at: Instant,
     pub messages: IndexMap<Option<WorkerId>, Vec<Message>>,
     pub status: StreamingStatus,
     pub last_event: Instant,
     pub worker_status: HashMap<WorkerId, WorkerStream>,
     pub live_workers: HashMap<WorkerId, Option<WorkerId>>,
-    pub pipe: UnboundedSender<EnginePromptEvent>,
     pub pending_tool_calls: HashMap<String, PendingToolCall>,
-    pub active_worker: Option<WorkerId>,
     pub cancel_token: CancellationToken,
 }
 
 impl StreamingState {
-    pub fn new(pipe: UnboundedSender<EnginePromptEvent>) -> Self {
+    pub fn new(session_key: SessionKey, pipe: StreamingPipe) -> Self {
         Self {
+            session_key,
+            pipe,
+
             started_at: Instant::now(),
             messages: IndexMap::new(),
             status: StreamingStatus::default(),
             last_event: Instant::now(),
             worker_status: HashMap::new(),
             live_workers: HashMap::new(),
-            pipe,
             pending_tool_calls: HashMap::new(),
-            active_worker: None,
             cancel_token: CancellationToken::new(),
         }
     }
@@ -54,7 +54,6 @@ impl StreamingState {
         self.worker_status.clear();
         self.live_workers.clear();
         self.pending_tool_calls.clear();
-        self.active_worker = None;
         self.cancel_token.cancel();
         self.cancel_token = CancellationToken::new();
     }
@@ -119,12 +118,7 @@ impl StreamingState {
         }
     }
 
-    pub fn on_stream_event(
-        &mut self,
-        event: EnginePromptEvent,
-        session: &mut Session,
-        worker_tree: &mut IndexMap<WorkerId, WorkerNode>,
-    ) {
+    pub fn on_stream_event(&mut self, event: EnginePromptEvent, session: &mut Session) {
         if !self.is_streaming() {
             // Prevent "stale" events from cancelled streams
             return;
@@ -176,7 +170,7 @@ impl StreamingState {
                     }
                     _ => {}
                 }
-                accumulate_engine_event(ev, session, worker_tree);
+                accumulate_engine_event(ev, session);
             }
             EnginePromptEvent::End { output } => self.on_stream_end(Ok(output), session),
         }
@@ -202,20 +196,7 @@ impl StreamingState {
 
         if let Ok(output) = result {
             self.messages.clear();
-
-            session
-                .active_chat_history_mut(None)
-                .extend(output.new_messages);
-
-            for (worker_id, worker_msgs) in output.worker_messages {
-                session
-                    .active_chat_history_mut(Some(worker_id))
-                    .extend(worker_msgs);
-            }
-
-            if let Some(campaign) = output.campaign {
-                session.set_campaign(campaign);
-            }
+            session.on_prompt_end(output);
         }
     }
 
@@ -331,14 +312,10 @@ fn status_from_event(event: &PromptEvent) -> Option<StreamingStatus> {
     }
 }
 
-fn accumulate_engine_event(
-    event: EngineEvent,
-    session: &mut Session,
-    worker_tree: &mut IndexMap<WorkerId, WorkerNode>,
-) {
+fn accumulate_engine_event(event: EngineEvent, session: &mut Session) {
     match event {
         EngineEvent::Command { record } => {
-            session.active_turn_mut().command_log.push(record);
+            session.active_checkpoint_mut().command_log.push(record);
         }
         EngineEvent::WorkerStart {
             id,
@@ -347,6 +324,7 @@ fn accumulate_engine_event(
             prompt,
             parent_id,
         } => {
+            let worker_tree = &mut session.active_checkpoint_mut().workers;
             worker_tree.insert(
                 id,
                 WorkerNode {

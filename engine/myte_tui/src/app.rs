@@ -11,18 +11,16 @@ use ratatui::prelude::Backend;
 use tokio::sync::mpsc::unbounded_channel;
 use walkdir::WalkDir;
 
-use crate::session::Session;
 use crate::state::AppState;
 
 pub async fn run<B: Backend + Write>(
     terminal: &mut Terminal<B>,
-    session: Session,
     log_rx: std::sync::mpsc::Receiver<String>,
 ) -> Result<()>
 where
     B::Error: Send + Sync + 'static,
 {
-    let (stream_event_tx, mut stream_event_rx) = unbounded_channel();
+    let (streaming_pipe_tx, mut streaming_pipe_rx) = unbounded_channel();
     let mut crossterm_events = crossterm::event::EventStream::new();
     let mut status_tick = tokio::time::interval(Duration::from_millis(100));
 
@@ -31,7 +29,7 @@ where
 
     load_templates(&mut engine);
 
-    let mut state = AppState::with_session(engine, stream_event_tx, session);
+    let mut state = AppState::new(engine, streaming_pipe_tx)?;
 
     'main: loop {
         state.drain_logs(&log_rx);
@@ -49,19 +47,16 @@ where
                     }
                 }
             }
-            Some(ev) = stream_event_rx.recv() => {
-                let was_streaming = state.streaming.is_streaming();
-                state.streaming.on_stream_event(ev, &mut state.session, &mut state.worker_list);
-                if was_streaming && !state.streaming.is_streaming() {
-                    state.selected_worker = None;
-                }
+            Some((session_key, ev)) = streaming_pipe_rx.recv() => {
+                state.on_stream_event(&session_key, ev);
             }
         }
     }
 
-    if !state.session.is_empty() {
-        crate::persistence::save_session(&state.session)?;
-    }
+    // TODO: autosave from within state
+    // if !state.session.is_empty() {
+    //     crate::persistence::save_session(&state.session)?;
+    // }
     Ok(())
 }
 
