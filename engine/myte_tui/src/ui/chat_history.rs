@@ -14,12 +14,6 @@ use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 /// styles from markdown still beat this base, so code keeps its colors.
 const TOOL: Style = Style::new().fg(Color::DarkGray);
 
-/// The one key display code may pair a call and its result on. The
-/// engine-generated internal call id wins; the provider id is the
-/// fallback for transcripts that predate internal ids (legacy sessions,
-/// final-response imports). Never pair on `id` alone: rig leaves it
-/// empty for some providers and duplicates it for others, which
-/// collapsed every call onto a single result.
 fn pair_key<'a>(internal_call_id: &'a Option<String>, id: &'a str) -> &'a str {
     internal_call_id.as_deref().unwrap_or(id)
 }
@@ -55,10 +49,7 @@ pub fn render_transcript<'a>(
                 continue;
             };
             let slot = calls.len();
-            index.insert(
-                pair_key(&tool_call.internal_call_id, &tool_call.id),
-                slot,
-            );
+            index.insert(pair_key(&tool_call.internal_call_id, &tool_call.id), slot);
             calls.push(CallView { result: None });
         }
     }
@@ -240,7 +231,9 @@ fn argument_text(args: &serde_json::Value) -> Text<'static> {
         serde_json::Value::Object(map) if !map.is_empty() => Text::from(record_lines(map, 0)),
         // Scalars, arrays, and the empty object render as pretty JSON,
         // matching the frontend's top-level fallback.
-        other => Text::raw(serde_json::to_string_pretty(other).unwrap_or_else(|_| other.to_string())),
+        other => {
+            Text::raw(serde_json::to_string_pretty(other).unwrap_or_else(|_| other.to_string()))
+        }
     }
 }
 
@@ -295,7 +288,9 @@ fn scalar_span(value: &serde_json::Value) -> Span<'static> {
         serde_json::Value::String(s) => Span::raw(s.clone()),
         serde_json::Value::Number(n) => Span::raw(n.to_string()),
         serde_json::Value::Bool(b) => Span::raw(b.to_string()),
-        serde_json::Value::Null => Span::styled("null", Style::new().add_modifier(Modifier::ITALIC)),
+        serde_json::Value::Null => {
+            Span::styled("null", Style::new().add_modifier(Modifier::ITALIC))
+        }
         other => Span::raw(serde_json::to_string(other).unwrap_or_else(|_| other.to_string())),
     }
 }

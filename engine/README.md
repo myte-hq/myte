@@ -26,7 +26,7 @@ myte_dm     LLM driven game engine built on rig
 
 ## Exporting types
 
-Engine types derive `ts_rs::TS` to generate TypeScript bindings. Each crate has a `tests/export_types.rs` file that calls `export_all()` on the public types. Running `cargo test` writes `.ts` files to the output directory configured by `TS_RS_EXPORT_DIR` (set in the environment or `.cargo/config.toml`).
+Engine types derive `ts_rs::TS` to generate TypeScript bindings. Each crate has a `tests/export_types.rs` file that calls `export_all()` on the public types. These tests are marked `#[ignore]`, so plain `cargo test` does not rewrite the bindings.
 
-The generated files land in `shared/engine/` and are consumed by the `@myte/shared` package so that up-to-date types are available in all dependants.
-Use `bun typegen` workspace command to generate types. They are checked into source control.
+The generated files land in `shared/engine/` (configured via `TS_RS_EXPORT_DIR` in `.cargo/config.toml`) and are consumed by the `@myte/shared` package so that up-to-date types are available in all dependants.
+Use `bun run typegen` to generate types. It runs the ignored export tests, regenerates the barrels, and formats the files with prettier. The bindings are checked into source control.
