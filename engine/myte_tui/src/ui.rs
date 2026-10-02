@@ -1,5 +1,8 @@
+use std::time::{Duration, Instant};
+
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders};
+use tui_spinner::CircleSpinner;
 
 use crate::pane::Pane;
 use crate::state::{AppState, Popup};
@@ -104,6 +107,28 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
             Popup::SessionPicker(p) => p.render(frame),
             Popup::SaveAs(p) => p.render(frame),
         }
+    }
+
+    // Spinner as overlay
+    if state.streaming.is_streaming() {
+        const SPINNER_FRAME: Duration = Duration::from_millis(100);
+
+        let tick = state.streaming.started_at.elapsed().as_millis() as u64
+            / SPINNER_FRAME.as_millis() as u64;
+
+        let spinner = CircleSpinner::new(tick)
+            .radius(3)
+            .arc_color(Color::Green)
+            .dim_color(Color::DarkGray);
+        frame.render_widget(
+            spinner,
+            Rect {
+                x: area.width - 4,
+                y: 3,
+                width: 4,
+                height: 4,
+            },
+        );
     }
 }
 

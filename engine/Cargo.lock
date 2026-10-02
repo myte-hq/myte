@@ -1664,6 +1664,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tui-markdown",
+ "tui-spinner",
  "unicode-width",
  "walkdir",
 ]
@@ -3668,6 +3669,15 @@ dependencies = [
  "rstest",
  "syntect",
  "tracing",
+]
+
+[[package]]
+name = "tui-spinner"
+version = "0.4.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8849638767bca0d1f715246f477285c563c034abd74221b815a7ab1b9f16c9a"
+dependencies = [
+ "ratatui",
 ]
 
 [[package]]

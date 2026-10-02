@@ -24,7 +24,7 @@ where
 {
     let (stream_event_tx, mut stream_event_rx) = unbounded_channel();
     let mut crossterm_events = crossterm::event::EventStream::new();
-    let mut status_tick = tokio::time::interval(Duration::from_millis(250));
+    let mut status_tick = tokio::time::interval(Duration::from_millis(100));
 
     let config = build_config()?;
     let mut engine = Engine::new(config)?;

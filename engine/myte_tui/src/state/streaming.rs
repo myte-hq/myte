@@ -18,6 +18,7 @@ use crate::session::Session;
 use crate::state::WorkerNode;
 
 pub struct StreamingState {
+    pub started_at: Instant,
     pub messages: IndexMap<Option<WorkerId>, Vec<Message>>,
     pub status: StreamingStatus,
     pub last_event: Instant,
@@ -32,6 +33,7 @@ pub struct StreamingState {
 impl StreamingState {
     pub fn new(pipe: UnboundedSender<EnginePromptEvent>) -> Self {
         Self {
+            started_at: Instant::now(),
             messages: IndexMap::new(),
             status: StreamingStatus::default(),
             last_event: Instant::now(),
@@ -45,6 +47,7 @@ impl StreamingState {
     }
 
     pub fn reset(&mut self) {
+        self.started_at = Instant::now();
         self.messages.clear();
         self.status = StreamingStatus::Ready;
         self.last_event = Instant::now();

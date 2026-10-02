@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::mpsc;
+use std::time::Instant;
 
 use futures::StreamExt;
 use indexmap::IndexMap;
@@ -11,11 +12,10 @@ use myte_dm::tools::WorkerId;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::UserAction;
-use crate::pane::{Pane, PaneState, Panes};
+use crate::pane::Panes;
 use crate::persistence;
 use crate::session::{GameMode, Session};
 use crate::state::streaming::{StreamingState, StreamingStatus};
-use crate::state::user_input::UserInput;
 use crate::ui::save_as;
 use crate::ui::session_picker;
 
@@ -67,16 +67,18 @@ impl AppState {
         session: Session,
     ) -> Self {
         AppState {
+            quit: false,
             engine: Arc::new(engine),
             session,
-            selected_worker: None,
             worker_list: IndexMap::new(),
+            log_lines: VecDeque::new(),
             streaming: StreamingState::new(streaming_pipe),
-            quit: false,
+
             show_reasoning: false,
+            selected_worker: None,
+
             panes: Panes::new(),
             popup: None,
-            log_lines: VecDeque::new(),
         }
     }
 
@@ -237,6 +239,7 @@ impl AppState {
 
         self.selected_worker = None;
         self.streaming.active_worker = None;
+        self.streaming.started_at = Instant::now();
         self.streaming.messages.clear();
         self.streaming.messages.insert(
             None,

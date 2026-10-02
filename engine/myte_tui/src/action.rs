@@ -3,7 +3,7 @@ pub enum UserAction {
     Input(char),
     EraseSymbol,
     EraseWord,
-    Clear,
+    Clear, // TODO: turn into clipboard cut?
     Submit,
     Cancel,
     PageUp,
