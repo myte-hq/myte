@@ -117,7 +117,9 @@ impl AppState {
             }
             None => match action {
                 UserAction::Close => {
-                    if self.panes.close_focused().is_none() {
+                    if let Some(new_pane) = self.panes.focused_pane().zoom_out() {
+                        self.panes.replace_focused(new_pane);
+                    } else if self.panes.close_focused().is_none() {
                         self.quit = true
                     }
                 }

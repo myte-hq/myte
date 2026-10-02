@@ -115,6 +115,8 @@ impl Panes {
 /// Pane identifier, used to select pane widget + data source
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Pane {
+    /// Tracing output
+    ConsoleLog,
     /// Session picker - outermost layer
     Sessions,
     /// Session checkpoint tree
@@ -133,8 +135,6 @@ pub enum Pane {
     WorkerChat(SessionKey, CheckpointId, WorkerId),
     /// View commands invoked by a specific worker agent
     WorkerCommands(SessionKey, CheckpointId, WorkerId),
-    /// Tracing output
-    ConsoleLog,
 }
 
 impl Pane {
@@ -155,6 +155,7 @@ impl Pane {
 
     pub fn checkpoint_id(&self) -> Option<&CheckpointId> {
         match self {
+            Pane::ConsoleLog => None,
             Pane::Sessions => None,
             Pane::Checkpoints(..) => None,
             Pane::Hub(_, cid, ..) => Some(cid),
@@ -164,12 +165,12 @@ impl Pane {
             Pane::Agents(_, cid, ..) => Some(cid),
             Pane::WorkerChat(_, cid, ..) => Some(cid),
             Pane::WorkerCommands(_, cid, ..) => Some(cid),
-            Pane::ConsoleLog => None,
         }
     }
 
     pub fn title(&self) -> &'static str {
         match self {
+            Pane::ConsoleLog => "Console Log",
             Pane::Sessions => "Sessions",
             Pane::Checkpoints(..) => "Checkpoints",
             Pane::Hub(..) => "Hub",
@@ -179,7 +180,22 @@ impl Pane {
             Pane::Agents(..) => "Agents",
             Pane::WorkerChat(..) => "Worker Chat",
             Pane::WorkerCommands(..) => "Worker Commands",
-            Pane::ConsoleLog => "Console Log",
+        }
+    }
+
+    pub fn zoom_out(&self) -> Option<Pane> {
+        match self {
+            Pane::ConsoleLog => None,
+            Pane::Sessions => None,
+            Pane::Checkpoints(..) => Some(Pane::Sessions),
+            Pane::Hub(sid, ..) => Some(Pane::Checkpoints(sid.clone())),
+            Pane::Chat(sid, cid)
+            | Pane::Campaign(sid, cid)
+            | Pane::CommandLog(sid, cid)
+            | Pane::Agents(sid, cid) => Some(Pane::Checkpoints(sid.clone())),
+            Pane::WorkerChat(sid, cid, ..) | Pane::WorkerCommands(sid, cid, ..) => {
+                Some(Pane::Agents(sid.clone(), cid.clone()))
+            }
         }
     }
 }
