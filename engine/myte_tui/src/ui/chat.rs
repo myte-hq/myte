@@ -8,7 +8,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::pane::PaneState;
-use crate::session::{CheckpointId, Session};
+use crate::session::SessionState;
 use crate::state::streaming::StreamingState;
 use crate::ui::markdown;
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
@@ -17,12 +17,13 @@ use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 /// styles from markdown still beat this base, so code keeps its colors.
 const TOOL: Style = Style::new().fg(Color::DarkGray);
 
+#[allow(clippy::too_many_arguments)]
 pub fn render(
     frame: &mut Frame,
     pane_state: &mut PaneState,
     focused: bool,
     area: Rect,
-    session: &Session,
+    session: &SessionState,
     streaming: &StreamingState,
     target: &Option<WorkerId>,
     show_reasoning: bool,

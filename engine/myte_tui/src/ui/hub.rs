@@ -6,7 +6,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::pane::PaneState;
-use crate::session::{Checkpoint, CheckpointId, Session};
+use crate::session::{Checkpoint, CheckpointId, SessionState};
 
 /// One visible row: a checkpoint plus the tree guides needed to draw it.
 struct Row<'a> {
@@ -24,7 +24,7 @@ pub fn render(
     pane_state: &mut PaneState,
     focused: bool,
     area: Rect,
-    session: &Session,
+    session: &SessionState,
 ) {
     let rows = build_rows(session);
     if rows.is_empty() {
@@ -35,11 +35,9 @@ pub fn render(
 
     // Selection is clamped and stored back, so Next/Prev steps start from
     // what is actually highlighted.
-    let selected = selected_row(&rows, &session.checkpoint_cursor, pane_state.selection);
+    let selected = selected_row(&rows, &session.cursor, pane_state.selection);
     pane_state.selection = Some(selected as u16);
-    let cursor_row = rows
-        .iter()
-        .position(|row| row.id == &session.checkpoint_cursor);
+    let cursor_row = rows.iter().position(|row| row.id == &session.cursor);
 
     let lines = rows
         .iter()
@@ -65,27 +63,27 @@ pub fn render(
 /// The checkpoint the pane's selection points at, resolved with the same
 /// default (cursor row) and clamping as the render. Submit resolves through
 /// here so the action and the highlight can never disagree.
-pub fn selected_checkpoint(session: &Session, selection: Option<u16>) -> Option<CheckpointId> {
+pub fn selected_checkpoint(session: &SessionState, selection: Option<u16>) -> Option<CheckpointId> {
     let rows = build_rows(session);
     if rows.is_empty() {
         return None;
     }
     Some(
-        rows[selected_row(&rows, &session.checkpoint_cursor, selection)]
+        rows[selected_row(&rows, &session.cursor, selection)]
             .id
             .clone(),
     )
 }
 
 /// Display-tree rows, depth-first, ids sorted within each level.
-fn build_rows(session: &Session) -> Vec<Row<'_>> {
+fn build_rows(session: &SessionState) -> Vec<Row<'_>> {
     let mut rows = Vec::new();
     let mut visited = HashSet::new();
-    let roots = sorted_children(&session.checkpoint_tree, None);
+    let roots = sorted_children(&session.tree, None);
     let root_count = roots.len();
     for (i, id) in roots.into_iter().enumerate() {
         collect_rows(
-            &session.checkpoint_tree,
+            &session.tree,
             id,
             vec![],
             i + 1 == root_count,

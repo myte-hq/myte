@@ -28,19 +28,8 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
 
     let layout = UiLayout::new(area, &state.panes);
 
-    if let Some((session, streaming)) = &state.session {
-        frame.render_widget(StatusLine::for_session(session, streaming), layout.top_bar);
-    } else {
-        frame.render_widget(
-            StatusLine::new(
-                Line::from("MYTE ENGINE").green().bold(),
-                Line::from("by mytesmedjen").blue().italic(),
-            ),
-            layout.top_bar,
-        );
-    }
+    frame.render_widget(StatusLine::for_session(&state.loaded), layout.top_bar);
 
-    let live = state.session.as_ref();
     let focused_pane = state.panes.focused_pane().clone();
     for (pane, pane_state, area) in state
         .panes
@@ -56,40 +45,30 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
             Pane::ConsoleLog => {
                 console_log::render(frame, pane_state, focused, area, &state.log_lines)
             }
-            Pane::Chat => {
-                if let Some((session, streaming)) = live {
-                    chat::render(
-                        frame,
-                        pane_state,
-                        focused,
-                        area,
-                        session,
-                        streaming,
-                        &None,
-                        state.show_reasoning,
-                    )
-                }
-            }
+            Pane::Chat => chat::render(
+                frame,
+                pane_state,
+                focused,
+                area,
+                &state.loaded.session,
+                &state.loaded.streaming,
+                &None,
+                state.show_reasoning,
+            ),
             Pane::Hub => {
-                if let Some((session, _)) = live {
-                    hub::render(frame, pane_state, focused, area, session);
-                }
+                hub::render(frame, pane_state, focused, area, &state.loaded.session);
             }
             Pane::Campaign => todo!(),
-            Pane::Worker(worker_id) => {
-                if let Some((session, streaming)) = live {
-                    chat::render(
-                        frame,
-                        pane_state,
-                        focused,
-                        area,
-                        session,
-                        streaming,
-                        &Some(worker_id.clone()),
-                        state.show_reasoning,
-                    )
-                }
-            }
+            Pane::Worker(worker_id) => chat::render(
+                frame,
+                pane_state,
+                focused,
+                area,
+                &state.loaded.session,
+                &state.loaded.streaming,
+                &Some(worker_id.clone()),
+                state.show_reasoning,
+            ),
         }
     }
 
@@ -98,30 +77,6 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
         match popup {
             Popup::SaveAs(p) => p.render(frame),
         }
-    }
-
-    // Spinner as overlay
-    if let Some((_, streaming)) = &state.session
-        && streaming.is_streaming()
-    {
-        const SPINNER_FRAME: Duration = Duration::from_millis(100);
-
-        let tick =
-            streaming.started_at.elapsed().as_millis() as u64 / SPINNER_FRAME.as_millis() as u64;
-
-        let spinner = CircleSpinner::new(tick)
-            .radius(3)
-            .arc_color(Color::Green)
-            .dim_color(Color::DarkGray);
-        frame.render_widget(
-            spinner,
-            Rect {
-                x: area.width - 4,
-                y: 3,
-                width: 4,
-                height: 4,
-            },
-        );
     }
 }
 

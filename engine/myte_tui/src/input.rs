@@ -54,8 +54,8 @@ fn base_bindings(ev: KeyEvent) -> Option<UserAction> {
 fn ctrl_bindings(ev: KeyEvent) -> Option<UserAction> {
     match ev.code {
         KeyCode::Esc => Some(UserAction::Close),
-        KeyCode::Char('p') => Some(UserAction::Prev),
         KeyCode::Char('n') => Some(UserAction::Next),
+        KeyCode::Char('p') => Some(UserAction::Prev),
         KeyCode::Char('c') => Some(UserAction::Cancel),
         KeyCode::Char('o') => Some(UserAction::Open),
         KeyCode::Char('l') => Some(UserAction::ConsoleLog),

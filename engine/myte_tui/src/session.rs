@@ -13,39 +13,43 @@ pub mod checkpoint;
 /// Session key, plain string.
 pub type SessionKey = String;
 
+/// Persistent session state.
+///
+/// The session consists of a `tree` of checkpoints and a `cursor` pointing to the active checkpoint.
+/// The active checkpoint selects which checkpoint is displayed in UI and streamed into.
+/// It is an error to change the active checkpoint while streaming is in progress.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Session {
+pub struct SessionState {
     /// Checkpoints branching off from the root of this session.
-    pub checkpoint_tree: HashMap<CheckpointId, Checkpoint>,
+    pub tree: HashMap<CheckpointId, Checkpoint>,
     /// Cursor pointing at the current checkpoint.
     /// UI may view other checkpoints, but streaming only ever hits one at a time.
-    pub checkpoint_cursor: CheckpointId,
+    pub cursor: CheckpointId,
 }
 
-impl Default for Session {
+impl Default for SessionState {
     fn default() -> Self {
-        Session::new(Box::default())
+        SessionState::new(Box::default())
     }
 }
 
-impl Session {
+impl SessionState {
     pub fn new(seed: Box<Campaign>) -> Self {
         let id = CheckpointId::mint();
-        Session {
-            checkpoint_tree: {
+        SessionState {
+            tree: {
                 let mut map = HashMap::new();
                 map.insert(id.clone(), Checkpoint::root(seed));
                 map
             },
-            checkpoint_cursor: id,
+            cursor: id,
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        let checkpoint = self.active_checkpoint();
-        checkpoint.edited.is_none()
-            && checkpoint.chat.is_empty()
-            && checkpoint.command_log.is_empty()
+        self.tree
+            .values()
+            .all(|c| c.edited.is_none() && c.chat.is_empty() && c.command_log.is_empty())
     }
 
     pub fn active_campaign(&self) -> &Campaign {
@@ -53,13 +57,11 @@ impl Session {
     }
 
     pub fn active_checkpoint(&self) -> &Checkpoint {
-        self.checkpoint_tree.get(&self.checkpoint_cursor).unwrap()
+        self.tree.get(&self.cursor).unwrap()
     }
 
     pub fn active_checkpoint_mut(&mut self) -> &mut Checkpoint {
-        self.checkpoint_tree
-            .get_mut(&self.checkpoint_cursor)
-            .unwrap()
+        self.tree.get_mut(&self.cursor).unwrap()
     }
 
     pub fn active_chat(&self, worker_id: Option<&WorkerId>) -> &[Message] {
@@ -93,9 +95,9 @@ impl Session {
     pub fn create_checkpoint(&mut self, mode: GameMode) {
         let new_checkpoint = self
             .active_checkpoint()
-            .spawn_child(self.checkpoint_cursor.clone(), mode);
+            .spawn_child(self.cursor.clone(), mode);
         let new_id = CheckpointId::mint();
-        self.checkpoint_tree.insert(new_id.clone(), new_checkpoint);
-        self.checkpoint_cursor = new_id;
+        self.tree.insert(new_id.clone(), new_checkpoint);
+        self.cursor = new_id;
     }
 }

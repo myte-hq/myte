@@ -1,37 +1,42 @@
-use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders};
+use std::time::Duration;
 
-use crate::session::Session;
-use crate::state::streaming::StreamingState;
+use ratatui::prelude::*;
+use ratatui::widgets::{Block, Borders, Paragraph};
+use tui_spinner::{CircleSpinner, FluxSpinner};
+
+use crate::state::loaded::LoadedSession;
 
 pub struct StatusLine<'a> {
     left: Line<'a>,
     right: Line<'a>,
+    spinner: Spinner,
+}
+
+enum Spinner {
+    Off,
+    On { tick: u64 },
 }
 
 impl<'a> StatusLine<'a> {
-    pub fn new(left: Line<'a>, right: Line<'a>) -> Self {
-        Self { left, right }
-    }
-
-    pub fn for_session(session: &'a Session, streaming: &'a StreamingState) -> Self {
+    pub fn for_session(loaded: &'a LoadedSession) -> Self {
         let mut left = Vec::new();
 
-        let campaign = session.active_campaign();
+        let campaign = loaded.session.active_campaign();
         let title = campaign.title.to_string();
 
-        left.push(Span::from(&streaming.session_key).fg(Color::Cyan).italic());
+        left.push(Span::from(&loaded.key).fg(Color::Cyan).italic());
         if !title.is_empty() {
             left.push(Span::from(title).fg(Color::Blue).bold());
         }
 
         let mut right = Vec::new();
 
-        if let Some(status_msg) = streaming.status_for(None).displayed_message() {
+        if let Some(status_msg) = loaded.streaming.status_for(None).displayed_message() {
             right.push(status_msg);
         }
 
-        let worker_count = streaming
+        let worker_count = loaded
+            .streaming
             .worker_status
             .values()
             .filter(|w| w.status.is_running())
@@ -52,9 +57,21 @@ impl<'a> StatusLine<'a> {
             );
         }
 
+        let spinner = if loaded.streaming.is_streaming() {
+            const SPINNER_FRAME: Duration = Duration::from_millis(100);
+
+            let tick = loaded.streaming.started_at.elapsed().as_millis() as u64
+                / SPINNER_FRAME.as_millis() as u64;
+
+            Spinner::On { tick }
+        } else {
+            Spinner::Off
+        };
+
         StatusLine {
             left: Line::from(itertools::intersperse(left, Span::from(" · ")).collect::<Vec<_>>()),
             right: Line::from(itertools::intersperse(right, Span::from(" · ")).collect::<Vec<_>>()),
+            spinner,
         }
     }
 }
@@ -71,12 +88,20 @@ impl Widget for StatusLine<'_> {
         let inner = block.inner(area);
         block.render(area, buf);
 
-        let (left_w, right_w) = resolve_areas(inner.width, self.right.width() as u16);
+        let [status, spinner] = *Layout::new(
+            Direction::Horizontal,
+            [Constraint::Fill(1), Constraint::Length(3)],
+        )
+        .split(inner) else {
+            unreachable!()
+        };
+
+        let (left_w, right_w) = resolve_areas(status.width, self.right.width() as u16);
 
         self.left.render(
             Rect {
-                x: inner.x,
-                y: inner.y,
+                x: status.x,
+                y: status.y,
                 width: left_w,
                 height: 1,
             },
@@ -86,20 +111,32 @@ impl Widget for StatusLine<'_> {
         if right_w > 0 {
             self.right.render(
                 Rect {
-                    x: inner.x + inner.width - right_w,
-                    y: inner.y,
+                    x: status.x + status.width - right_w,
+                    y: status.y,
                     width: right_w,
                     height: 1,
                 },
                 buf,
             )
         }
+
+        let spinner = spinner.inner(Margin::new(1, 0));
+        match self.spinner {
+            Spinner::On { tick } => {
+                FluxSpinner::new(tick)
+                    .color(Color::Green)
+                    .render(spinner, buf);
+            }
+            Spinner::Off => {
+                Paragraph::new("⣿").dark_gray().render(spinner, buf);
+            }
+        }
     }
 }
 
-fn resolve_areas(inner_w: u16, right_w: u16) -> (u16, u16) {
-    match inner_w.checked_sub(right_w + 1) {
+fn resolve_areas(status_w: u16, right_w: u16) -> (u16, u16) {
+    match status_w.checked_sub(right_w + 1) {
         Some(left_budget) => (left_budget, right_w),
-        None => (0, inner_w),
+        None => (0, status_w),
     }
 }

@@ -4,6 +4,7 @@ use myte_dm::tools::WorkerId;
 use crate::scroll::Scroll;
 use crate::state::user_input::UserInput;
 
+/// Flexible developer UI using a horizontal scrolling grid of panes, similar to a flavor of linux window managers.
 pub struct Panes {
     open: IndexMap<Pane, PaneState>,
     /// **Invariant**: Operations must keep `focused` must stay within the bounds of `open`.
@@ -13,7 +14,7 @@ pub struct Panes {
 impl Panes {
     pub fn new() -> Self {
         let mut open = IndexMap::new();
-        open.insert(Pane::SessionPicker, PaneState::default());
+        open.insert(Pane::Chat, PaneState::default());
         Self { open, focused: 0 }
     }
 
@@ -130,7 +131,7 @@ pub enum Pane {
     ConsoleLog,
     /// Session picker - outermost layer
     SessionPicker,
-    /// Checkpoint hub view - lists checkpoints.
+    /// Session hub view - shows session stats and lists checkpoints.
     /// Entry point to chats, campaign, command logs.
     Hub,
     /// Campaign state browser for the active checkpoint
@@ -175,6 +176,7 @@ pub struct PaneState {
     pub selection: Option<u16>,
 }
 
+// TODO: Selection scroll code assumes each selection entry is a line. need more flexibility.
 impl PaneState {
     /// Move the selection one row down, keeping it inside the viewport.
     pub fn select_next(&mut self) {
