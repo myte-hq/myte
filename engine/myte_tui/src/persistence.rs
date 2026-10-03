@@ -59,8 +59,16 @@ pub struct SessionListItem {
 }
 
 pub enum SessionListItemKind {
-    Valid { title: String },
-    Invalid { error: String },
+    Valid {
+        title: String,
+    },
+    /// Valid, but hidden due to file name (e.g. `.autosave`)
+    Hidden {
+        title: String,
+    },
+    Invalid {
+        error: String,
+    },
     OtherFileExtension,
 }
 
@@ -79,10 +87,19 @@ pub fn find_sessions() -> Result<Vec<SessionListItem>> {
         let is_json = path.extension().is_some_and(|e| e == "json");
         if is_file {
             let kind = if is_json {
-                match load_session(&key) {
+                match load_session(key) {
                     Ok(s) => {
                         let title = s.active_campaign().title.to_string();
-                        SessionListItemKind::Valid { title }
+
+                        let is_hidden = path
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .is_some_and(|s| s.starts_with('.'));
+                        if is_hidden {
+                            SessionListItemKind::Hidden { title }
+                        } else {
+                            SessionListItemKind::Valid { title }
+                        }
                     }
                     Err(err) => SessionListItemKind::Invalid {
                         error: err.to_string(),

@@ -2,9 +2,10 @@ use std::time::Duration;
 
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
-use tui_spinner::{CircleSpinner, FluxSpinner};
+use tui_spinner::FluxSpinner;
 
 use crate::state::loaded::LoadedSession;
+use crate::ui::MID_DOT;
 
 pub struct StatusLine<'a> {
     left: Line<'a>,
@@ -24,7 +25,9 @@ impl<'a> StatusLine<'a> {
         let campaign = loaded.session.active_campaign();
         let title = campaign.title.to_string();
 
-        left.push(Span::from(&loaded.key).fg(Color::Cyan).italic());
+        if let Some(key) = &loaded.key {
+            left.push(Span::from(key).fg(Color::Cyan).italic());
+        }
         if !title.is_empty() {
             left.push(Span::from(title).fg(Color::Blue).bold());
         }
@@ -69,8 +72,10 @@ impl<'a> StatusLine<'a> {
         };
 
         StatusLine {
-            left: Line::from(itertools::intersperse(left, Span::from(" · ")).collect::<Vec<_>>()),
-            right: Line::from(itertools::intersperse(right, Span::from(" · ")).collect::<Vec<_>>()),
+            left: Line::from(itertools::intersperse(left, Span::from(MID_DOT)).collect::<Vec<_>>()),
+            right: Line::from(
+                itertools::intersperse(right, Span::from(MID_DOT)).collect::<Vec<_>>(),
+            ),
             spinner,
         }
     }

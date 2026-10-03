@@ -11,9 +11,8 @@ use crate::pane::{Pane, Panes};
 use crate::persistence::{self, SessionListItem, SessionListItemKind, find_sessions};
 use crate::session::SessionState;
 use crate::state::loaded::LoadedSession;
-use crate::ui::hub;
-use crate::ui::save_as;
 use crate::ui::session_picker;
+use crate::ui::{checkpoints, save_as};
 
 pub mod loaded;
 pub mod streaming;
@@ -71,8 +70,8 @@ impl AppState {
         if self.loaded.session.is_empty() {
             return;
         }
-        if let Err(err) = persistence::save_session(&self.loaded.session, &self.loaded.key) {
-            tracing::warn!("cannot save {}: {err}", self.loaded.key);
+        if let Err(err) = persistence::save_session(&self.loaded.session, &self.loaded.save_as()) {
+            tracing::warn!("cannot save {}: {err}", self.loaded.save_as());
         }
     }
 
@@ -108,7 +107,7 @@ impl AppState {
                             if let Err(err) = persistence::save_session(session, &new_key) {
                                 tracing::warn!("cannot save {new_key}: {err}");
                             }
-                            *loaded_key = new_key.clone();
+                            *loaded_key = Some(new_key.clone());
                             if !self.session_dir.iter().any(|item| item.key == *new_key) {
                                 self.session_dir.push(SessionListItem {
                                     key: new_key.to_string(),
@@ -177,7 +176,7 @@ impl AppState {
                 UserAction::Bottom => self.panes.focused_state_mut().scroll.bottom(),
                 UserAction::ShowReasoning => self.show_reasoning = !self.show_reasoning,
                 UserAction::SaveAs => {
-                    self.popup = Some(Popup::SaveAs(save_as::SaveAs::new(&self.loaded.key)))
+                    self.popup = Some(Popup::SaveAs(save_as::SaveAs::new(&self.loaded.save_as())))
                 }
             },
         }
@@ -203,10 +202,14 @@ impl AppState {
             Some(session_picker::Effect::Load(key)) | Some(session_picker::Effect::Create(key)) => {
                 key.clone()
             }
+            Some(session_picker::Effect::Continue) => {
+                self.panes.replace_focused(Pane::Hub);
+                return;
+            }
             None => return,
         };
 
-        if self.loaded.key != key {
+        if self.loaded.key.as_ref() != Some(&key) {
             if self.loaded.streaming.is_streaming() {
                 tracing::warn!("cannot switch sessions while streaming");
                 return;
@@ -255,7 +258,7 @@ impl AppState {
         let LoadedSession {
             session, streaming, ..
         } = &mut self.loaded;
-        let Some(checkpoint_id) = hub::selected_checkpoint(session, selection) else {
+        let Some(checkpoint_id) = checkpoints::selected_checkpoint(session, selection) else {
             return;
         };
         // Streaming writes into the cursor checkpoint, so rewinding

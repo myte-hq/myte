@@ -1,8 +1,5 @@
-use std::time::Duration;
-
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders};
-use tui_spinner::CircleSpinner;
 
 use crate::pane::Pane;
 use crate::state::{AppState, Popup};
@@ -12,15 +9,18 @@ use crate::ui::status::StatusLine;
 mod chat;
 mod command_log;
 mod console_log;
-pub mod hub;
 mod layout;
 mod markdown;
 mod status;
 mod work_tree;
 mod wrap;
 
+pub mod checkpoints;
 pub mod save_as;
 pub mod session_picker;
+
+/// Stylish middle dot separator for one-line listings.
+pub const MID_DOT: &str = " · ";
 
 /// Render the entire interface onto `frame` using `state`.
 pub fn render(frame: &mut Frame, state: &mut AppState) {
@@ -56,7 +56,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
                 state.show_reasoning,
             ),
             Pane::Hub => {
-                hub::render(frame, pane_state, focused, area, &state.loaded.session);
+                checkpoints::render(frame, pane_state, focused, area, &state.loaded.session);
             }
             Pane::Campaign => todo!(),
             Pane::Worker(worker_id) => chat::render(

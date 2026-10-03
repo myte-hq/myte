@@ -9,18 +9,20 @@ use crate::state::StreamingPipe;
 use crate::state::streaming::StreamingState;
 
 pub struct LoadedSession {
-    pub key: SessionKey,
+    /// Key the session was loaded from and/or will save to.
+    /// None means ephemeral session, persisted to a secret autosave-only slot.
+    pub key: Option<SessionKey>,
     pub session: SessionState,
     pub streaming: StreamingState,
 }
 
-const EPHEMERAL_KEY: &str = "_autosave";
+pub const EPHEMERAL_KEY: &str = ".autosave";
 
 impl LoadedSession {
     pub fn ephemeral(pipe: StreamingPipe) -> Self {
         let session = persistence::load_session(EPHEMERAL_KEY).unwrap_or_default();
         Self {
-            key: EPHEMERAL_KEY.to_string(),
+            key: None,
             session,
             streaming: StreamingState::new(pipe),
         }
@@ -28,10 +30,18 @@ impl LoadedSession {
 
     pub fn new(key: SessionKey, session: SessionState, pipe: StreamingPipe) -> Self {
         Self {
-            key,
+            key: Some(key),
             session,
             streaming: StreamingState::new(pipe),
         }
+    }
+
+    /// Returns the key this session will autosave as.
+    pub fn save_as(&self) -> &str {
+        self.key
+            .as_ref()
+            .map(String::as_str)
+            .unwrap_or(EPHEMERAL_KEY)
     }
 
     /// Returns `true` if input was accepted and the engine has initiated a prompt.

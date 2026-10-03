@@ -5,13 +5,14 @@ use myte_dm::message::{
 };
 use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
+use ratatui::text::ToSpan;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::pane::PaneState;
 use crate::session::SessionState;
 use crate::state::streaming::StreamingState;
-use crate::ui::markdown;
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
+use crate::ui::{MID_DOT, markdown, pane_block};
 
 /// Muted chrome for tool traffic: frame, label, and body text. Span
 /// styles from markdown still beat this base, so code keeps its colors.
@@ -61,8 +62,7 @@ pub fn render(
         chat_area
     } else {
         area
-    }
-    .inner(Margin::new(1, 0));
+    };
 
     let stable_msgs = session.active_chat(target.as_ref());
     let streaming_msgs = streaming
@@ -78,7 +78,19 @@ pub fn render(
         .scroll
         .readjust(chat_area.height, transcript.len() as u16);
 
-    frame.render_widget(build_pane(transcript, pane_state), chat_area);
+    let block = pane_block(
+        vec![
+            "Sessions".gray(),
+            MID_DOT.to_span(),
+            "Checkpoints".gray(),
+            MID_DOT.to_span(),
+            "Main Chat".bold(),
+        ],
+        focused,
+    );
+    let chat_inner = block.inner(chat_area);
+    frame.render_widget(block, chat_area);
+    frame.render_widget(build_pane(transcript, pane_state), chat_inner);
 }
 
 fn build_pane<'a>(transcript: Vec<Line<'a>>, pane_state: &PaneState) -> impl Widget {

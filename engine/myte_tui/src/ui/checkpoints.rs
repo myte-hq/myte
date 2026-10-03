@@ -3,10 +3,12 @@ use std::collections::{HashMap, HashSet};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::text::ToSpan;
+use ratatui::widgets::Paragraph;
 
 use crate::pane::PaneState;
 use crate::session::{Checkpoint, CheckpointId, SessionState};
+use crate::ui::{MID_DOT, pane_block};
 
 /// One visible row: a checkpoint plus the tree guides needed to draw it.
 struct Row<'a> {
@@ -45,10 +47,14 @@ pub fn render(
         .map(|(i, row)| row_line(row, Some(i) == cursor_row, i == selected))
         .collect::<Vec<_>>();
 
-    let block = Block::new()
-        .title("Session Hub")
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(if focused { Color::Blue } else { Color::Gray }));
+    let block = pane_block(
+        vec![
+            "Sessions".gray(),
+            MID_DOT.to_span(),
+            "Checkpoints".green().bold(),
+        ],
+        focused,
+    );
     let inner = block.inner(area);
     pane_state.scroll.readjust(inner.height, total as u16);
 
@@ -188,7 +194,7 @@ fn row_line(row: &Row, cursor: bool, selected: bool) -> Line<'static> {
     if row.checkpoint.edited.is_some() {
         tags.push("edited".to_string());
     }
-    spans.push(Span::from(format!("  {}", tags.join(" · "))).fg(Color::Gray));
+    spans.push(Span::from(format!("  {}", tags.join(MID_DOT))).fg(Color::Gray));
 
     if cursor {
         spans.push(Span::from(" (current)").fg(Color::Green));

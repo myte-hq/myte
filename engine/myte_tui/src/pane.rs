@@ -129,12 +129,13 @@ impl Panes {
 pub enum Pane {
     /// Tracing output
     ConsoleLog,
-    /// Session picker - outermost layer
+    /// Session picker - replace loaded session or create new
     SessionPicker,
     /// Session hub view - shows session stats and lists checkpoints.
     /// Entry point to chats, campaign, command logs.
     Hub,
-    /// Campaign state browser for the active checkpoint
+    /// Campaign state browser for the active checkpoint.
+    /// Search lore, render graphs, do manual edits, whatever.
     Campaign,
     /// Master agent chat
     Chat,

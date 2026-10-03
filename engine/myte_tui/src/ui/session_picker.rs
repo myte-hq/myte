@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem};
+use ratatui::widgets::{Clear, List, ListItem};
 
 use crate::persistence::{SessionListItem, SessionListItemKind, is_valid_key};
 use crate::state::user_input::UserInput;
@@ -8,14 +8,20 @@ use crate::ui;
 pub enum Effect {
     Load(String),
     Create(String),
+    /// Keep the loaded session as-is and enter.
+    Continue,
+}
+
+fn is_enter_target(item: &SessionListItem, query: &str) -> bool {
+    matches!(item.kind, SessionListItemKind::Valid { .. }) && item.key.contains(query)
 }
 
 pub fn submit(choices: &[SessionListItem], input: &UserInput) -> Option<Effect> {
     let query = input.text.trim();
-    match choices
-        .iter()
-        .position(|i| matches!(i.kind, SessionListItemKind::Valid { .. }) && i.key.contains(query))
-    {
+    if query.is_empty() {
+        return Some(Effect::Continue);
+    }
+    match choices.iter().position(|i| is_enter_target(i, query)) {
         Some(idx) => Some(Effect::Load(choices[idx].key.clone())),
         None if is_valid_key(query) => Some(Effect::Create(query.to_string())),
         None => None,
@@ -29,7 +35,7 @@ pub fn render(
     input: &UserInput,
     focused: bool,
 ) {
-    let block = ui::pane_block("Session Select", focused);
+    let block = ui::pane_block("Sessions".blue().bold(), focused);
     let inner = block.inner(area);
 
     frame.render_widget(Clear, area);
@@ -45,11 +51,11 @@ pub fn render(
     let query = raw.trim();
     let matches: Vec<&SessionListItem> = choices
         .iter()
-        .filter(|item| item.key.contains(query))
+        .filter(|item| is_enter_target(item, query))
         .collect();
 
     let header = Line::from(vec![
-        Span::styled("> ", Style::default().fg(Color::Yellow)),
+        Span::styled("❯ ", Style::default().fg(Color::Yellow)),
         Span::raw(raw.to_string()),
         Span::styled(
             format!("  {} results", matches.len()),
@@ -66,10 +72,14 @@ pub fn render(
         });
     }
 
-    let mut items: Vec<ListItem> = matches
-        .iter()
-        .map(|session| render_list_item(session))
-        .collect();
+    let mut items: Vec<ListItem> = Vec::new();
+    if query.is_empty() {
+        items.push(ListItem::new(Line::from(vec![
+            Span::from("Continue active session").yellow().bold(),
+        ])));
+    }
+
+    items.extend(matches.iter().map(|session| render_list_item(session)));
 
     // Zero matches on a non-empty query: Enter would create a fresh
     // session under that key. Valid keys show a create hint, invalid
@@ -87,14 +97,18 @@ pub fn render(
 }
 
 fn render_list_item<'a>(item: &'a SessionListItem) -> ListItem<'a> {
-    let spans = vec![
-        Span::from(item.key.as_str()).bold(),
-        Span::from(" "),
+    let spans: Vec<Span> = vec![
+        Some(Span::from(item.key.as_str()).bold()),
+        Some(Span::from(" ")),
         match &item.kind {
-            SessionListItemKind::Valid { title } => Span::from(title).gray(),
-            SessionListItemKind::Invalid { error } => Span::from(error).red(),
-            SessionListItemKind::OtherFileExtension => Span::from("<other file ext>").gray(),
+            SessionListItemKind::Valid { title } => Some(Span::from(title).gray()),
+            SessionListItemKind::Invalid { error } => Some(Span::from(error).red()),
+            SessionListItemKind::OtherFileExtension => Some(Span::from("<other file ext>").gray()),
+            SessionListItemKind::Hidden { .. } => None, // TODO: Show if flag
         },
-    ];
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     ListItem::new(Line::from(spans))
 }
