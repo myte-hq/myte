@@ -1,24 +1,24 @@
 pub enum UserAction {
+    // Misc binds
+    ConsoleLog,
+    SaveAs,
+    ShowReasoning,
+
+    // Pane binds
+    Next,
+    Prev,
+
+    // Action binds
+    Submit,
+    Cancel,
+    Open,
+    Close,
+
+    // Selection binds
     Down,
     Up,
     Left,
     Right,
-
-    Cancel,
-    Submit,
-
-    Open,
-    Close,
-    SaveAs,
-
-    Next,
-    Prev,
-
-    // Pane spawns
-    ConsoleLog,
-
-    // Option toggle binds
-    ShowReasoning,
 
     // Input binds
     Input(char),

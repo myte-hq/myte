@@ -7,6 +7,7 @@ use ratatui::text::ToSpan;
 use ratatui::widgets::Paragraph;
 
 use crate::pane::PaneState;
+use crate::select::Selection;
 use crate::session::{Checkpoint, CheckpointId, SessionState};
 use crate::ui::{MID_DOT, pane_block};
 
@@ -35,10 +36,9 @@ pub fn render(
     }
     let total = rows.len();
 
-    // Selection is clamped and stored back, so Next/Prev steps start from
-    // what is actually highlighted.
-    let selected = selected_row(&rows, &session.cursor, pane_state.selection);
-    pane_state.selection = Some(selected as u16);
+    // `selected_row` clamps into `pane_state.selection`, so Next/Prev steps
+    // start from what is actually highlighted.
+    let selected = selected_row(&rows, &mut pane_state.selection);
     let cursor_row = rows.iter().position(|row| row.id == &session.cursor);
 
     let lines = rows
@@ -66,19 +66,27 @@ pub fn render(
     );
 }
 
-/// The checkpoint the pane's selection points at, resolved with the same
-/// default (cursor row) and clamping as the render. Submit resolves through
-/// here so the action and the highlight can never disagree.
-pub fn selected_checkpoint(session: &SessionState, selection: Option<u16>) -> Option<CheckpointId> {
+/// The checkpoint the pane's selection points at, clamped exactly like the
+/// render. Submit resolves through here so the action and the highlight
+/// can never disagree.
+pub fn selected_checkpoint(
+    session: &SessionState,
+    selection: &mut Selection,
+) -> Option<CheckpointId> {
     let rows = build_rows(session);
     if rows.is_empty() {
         return None;
     }
-    Some(
-        rows[selected_row(&rows, &session.cursor, selection)]
-            .id
-            .clone(),
-    )
+    Some(rows[selected_row(&rows, selection)].id.clone())
+}
+
+/// Row index of the session cursor, to pin a fresh Hub selection: Enter
+/// then re-enters the chat the user just left.
+pub fn cursor_row(session: &SessionState) -> i16 {
+    let rows = build_rows(session);
+    rows.iter()
+        .position(|row| row.id == &session.cursor)
+        .unwrap_or(0) as i16
 }
 
 /// Display-tree rows, depth-first, ids sorted within each level.
@@ -100,13 +108,12 @@ fn build_rows(session: &SessionState) -> Vec<Row<'_>> {
     rows
 }
 
-/// Row under the selection: clamped to bounds, a `None` selection
-/// inherits the session cursor's row. `rows` must not be empty.
-fn selected_row(rows: &[Row], cursor: &CheckpointId, selection: Option<u16>) -> usize {
-    let cursor_row = rows.iter().position(|row| row.id == cursor).unwrap_or(0);
-    selection
-        .map_or(cursor_row, |i| i as usize)
-        .min(rows.len() - 1)
+/// Row under the selection, clamped into `selection` so the stored value
+/// stays a valid row index. `rows` must not be empty.
+fn selected_row(rows: &[Row], selection: &mut Selection) -> usize {
+    // Clamp first: y must be within usize bounds.
+    selection.clamp_y(0, rows.len() as i16 - 1);
+    selection.y as usize
 }
 
 /// Depth-first walk pushing one row per checkpoint, parents before children.

@@ -84,7 +84,7 @@ pub fn render(
             MID_DOT.to_span(),
             "Checkpoints".gray(),
             MID_DOT.to_span(),
-            "Main Chat".bold(),
+            "Main Chat".bold().yellow(),
         ],
         focused,
     );

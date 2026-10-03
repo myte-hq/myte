@@ -2,6 +2,7 @@ use indexmap::IndexMap;
 use myte_dm::tools::WorkerId;
 
 use crate::scroll::Scroll;
+use crate::select::Selection;
 use crate::state::user_input::UserInput;
 
 /// Flexible developer UI using a horizontal scrolling grid of panes, similar to a flavor of linux window managers.
@@ -121,6 +122,31 @@ impl Panes {
         self.focused = self.focused.min(self.open.len() - 1);
         removed
     }
+
+    pub fn focus_pane(&mut self, pane: Pane, behaviour: FocusMode) {
+        match behaviour {
+            FocusMode::Spawn => self.spawn(pane),
+            FocusMode::Replace => match self.open.get_full(&pane) {
+                Some((index, ..)) if index == self.focused => {}
+                Some((index, ..)) => {
+                    self.open.shift_remove_index(self.focused);
+                    self.focused = if index > self.focused {
+                        index - 1
+                    } else {
+                        index
+                    };
+                }
+                None => {
+                    self.replace_focused(pane);
+                }
+            },
+        }
+    }
+}
+
+pub enum FocusMode {
+    Spawn,
+    Replace,
 }
 
 /// Pane identifier, used to select pane widget + data source.
@@ -130,16 +156,17 @@ pub enum Pane {
     /// Tracing output
     ConsoleLog,
     /// Session picker - replace loaded session or create new
-    SessionPicker,
+    Sessions,
     /// Session hub view - shows session stats and lists checkpoints.
     /// Entry point to chats, campaign, command logs.
-    Hub,
-    /// Campaign state browser for the active checkpoint.
-    /// Search lore, render graphs, do manual edits, whatever.
+    Checkpoints,
+    /// Browse campaign state
     Campaign,
     /// Master agent chat
     Chat,
-    /// View worker chat history and commands
+    /// Worker and command timeline
+    Timeline,
+    /// View full worker chat history
     Worker(WorkerId),
 }
 
@@ -147,10 +174,11 @@ impl Pane {
     pub fn title(&self) -> &'static str {
         match self {
             Pane::ConsoleLog => "Console Log",
-            Pane::SessionPicker => "Sessions",
-            Pane::Hub => "Hub",
+            Pane::Sessions => "Sessions",
+            Pane::Checkpoints => "Checkpoints",
             Pane::Chat => "Chat",
             Pane::Campaign => "Campaign",
+            Pane::Timeline => "Timeline",
             Pane::Worker(..) => "Worker Output",
         }
     }
@@ -158,9 +186,11 @@ impl Pane {
     pub fn zoom_out(&self) -> Option<Pane> {
         match self {
             Pane::ConsoleLog => None,
-            Pane::SessionPicker => None,
-            Pane::Hub => Some(Pane::SessionPicker),
-            Pane::Chat | Pane::Campaign | Pane::Worker(..) => Some(Pane::Hub),
+            Pane::Sessions => None,
+            Pane::Checkpoints => Some(Pane::Sessions),
+            Pane::Campaign | Pane::Chat | Pane::Timeline | Pane::Worker(..) => {
+                Some(Pane::Checkpoints)
+            }
         }
     }
 }
@@ -172,39 +202,6 @@ pub struct PaneState {
     pub scroll: Scroll,
     /// User text input.
     pub input: UserInput,
-    /// Selected row for list-style panes. `None` lets the pane pick a
-    /// data-driven default (e.g. the active checkpoint).
-    pub selection: Option<u16>,
-}
-
-// TODO: Selection scroll code assumes each selection entry is a line. need more flexibility.
-impl PaneState {
-    /// Move the selection one row down, keeping it inside the viewport.
-    pub fn select_next(&mut self) {
-        let next = self.selection.map_or(0, |i| i.saturating_add(1));
-        self.selection = Some(next);
-        // `viewport_height` is the render loop's last measurement, the same
-        // convention the scroll jump actions already rely on.
-        let viewport = self.scroll.viewport_height;
-        if viewport > 0 && next >= self.scroll.offset + viewport {
-            self.scroll.offset = next + 1 - viewport;
-        }
-        self.scroll.sticky = false;
-    }
-
-    /// Move the selection one row up, keeping it inside the viewport.
-    pub fn select_prev(&mut self) {
-        let prev = self.selection.map_or(0, |i| i.saturating_sub(1));
-        self.selection = Some(prev);
-        if prev < self.scroll.offset {
-            self.scroll.offset = prev;
-        }
-        self.scroll.sticky = false;
-    }
-
-    /// Shift selection to the left in current row.
-    pub fn select_left(&mut self) {}
-
-    /// Shift selection to the right in current row.
-    pub fn select_right(&mut self) {}
+    /// Selection state for lists or grids.
+    pub selection: Selection,
 }

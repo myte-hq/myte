@@ -12,6 +12,7 @@ dotenvy = "0.15.7"
 futures = "0.3.32"
 indexmap.workspace = true
 itertools = "0.15.0"
+jiff.workspace = true
 myte_core = { path = "../myte_core" }
 myte_dm = { path = "../myte_dm" }
 pollster = "1.0.0"

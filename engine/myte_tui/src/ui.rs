@@ -39,7 +39,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
     {
         let focused = pane == &focused_pane;
         match &pane {
-            Pane::SessionPicker => {
+            Pane::Sessions => {
                 session_picker::render(frame, area, &state.session_dir, &pane_state.input, focused)
             }
             Pane::ConsoleLog => {
@@ -55,10 +55,11 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
                 &None,
                 state.show_reasoning,
             ),
-            Pane::Hub => {
+            Pane::Checkpoints => {
                 checkpoints::render(frame, pane_state, focused, area, &state.loaded.session);
             }
-            Pane::Campaign => todo!(),
+            Pane::Campaign => {}
+            Pane::Timeline => {}
             Pane::Worker(worker_id) => chat::render(
                 frame,
                 pane_state,

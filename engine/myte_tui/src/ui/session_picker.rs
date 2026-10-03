@@ -75,7 +75,9 @@ pub fn render(
     let mut items: Vec<ListItem> = Vec::new();
     if query.is_empty() {
         items.push(ListItem::new(Line::from(vec![
-            Span::from("Continue active session").yellow().bold(),
+            Span::from("Enter: Continue active session")
+                .yellow()
+                .italic(),
         ])));
     }
 
@@ -86,9 +88,15 @@ pub fn render(
     // keys show why Enter does nothing.
     if items.is_empty() && !query.is_empty() {
         let (text, style) = if is_valid_key(query) {
-            ("Enter: new session", Style::default().fg(Color::DarkGray))
+            (
+                "Enter: New session",
+                Style::default().fg(Color::Green).italic(),
+            )
         } else {
-            ("Invalid session key", Style::default().fg(Color::Red))
+            (
+                "Invalid session key",
+                Style::default().fg(Color::Red).italic(),
+            )
         };
         items.push(ListItem::new(Line::from(Span::styled(text, style))));
     }

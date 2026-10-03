@@ -16,6 +16,8 @@ pub type CheckpointId = Id<Checkpoint>;
 /// A checkpoint represents either a gameplay seat turn or an edit-mode point of undo.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Checkpoint {
+    /// Creation timestamp.
+    pub created_at: jiff::Timestamp,
     /// The checkpoint this one was born from. `None` only for the session root.
     pub parent: Option<CheckpointId>,
     /// Game mode enabled for this checkpoint.

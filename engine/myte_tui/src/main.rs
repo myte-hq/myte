@@ -36,6 +36,8 @@ mod pane;
 mod persistence;
 /// Text scrolling state
 mod scroll;
+/// UI element selection
+mod select;
 /// Game session state
 mod session;
 /// App state and core ops
