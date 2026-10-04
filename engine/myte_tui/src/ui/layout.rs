@@ -1,6 +1,6 @@
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 
-use crate::pane::Panes;
+use crate::pane::PaneState;
 
 /// Calculated layout areas for the interface.
 pub struct UiLayout {
@@ -11,7 +11,7 @@ pub struct UiLayout {
 }
 
 impl UiLayout {
-    pub fn new(area: Rect, panes: &Panes) -> Self {
+    pub fn new(area: Rect, panes: &PaneState) -> Self {
         let [status_area, main_area] = *Layout::new(
             Direction::Vertical,
             [Constraint::Length(3), Constraint::Fill(1)],

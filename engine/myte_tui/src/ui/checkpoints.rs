@@ -8,7 +8,7 @@ use ratatui::widgets::Paragraph;
 
 use crate::pane::PaneState;
 use crate::select::Selection;
-use crate::session::{Checkpoint, CheckpointId, SessionState};
+use crate::session::{Checkpoint, CheckpointId, Session};
 use crate::ui::{MID_DOT, pane_block};
 
 /// One visible row: a checkpoint plus the tree guides needed to draw it.
@@ -27,7 +27,7 @@ pub fn render(
     pane_state: &mut PaneState,
     focused: bool,
     area: Rect,
-    session: &SessionState,
+    session: &Session,
 ) {
     let rows = build_rows(session);
     if rows.is_empty() {
@@ -69,10 +69,7 @@ pub fn render(
 /// The checkpoint the pane's selection points at, clamped exactly like the
 /// render. Submit resolves through here so the action and the highlight
 /// can never disagree.
-pub fn selected_checkpoint(
-    session: &SessionState,
-    selection: &mut Selection,
-) -> Option<CheckpointId> {
+pub fn selected_checkpoint(session: &Session, selection: &mut Selection) -> Option<CheckpointId> {
     let rows = build_rows(session);
     if rows.is_empty() {
         return None;
@@ -82,7 +79,7 @@ pub fn selected_checkpoint(
 
 /// Row index of the session cursor, to pin a fresh Hub selection: Enter
 /// then re-enters the chat the user just left.
-pub fn cursor_row(session: &SessionState) -> i16 {
+pub fn cursor_row(session: &Session) -> i16 {
     let rows = build_rows(session);
     rows.iter()
         .position(|row| row.id == &session.cursor)
@@ -90,7 +87,7 @@ pub fn cursor_row(session: &SessionState) -> i16 {
 }
 
 /// Display-tree rows, depth-first, ids sorted within each level.
-fn build_rows(session: &SessionState) -> Vec<Row<'_>> {
+fn build_rows(session: &Session) -> Vec<Row<'_>> {
     let mut rows = Vec::new();
     let mut visited = HashSet::new();
     let roots = sorted_children(&session.tree, None);

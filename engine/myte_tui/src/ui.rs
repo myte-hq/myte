@@ -26,13 +26,13 @@ pub const MID_DOT: &str = " · ";
 pub fn render(frame: &mut Frame, state: &mut AppState) {
     let area = frame.area();
 
-    let layout = UiLayout::new(area, &state.panes);
+    let layout = UiLayout::new(area, &state.pane);
 
     frame.render_widget(StatusLine::for_session(&state.loaded), layout.top_bar);
 
-    let focused_pane = state.panes.focused_pane().clone();
+    let focused_pane = state.pane.focused_pane().clone();
     for (pane, pane_state, area) in state
-        .panes
+        .pane
         .iter_mut()
         .zip(layout.panes)
         .map(|((k, v), a)| (k, v, a))

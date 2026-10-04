@@ -13,15 +13,15 @@ use myte_dm::prompt::{PromptEvent, PromptInput, PromptOutput};
 use myte_dm::tools::WorkerId;
 use tokio_util::sync::CancellationToken;
 
-use crate::session::{SessionState, WorkerNode};
-use crate::state::StreamingPipe;
+use crate::session::{Session, WorkerNode};
+use crate::state::EventPipe;
 
 mod status;
 
 pub use status::StreamingStatus;
 
-pub struct StreamingState {
-    pub pipe: StreamingPipe,
+pub struct Streaming {
+    pub pipe: EventPipe,
     pub started_at: Instant,
     pub messages: IndexMap<Option<WorkerId>, Vec<Message>>,
     pub status: StreamingStatus,
@@ -32,8 +32,8 @@ pub struct StreamingState {
     pub cancel_token: CancellationToken,
 }
 
-impl StreamingState {
-    pub fn new(pipe: StreamingPipe) -> Self {
+impl Streaming {
+    pub fn new(pipe: EventPipe) -> Self {
         Self {
             pipe,
             started_at: Instant::now(),
@@ -134,7 +134,7 @@ impl StreamingState {
         });
     }
 
-    pub fn on_stream_event(&mut self, event: EnginePromptEvent, session: &mut SessionState) {
+    pub fn on_stream_event(&mut self, event: EnginePromptEvent, session: &mut Session) {
         if !self.is_streaming() {
             // Prevent "stale" events from cancelled streams
             return;
@@ -194,7 +194,7 @@ impl StreamingState {
         self.last_event = Instant::now();
     }
 
-    fn on_stream_end(&mut self, result: Result<PromptOutput, String>, session: &mut SessionState) {
+    fn on_stream_end(&mut self, result: Result<PromptOutput, String>, session: &mut Session) {
         self.pending_tool_calls.clear();
         // Worker entries persist: WorkerEnd has already marked them Done
         // and the status line needs them after the stream ends.
@@ -311,7 +311,7 @@ pub struct WorkerStream {
     pub last_event: Instant,
 }
 
-fn accumulate_engine_event(event: EngineEvent, session: &mut SessionState) {
+fn accumulate_engine_event(event: EngineEvent, session: &mut Session) {
     match event {
         EngineEvent::Command { record } => {
             session.active_checkpoint_mut().command_log.push(record);

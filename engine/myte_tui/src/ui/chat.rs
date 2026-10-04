@@ -9,8 +9,8 @@ use ratatui::text::ToSpan;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::pane::PaneState;
-use crate::session::SessionState;
-use crate::state::streaming::StreamingState;
+use crate::session::Session;
+use crate::state::streaming::Streaming;
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 use crate::ui::{MID_DOT, markdown, pane_block};
 
@@ -24,8 +24,8 @@ pub fn render(
     pane_state: &mut PaneState,
     focused: bool,
     area: Rect,
-    session: &SessionState,
-    streaming: &StreamingState,
+    session: &Session,
+    streaming: &Streaming,
     target: &Option<WorkerId>,
     show_reasoning: bool,
 ) {

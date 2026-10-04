@@ -5,12 +5,12 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Widget};
 
 use crate::session::WorkerNode;
-use crate::state::streaming::{StreamingState, StreamingStatus};
+use crate::state::streaming::{Streaming, StreamingStatus};
 use myte_dm::tools::WorkerId;
 
 pub fn render_worker_tree<'a>(
     workers: &IndexMap<WorkerId, WorkerNode>,
-    streaming: &'a StreamingState,
+    streaming: &'a Streaming,
 ) -> Text<'a> {
     let mut lines = Vec::new();
     let selected = None;
@@ -32,7 +32,7 @@ pub fn render_worker_tree<'a>(
 
 fn render_children(
     workers: &IndexMap<WorkerId, WorkerNode>,
-    streaming: &StreamingState,
+    streaming: &Streaming,
     parent: Option<&WorkerId>,
     depth: usize,
     selected: Option<&WorkerId>,

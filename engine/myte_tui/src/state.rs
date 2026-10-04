@@ -1,4 +1,5 @@
 use color_eyre::eyre::Result;
+use myte_dm::prompt::{PromptInput, PromptMode};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -7,10 +8,11 @@ use myte_dm::engine::{Engine, EnginePromptEvent};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::UserAction;
-use crate::pane::{FocusMode, Pane, Panes};
-use crate::persistence::{self, SessionListItem, SessionListItemKind, find_sessions};
-use crate::session::SessionState;
+use crate::pane::{Pane, PaneState};
+use crate::persistence::{self, SessionListItem, SessionListItemKind};
+use crate::session::{GameMode, Session, SessionKey};
 use crate::state::loaded::LoadedSession;
+use crate::state::streaming::Streaming;
 use crate::ui::session_picker;
 use crate::ui::{checkpoints, save_as};
 
@@ -18,36 +20,42 @@ pub mod loaded;
 pub mod streaming;
 pub mod user_input;
 
-pub type StreamingPipe = UnboundedSender<EnginePromptEvent>;
+pub type EventPipe = UnboundedSender<EnginePromptEvent>;
 
+/// Full live application state bundle.
 pub struct AppState {
-    /// Quit flag for exiting the event loop.
-    pub quit: bool,
-
-    /// Engine handle for prompting agents.
     pub engine: Arc<Engine>,
-
-    /// Cloneable pipe for sending stream results back to wake the app event loop.
-    pub streaming_pipe: StreamingPipe,
-
-    /// Loaded session dir items for the session picker.
-    pub session_dir: Vec<SessionListItem>,
-
-    /// Loaded session slot. By default this is an "ephemeral" session that saves to an autosave key.
-    /// App supports only a single loaded session at a time and blocks switching while streaming.
-    pub loaded: LoadedSession,
-
-    /// Log lines accumulated from tracing output.
-    pub log_lines: VecDeque<String>,
-
-    /// App-wide reasoning text toggle. At some point, replace this with a full client config object.
-    pub show_reasoning: bool,
-
-    /// TUI pane state; see [`Panes`].
-    pub panes: Panes,
-
-    /// TUI popup state; grabs focus from panes
+    pub pane: PaneState,
     pub popup: Option<Popup>,
+    pub quit: bool,
+    pub data: AppData,
+}
+
+pub struct AppData {
+    pub session_dir: Vec<SessionListItem>,
+    pub session_key: Option<SessionKey>,
+    pub session: Session,
+    pub streaming: Streaming,
+    pub log_lines: VecDeque<String>,
+    pub show_reasoning: bool,
+}
+
+pub enum AppEffect {
+    Quit,
+    Show(Pane),
+    OpenPopup(Popup),
+    ClosePopup,
+}
+
+impl AppEffect {
+    pub fn apply(self, state: &mut AppState) {
+        match self {
+            AppEffect::Quit => state.quit = true,
+            AppEffect::Show(pane) => state.pane.show(pane),
+            AppEffect::OpenPopup(popup) => state.popup = Some(popup),
+            AppEffect::ClosePopup => state.popup = None,
+        }
+    }
 }
 
 /// Max retained trace lines. Diagnostics must not grow memory without bound.
@@ -58,41 +66,21 @@ pub enum Popup {
 }
 
 impl AppState {
-    pub fn new(engine: Engine, streaming_pipe: StreamingPipe) -> Result<Self> {
+    pub fn new(engine: Engine, ev_pipe: EventPipe) -> Result<Self> {
         Ok(AppState {
-            quit: false,
             engine: Arc::new(engine),
-            session_dir: find_sessions()?,
-            loaded: LoadedSession::ephemeral(streaming_pipe.clone()),
-            log_lines: VecDeque::new(),
-
-            show_reasoning: false,
-
-            panes: Panes::new(),
+            pane: PaneState::new(&Pane::Sessions),
             popup: None,
-            streaming_pipe,
+            quit: false,
+            data: AppData {
+                session_dir: persistence::find_sessions()?,
+                session_key: None,
+                session: persistence::load_ephemeral_slot(),
+                log_lines: VecDeque::new(),
+                show_reasoning: false,
+                streaming: Streaming::new(ev_pipe),
+            },
         })
-    }
-
-    fn autosave_session(&self) {
-        if self.loaded.session.is_empty() {
-            return;
-        }
-        if let Err(err) = persistence::save_session(&self.loaded.session, &self.loaded.save_as()) {
-            tracing::warn!("cannot save {}: {err}", self.loaded.save_as());
-        }
-    }
-
-    /// Pull pending trace lines into `log_lines`.
-    pub fn drain_logs(&mut self, log_rx: &mpsc::Receiver<String>) {
-        // try_iter does not block: the draw loop must never wait on logs.
-        let lines: Vec<String> = log_rx
-            .try_iter()
-            .flat_map(|chunk| chunk.lines().map(str::to_owned).collect::<Vec<_>>())
-            .collect();
-        self.log_lines.extend(lines);
-        let overflow = self.log_lines.len().saturating_sub(LOG_LINE_CAP);
-        self.log_lines.drain(..overflow);
     }
 
     pub fn on_user_action(&mut self, action: UserAction) {
@@ -130,17 +118,17 @@ impl AppState {
             }
             // No popup; focused panel captures all actions.
             None => {
-                let pane_state = self.panes.focused_state_mut();
+                let pane_state = self.pane.focused_state_mut();
                 match action {
                     UserAction::ShowReasoning => self.show_reasoning = !self.show_reasoning,
-                    UserAction::ConsoleLog => self.panes.spawn(Pane::ConsoleLog),
+                    UserAction::ConsoleLog => self.pane.spawn(Pane::ConsoleLog),
                     UserAction::SaveAs => {
                         self.popup =
                             Some(Popup::SaveAs(save_as::SaveAs::new(self.loaded.save_as())))
                     }
 
-                    UserAction::Next => self.panes.focus_next(),
-                    UserAction::Prev => self.panes.focus_prev(),
+                    UserAction::Next => self.pane.focus_next(),
+                    UserAction::Prev => self.pane.focus_prev(),
 
                     UserAction::Submit => self.on_submit(),
                     UserAction::Cancel => self.on_cancel(),
@@ -175,7 +163,7 @@ impl AppState {
     }
 
     fn on_submit(&mut self) {
-        match self.panes.focused_pane() {
+        match self.pane.focused_pane() {
             Pane::Sessions => self.on_pick_session(FocusMode::Replace),
             Pane::Checkpoints => self.on_pick_checkpoint(FocusMode::Replace),
             Pane::Chat => self.on_submit_chat(),
@@ -188,7 +176,7 @@ impl AppState {
     }
 
     fn on_open(&mut self) {
-        match self.panes.focused_pane() {
+        match self.pane.focused_pane() {
             Pane::Sessions => self.on_pick_session(FocusMode::Spawn),
             Pane::Checkpoints => self.on_pick_checkpoint(FocusMode::Spawn),
             _ => {}
@@ -197,10 +185,10 @@ impl AppState {
 
     fn on_close(&mut self) {
         self.autosave_session();
-        match self.panes.focused_pane().zoom_out() {
-            Some(new_pane) => self.panes.focus_pane(new_pane, FocusMode::Replace),
+        match self.pane.focused_pane().zoom_out() {
+            Some(new_pane) => self.pane.focus_pane(new_pane, FocusMode::Replace),
             None => {
-                if self.panes.close_focused().is_none() {
+                if self.pane.close_focused().is_none() {
                     self.quit = true;
                 }
             }
@@ -208,14 +196,14 @@ impl AppState {
     }
 
     fn on_pick_session(&mut self, focus: FocusMode) {
-        let input = &self.panes.focused_state_mut().input;
+        let input = &self.pane.focused_state_mut().input;
         let effect = session_picker::submit(&self.session_dir, input);
         let key = match &effect {
             Some(session_picker::Effect::Load(key)) | Some(session_picker::Effect::Create(key)) => {
                 key.clone()
             }
             Some(session_picker::Effect::Continue) => {
-                self.panes.focus_pane(Pane::Checkpoints, focus);
+                self.pane.focus_pane(Pane::Checkpoints, focus);
                 return;
             }
             None => return,
@@ -240,7 +228,7 @@ impl AppState {
                 },
                 // submit only yields Create for keys absent from session_dir,
                 // so this is a genuinely new session.
-                _ => SessionState::new(Box::default()),
+                _ => Session::new(Box::default()),
             };
 
             // The picker renders session_dir only: register new sessions
@@ -257,17 +245,17 @@ impl AppState {
             self.loaded = LoadedSession::new(key.clone(), session, self.streaming_pipe.clone());
         }
 
-        self.panes.focus_pane(Pane::Chat, focus);
+        self.pane.focus_pane(Pane::Chat, focus);
     }
 
     /// Rewind to the selected checkpoint and swap the tree pane for its
     /// chat history.
     fn on_pick_checkpoint(&mut self, focus: FocusMode) {
-        if self.panes.focused_pane() != &Pane::Checkpoints {
+        if self.pane.focused_pane() != &Pane::Checkpoints {
             return;
         }
 
-        let selection = &mut self.panes.focused_state_mut().selection;
+        let selection = &mut self.pane.focused_state_mut().selection;
         let LoadedSession {
             session, streaming, ..
         } = &mut self.loaded;
@@ -285,20 +273,68 @@ impl AppState {
 
         // Chat renders the cursor checkpoint: moving the cursor is the rewind.
         session.cursor = checkpoint_id;
-        self.panes.focus_pane(Pane::Chat, focus);
+        self.pane.focus_pane(Pane::Chat, focus);
     }
 
     fn on_submit_chat(&mut self) {
-        let input_text = self.panes.focused_state_mut().input.text.trim().to_string();
+        let input_text = self.pane.focused_state_mut().input.text.trim().to_string();
 
         if self.loaded.submit_input_text(input_text, &self.engine) {
-            self.panes.focused_state_mut().input.clear();
+            self.pane.focused_state_mut().input.clear();
+        }
+    }
+}
+
+impl AppData {
+    /// Submit some input text for streaming via `engine`. Uses app data to fill out a [`PromptInput`].
+    /// Returns `true` if input was accepted and the engine has initiated a prompt.
+    pub fn submit_input_text(&mut self, input_text: String, engine: &Arc<Engine>) -> bool {
+        if self.streaming.is_streaming() || input_text.is_empty() {
+            return false;
+        }
+
+        let prompt = PromptInput::new(
+            match self.session.active_checkpoint().mode {
+                GameMode::Edit => PromptMode::Edit {
+                    message: input_text.clone(),
+                },
+            },
+            self.session.active_chat(None).to_vec(),
+            self.session.active_campaign().clone(),
+        );
+        self.streaming.begin_streaming(prompt, engine.clone());
+        true
+    }
+
+    /// Returns the key this session will autosave as.
+    pub fn save_as(&self) -> &str {
+        self.session_key
+            .as_ref()
+            .map(String::as_str)
+            .unwrap_or(persistence::EPHEMERAL_KEY)
+    }
+
+    fn autosave_session(&self) {
+        if self.session.is_empty() {
+            return;
+        }
+        if let Err(err) = persistence::save_session(&self.session, &self.save_as()) {
+            tracing::warn!("cannot save {}: {err}", self.save_as());
         }
     }
 
+    /// Pull pending trace lines into `log_lines`.
+    pub fn drain_logs(&mut self, log_rx: &mpsc::Receiver<String>) {
+        let lines: Vec<String> = log_rx
+            .try_iter()
+            .flat_map(|chunk| chunk.lines().map(str::to_owned).collect::<Vec<_>>())
+            .collect();
+        self.log_lines.extend(lines);
+        let overflow = self.log_lines.len().saturating_sub(LOG_LINE_CAP);
+        self.log_lines.drain(..overflow);
+    }
+
     pub fn on_stream_event(&mut self, ev: EnginePromptEvent) {
-        self.loaded
-            .streaming
-            .on_stream_event(ev, &mut self.loaded.session)
+        self.streaming.on_stream_event(ev, &mut self.session)
     }
 }

@@ -86,8 +86,6 @@ struct ChanWriter(mpsc::Sender<String>);
 
 impl Write for ChanWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        // Drop the line if the receiver is gone (shutdown). Never error out:
-        // a failed write must not escalate into a panic on the terminal.
         let _ = self.0.send(String::from_utf8_lossy(buf).into_owned());
         Ok(buf.len())
     }

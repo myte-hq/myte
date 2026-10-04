@@ -19,7 +19,7 @@ pub type SessionKey = String;
 /// The active checkpoint selects which checkpoint is displayed in UI and streamed into.
 /// It is an error to change the active checkpoint while streaming is in progress.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SessionState {
+pub struct Session {
     /// Checkpoints branching off from the root of this session.
     pub tree: HashMap<CheckpointId, Checkpoint>,
     /// Cursor pointing at the current checkpoint.
@@ -27,16 +27,16 @@ pub struct SessionState {
     pub cursor: CheckpointId,
 }
 
-impl Default for SessionState {
+impl Default for Session {
     fn default() -> Self {
-        SessionState::new(Box::default())
+        Session::new(Box::default())
     }
 }
 
-impl SessionState {
+impl Session {
     pub fn new(seed: Box<Campaign>) -> Self {
         let id = CheckpointId::mint();
-        SessionState {
+        Session {
             tree: {
                 let mut map = HashMap::new();
                 map.insert(id.clone(), Checkpoint::root(seed));

@@ -48,7 +48,7 @@ where
                 }
             }
             Some(ev) = streaming_pipe_rx.recv() => {
-                state.on_stream_event(ev);
+                state.data.on_stream_event(ev);
             }
         }
     }

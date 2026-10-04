@@ -5,7 +5,7 @@ use myte_dm::tools::WorkerId;
 use ratatui::style::{Color, Stylize};
 use ratatui::text::Span;
 
-use crate::state::streaming::StreamingState;
+use crate::state::streaming::Streaming;
 
 pub fn status_from_event(event: &PromptEvent) -> Option<StreamingStatus> {
     match event {
@@ -104,7 +104,7 @@ impl StreamingStatus {
     }
 }
 
-impl StreamingState {
+impl Streaming {
     pub fn status_for(&self, agent: Option<&WorkerId>) -> &StreamingStatus {
         if self.is_delegated(agent) {
             return &StreamingStatus::Paused;

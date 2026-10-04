@@ -2,7 +2,8 @@ use color_eyre::eyre::{Context, Report, Result};
 use directories::ProjectDirs;
 use std::path::PathBuf;
 
-use crate::session::SessionState;
+use crate::persistence;
+use crate::session::Session;
 
 fn project_dirs() -> Option<ProjectDirs> {
     ProjectDirs::from("", "myte", "myte")
@@ -12,7 +13,7 @@ fn session_dir() -> Option<PathBuf> {
     project_dirs().map(|dirs| dirs.data_dir().join("sessions"))
 }
 
-pub fn save_session(session: &SessionState, key: &str) -> Result<()> {
+pub fn save_session(session: &Session, key: &str) -> Result<()> {
     let mut path =
         session_dir().ok_or_else(|| Report::msg("Could not determine session directory"))?;
     std::fs::create_dir_all(&path).wrap_err("Failed to create session directory")?;
@@ -26,7 +27,7 @@ pub fn save_session(session: &SessionState, key: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn load_session(key: &str) -> Result<SessionState> {
+pub fn load_session(key: &str) -> Result<Session> {
     let mut path =
         session_dir().ok_or_else(|| Report::msg("Could not determine session directory"))?;
     path.push(format!("{key}.json"));
@@ -34,9 +35,13 @@ pub fn load_session(key: &str) -> Result<SessionState> {
     let json = std::fs::read_to_string(&path)
         .wrap_err_with(|| format!("Failed to read session from {}", path.display()))?;
 
-    let session: SessionState =
-        serde_json::from_str(&json).wrap_err("Failed to deserialize session")?;
+    let session: Session = serde_json::from_str(&json).wrap_err("Failed to deserialize session")?;
     Ok(session)
+}
+
+pub const EPHEMERAL_KEY: &str = ".autosave";
+pub fn load_ephemeral_slot() -> Session {
+    persistence::load_session(EPHEMERAL_KEY).unwrap_or_default()
 }
 
 /// Characters a session key may contain besides letters and numbers.
