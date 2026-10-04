@@ -6,7 +6,6 @@ use crate::state::{AppState, Popup};
 use crate::ui::layout::UiLayout;
 use crate::ui::status::StatusLine;
 
-mod chat;
 mod command_log;
 mod console_log;
 mod layout;
@@ -15,6 +14,7 @@ mod status;
 mod work_tree;
 mod wrap;
 
+pub mod chat;
 pub mod checkpoints;
 pub mod save_as;
 pub mod session_picker;
@@ -39,7 +39,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
     {
         let focused = pane == &focused_pane;
         match &pane {
-            Pane::Sessions => {
+            Pane::SessionSelect => {
                 session_picker::render(frame, area, &state.session_dir, &pane_state.input, focused)
             }
             Pane::ConsoleLog => {
@@ -55,7 +55,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
                 &None,
                 state.show_reasoning,
             ),
-            Pane::Checkpoints => {
+            Pane::SessionHub => {
                 checkpoints::render(frame, pane_state, focused, area, &state.loaded.session);
             }
             Pane::Campaign => {}

@@ -3,42 +3,14 @@ use std::collections::HashMap;
 use myte_dm::tools::WorkerId;
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::style::{Color, Style, Stylize};
+use ratatui::text::Line;
+use ratatui::widgets::{Block, BorderType, Borders};
 
 use crate::action::UserAction;
 use crate::state::{AppData, AppEffect};
-
-pub trait PaneComponent {
-    fn on_user_action(&mut self, user_action: &UserAction) -> Option<AppEffect>;
-    fn render(&self, frame: &mut Frame, area: Rect, data: &AppData);
-}
-
-/// Tracks the currently shown pane and holds components for all open panes.
-pub struct PaneState {
-    /// Component objects for each open pane.
-    open: HashMap<Pane, Box<dyn PaneComponent>>,
-    /// Marks the currently shown pane.
-    show: Pane,
-}
-
-impl PaneState {
-    pub fn new(initial: &Pane) -> Self {
-        let mut open = HashMap::new();
-        let show = initial.clone();
-        open.insert(initial.clone(), initial.init_component());
-        Self { open, show }
-    }
-
-    pub fn show(&mut self, pane: Pane) {
-        if !self.open.contains_key(&pane) {
-            self.open.insert(pane.clone(), pane.init_component());
-        }
-        self.show = pane;
-    }
-
-    pub fn shown_pane(&self) -> &Pane {
-        &self.show
-    }
-}
+use crate::ui::MID_DOT;
+use crate::ui::chat::{MainChat, WorkerChat};
 
 /// Pane identifier, used to select pane component + data source.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -46,15 +18,15 @@ pub enum Pane {
     /// Tracing output
     ConsoleLog,
     /// Session picker - replace loaded session or create new
-    Sessions,
+    SessionSelect,
     /// Session hub view - shows session stats and lists checkpoints.
-    Checkpoints,
+    SessionHub,
     /// Browse campaign state
     Campaign,
+    /// Browse worker and command timeline
+    Timeline,
     /// Master agent chat
     Chat,
-    /// Worker and command timeline
-    Timeline,
     /// View full worker chat history
     Worker(WorkerId),
 }
@@ -63,8 +35,8 @@ impl Pane {
     pub fn title(&self) -> &'static str {
         match self {
             Pane::ConsoleLog => "Console Log",
-            Pane::Sessions => "Sessions",
-            Pane::Checkpoints => "Checkpoints",
+            Pane::SessionSelect => "Sessions",
+            Pane::SessionHub => "Checkpoints",
             Pane::Chat => "Chat",
             Pane::Campaign => "Campaign",
             Pane::Timeline => "Timeline",
@@ -75,8 +47,8 @@ impl Pane {
     pub fn breadcrumbs(&self) -> &'static [&'static str] {
         match self {
             Pane::ConsoleLog => &[],
-            Pane::Sessions => &[],
-            Pane::Checkpoints => &["Sessions"],
+            Pane::SessionSelect => &[],
+            Pane::SessionHub => &["Sessions"],
             Pane::Chat | Pane::Campaign | Pane::Timeline => &["Sessions", "Checkpoints"],
             Pane::Worker(..) => &["Sessions", "Checkpoints", "Timeline"],
         }
@@ -85,22 +57,127 @@ impl Pane {
     pub fn zoom_out(&self) -> Option<Pane> {
         match self {
             Pane::ConsoleLog => None,
-            Pane::Sessions => None,
-            Pane::Checkpoints => Some(Pane::Sessions),
-            Pane::Campaign | Pane::Chat | Pane::Timeline => Some(Pane::Checkpoints),
+            Pane::SessionSelect => None,
+            Pane::SessionHub => Some(Pane::SessionSelect),
+            Pane::Campaign | Pane::Chat | Pane::Timeline => Some(Pane::SessionHub),
             Pane::Worker(..) => Some(Pane::Timeline),
         }
     }
 
-    pub fn init_component(&self) -> Box<dyn PaneComponent> {
+    pub fn create_component(&self) -> PaneComponent {
         match self {
-            Pane::ConsoleLog => todo!(),
-            Pane::Sessions => todo!(),
-            Pane::Checkpoints => todo!(),
-            Pane::Campaign => todo!(),
-            Pane::Chat => todo!(),
-            Pane::Timeline => todo!(),
-            Pane::Worker(worker_id) => todo!(),
+            Pane::ConsoleLog => PaneComponent::ConsoleLog(),
+            Pane::SessionSelect => PaneComponent::SessionSelect(),
+            Pane::SessionHub => PaneComponent::SessionHub(),
+            Pane::Campaign => PaneComponent::Campaign(),
+            Pane::Timeline => PaneComponent::Timeline(),
+            Pane::Chat => PaneComponent::Chat(MainChat::new()),
+            Pane::Worker(worker_id) => PaneComponent::Worker(WorkerChat::new(worker_id.clone())),
         }
     }
+}
+
+/// Encapsulates state and behaviour definitions for a [`Pane`].
+/// Acts as a dispatch over code in ui modules.
+pub enum PaneComponent {
+    ConsoleLog(),
+    SessionSelect(),
+    SessionHub(),
+    Campaign(),
+    Timeline(),
+    Chat(MainChat),
+    Worker(WorkerChat),
+}
+
+impl PaneComponent {
+    /// Identity of this pane component.
+    pub fn pane(&self) -> Pane {
+        match self {
+            PaneComponent::ConsoleLog(..) => Pane::ConsoleLog,
+            PaneComponent::SessionSelect(..) => Pane::SessionSelect,
+            PaneComponent::SessionHub(..) => Pane::SessionHub,
+            PaneComponent::Campaign(..) => Pane::Campaign,
+            PaneComponent::Chat(..) => Pane::Chat,
+            PaneComponent::Timeline(..) => Pane::Timeline,
+            PaneComponent::Worker(chat) => Pane::Worker(chat.target.clone()),
+        }
+    }
+
+    pub fn on_action(&mut self, action: &UserAction) -> Option<AppEffect> {
+        match self {
+            PaneComponent::ConsoleLog() => todo!(),
+            PaneComponent::SessionSelect() => todo!(),
+            PaneComponent::SessionHub() => todo!(),
+            PaneComponent::Campaign() => todo!(),
+            PaneComponent::Chat(chat) => todo!(),
+            PaneComponent::Timeline() => todo!(),
+            PaneComponent::Worker(chat) => todo!(),
+        }
+    }
+
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
+        match self {
+            PaneComponent::ConsoleLog() => todo!(),
+            PaneComponent::SessionSelect() => todo!(),
+            PaneComponent::SessionHub() => todo!(),
+            PaneComponent::Campaign() => todo!(),
+            PaneComponent::Chat(chat) => chat.render(frame, area, data, focused),
+            PaneComponent::Timeline() => todo!(),
+            PaneComponent::Worker(chat) => chat.render(frame, area, data),
+        }
+    }
+}
+
+/// Tracks the currently shown pane and holds components alive for all opened panes to keep state around.
+pub struct PaneState {
+    /// Component objects for open panes.
+    /// Pane state is kept to make navigation smooth.
+    open: HashMap<Pane, PaneComponent>,
+    /// Marks the currently shown pane.
+    show: Pane,
+}
+
+impl PaneState {
+    pub fn new(initial: &Pane) -> Self {
+        let open = HashMap::from([(initial.clone(), initial.create_component())]);
+        let show = initial.clone();
+        Self { open, show }
+    }
+
+    fn get_component_mut(&mut self) -> &mut PaneComponent {
+        self.open
+            .entry(self.show.clone())
+            .or_insert(self.show.create_component())
+    }
+
+    pub fn show(&mut self, pane: Pane) {
+        self.show = pane;
+    }
+
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
+        let mut spans = Vec::new();
+        for bread in self.show.breadcrumbs() {
+            spans.push(bread.gray());
+        }
+        spans.push(self.show.title().bold());
+
+        let block = pane_block(
+            itertools::intersperse(spans, MID_DOT.gray()).collect::<Vec<_>>(),
+            focused,
+        );
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        self.get_component_mut().render(frame, inner, data, focused);
+    }
+}
+
+fn pane_block<'a, T>(title: T, focused: bool) -> Block<'a>
+where
+    T: Into<Line<'a>>,
+{
+    Block::new()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(if focused { Color::Blue } else { Color::Gray }))
 }

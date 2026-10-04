@@ -23,7 +23,8 @@ pub use status::StreamingStatus;
 pub struct Streaming {
     pub pipe: EventPipe,
     pub started_at: Instant,
-    pub messages: IndexMap<Option<WorkerId>, Vec<Message>>,
+    pub main_messages: Vec<Message>,
+    pub worker_messages: IndexMap<WorkerId, Vec<Message>>,
     pub status: StreamingStatus,
     pub last_event: Instant,
     pub worker_status: HashMap<WorkerId, WorkerStream>,
@@ -37,7 +38,8 @@ impl Streaming {
         Self {
             pipe,
             started_at: Instant::now(),
-            messages: IndexMap::new(),
+            main_messages: Vec::new(),
+            worker_messages: IndexMap::new(),
             status: StreamingStatus::default(),
             last_event: Instant::now(),
             worker_status: HashMap::new(),
@@ -47,9 +49,20 @@ impl Streaming {
         }
     }
 
+    pub fn active_chat(&self, worker_id: Option<&WorkerId>) -> &[Message] {
+        match worker_id {
+            Some(id) => match self.worker_messages.get(id) {
+                Some(messages) => &messages,
+                None => &[],
+            },
+            None => &self.main_messages.as_slice(),
+        }
+    }
+
     pub fn reset(&mut self) {
         self.started_at = Instant::now();
-        self.messages.clear();
+        self.main_messages.clear();
+        self.worker_messages.clear();
         self.status = StreamingStatus::Ready;
         self.last_event = Instant::now();
         self.worker_status.clear();
@@ -99,12 +112,9 @@ impl Streaming {
         let result_sender = self.pipe.clone();
 
         self.reset();
-        self.messages.insert(
-            None,
-            vec![Message::User {
-                content: vec![UserContent::Text { text: input_text }],
-            }],
-        );
+        self.main_messages.push(Message::User {
+            content: vec![UserContent::Text { text: input_text }],
+        });
         self.status = StreamingStatus::Waiting;
 
         // Streaming runs as a detached async task and reports back to the app via a channel.
@@ -212,7 +222,8 @@ impl Streaming {
         };
 
         if let Ok(output) = result {
-            self.messages.clear();
+            self.main_messages.clear();
+            self.worker_messages.clear();
             session.on_prompt_end(output);
         }
     }
@@ -241,7 +252,10 @@ impl Streaming {
                 _ => unreachable!(),
             }
         }
-        let messages = self.messages.entry(worker_id).or_default();
+        let messages = match worker_id {
+            Some(id) => self.worker_messages.entry(id).or_default(),
+            None => &mut self.main_messages,
+        };
         let pending_tool_calls = &mut self.pending_tool_calls;
 
         let content = last_assistant_message_content(messages);

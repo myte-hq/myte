@@ -10,7 +10,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::action::UserAction;
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, SessionListItem, SessionListItemKind};
-use crate::session::{GameMode, Session, SessionKey};
+use crate::session::{CheckpointId, GameMode, Session, SessionKey};
 use crate::state::loaded::LoadedSession;
 use crate::state::streaming::Streaming;
 use crate::ui::session_picker;
@@ -31,6 +31,7 @@ pub struct AppState {
     pub data: AppData,
 }
 
+/// Subset of app state that can be shared with ui components.
 pub struct AppData {
     pub session_dir: Vec<SessionListItem>,
     pub session_key: Option<SessionKey>,
@@ -45,6 +46,12 @@ pub enum AppEffect {
     Show(Pane),
     OpenPopup(Popup),
     ClosePopup,
+    LoadSession(SessionKey),
+    CreateSession(SessionKey),
+    SaveSessionAs(SessionKey),
+    ContinueActiveSession,
+    RewindTo(CheckpointId),
+    StopStreaming,
 }
 
 impl AppEffect {
@@ -54,6 +61,34 @@ impl AppEffect {
             AppEffect::Show(pane) => state.pane.show(pane),
             AppEffect::OpenPopup(popup) => state.popup = Some(popup),
             AppEffect::ClosePopup => state.popup = None,
+            AppEffect::LoadSession(_) => todo!(),
+            AppEffect::CreateSession(_) => todo!(),
+            AppEffect::SaveSessionAs(new_key) => {
+                state.popup = None; // NOTE: side effect; close assumed save-as popup.
+
+                // Save-as copies: the new key becomes current,
+                // the old file stays on disk as an archive.
+                if let Err(err) = persistence::save_session(&state.data.session, &new_key) {
+                    tracing::warn!("cannot save {new_key}: {err}");
+                }
+                state.data.session_key = Some(new_key.clone());
+                if !state
+                    .data
+                    .session_dir
+                    .iter()
+                    .any(|item| item.key == *new_key)
+                {
+                    state.data.session_dir.push(SessionListItem {
+                        key: new_key.to_string(),
+                        kind: SessionListItemKind::Valid {
+                            title: state.data.session.active_campaign().title.to_string(),
+                        },
+                    });
+                }
+            }
+            AppEffect::ContinueActiveSession => todo!(),
+            AppEffect::RewindTo(id) => todo!(),
+            AppEffect::StopStreaming => todo!(),
         }
     }
 }
@@ -69,7 +104,7 @@ impl AppState {
     pub fn new(engine: Engine, ev_pipe: EventPipe) -> Result<Self> {
         Ok(AppState {
             engine: Arc::new(engine),
-            pane: PaneState::new(&Pane::Sessions),
+            pane: PaneState::new(&Pane::SessionSelect),
             popup: None,
             quit: false,
             data: AppData {
@@ -164,8 +199,8 @@ impl AppState {
 
     fn on_submit(&mut self) {
         match self.pane.focused_pane() {
-            Pane::Sessions => self.on_pick_session(FocusMode::Replace),
-            Pane::Checkpoints => self.on_pick_checkpoint(FocusMode::Replace),
+            Pane::SessionSelect => self.on_pick_session(FocusMode::Replace),
+            Pane::SessionHub => self.on_pick_checkpoint(FocusMode::Replace),
             Pane::Chat => self.on_submit_chat(),
             _ => {}
         }
@@ -177,8 +212,8 @@ impl AppState {
 
     fn on_open(&mut self) {
         match self.pane.focused_pane() {
-            Pane::Sessions => self.on_pick_session(FocusMode::Spawn),
-            Pane::Checkpoints => self.on_pick_checkpoint(FocusMode::Spawn),
+            Pane::SessionSelect => self.on_pick_session(FocusMode::Spawn),
+            Pane::SessionHub => self.on_pick_checkpoint(FocusMode::Spawn),
             _ => {}
         }
     }
@@ -203,7 +238,7 @@ impl AppState {
                 key.clone()
             }
             Some(session_picker::Effect::Continue) => {
-                self.pane.focus_pane(Pane::Checkpoints, focus);
+                self.pane.focus_pane(Pane::SessionHub, focus);
                 return;
             }
             None => return,
@@ -251,7 +286,7 @@ impl AppState {
     /// Rewind to the selected checkpoint and swap the tree pane for its
     /// chat history.
     fn on_pick_checkpoint(&mut self, focus: FocusMode) {
-        if self.pane.focused_pane() != &Pane::Checkpoints {
+        if self.pane.focused_pane() != &Pane::SessionHub {
             return;
         }
 

@@ -5,34 +5,32 @@ use myte_dm::message::{
 };
 use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
-use ratatui::text::ToSpan;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
-use crate::pane::PaneState;
-use crate::session::Session;
-use crate::state::streaming::Streaming;
+use crate::scroll::Scroll;
+use crate::state::AppData;
+use crate::state::user_input::UserInput;
+use crate::ui::markdown;
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
-use crate::ui::{MID_DOT, markdown, pane_block};
 
 /// Muted chrome for tool traffic: frame, label, and body text. Span
 /// styles from markdown still beat this base, so code keeps its colors.
 const TOOL: Style = Style::new().fg(Color::DarkGray);
 
-#[allow(clippy::too_many_arguments)]
-pub fn render(
-    frame: &mut Frame,
-    pane_state: &mut PaneState,
-    focused: bool,
-    area: Rect,
-    session: &Session,
-    streaming: &Streaming,
-    target: &Option<WorkerId>,
-    show_reasoning: bool,
-) {
-    let input_lines = render_input_lines(&pane_state.input.text, area.width as usize);
-    let allow_input = target.is_none();
+#[derive(Default)]
+pub struct MainChat {
+    pub input: UserInput,
+    pub scroll: Scroll,
+}
 
-    let chat_area = if allow_input {
+impl MainChat {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
+        let input_lines = render_input_lines(&self.input.text, area.width as usize);
+
         let [chat_area, input_area] = *Layout::new(
             Direction::Vertical,
             [
@@ -44,13 +42,8 @@ pub fn render(
             unreachable!()
         };
 
-        // Blue border means: the next keystroke lands here. A streaming
-        // input accepts nothing, and an unfocused pane owns neither the
-        // keyboard nor the terminal cursor.
-        if focused {
-            crate::ui::update_cursor_pos(frame, input_area, &input_lines);
-        }
-        let input_border_color = if focused && !streaming.is_streaming() {
+        crate::ui::update_cursor_pos(frame, input_area, &input_lines);
+        let input_border_color = if focused && !data.streaming.is_streaming() {
             Color::Blue
         } else {
             Color::Gray
@@ -59,42 +52,50 @@ pub fn render(
             build_input_field(input_lines, input_border_color),
             input_area,
         );
-        chat_area
-    } else {
-        area
-    };
 
-    let stable_msgs = session.active_chat(target.as_ref());
-    let streaming_msgs = streaming
-        .messages
-        .get(target)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-
-    let messages = stable_msgs.iter().chain(streaming_msgs.iter());
-    let transcript = render_transcript(messages, show_reasoning, chat_area.width.into());
-
-    pane_state
-        .scroll
-        .readjust(chat_area.height, transcript.len() as u16);
-
-    let block = pane_block(
-        vec![
-            "Sessions".gray(),
-            MID_DOT.to_span(),
-            "Checkpoints".gray(),
-            MID_DOT.to_span(),
-            "Main Chat".bold().yellow(),
-        ],
-        focused,
-    );
-    let chat_inner = block.inner(chat_area);
-    frame.render_widget(block, chat_area);
-    frame.render_widget(build_pane(transcript, pane_state), chat_inner);
+        render_chat(&mut self.scroll, frame, chat_area, data, None)
+    }
 }
 
-fn build_pane<'a>(transcript: Vec<Line<'a>>, pane_state: &PaneState) -> impl Widget {
-    Paragraph::new(Text::from(transcript)).scroll((pane_state.scroll.offset, 0))
+pub struct WorkerChat {
+    pub target: WorkerId,
+    pub scroll: Scroll,
+}
+
+impl WorkerChat {
+    pub fn new(target: WorkerId) -> Self {
+        Self {
+            target,
+            scroll: Scroll::default(),
+        }
+    }
+
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData) {
+        render_chat(&mut self.scroll, frame, area, data, Some(&self.target))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_chat(
+    scroll: &mut Scroll,
+    frame: &mut Frame,
+    area: Rect,
+    data: &AppData,
+    target: Option<&WorkerId>,
+) {
+    let stable_msgs = data.session.active_chat(target);
+    let streaming_msgs = data.streaming.active_chat(target);
+
+    let messages = stable_msgs.iter().chain(streaming_msgs.iter());
+    let transcript = render_transcript(messages, data.show_reasoning, area.width.into());
+
+    scroll.readjust(area.height, transcript.len() as u16);
+
+    frame.render_widget(build_pane(transcript, scroll), area);
+}
+
+fn build_pane<'a>(transcript: Vec<Line<'a>>, scroll: &Scroll) -> impl Widget {
+    Paragraph::new(Text::from(transcript)).scroll((scroll.offset, 0))
 }
 
 fn render_transcript<'a>(
