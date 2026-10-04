@@ -7,10 +7,10 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, BorderType, Borders};
 
-use crate::action::UserAction;
+use crate::action::Action;
+use crate::components::chat::{MainChat, WorkerChat};
 use crate::state::{AppData, AppEffect};
 use crate::ui::MID_DOT;
-use crate::ui::chat::{MainChat, WorkerChat};
 
 /// Pane identifier, used to select pane component + data source.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -78,8 +78,8 @@ impl Pane {
 }
 
 /// Encapsulates state and behaviour definitions for a [`Pane`].
-/// Acts as a dispatch over code in ui modules.
-pub enum PaneComponent {
+/// Acts as an internal dispatch over code in ui modules.
+enum PaneComponent {
     ConsoleLog(),
     SessionSelect(),
     SessionHub(),
@@ -103,7 +103,7 @@ impl PaneComponent {
         }
     }
 
-    pub fn on_action(&mut self, action: &UserAction) -> Option<AppEffect> {
+    fn on_action(&mut self, action: Action) -> Option<AppEffect> {
         match self {
             PaneComponent::ConsoleLog() => todo!(),
             PaneComponent::SessionSelect() => todo!(),
@@ -115,7 +115,7 @@ impl PaneComponent {
         }
     }
 
-    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
+    fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
         match self {
             PaneComponent::ConsoleLog() => todo!(),
             PaneComponent::SessionSelect() => todo!(),
@@ -144,6 +144,10 @@ impl PaneState {
         Self { open, show }
     }
 
+    pub fn zoom_out(&self) -> Option<Pane> {
+        self.show.zoom_out()
+    }
+
     fn get_component_mut(&mut self) -> &mut PaneComponent {
         self.open
             .entry(self.show.clone())
@@ -152,6 +156,10 @@ impl PaneState {
 
     pub fn show(&mut self, pane: Pane) {
         self.show = pane;
+    }
+
+    pub fn on_action(&mut self, action: Action) -> Option<AppEffect> {
+        self.get_component_mut().on_action(action)
     }
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {

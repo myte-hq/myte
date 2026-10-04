@@ -4,12 +4,12 @@ use ratatui::Frame;
 use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
 
-use crate::pane::PaneState;
+use crate::scroll::UserScroll;
 use crate::ui::wrap::wrap_and_tint;
 
 pub fn render(
+    scroll: &mut UserScroll,
     frame: &mut Frame,
-    pane_state: &mut PaneState,
     focused: bool,
     area: Rect,
     log_lines: &VecDeque<String>,
@@ -32,12 +32,12 @@ pub fn render(
 
     // Sticky scroll pins a fresh pane to the tail, so the log live-tails.
     // The first upward scroll unsticks it (Scroll::readjust).
-    pane_state.scroll.readjust(inner.height, lines.len() as u16);
+    scroll.readjust(inner.height, lines.len() as u16);
 
     frame.render_widget(
         Paragraph::new(lines)
             .block(block)
-            .scroll((pane_state.scroll.offset, 0)),
+            .scroll((scroll.offset, 0)),
         area,
     );
 }

@@ -6,8 +6,8 @@ use ratatui::prelude::*;
 use ratatui::text::ToSpan;
 use ratatui::widgets::Paragraph;
 
-use crate::pane::PaneState;
-use crate::select::Selection;
+use crate::scroll::UserScroll;
+use crate::select::UserSelection;
 use crate::session::{Checkpoint, CheckpointId, Session};
 use crate::ui::{MID_DOT, pane_block};
 
@@ -23,8 +23,9 @@ struct Row<'a> {
 }
 
 pub fn render(
+    selection: &mut UserSelection,
+    scroll: &mut UserScroll,
     frame: &mut Frame,
-    pane_state: &mut PaneState,
     focused: bool,
     area: Rect,
     session: &Session,
@@ -38,7 +39,7 @@ pub fn render(
 
     // `selected_row` clamps into `pane_state.selection`, so Next/Prev steps
     // start from what is actually highlighted.
-    let selected = selected_row(&rows, &mut pane_state.selection);
+    let selected = selected_row(&rows, selection);
     let cursor_row = rows.iter().position(|row| row.id == &session.cursor);
 
     let lines = rows
@@ -56,12 +57,12 @@ pub fn render(
         focused,
     );
     let inner = block.inner(area);
-    pane_state.scroll.readjust(inner.height, total as u16);
+    scroll.readjust(inner.height, total as u16);
 
     frame.render_widget(
         Paragraph::new(Text::from(lines))
             .block(block)
-            .scroll((pane_state.scroll.offset, 0)),
+            .scroll((scroll.offset, 0)),
         area,
     );
 }
@@ -69,7 +70,10 @@ pub fn render(
 /// The checkpoint the pane's selection points at, clamped exactly like the
 /// render. Submit resolves through here so the action and the highlight
 /// can never disagree.
-pub fn selected_checkpoint(session: &Session, selection: &mut Selection) -> Option<CheckpointId> {
+pub fn selected_checkpoint(
+    session: &Session,
+    selection: &mut UserSelection,
+) -> Option<CheckpointId> {
     let rows = build_rows(session);
     if rows.is_empty() {
         return None;
@@ -107,7 +111,7 @@ fn build_rows(session: &Session) -> Vec<Row<'_>> {
 
 /// Row under the selection, clamped into `selection` so the stored value
 /// stays a valid row index. `rows` must not be empty.
-fn selected_row(rows: &[Row], selection: &mut Selection) -> usize {
+fn selected_row(rows: &[Row], selection: &mut UserSelection) -> usize {
     // Clamp first: y must be within usize bounds.
     selection.clamp_y(0, rows.len() as i16 - 1);
     selection.y as usize

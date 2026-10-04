@@ -1,8 +1,8 @@
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 
-use crate::action::UserAction;
+use crate::action::{Action, Edit, Scroll, Select};
 
-pub fn on_event(event: Event) -> Option<UserAction> {
+pub fn on_event(event: Event) -> Option<Action> {
     tracing::info!("{event:#?}");
     match event {
         Event::Mouse(ev) => mouse_bindings(ev),
@@ -12,80 +12,75 @@ pub fn on_event(event: Event) -> Option<UserAction> {
             } else if ev.modifiers.contains(KeyModifiers::CONTROL) {
                 ctrl_bindings(ev)
             } else if ev.modifiers.contains(KeyModifiers::SHIFT) && ev.code == KeyCode::Enter {
-                Some(UserAction::Input('\n'))
+                Some(Action::Edit(Edit::Type('\n')))
             } else {
                 base_bindings(ev)
             }
         }
-        Event::Paste(value) => Some(UserAction::Paste(value)),
+        Event::Paste(value) => Some(Action::Edit(Edit::Paste(value))),
         _ => None,
     }
 }
 
-fn mouse_bindings(ev: MouseEvent) -> Option<UserAction> {
+fn mouse_bindings(ev: MouseEvent) -> Option<Action> {
     match ev.kind {
-        MouseEventKind::ScrollUp => Some(UserAction::ScrollUp),
-        MouseEventKind::ScrollDown => Some(UserAction::ScrollDown),
+        MouseEventKind::ScrollUp => Some(Action::Scroll(Scroll::ScrollUp)),
+        MouseEventKind::ScrollDown => Some(Action::Scroll(Scroll::ScrollDown)),
         _ => None,
     }
 }
 
-fn base_bindings(ev: KeyEvent) -> Option<UserAction> {
+fn base_bindings(ev: KeyEvent) -> Option<Action> {
     if let KeyCode::Char(char) = ev.code {
-        Some(UserAction::Input(char))
+        Some(Action::Edit(Edit::Type(char)))
     } else {
         match ev.code {
-            KeyCode::Esc => Some(UserAction::Close),
-            KeyCode::Enter => Some(UserAction::Submit),
-            KeyCode::Backspace => Some(UserAction::EraseSymbol),
+            KeyCode::Esc => Some(Action::Close),
+            KeyCode::Enter => Some(Action::Submit),
+            KeyCode::Backspace => Some(Action::Edit(Edit::EraseSymbol)),
 
-            KeyCode::Up => Some(UserAction::Up),
-            KeyCode::Down => Some(UserAction::Down),
-            KeyCode::Left => Some(UserAction::Left),
-            KeyCode::Right => Some(UserAction::Right),
+            KeyCode::Up => Some(Action::Select(Select::Up)),
+            KeyCode::Down => Some(Action::Select(Select::Down)),
+            KeyCode::Left => Some(Action::Select(Select::Left)),
+            KeyCode::Right => Some(Action::Select(Select::Right)),
 
-            // Page scroll
-            KeyCode::PageUp => Some(UserAction::PageUp),
-            KeyCode::PageDown => Some(UserAction::PageDown),
+            KeyCode::PageUp => Some(Action::Scroll(Scroll::PageUp)),
+            KeyCode::PageDown => Some(Action::Scroll(Scroll::PageDown)),
             _ => None,
         }
     }
 }
 
-fn ctrl_bindings(ev: KeyEvent) -> Option<UserAction> {
+fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
     match ev.code {
-        KeyCode::Esc => Some(UserAction::Close),
-        KeyCode::Char('n') => Some(UserAction::Next),
-        KeyCode::Char('p') => Some(UserAction::Prev),
-        KeyCode::Char('c') => Some(UserAction::Cancel),
-        KeyCode::Char('o') => Some(UserAction::Open),
-        KeyCode::Char('l') => Some(UserAction::ConsoleLog),
-        KeyCode::Char(' ') => Some(UserAction::Submit),
+        KeyCode::Esc => Some(Action::Close),
+        KeyCode::Char('n') => Some(Action::Select(Select::Next)),
+        KeyCode::Char('p') => Some(Action::Select(Select::Prev)),
+        KeyCode::Char(' ') => Some(Action::Submit),
+        KeyCode::Char('c') => Some(Action::Cancel),
+        KeyCode::Char('o') => Some(Action::Open),
+        KeyCode::Char('s') => Some(Action::SaveAs),
+        KeyCode::Char('l') => Some(Action::ConsoleLog),
+        KeyCode::Char('r') => Some(Action::ShowReasoning),
 
-        // Option toggle binds
-        KeyCode::Char('r') => Some(UserAction::ShowReasoning),
+        KeyCode::Char('x') => Some(Action::Edit(Edit::Clear)),
+        KeyCode::Char('w') => Some(Action::Edit(Edit::EraseWord)),
+        KeyCode::Char('y') => Some(Action::Edit(Edit::Copy)),
 
-        // Input binds
-        KeyCode::Char('x') => Some(UserAction::Clear),
-        KeyCode::Char('w') => Some(UserAction::EraseWord),
-        KeyCode::Char('y') => Some(UserAction::Copy),
-        KeyCode::Char('s') => Some(UserAction::SaveAs),
-
-        // Scroll binds
-        KeyCode::Char('t') => Some(UserAction::Top),
-        KeyCode::Char('b') => Some(UserAction::Bottom),
-        KeyCode::Char('u') => Some(UserAction::JumpUp),
-        KeyCode::Char('d') => Some(UserAction::JumpDown),
-        KeyCode::Char('k') => Some(UserAction::LineUp),
-        KeyCode::Char('j') => Some(UserAction::LineDown),
+        KeyCode::Char('t') => Some(Action::Scroll(Scroll::Top)),
+        KeyCode::Char('b') => Some(Action::Scroll(Scroll::Bottom)),
+        KeyCode::Char('u') => Some(Action::Scroll(Scroll::JumpUp)),
+        KeyCode::Char('d') => Some(Action::Scroll(Scroll::JumpDown)),
+        KeyCode::Char('k') => Some(Action::Scroll(Scroll::LineUp)),
+        KeyCode::Char('j') => Some(Action::Scroll(Scroll::LineDown)),
 
         _ => None,
     }
 }
 
-fn alt_bindings(ev: KeyEvent) -> Option<UserAction> {
+fn alt_bindings(ev: KeyEvent) -> Option<Action> {
     match ev.code {
-        KeyCode::Enter => Some(UserAction::Input('\n')),
+        KeyCode::Enter => Some(Action::Edit(Edit::Type('\n'))),
         _ => None,
     }
 }

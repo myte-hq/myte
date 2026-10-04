@@ -1,3 +1,5 @@
+use crate::action::Edit;
+
 #[derive(Debug, Default, Clone)]
 pub struct UserInput {
     pub text: String,
@@ -6,6 +8,17 @@ pub struct UserInput {
 impl UserInput {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn process(&mut self, action: Edit) {
+        match action {
+            Edit::Type(char) => self.push_symbol(char),
+            Edit::Paste(text) => self.paste(text),
+            Edit::EraseSymbol => self.erase_symbol(),
+            Edit::EraseWord => self.erase_word(),
+            Edit::Clear => self.clear(),
+            Edit::Copy => self.copy(),
+        }
     }
 
     pub fn push_symbol(&mut self, symbol: char) {

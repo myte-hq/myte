@@ -3,14 +3,14 @@
 ///
 /// Assumed coordinate space: +Y moves from top to bottom of terminal, +X from left to right.
 #[derive(Default)]
-pub struct Selection {
+pub struct UserSelection {
     /// X-axis selection e.g. colums.
     pub x: i16,
     /// Y-axis selection e.g. rows.
     pub y: i16,
 }
 
-impl Selection {
+impl UserSelection {
     pub fn up(&mut self) {
         self.y -= 1;
     }

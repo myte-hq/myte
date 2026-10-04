@@ -1,17 +1,13 @@
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear};
 
-use crate::action::UserAction;
+use crate::action::Action;
 use crate::persistence::is_valid_key;
-use crate::state::user_input::UserInput;
+use crate::state::AppEffect;
+use crate::user_input::UserInput;
 
 pub struct SaveAs {
     input: UserInput,
-}
-
-pub enum Effect {
-    Close,
-    Submit(String),
 }
 
 impl SaveAs {
@@ -23,24 +19,19 @@ impl SaveAs {
         }
     }
 
-    pub fn on_user_action(&mut self, action: UserAction) -> Option<Effect> {
+    pub fn on_action(&mut self, action: Action) -> Option<AppEffect> {
         match action {
-            UserAction::Input(char) => self.input.push_symbol(char),
-            UserAction::EraseSymbol => self.input.erase_symbol(),
-            UserAction::EraseWord => self.input.erase_word(),
-            UserAction::Clear => self.input.clear(),
-            UserAction::Copy => self.input.copy(),
-            UserAction::Paste(value) => self.input.paste(value),
-            UserAction::Submit => {
+            Action::Edit(input) => self.input.process(input),
+            Action::Submit => {
                 // Trimmed text becomes the key. Whitespace at the ends never
                 // becomes part of a filename.
                 let key = self.input.text.trim();
                 // Invalid or empty keys do nothing. The render hint says why.
                 if is_valid_key(key) {
-                    return Some(Effect::Submit(key.to_string()));
+                    return Some(AppEffect::SaveSessionAs(key.to_string()));
                 }
             }
-            UserAction::Close => return Some(Effect::Close),
+            Action::Close => return Some(AppEffect::ClosePopup),
             _ => return None,
         }
         None

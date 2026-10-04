@@ -1,7 +1,6 @@
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders};
 
-use crate::pane::Pane;
 use crate::state::{AppState, Popup};
 use crate::ui::layout::UiLayout;
 use crate::ui::status::StatusLine;
@@ -9,15 +8,14 @@ use crate::ui::status::StatusLine;
 mod command_log;
 mod console_log;
 mod layout;
-mod markdown;
 mod status;
 mod work_tree;
-mod wrap;
 
-pub mod chat;
 pub mod checkpoints;
+pub mod markdown;
 pub mod save_as;
 pub mod session_picker;
+pub mod wrap;
 
 /// Stylish middle dot separator for one-line listings.
 pub const MID_DOT: &str = " · ";
@@ -26,52 +24,11 @@ pub const MID_DOT: &str = " · ";
 pub fn render(frame: &mut Frame, state: &mut AppState) {
     let area = frame.area();
 
-    let layout = UiLayout::new(area, &state.pane);
-
-    frame.render_widget(StatusLine::for_session(&state.loaded), layout.top_bar);
-
-    let focused_pane = state.pane.focused_pane().clone();
-    for (pane, pane_state, area) in state
+    let layout = UiLayout::new(area);
+    frame.render_widget(StatusLine::new(&state.data), layout.top_bar);
+    state
         .pane
-        .iter_mut()
-        .zip(layout.panes)
-        .map(|((k, v), a)| (k, v, a))
-    {
-        let focused = pane == &focused_pane;
-        match &pane {
-            Pane::SessionSelect => {
-                session_picker::render(frame, area, &state.session_dir, &pane_state.input, focused)
-            }
-            Pane::ConsoleLog => {
-                console_log::render(frame, pane_state, focused, area, &state.log_lines)
-            }
-            Pane::Chat => chat::render(
-                frame,
-                pane_state,
-                focused,
-                area,
-                &state.loaded.session,
-                &state.loaded.streaming,
-                &None,
-                state.show_reasoning,
-            ),
-            Pane::SessionHub => {
-                checkpoints::render(frame, pane_state, focused, area, &state.loaded.session);
-            }
-            Pane::Campaign => {}
-            Pane::Timeline => {}
-            Pane::Worker(worker_id) => chat::render(
-                frame,
-                pane_state,
-                focused,
-                area,
-                &state.loaded.session,
-                &state.loaded.streaming,
-                &Some(worker_id.clone()),
-                state.show_reasoning,
-            ),
-        }
-    }
+        .render(frame, layout.pane, &state.data, state.popup.is_none());
 
     // Popup as overlay
     if let Some(popup) = &state.popup {
@@ -92,7 +49,7 @@ where
         .border_style(Style::default().fg(if focused { Color::Blue } else { Color::Gray }))
 }
 
-fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_>]) {
+pub fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_>]) {
     let last_line_width = input_lines.last().map(|l| l.width()).unwrap_or(0);
     let cursor_y = input_area.y + input_area.height.saturating_sub(2);
     // The input block borders top and bottom only, so the cursor column

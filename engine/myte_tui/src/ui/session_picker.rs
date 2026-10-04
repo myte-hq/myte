@@ -2,8 +2,8 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Clear, List, ListItem};
 
 use crate::persistence::{SessionListItem, SessionListItemKind, is_valid_key};
-use crate::state::user_input::UserInput;
 use crate::ui;
+use crate::user_input::UserInput;
 
 pub enum Effect {
     Load(String),

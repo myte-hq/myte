@@ -28,6 +28,8 @@ use ratatui::prelude::Backend;
 mod action;
 /// Main application loop
 mod app;
+/// Interface componennts - state and behaviour bundles
+mod components;
 /// Derive user action from terminal input
 mod input;
 /// Interface panes
@@ -44,6 +46,8 @@ mod session;
 mod state;
 /// Terminal ui - layout and design
 mod ui;
+/// User input state
+mod user_input;
 
 #[tokio::main]
 async fn main() -> Result<()> {

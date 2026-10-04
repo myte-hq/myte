@@ -7,11 +7,11 @@ use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
-use crate::scroll::Scroll;
+use crate::scroll::UserScroll;
 use crate::state::AppData;
-use crate::state::user_input::UserInput;
 use crate::ui::markdown;
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
+use crate::user_input::UserInput;
 
 /// Muted chrome for tool traffic: frame, label, and body text. Span
 /// styles from markdown still beat this base, so code keeps its colors.
@@ -20,7 +20,7 @@ const TOOL: Style = Style::new().fg(Color::DarkGray);
 #[derive(Default)]
 pub struct MainChat {
     pub input: UserInput,
-    pub scroll: Scroll,
+    pub scroll: UserScroll,
 }
 
 impl MainChat {
@@ -59,14 +59,14 @@ impl MainChat {
 
 pub struct WorkerChat {
     pub target: WorkerId,
-    pub scroll: Scroll,
+    pub scroll: UserScroll,
 }
 
 impl WorkerChat {
     pub fn new(target: WorkerId) -> Self {
         Self {
             target,
-            scroll: Scroll::default(),
+            scroll: UserScroll::default(),
         }
     }
 
@@ -77,7 +77,7 @@ impl WorkerChat {
 
 #[allow(clippy::too_many_arguments)]
 fn render_chat(
-    scroll: &mut Scroll,
+    scroll: &mut UserScroll,
     frame: &mut Frame,
     area: Rect,
     data: &AppData,
@@ -94,7 +94,7 @@ fn render_chat(
     frame.render_widget(build_pane(transcript, scroll), area);
 }
 
-fn build_pane<'a>(transcript: Vec<Line<'a>>, scroll: &Scroll) -> impl Widget {
+fn build_pane<'a>(transcript: Vec<Line<'a>>, scroll: &UserScroll) -> impl Widget {
     Paragraph::new(Text::from(transcript)).scroll((scroll.offset, 0))
 }
 

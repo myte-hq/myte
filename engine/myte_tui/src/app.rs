@@ -32,7 +32,7 @@ where
     let mut state = AppState::new(engine, streaming_pipe_tx)?;
 
     'main: loop {
-        state.drain_logs(&log_rx);
+        state.data.drain_logs(&log_rx);
         terminal.draw(|frame| crate::ui::render(frame, &mut state))?;
 
         tokio::select! {
@@ -41,7 +41,7 @@ where
             _ = status_tick.tick() => {}
             Some(Ok(ev)) = crossterm_events.next() => {
                 if let Some(action) = crate::input::on_event(ev) {
-                    state.on_user_action(action);
+                    state.on_action(action);
                     if state.quit {
                         break 'main;
                     }

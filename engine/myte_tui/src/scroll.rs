@@ -1,13 +1,15 @@
+use crate::action::Scroll;
+
 #[derive(Debug, Clone)]
-pub struct Scroll {
+pub struct UserScroll {
     pub offset: u16,
     pub sticky: bool,
     pub viewport_height: u16,
 }
 
-impl Default for Scroll {
+impl Default for UserScroll {
     fn default() -> Self {
-        Scroll {
+        UserScroll {
             offset: 0,
             sticky: true,
             viewport_height: 0,
@@ -15,8 +17,23 @@ impl Default for Scroll {
     }
 }
 
-impl Scroll {
+impl UserScroll {
     const JUMP_FLOOR: u16 = 10;
+
+    pub fn scroll(&mut self, scroll: &Scroll) {
+        match scroll {
+            Scroll::Top => self.top(),
+            Scroll::Bottom => self.bottom(),
+            Scroll::PageUp => self.page_up(),
+            Scroll::PageDown => self.page_down(),
+            Scroll::JumpUp => self.jump_up(),
+            Scroll::JumpDown => self.jump_down(),
+            Scroll::LineUp => self.line_up(),
+            Scroll::LineDown => self.line_down(),
+            Scroll::ScrollUp => self.scroll_up(),
+            Scroll::ScrollDown => self.scroll_down(),
+        }
+    }
 
     pub fn line_up(&mut self) {
         self.offset = self.offset.saturating_sub(1);

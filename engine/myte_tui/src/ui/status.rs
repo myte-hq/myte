@@ -4,7 +4,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 use tui_spinner::FluxSpinner;
 
-use crate::state::loaded::LoadedSession;
+use crate::state::AppData;
 use crate::ui::MID_DOT;
 
 pub struct StatusLine<'a> {
@@ -19,13 +19,13 @@ enum Spinner {
 }
 
 impl<'a> StatusLine<'a> {
-    pub fn for_session(loaded: &'a LoadedSession) -> Self {
+    pub fn new(data: &'a AppData) -> Self {
         let mut left = Vec::new();
 
-        let campaign = loaded.session.active_campaign();
+        let campaign = data.session.active_campaign();
         let title = campaign.title.to_string();
 
-        if let Some(key) = &loaded.key {
+        if let Some(key) = &data.session_key {
             left.push(Span::from(key).fg(Color::Cyan).italic());
         }
         if !title.is_empty() {
@@ -34,11 +34,11 @@ impl<'a> StatusLine<'a> {
 
         let mut right = Vec::new();
 
-        if let Some(status_msg) = loaded.streaming.status_for(None).displayed_message() {
+        if let Some(status_msg) = data.streaming.status_for(None).displayed_message() {
             right.push(status_msg);
         }
 
-        let worker_count = loaded
+        let worker_count = data
             .streaming
             .worker_status
             .values()
@@ -60,10 +60,10 @@ impl<'a> StatusLine<'a> {
             );
         }
 
-        let spinner = if loaded.streaming.is_streaming() {
+        let spinner = if data.streaming.is_streaming() {
             const SPINNER_FRAME: Duration = Duration::from_millis(100);
 
-            let tick = loaded.streaming.started_at.elapsed().as_millis() as u64
+            let tick = data.streaming.started_at.elapsed().as_millis() as u64
                 / SPINNER_FRAME.as_millis() as u64;
 
             Spinner::On { tick }

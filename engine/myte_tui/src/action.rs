@@ -1,34 +1,39 @@
-pub enum UserAction {
-    // Misc binds
-    ConsoleLog,
-    SaveAs,
-    ShowReasoning,
-
-    // Pane binds
-    Next,
-    Prev,
-
-    // Action binds
+#[derive(Debug, Clone)]
+pub enum Action {
     Submit,
     Cancel,
     Open,
     Close,
+    Select(Select),
+    Edit(Edit),
+    Scroll(Scroll),
+    ConsoleLog,
+    SaveAs,
+    ShowReasoning,
+}
 
-    // Selection binds
+#[derive(Debug, Clone)]
+pub enum Select {
+    Next,
+    Prev,
     Down,
     Up,
     Left,
     Right,
+}
 
-    // Input binds
-    Input(char),
+#[derive(Debug, Clone)]
+pub enum Edit {
+    Type(char),
     Paste(String),
     EraseSymbol,
     EraseWord,
     Clear,
     Copy,
+}
 
-    // Scroll binds
+#[derive(Debug, Clone)]
+pub enum Scroll {
     Top,
     Bottom,
     PageUp,

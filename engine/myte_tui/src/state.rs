@@ -7,18 +7,15 @@ use std::sync::mpsc;
 use myte_dm::engine::{Engine, EnginePromptEvent};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::action::UserAction;
+use crate::action::Action;
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, GameMode, Session, SessionKey};
-use crate::state::loaded::LoadedSession;
 use crate::state::streaming::Streaming;
 use crate::ui::session_picker;
 use crate::ui::{checkpoints, save_as};
 
-pub mod loaded;
 pub mod streaming;
-pub mod user_input;
 
 pub type EventPipe = UnboundedSender<EnginePromptEvent>;
 
@@ -38,7 +35,9 @@ pub struct AppData {
     pub session: Session,
     pub streaming: Streaming,
     pub log_lines: VecDeque<String>,
+    pub show_tool_calls: bool,
     pub show_reasoning: bool,
+    pub show_console: bool,
 }
 
 pub enum AppEffect {
@@ -87,7 +86,7 @@ impl AppEffect {
                 }
             }
             AppEffect::ContinueActiveSession => todo!(),
-            AppEffect::RewindTo(id) => todo!(),
+            AppEffect::RewindTo(_) => todo!(),
             AppEffect::StopStreaming => todo!(),
         }
     }
@@ -112,212 +111,134 @@ impl AppState {
                 session_key: None,
                 session: persistence::load_ephemeral_slot(),
                 log_lines: VecDeque::new(),
+                show_tool_calls: true,
                 show_reasoning: false,
+                show_console: false,
                 streaming: Streaming::new(ev_pipe),
             },
         })
     }
 
-    pub fn on_user_action(&mut self, action: UserAction) {
-        match &mut self.popup {
-            Some(Popup::SaveAs(popup)) => {
-                if let Some(effect) = popup.on_user_action(action) {
-                    match effect {
-                        save_as::Effect::Close => {
-                            self.popup = None;
-                        }
-                        save_as::Effect::Submit(new_key) => {
-                            let LoadedSession {
-                                key: loaded_key,
-                                session,
-                                ..
-                            } = &mut self.loaded;
-                            self.popup = None;
-                            // Save-as copies: the new key becomes current,
-                            // the old file stays on disk as an archive.
-                            if let Err(err) = persistence::save_session(session, &new_key) {
-                                tracing::warn!("cannot save {new_key}: {err}");
-                            }
-                            *loaded_key = Some(new_key.clone());
-                            if !self.session_dir.iter().any(|item| item.key == *new_key) {
-                                self.session_dir.push(SessionListItem {
-                                    key: new_key.to_string(),
-                                    kind: SessionListItemKind::Valid {
-                                        title: session.active_campaign().title.to_string(),
-                                    },
-                                });
-                            }
-                        }
-                    }
+    pub fn on_action(&mut self, action: Action) {
+        match action {
+            Action::ShowReasoning => self.data.show_reasoning = !self.data.show_reasoning,
+            Action::ConsoleLog => self.data.show_console = !self.data.show_console,
+            Action::SaveAs => {
+                self.popup = Some(Popup::SaveAs(save_as::SaveAs::new(self.data.save_as())))
+            }
+            _ => {
+                let effect = match &mut self.popup {
+                    Some(Popup::SaveAs(popup)) => popup.on_action(action),
+                    None => self.pane.on_action(action),
+                };
+
+                if let Some(effect) = effect {
+                    effect.apply(self);
                 }
             }
-            // No popup; focused panel captures all actions.
-            None => {
-                let pane_state = self.pane.focused_state_mut();
-                match action {
-                    UserAction::ShowReasoning => self.show_reasoning = !self.show_reasoning,
-                    UserAction::ConsoleLog => self.pane.spawn(Pane::ConsoleLog),
-                    UserAction::SaveAs => {
-                        self.popup =
-                            Some(Popup::SaveAs(save_as::SaveAs::new(self.loaded.save_as())))
-                    }
-
-                    UserAction::Next => self.pane.focus_next(),
-                    UserAction::Prev => self.pane.focus_prev(),
-
-                    UserAction::Submit => self.on_submit(),
-                    UserAction::Cancel => self.on_cancel(),
-                    UserAction::Open => self.on_open(),
-                    UserAction::Close => self.on_close(),
-
-                    UserAction::Down => pane_state.selection.down(),
-                    UserAction::Up => pane_state.selection.up(),
-                    UserAction::Left => pane_state.selection.left(),
-                    UserAction::Right => pane_state.selection.right(),
-
-                    UserAction::Input(char) => pane_state.input.push_symbol(char),
-                    UserAction::EraseSymbol => pane_state.input.erase_symbol(),
-                    UserAction::EraseWord => pane_state.input.erase_word(),
-                    UserAction::Clear => pane_state.input.clear(),
-                    UserAction::Copy => pane_state.input.copy(),
-                    UserAction::Paste(value) => pane_state.input.paste(value),
-
-                    UserAction::PageUp => pane_state.scroll.page_up(),
-                    UserAction::PageDown => pane_state.scroll.page_down(),
-                    UserAction::JumpUp => pane_state.scroll.jump_up(),
-                    UserAction::JumpDown => pane_state.scroll.jump_down(),
-                    UserAction::LineUp => pane_state.scroll.line_up(),
-                    UserAction::LineDown => pane_state.scroll.line_down(),
-                    UserAction::ScrollUp => pane_state.scroll.scroll_up(),
-                    UserAction::ScrollDown => pane_state.scroll.scroll_down(),
-                    UserAction::Top => pane_state.scroll.top(),
-                    UserAction::Bottom => pane_state.scroll.bottom(),
-                }
-            }
-        }
-    }
-
-    fn on_submit(&mut self) {
-        match self.pane.focused_pane() {
-            Pane::SessionSelect => self.on_pick_session(FocusMode::Replace),
-            Pane::SessionHub => self.on_pick_checkpoint(FocusMode::Replace),
-            Pane::Chat => self.on_submit_chat(),
-            _ => {}
         }
     }
 
     fn on_cancel(&mut self) {
-        self.loaded.streaming.reset();
-    }
-
-    fn on_open(&mut self) {
-        match self.pane.focused_pane() {
-            Pane::SessionSelect => self.on_pick_session(FocusMode::Spawn),
-            Pane::SessionHub => self.on_pick_checkpoint(FocusMode::Spawn),
-            _ => {}
-        }
+        self.data.streaming.reset();
     }
 
     fn on_close(&mut self) {
-        self.autosave_session();
-        match self.pane.focused_pane().zoom_out() {
-            Some(new_pane) => self.pane.focus_pane(new_pane, FocusMode::Replace),
-            None => {
-                if self.pane.close_focused().is_none() {
-                    self.quit = true;
-                }
-            }
+        self.data.autosave_session();
+        match self.pane.zoom_out() {
+            Some(new_pane) => self.pane.show(new_pane),
+            None => self.quit = true,
         }
     }
 
-    fn on_pick_session(&mut self, focus: FocusMode) {
-        let input = &self.pane.focused_state_mut().input;
-        let effect = session_picker::submit(&self.session_dir, input);
-        let key = match &effect {
-            Some(session_picker::Effect::Load(key)) | Some(session_picker::Effect::Create(key)) => {
-                key.clone()
-            }
-            Some(session_picker::Effect::Continue) => {
-                self.pane.focus_pane(Pane::SessionHub, focus);
-                return;
-            }
-            None => return,
-        };
-
-        if self.loaded.key.as_ref() != Some(&key) {
-            if self.loaded.streaming.is_streaming() {
-                tracing::warn!("cannot switch sessions while streaming");
-                return;
-            }
-            // Switching sessions evicts the old one from memory. Persist it
-            // first so a later pick loads fresh state.
-            self.autosave_session();
-
-            let session = match effect {
-                Some(session_picker::Effect::Load(_)) => match persistence::load_session(&key) {
-                    Ok(session) => session,
-                    Err(err) => {
-                        tracing::warn!("cannot load {key}: {err}");
-                        return;
-                    }
-                },
-                // submit only yields Create for keys absent from session_dir,
-                // so this is a genuinely new session.
-                _ => Session::new(Box::default()),
-            };
-
-            // The picker renders session_dir only: register new sessions
-            // there, or they vanish from the list.
-            if !self.session_dir.iter().any(|item| item.key == key) {
-                self.session_dir.push(SessionListItem {
-                    key: key.clone(),
-                    kind: SessionListItemKind::Valid {
-                        title: session.active_campaign().title.to_string(),
-                    },
-                });
-            }
-
-            self.loaded = LoadedSession::new(key.clone(), session, self.streaming_pipe.clone());
-        }
-
-        self.pane.focus_pane(Pane::Chat, focus);
-    }
-
-    /// Rewind to the selected checkpoint and swap the tree pane for its
-    /// chat history.
-    fn on_pick_checkpoint(&mut self, focus: FocusMode) {
-        if self.pane.focused_pane() != &Pane::SessionHub {
-            return;
-        }
-
-        let selection = &mut self.pane.focused_state_mut().selection;
-        let LoadedSession {
-            session, streaming, ..
-        } = &mut self.loaded;
-
-        let Some(checkpoint_id) = checkpoints::selected_checkpoint(session, selection) else {
-            return;
-        };
-
-        // Streaming writes into the cursor checkpoint, so rewinding
-        // mid-stream would reroute engine output into the wrong tree node.
-        // Entering the cursor checkpoint itself moves nothing: safe.
-        if streaming.is_streaming() && checkpoint_id != session.cursor {
-            return;
-        }
-
-        // Chat renders the cursor checkpoint: moving the cursor is the rewind.
-        session.cursor = checkpoint_id;
-        self.pane.focus_pane(Pane::Chat, focus);
-    }
-
-    fn on_submit_chat(&mut self) {
-        let input_text = self.pane.focused_state_mut().input.text.trim().to_string();
-
-        if self.loaded.submit_input_text(input_text, &self.engine) {
-            self.pane.focused_state_mut().input.clear();
-        }
-    }
+    // fn on_pick_session(&mut self) {
+    //     let input = &self.pane.focused_state_mut().input;
+    //     let effect = session_picker::submit(&self.session_dir, input);
+    //     let key = match &effect {
+    //         Some(session_picker::Effect::Load(key)) | Some(session_picker::Effect::Create(key)) => {
+    //             key.clone()
+    //         }
+    //         Some(session_picker::Effect::Continue) => {
+    //             self.pane.focus_pane(Pane::SessionHub, focus);
+    //             return;
+    //         }
+    //         None => return,
+    //     };
+    //
+    //     if self.loaded.key.as_ref() != Some(&key) {
+    //         if self.loaded.streaming.is_streaming() {
+    //             tracing::warn!("cannot switch sessions while streaming");
+    //             return;
+    //         }
+    //         // Switching sessions evicts the old one from memory. Persist it
+    //         // first so a later pick loads fresh state.
+    //         self.autosave_session();
+    //
+    //         let session = match effect {
+    //             Some(session_picker::Effect::Load(_)) => match persistence::load_session(&key) {
+    //                 Ok(session) => session,
+    //                 Err(err) => {
+    //                     tracing::warn!("cannot load {key}: {err}");
+    //                     return;
+    //                 }
+    //             },
+    //             // submit only yields Create for keys absent from session_dir,
+    //             // so this is a genuinely new session.
+    //             _ => Session::new(Box::default()),
+    //         };
+    //
+    //         // The picker renders session_dir only: register new sessions
+    //         // there, or they vanish from the list.
+    //         if !self.session_dir.iter().any(|item| item.key == key) {
+    //             self.session_dir.push(SessionListItem {
+    //                 key: key.clone(),
+    //                 kind: SessionListItemKind::Valid {
+    //                     title: session.active_campaign().title.to_string(),
+    //                 },
+    //             });
+    //         }
+    //
+    //         self.loaded = LoadedSession::new(key.clone(), session, self.streaming_pipe.clone());
+    //     }
+    //
+    //     self.pane.focus_pane(Pane::Chat, focus);
+    // }
+    //
+    // /// Rewind to the selected checkpoint and swap the tree pane for its
+    // /// chat history.
+    // fn on_pick_checkpoint(&mut self, focus: FocusMode) {
+    //     if self.pane.focused_pane() != &Pane::SessionHub {
+    //         return;
+    //     }
+    //
+    //     let selection = &mut self.pane.focused_state_mut().selection;
+    //     let LoadedSession {
+    //         session, streaming, ..
+    //     } = &mut self.loaded;
+    //
+    //     let Some(checkpoint_id) = checkpoints::selected_checkpoint(session, selection) else {
+    //         return;
+    //     };
+    //
+    //     // Streaming writes into the cursor checkpoint, so rewinding
+    //     // mid-stream would reroute engine output into the wrong tree node.
+    //     // Entering the cursor checkpoint itself moves nothing: safe.
+    //     if streaming.is_streaming() && checkpoint_id != session.cursor {
+    //         return;
+    //     }
+    //
+    //     // Chat renders the cursor checkpoint: moving the cursor is the rewind.
+    //     session.cursor = checkpoint_id;
+    //     self.pane.focus_pane(Pane::Chat, focus);
+    // }
+    //
+    // fn on_submit_chat(&mut self) {
+    //     let input_text = self.pane.focused_state_mut().input.text.trim().to_string();
+    //
+    //     if self.loaded.submit_input_text(input_text, &self.engine) {
+    //         self.pane.focused_state_mut().input.clear();
+    //     }
+    // }
 }
 
 impl AppData {
