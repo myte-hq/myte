@@ -2,6 +2,9 @@
 #[derive(Debug, Clone)]
 pub enum Action {
     Submit,
+    /// Submit that forces the create path instead of opening a match
+    /// (session picker: Ctrl+Enter).
+    SubmitNew,
     Select(Select),
     /// Text edit related actions
     Edit(Edit),

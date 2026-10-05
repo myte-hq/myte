@@ -53,6 +53,7 @@ fn base_bindings(ev: KeyEvent) -> Option<Action> {
 fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
     match ev.code {
         KeyCode::Esc => Some(Action::Global(Global::Close)),
+        KeyCode::Enter => Some(Action::SubmitNew),
         KeyCode::Char('n') => Some(Action::Select(Select::Next)),
         KeyCode::Char('p') => Some(Action::Select(Select::Prev)),
         KeyCode::Char(' ') => Some(Action::Submit),

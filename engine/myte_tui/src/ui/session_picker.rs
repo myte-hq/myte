@@ -18,6 +18,7 @@ impl SessionPicker {
                 None
             }
             Action::Submit => submit(&data.session_dir, &mut self.input),
+            Action::SubmitNew => submit_new(&data.session_dir, &mut self.input),
             _ => None,
         }
     }
@@ -29,6 +30,14 @@ impl SessionPicker {
 
 fn is_enter_target(item: &SessionListItem, query: &str) -> bool {
     matches!(item.kind, SessionListItemKind::Valid { .. }) && item.key.contains(query)
+}
+
+/// A taken key has a session file on disk. Non-json files never block:
+/// they are not sessions, so `enter_session` still creates the json.
+fn is_taken(choices: &[SessionListItem], query: &str) -> bool {
+    choices.iter().any(|item| {
+        item.key == query && !matches!(item.kind, SessionListItemKind::OtherFileExtension)
+    })
 }
 
 fn submit(choices: &[SessionListItem], input: &mut TextInputState) -> Option<Effect> {
@@ -45,6 +54,17 @@ fn submit(choices: &[SessionListItem], input: &mut TextInputState) -> Option<Eff
         input.clear()
     };
     effect
+}
+
+/// Ctrl+Enter creates under the typed key, even when a match would
+/// hijack plain Enter. Taken keys and invalid keys do nothing.
+fn submit_new(choices: &[SessionListItem], input: &mut TextInputState) -> Option<Effect> {
+    let query = input.text.trim().to_string();
+    if is_valid_key(&query) && !is_taken(choices, &query) {
+        input.clear();
+        return Some(Effect::EnterSession(query));
+    }
+    None
 }
 
 fn render(
@@ -93,6 +113,15 @@ fn render(
 
     items.extend(matches.iter().map(|session| render_list_item(session)));
 
+    // Matched sessions block Enter from creating under the typed key.
+    // Ctrl+Enter is the escape hatch; a taken key keeps the hint hidden.
+    if !matches.is_empty() && is_valid_key(query) && !is_taken(choices, query) {
+        items.push(ListItem::new(Line::from(Span::styled(
+            "Ctrl+Enter: New session",
+            Style::default().fg(Color::Gray).italic(),
+        ))));
+    }
+
     // Zero matches on a non-empty query: Enter would create a fresh
     // session under that key. Valid keys show a create hint, invalid
     // keys show why Enter does nothing.
@@ -140,4 +169,78 @@ fn render_list_item<'a>(item: &'a SessionListItem) -> ListItem<'a> {
     .flatten()
     .collect();
     ListItem::new(Line::from(spans))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Effect;
+
+    fn valid(key: &str) -> SessionListItem {
+        SessionListItem {
+            key: key.to_string(),
+            kind: SessionListItemKind::Valid {
+                title: String::new(),
+                kind: SessionKind::Standard,
+            },
+        }
+    }
+
+    fn input(text: &str) -> TextInputState {
+        TextInputState {
+            text: text.to_string(),
+        }
+    }
+
+    fn entered(effect: &Option<Effect>, key: &str) -> bool {
+        matches!(effect, Some(Effect::EnterSession(k)) if k == key)
+    }
+
+    #[test]
+    fn ctrl_enter_creates_despite_substring_match() {
+        let choices = [valid("foobar")];
+        let mut state = input("foo");
+        let effect = submit_new(&choices, &mut state);
+        assert!(entered(&effect, "foo"));
+        assert_eq!(state.text, "");
+    }
+
+    #[test]
+    fn ctrl_enter_blocked_on_taken_key() {
+        let choices = [valid("foo")];
+        let mut state = input(" foo ");
+        assert!(submit_new(&choices, &mut state).is_none());
+        assert_eq!(state.text, " foo ");
+    }
+
+    #[test]
+    fn ctrl_enter_blocked_on_unparsable_session_file() {
+        let choices = [SessionListItem {
+            key: "foo".to_string(),
+            kind: SessionListItemKind::Invalid {
+                error: "bad json".to_string(),
+            },
+        }];
+        let mut state = input("foo");
+        assert!(submit_new(&choices, &mut state).is_none());
+    }
+
+    #[test]
+    fn ctrl_enter_blocked_on_invalid_or_empty_key() {
+        let mut state = input("fo.o");
+        assert!(submit_new(&[], &mut state).is_none());
+        state = input("");
+        assert!(submit_new(&[], &mut state).is_none());
+    }
+
+    #[test]
+    fn other_file_extension_does_not_block() {
+        let choices = [SessionListItem {
+            key: "foo".to_string(),
+            kind: SessionListItemKind::OtherFileExtension,
+        }];
+        let mut state = input("foo");
+        let effect = submit_new(&choices, &mut state);
+        assert!(entered(&effect, "foo"));
+    }
 }

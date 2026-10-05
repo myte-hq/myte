@@ -26,13 +26,19 @@ struct UiLayout {
     pub pane: Rect,
     /// Console log area
     pub console: Option<Rect>,
+    /// Bottom bar
+    pub bottom_bar: Rect,
 }
 
 impl UiLayout {
     pub fn new(area: Rect, show_console: bool) -> Self {
-        let [top_bar, main_area] = Layout::new(
+        let [top_bar, main_area, bottom_bar] = Layout::new(
             Direction::Vertical,
-            [Constraint::Length(3), Constraint::Fill(1)],
+            [
+                Constraint::Length(3),
+                Constraint::Fill(1),
+                Constraint::Length(1),
+            ],
         )
         .areas(area);
 
@@ -41,6 +47,7 @@ impl UiLayout {
                 top_bar,
                 pane: main_area,
                 console: None,
+                bottom_bar,
             }
         } else {
             let [pane, console] = Layout::new(
@@ -57,6 +64,7 @@ impl UiLayout {
                 top_bar,
                 pane,
                 console: Some(console),
+                bottom_bar,
             }
         }
     }
