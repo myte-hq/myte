@@ -1,18 +1,13 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, BorderType, Borders};
 
 use crate::state::{AppState, Popup};
+use crate::ui::hint::HintLine;
 use crate::ui::status::StatusLine;
 
-mod command_log;
+mod hint;
 mod status;
-mod work_tree;
 
-pub mod checkpoints;
-pub mod console_log;
 pub mod markdown;
-pub mod save_as;
-pub mod session_picker;
 pub mod wrap;
 
 /// Stylish middle dot separator for one-line listings.
@@ -86,6 +81,11 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
     if let Some(console_area) = layout.console {
         state.console.render(frame, console_area);
     }
+
+    frame.render_widget(
+        HintLine::new(state),
+        layout.bottom_bar.inner(Margin::new(1, 0)),
+    );
 
     // Popup as overlay
     if let Some(popup) = &state.popup {

@@ -67,7 +67,13 @@ impl MainChat {
             input_area,
         );
 
-        render_chat(&mut self.scroll, frame, chat_area, data, None)
+        render_chat(
+            &mut self.scroll,
+            frame,
+            chat_area.inner(Margin::new(1, 0)),
+            data,
+            None,
+        )
     }
 }
 

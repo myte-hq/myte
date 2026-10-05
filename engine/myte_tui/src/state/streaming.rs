@@ -52,10 +52,10 @@ impl Streaming {
     pub fn active_chat(&self, worker_id: Option<&WorkerId>) -> &[Message] {
         match worker_id {
             Some(id) => match self.worker_messages.get(id) {
-                Some(messages) => &messages,
+                Some(messages) => messages,
                 None => &[],
             },
-            None => &self.main_messages.as_slice(),
+            None => self.main_messages.as_slice(),
         }
     }
 

@@ -1,19 +1,19 @@
-use color_eyre::eyre::Result;
-use myte_dm::prompt::{PromptInput, PromptMode};
 use std::sync::Arc;
 use std::sync::mpsc;
 
+use color_eyre::eyre::Result;
 use myte_dm::engine::{Engine, EnginePromptEvent};
+use myte_dm::prompt::{PromptInput, PromptMode};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
+use crate::components::console::ConsoleState;
+use crate::components::save_as::SaveAs;
 use crate::log::LogEntry;
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, GameMode, Session, SessionKey};
 use crate::state::streaming::Streaming;
-use crate::ui::console_log::ConsoleState;
-use crate::ui::save_as;
 
 /// User input state
 pub mod input;
@@ -52,7 +52,7 @@ pub struct AppData {
 }
 
 pub enum Popup {
-    SaveAs(save_as::SaveAs),
+    SaveAs(SaveAs),
 }
 
 impl AppState {
@@ -207,7 +207,13 @@ fn handle_global_action(state: &mut AppState, action: Global) {
 }
 
 fn open_save_as(state: &mut AppState) {
-    state.popup = Some(Popup::SaveAs(save_as::SaveAs::new(state.data.save_as())))
+    if state.popup.is_some() {
+        return;
+    }
+
+    state.popup = Some(Popup::SaveAs(SaveAs::new(
+        state.data.session_key.as_deref().unwrap_or(""),
+    )))
 }
 
 fn context_aware_close(state: &mut AppState) {

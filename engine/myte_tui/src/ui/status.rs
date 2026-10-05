@@ -71,7 +71,7 @@ impl<'a> StatusLine<'a> {
             Spinner::Off
         };
 
-        StatusLine {
+        Self {
             left: Line::from(itertools::intersperse(left, Span::from(MID_DOT)).collect::<Vec<_>>()),
             right: Line::from(
                 itertools::intersperse(right, Span::from(MID_DOT)).collect::<Vec<_>>(),

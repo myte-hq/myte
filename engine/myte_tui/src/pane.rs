@@ -9,9 +9,9 @@ use ratatui::widgets::{Block, BorderType, Borders};
 
 use crate::action::Action;
 use crate::components::chat::{MainChat, WorkerChat};
+use crate::components::session_picker::SessionPicker;
 use crate::state::{AppData, Effect};
 use crate::ui::MID_DOT;
-use crate::ui::session_picker::SessionPicker;
 
 /// Pane identifier, used to select pane component + data source.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
@@ -83,6 +83,10 @@ impl PaneState {
 
     pub fn zoom_out(&self) -> Option<Pane> {
         self.shown.zoom_out()
+    }
+
+    pub fn shown(&self) -> &Pane {
+        &self.shown
     }
 
     pub fn show(&mut self, pane: Pane) {

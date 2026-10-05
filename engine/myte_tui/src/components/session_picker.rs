@@ -24,7 +24,13 @@ impl SessionPicker {
     }
 
     pub fn render(&self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
-        render(frame, area, &data.session_dir, &self.input, focused)
+        render(
+            frame,
+            area.inner(Margin::new(1, 0)),
+            &data.session_dir,
+            &self.input,
+            focused,
+        )
     }
 }
 

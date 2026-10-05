@@ -1,0 +1,115 @@
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::{Color, Style, Stylize};
+use ratatui::text::{Line, Span, ToSpan};
+use ratatui::widgets::{Block, Borders, Widget};
+
+use crate::pane::Pane;
+use crate::state::{AppData, AppState};
+use crate::ui::MID_DOT;
+
+pub struct HintLine<'a> {
+    left: Line<'a>,
+    right: Line<'a>,
+}
+
+impl<'a> HintLine<'a> {
+    pub fn new(state: &'a AppState) -> Self {
+        fn left_keybind(key: &'static str, action: &'static str) -> Vec<Span<'static>> {
+            vec![key.blue().bold(), ": ".to_span(), action.italic()]
+        }
+
+        let mut left = Vec::new();
+        match state.pane.shown() {
+            Pane::SessionSelect => {
+                left.extend(left_keybind("Escape", "Exit app"));
+                left.push(Span::from(MID_DOT));
+                left.extend(left_keybind("Enter", "Enter session"));
+            }
+            Pane::SessionHub => {
+                left.extend(left_keybind("Escape", "Session Select"));
+                left.push(Span::from(MID_DOT));
+                left.extend(left_keybind("Enter", "Enter main chat"));
+            }
+            Pane::Campaign => {}
+            Pane::Timeline => {}
+            Pane::Chat => {
+                left.extend(left_keybind("Escape", "Session Hub"));
+                left.push(Span::from(MID_DOT));
+                left.extend(left_keybind("Enter", "Send message"));
+            }
+            Pane::Worker(worker_id) => {}
+        }
+
+        fn right_keybind(key: &'static str, action: &'static str) -> Vec<Span<'static>> {
+            vec![key.gray(), ": ".gray(), action.gray().italic()]
+        }
+
+        let mut right = Vec::new();
+        if matches!(state.pane.shown(), Pane::Chat) {
+            if state.data.show_reasoning {
+                right.extend(right_keybind("Ctrl+R", "🗨️  "));
+            } else {
+                right.extend(right_keybind("Ctrl+R", "💭  "));
+            }
+        }
+        if !state.data.session.is_empty() && state.popup.is_none() {
+            right.extend(right_keybind("Ctrl+S", "💾  "));
+        }
+        if state.data.streaming.is_streaming() {
+            right.extend(right_keybind("Ctrl+C", "⏹️  "));
+        }
+        if state.data.show_console {
+            right.extend(right_keybind("Ctrl+L", "❌  "));
+        } else {
+            right.extend(right_keybind("Ctrl+L", "🪧  "));
+        }
+
+        Self {
+            left: Line::from(left),
+            right: Line::from(right),
+        }
+    }
+}
+
+impl Widget for HintLine<'_> {
+    fn render(self, area: Rect, buf: &mut Buffer)
+    where
+        Self: Sized,
+    {
+        let (left_w, right_w) = resolve_areas(
+            area.width,
+            self.left.width() as u16,
+            self.right.width() as u16,
+        );
+
+        self.left.render(
+            Rect {
+                x: area.x,
+                y: area.y,
+                width: left_w,
+                height: 1,
+            },
+            buf,
+        );
+
+        if right_w > 0 {
+            self.right.render(
+                Rect {
+                    x: area.x + area.width - right_w,
+                    y: area.y,
+                    width: right_w,
+                    height: 1,
+                },
+                buf,
+            )
+        }
+    }
+}
+
+fn resolve_areas(status_w: u16, left_w: u16, right_w: u16) -> (u16, u16) {
+    let Some(rest) = status_w.checked_sub(left_w + 1) else {
+        return (status_w, 0);
+    };
+    (left_w, rest.min(right_w))
+}
