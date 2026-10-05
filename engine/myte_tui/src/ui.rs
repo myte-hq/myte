@@ -44,7 +44,11 @@ impl UiLayout {
             }
         } else {
             let [pane, console] = Layout::new(
-                Direction::Horizontal,
+                if main_area.width > 100 {
+                    Direction::Horizontal
+                } else {
+                    Direction::Vertical
+                },
                 [Constraint::Fill(1), Constraint::Fill(1)],
             )
             .areas(main_area);

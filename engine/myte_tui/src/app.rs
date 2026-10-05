@@ -11,11 +11,12 @@ use ratatui::prelude::Backend;
 use tokio::sync::mpsc::unbounded_channel;
 use walkdir::WalkDir;
 
+use crate::log::LogEntry;
 use crate::state::AppState;
 
 pub async fn run<B: Backend + Write>(
     terminal: &mut Terminal<B>,
-    log_rx: std::sync::mpsc::Receiver<String>,
+    log_rx: std::sync::mpsc::Receiver<LogEntry>,
 ) -> Result<()>
 where
     B::Error: Send + Sync + 'static,

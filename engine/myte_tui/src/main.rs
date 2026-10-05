@@ -24,6 +24,9 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::prelude::Backend;
 use tracing_subscriber::filter::EnvFilter;
+use tracing_subscriber::prelude::*;
+
+use crate::log::{ChannelWriter, LogEntry};
 
 /// Bounded set of user actions
 mod action;
@@ -33,6 +36,8 @@ mod app;
 mod components;
 /// Derive user action from terminal input
 mod input;
+/// Structured trace records and the tracing layer that produces them
+mod log;
 /// Interface panes
 mod pane;
 /// Save and load sessions
@@ -47,14 +52,12 @@ mod ui;
 #[tokio::main]
 async fn main() -> Result<()> {
     // Route trace output into a channel, since ratatui takes over the terminal
-    let (log_tx, log_rx) = mpsc::channel::<String>();
-    tracing_subscriber::fmt()
-        .with_writer(move || ChannelWriter(log_tx.clone()))
-        // Escape codes would draw as garbage once lines render inside ratatui.
-        .with_ansi(false)
-        .with_env_filter(EnvFilter::new(
+    let (log_tx, log_rx) = mpsc::channel::<LogEntry>();
+    tracing_subscriber::registry()
+        .with(EnvFilter::new(
             "myte_core=debug,myte_dm=debug,myte_tui=debug,info",
         ))
+        .with(ChannelWriter::new(log_tx))
         .init();
     color_eyre::install()?;
     dotenvy::dotenv()?;
@@ -78,19 +81,6 @@ fn setup<W: Write>(mut out: W) -> Result<Terminal<CrosstermBackend<W>>> {
     let backend = CrosstermBackend::new(out);
     let terminal = Terminal::new(backend)?;
     Ok(terminal)
-}
-
-struct ChannelWriter(mpsc::Sender<String>);
-
-impl Write for ChannelWriter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let _ = self.0.send(String::from_utf8_lossy(buf).into_owned());
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
 }
 
 fn teardown<B: Backend + Write>(terminal: &mut Terminal<B>) -> Result<()> {

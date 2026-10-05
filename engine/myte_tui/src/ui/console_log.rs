@@ -1,22 +1,38 @@
 use std::collections::VecDeque;
+use std::time::{Duration, SystemTime};
 
+use humantime::format_duration;
 use ratatui::Frame;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Row, Table};
+use tracing::Level;
 
 use crate::action::Action;
+use crate::log::LogEntry;
 use crate::state::{AppData, Effect, ScrollState};
-use crate::ui::wrap::wrap_and_tint;
+
+/// Width of the relative age column; the longest sub-day age is `23h 59m 59s`.
+const AGE_WIDTH: u16 = 11;
+/// Width of the level column; the longest level name is `ERROR`.
+const LEVEL_WIDTH: u16 = 5;
+/// Max retained log entries. Diagnostics must not grow memory without bound.
+const LOG_ENTRY_CAP: usize = 5_000;
 
 #[derive(Default)]
 pub struct ConsoleState {
-    pub log_lines: VecDeque<String>,
+    pub entries: VecDeque<LogEntry>,
     pub scroll: ScrollState,
 }
 
 impl ConsoleState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn push(&mut self, entries: impl IntoIterator<Item = LogEntry>) {
+        self.entries.extend(entries);
+        let overflow = self.entries.len().saturating_sub(LOG_ENTRY_CAP);
+        self.entries.drain(..overflow);
     }
 
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
@@ -39,7 +55,7 @@ impl ConsoleState {
         let inner = block.inner(area);
 
         frame.render_widget(block, area);
-        render_log(&mut self.scroll, frame, inner, &self.log_lines)
+        render_log(&mut self.scroll, frame, inner, &self.entries)
     }
 }
 
@@ -47,27 +63,50 @@ fn render_log(
     scroll: &mut ScrollState,
     frame: &mut Frame,
     area: Rect,
-    log_lines: &VecDeque<String>,
+    entries: &VecDeque<LogEntry>,
 ) {
-    let text = Text::from(
-        log_lines
-            .iter()
-            .map(|line| Line::from(line.as_str()).style(level_style(line)))
-            .collect::<Vec<_>>(),
-    );
-    let lines = wrap_and_tint(text, area.width as usize, Style::default());
-    scroll.readjust(area.height, lines.len() as u16);
-    frame.render_widget(Paragraph::new(lines).scroll((scroll.offset, 0)), area);
+    scroll.readjust(area.height, entries.len() as u16);
+
+    let rows = entries
+        .iter()
+        .skip(scroll.offset as usize)
+        .take(area.height as usize)
+        .map(|entry| {
+            Row::new([
+                Line::from(age(entry)).dark_gray(),
+                Line::from(entry.level.to_string()).style(level_style(entry.level)),
+                Line::from(entry.target.as_str()).dark_gray(),
+                Line::from(message(entry)),
+            ])
+        });
+
+    let widths = [
+        Constraint::Length(AGE_WIDTH),
+        Constraint::Length(LEVEL_WIDTH),
+        Constraint::Fill(1),
+        Constraint::Fill(2),
+    ];
+
+    frame.render_widget(Table::new(rows, widths), area);
 }
 
-/// Tint by tracing level. The fmt layer writes "{timestamp} {LEVEL}
-/// {target}:", so the second whitespace field is the level token.
-fn level_style(line: &str) -> Style {
-    match line.split_whitespace().nth(1) {
-        Some("ERROR") => Style::default().fg(Color::Red),
-        Some("WARN") => Style::default().fg(Color::Yellow),
-        Some("DEBUG") => Style::default().fg(Color::DarkGray),
-        Some("TRACE") => Style::default().fg(Color::DarkGray).italic(),
-        _ => Style::default().fg(Color::Gray),
+fn age(entry: &LogEntry) -> String {
+    let elapsed = SystemTime::now()
+        .duration_since(entry.timestamp)
+        .unwrap_or_default();
+    format_duration(Duration::from_secs(elapsed.as_secs())).to_string()
+}
+
+fn message(entry: &LogEntry) -> String {
+    entry.message.lines().collect::<Vec<_>>().join(" ")
+}
+
+fn level_style(level: Level) -> Style {
+    match level {
+        Level::ERROR => Style::default().fg(Color::Red),
+        Level::WARN => Style::default().fg(Color::Yellow),
+        Level::INFO => Style::default().fg(Color::Green),
+        Level::DEBUG => Style::default().fg(Color::Cyan),
+        Level::TRACE => Style::default().fg(Color::DarkGray).italic(),
     }
 }

@@ -1,5 +1,4 @@
 use color_eyre::eyre::Result;
-use myte_core::campaign::NONE;
 use myte_dm::prompt::{PromptInput, PromptMode};
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -8,6 +7,7 @@ use myte_dm::engine::{Engine, EnginePromptEvent};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
+use crate::log::LogEntry;
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, GameMode, Session, SessionKey};
@@ -51,9 +51,6 @@ pub struct AppData {
     pub show_console: bool,
 }
 
-/// Max retained trace lines. Diagnostics must not grow memory without bound.
-const LOG_LINE_CAP: usize = 5_000;
-
 pub enum Popup {
     SaveAs(save_as::SaveAs),
 }
@@ -95,15 +92,9 @@ impl AppState {
         }
     }
 
-    /// Pull pending trace lines into `log_lines`.
-    pub fn drain_logs(&mut self, log_rx: &mpsc::Receiver<String>) {
-        let lines: Vec<String> = log_rx
-            .try_iter()
-            .flat_map(|chunk| chunk.lines().map(str::to_owned).collect::<Vec<_>>())
-            .collect();
-        self.console.log_lines.extend(lines);
-        let overflow = self.console.log_lines.len().saturating_sub(LOG_LINE_CAP);
-        self.console.log_lines.drain(..overflow);
+    /// Pull pending trace records into the console log.
+    pub fn drain_logs(&mut self, log_rx: &mpsc::Receiver<LogEntry>) {
+        self.console.push(log_rx.try_iter());
     }
 }
 
@@ -288,7 +279,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
         state.data.session_dir.push(SessionListItem {
             key: key.clone(),
             kind: SessionListItemKind::Valid {
-                title: NONE.to_string(),
+                title: "".to_string(),
                 kind: if is_anon {
                     SessionKind::Anon
                 } else {
