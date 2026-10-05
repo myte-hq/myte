@@ -4,17 +4,20 @@ use std::time::{Duration, SystemTime};
 use humantime::format_duration;
 use ratatui::Frame;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, BorderType, Borders, Row, Table};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
 use tracing::Level;
 
 use crate::action::Action;
 use crate::log::LogEntry;
 use crate::state::{AppData, Effect, ScrollState};
+use crate::ui::wrap::wrap_and_tint;
 
 /// Width of the relative age column; the longest sub-day age is `23h 59m 59s`.
-const AGE_WIDTH: u16 = 11;
+const AGE_WIDTH: usize = 11;
 /// Width of the level column; the longest level name is `ERROR`.
-const LEVEL_WIDTH: u16 = 5;
+const LEVEL_WIDTH: usize = 5;
+/// Width of the tracing target column; longer targets truncate.
+const TARGET_WIDTH: usize = 24;
 /// Max retained log entries. Diagnostics must not grow memory without bound.
 const LOG_ENTRY_CAP: usize = 5_000;
 
@@ -59,35 +62,67 @@ impl ConsoleState {
     }
 }
 
+/// Columns before the message: `age level target `.
+const PREFIX_WIDTH: usize = AGE_WIDTH + 1 + LEVEL_WIDTH + 1 + TARGET_WIDTH + 1;
+
 fn render_log(
     scroll: &mut ScrollState,
     frame: &mut Frame,
     area: Rect,
     entries: &VecDeque<LogEntry>,
 ) {
-    scroll.readjust(area.height, entries.len() as u16);
+    let message_width = (area.width as usize).saturating_sub(PREFIX_WIDTH);
 
-    let rows = entries
-        .iter()
+    let mut lines: Vec<Line> = Vec::new();
+    for entry in entries {
+        let wrapped = wrap_and_tint(
+            Text::from(message(entry)),
+            message_width,
+            level_style(entry.level),
+        );
+        for (idx, line) in wrapped.into_iter().enumerate() {
+            let mut spans = if idx == 0 {
+                vec![
+                    Span::styled(
+                        fit_column(&age(entry), AGE_WIDTH),
+                        Style::default().fg(Color::DarkGray),
+                    ),
+                    Span::raw(" "),
+                    Span::styled(
+                        fit_column(&entry.level.to_string(), LEVEL_WIDTH),
+                        level_style(entry.level),
+                    ),
+                    Span::raw(" "),
+                    Span::styled(
+                        fit_column(&entry.target, TARGET_WIDTH),
+                        Style::default().fg(Color::DarkGray),
+                    ),
+                    Span::raw(" "),
+                ]
+            } else {
+                // Continuation lines align under the message column.
+                vec![Span::raw(" ".repeat(PREFIX_WIDTH))]
+            };
+            spans.extend(line.spans);
+            lines.push(Line::from(spans));
+        }
+    }
+
+    // Scroll by wrapped lines, not by entries, so viewport bounds hold.
+    scroll.readjust(area.height, lines.len() as u16);
+
+    let visible: Vec<Line> = lines
+        .into_iter()
         .skip(scroll.offset as usize)
         .take(area.height as usize)
-        .map(|entry| {
-            Row::new([
-                Line::from(age(entry)).dark_gray(),
-                Line::from(entry.level.to_string()).style(level_style(entry.level)),
-                Line::from(entry.target.as_str()).dark_gray(),
-                Line::from(message(entry)),
-            ])
-        });
+        .collect();
+    frame.render_widget(Paragraph::new(visible), area);
+}
 
-    let widths = [
-        Constraint::Length(AGE_WIDTH),
-        Constraint::Length(LEVEL_WIDTH),
-        Constraint::Fill(1),
-        Constraint::Fill(2),
-    ];
-
-    frame.render_widget(Table::new(rows, widths), area);
+/// Truncate to `width` chars, then pad with spaces to exactly `width`.
+fn fit_column(text: &str, width: usize) -> String {
+    let truncated: String = text.chars().take(width).collect();
+    format!("{truncated:<width$}")
 }
 
 fn age(entry: &LogEntry) -> String {

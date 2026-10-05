@@ -40,6 +40,17 @@ pub fn load_session(key: &str) -> Result<Session> {
     Ok(session)
 }
 
+/// Whether a session file exists for `key`. The filesystem is the source
+/// of truth for load-vs-create; in-memory session lists can hold sessions
+/// that were never persisted.
+pub fn session_exists(key: &str) -> bool {
+    let Some(mut path) = session_dir() else {
+        return false;
+    };
+    path.push(format!("{key}.json"));
+    path.exists()
+}
+
 pub const ANON_KEY: &str = ".anonymous-session";
 pub fn load_anon_session() -> Session {
     persistence::load_session(ANON_KEY).unwrap_or_default()
@@ -81,7 +92,14 @@ pub fn find_sessions() -> Result<Vec<SessionListItem>> {
     let dir = session_dir().ok_or_else(|| Report::msg("Could not determine session directory"))?;
     let mut findings = Vec::new();
 
-    for entry in std::fs::read_dir(dir)? {
+    // A missing sessions dir is a fresh install, not an error.
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(findings),
+        Err(err) => return Err(err.into()),
+    };
+
+    for entry in entries {
         let entry = entry?;
         let path = entry.path();
         let Some(key) = path.file_stem().and_then(|s| s.to_str()) else {

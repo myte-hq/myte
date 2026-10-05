@@ -219,7 +219,7 @@ fn context_aware_close(state: &mut AppState) {
         state.data.show_console = false;
     } else {
         match state.pane.zoom_out() {
-            Some(new_pane) => state.pane.show(new_pane),
+            Some(new_pane) => init_and_show(state, new_pane),
             None => state.quit = true,
         }
     }
@@ -266,8 +266,11 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
 
     let is_anon = key == ANON_KEY;
 
-    // Use session_dir as a source of truth for whether to load or create fresh.
-    let session = if state.data.session_dir.iter().any(|item| item.key == key) {
+    // The filesystem decides load-vs-create. The in-memory session list
+    // can hold sessions that were never persisted, since empty sessions
+    // are not autosaved; loading those must fall back to a fresh session,
+    // not a dead Enter.
+    let session = if persistence::session_exists(&key) {
         match persistence::load_session(&key) {
             Ok(session) => session,
             Err(err) => {
@@ -276,17 +279,19 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
             }
         }
     } else {
-        state.data.session_dir.push(SessionListItem {
-            key: key.clone(),
-            kind: SessionListItemKind::Valid {
-                title: "".to_string(),
-                kind: if is_anon {
-                    SessionKind::Anon
-                } else {
-                    SessionKind::Standard
+        if !state.data.session_dir.iter().any(|item| item.key == key) {
+            state.data.session_dir.push(SessionListItem {
+                key: key.clone(),
+                kind: SessionListItemKind::Valid {
+                    title: "".to_string(),
+                    kind: if is_anon {
+                        SessionKind::Anon
+                    } else {
+                        SessionKind::Standard
+                    },
                 },
-            },
-        });
+            });
+        }
         Session::new(Box::default())
     };
 
@@ -336,3 +341,67 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
 //         self.pane.focused_state_mut().input.clear();
 //     }
 // }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::action::Edit;
+    use myte_dm::config::Config;
+    use myte_dm::provider::ProviderChoice;
+
+    /// Build the app with a dummy offline engine.
+    fn app() -> AppState {
+        let engine = Engine::new(Config {
+            provider_choice: ProviderChoice::Ollama,
+            base_url: "http://127.0.0.1:11434".into(),
+            api_key: "unused".into(),
+            master_model_id: "unused".into(),
+            worker_model_id: "unused".into(),
+        })
+        .unwrap();
+        let (event_pipe, _rx) = tokio::sync::mpsc::unbounded_channel();
+        AppState::new(engine, event_pipe).unwrap()
+    }
+
+    /// Chat -> Hub -> SessionSelect.
+    fn open_picker(state: &mut AppState) {
+        state.on_action(Action::Global(Global::Close));
+        state.on_action(Action::Global(Global::Close));
+    }
+
+    /// Type a key into the picker and submit it.
+    fn enter_via_picker(state: &mut AppState, key: &str) {
+        for ch in key.chars() {
+            state.on_action(Action::Edit(Edit::Type(ch)));
+        }
+        state.on_action(Action::Submit);
+    }
+
+    /// The only test in this crate allowed to touch the environment:
+    /// session storage is redirected to a scratch dir.
+    #[test]
+    fn reentering_a_never_saved_session_recreates_it() {
+        let data_dir = std::env::temp_dir().join("myte_tui_state_test");
+        let _ = std::fs::remove_dir_all(&data_dir);
+        std::fs::create_dir_all(&data_dir).unwrap();
+        // SAFETY: no other test in this crate reads the environment.
+        unsafe { std::env::set_var("XDG_DATA_HOME", &data_dir) };
+
+        let mut state = app();
+
+        open_picker(&mut state);
+        enter_via_picker(&mut state, "a");
+        assert_eq!(state.data.session_key, Some("a".to_string()));
+
+        open_picker(&mut state);
+        enter_via_picker(&mut state, "b");
+        assert_eq!(state.data.session_key, Some("b".to_string()));
+
+        // Both sessions are empty, so neither was ever autosaved to disk.
+        // The in-memory session list still offers "a"; entering it must
+        // create a fresh session instead of failing to load a missing file.
+        open_picker(&mut state);
+        enter_via_picker(&mut state, "a");
+        assert_eq!(state.data.session_key, Some("a".to_string()));
+    }
+}
