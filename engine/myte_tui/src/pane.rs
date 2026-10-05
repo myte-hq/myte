@@ -87,9 +87,7 @@ impl PaneState {
 
     pub fn show(&mut self, pane: Pane) {
         self.shown = pane;
-        if matches!(self.shown, Pane::SessionSelect) {
-            self.session_picker.reload();
-        }
+    }
 
     pub fn clear_chat_input(&mut self) {
         self.main_chat.input.clear();
@@ -135,7 +133,7 @@ impl PaneState {
             Pane::SessionHub => {}
             Pane::Campaign => {}
             Pane::Chat => self.main_chat.render(frame, inner, data, focused),
-            Pane::Timeline => todo!(),
+            Pane::Timeline => {}
             Pane::Worker(id) => self
                 .worker_chat
                 .entry(id.clone())

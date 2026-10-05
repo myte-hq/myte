@@ -105,7 +105,5 @@ pub fn build_worker_tree_pane<'a>(text: Text<'a>, area: Rect) -> impl Widget {
     let content_height = text.lines.len() as u16;
     let v_scroll = content_height.saturating_sub(inner_pane.height);
 
-    Paragraph::new(text)
-        .scroll((v_scroll, 0))
-        .block(crate::ui::pane_block("Work tree", false))
+    Paragraph::new(text).scroll((v_scroll, 0))
 }

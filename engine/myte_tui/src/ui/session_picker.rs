@@ -1,14 +1,13 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Clear, List, ListItem};
+use ratatui::widgets::{List, ListItem};
 
 use crate::action::Action;
 use crate::persistence::{SessionKind, SessionListItem, SessionListItemKind, is_valid_key};
-use crate::state::{AppData, Effect};
-use crate::user_input::UserInput;
+use crate::state::{AppData, Effect, TextInputState};
 
 #[derive(Default)]
 pub struct SessionPicker {
-    input: UserInput,
+    input: TextInputState,
 }
 
 impl SessionPicker {
@@ -32,7 +31,7 @@ fn is_enter_target(item: &SessionListItem, query: &str) -> bool {
     matches!(item.kind, SessionListItemKind::Valid { .. }) && item.key.contains(query)
 }
 
-fn submit(choices: &[SessionListItem], input: &mut UserInput) -> Option<Effect> {
+fn submit(choices: &[SessionListItem], input: &mut TextInputState) -> Option<Effect> {
     let query = input.text.trim();
     if query.is_empty() {
         return Some(Effect::ContinueActiveSession);
@@ -52,15 +51,12 @@ fn render(
     frame: &mut Frame,
     area: Rect,
     choices: &[SessionListItem],
-    input: &UserInput,
+    input: &TextInputState,
     focused: bool,
 ) {
-    // One line for the search header, the rest for the results.
     let [search_area, list_area] =
         Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
 
-    // The filter predicate must match on_user_action: the top visible row is
-    // always what Enter submits. Whitespace never becomes a session key.
     let raw = input.text.as_str();
     let query = raw.trim();
     let matches: Vec<&SessionListItem> = choices

@@ -23,6 +23,7 @@ use crossterm::terminal::{
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::prelude::Backend;
+use tracing_subscriber::filter::EnvFilter;
 
 /// Bounded set of user actions
 mod action;
@@ -36,36 +37,24 @@ mod input;
 mod pane;
 /// Save and load sessions
 mod persistence;
-/// Text scrolling state
-mod scroll;
-/// UI element selection
-mod select;
 /// Game session state
 mod session;
 /// App state and core ops
 mod state;
 /// Terminal ui - layout and design
 mod ui;
-/// User input state
-mod user_input;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    // Route trace output into a channel: ratatui owns the terminal, so no
-    // tracing bytes may reach stdout/stderr while the TUI runs.
+    // Route trace output into a channel, since ratatui takes over the terminal
     let (log_tx, log_rx) = mpsc::channel::<String>();
     tracing_subscriber::fmt()
-        .with_writer(move || ChanWriter(log_tx.clone()))
+        .with_writer(move || ChannelWriter(log_tx.clone()))
         // Escape codes would draw as garbage once lines render inside ratatui.
         .with_ansi(false)
-        // Filter with RUST_LOG, e.g. RUST_LOG=myte_dm=debug,engine=trace.
-        // An unset RUST_LOG falls back to warn: failure paths that only log
-        // (session switch bails) must reach the console pane.
-        .with_env_filter(
-            tracing_subscriber::filter::EnvFilter::builder()
-                .with_default_directive(tracing_subscriber::filter::LevelFilter::DEBUG.into())
-                .from_env_lossy(),
-        )
+        .with_env_filter(EnvFilter::new(
+            "myte_core=debug,myte_dm=debug,myte_tui=debug,info",
+        ))
         .init();
     color_eyre::install()?;
     dotenvy::dotenv()?;
@@ -91,10 +80,9 @@ fn setup<W: Write>(mut out: W) -> Result<Terminal<CrosstermBackend<W>>> {
     Ok(terminal)
 }
 
-/// io::Write over a channel, so tracing never touches the terminal fd.
-struct ChanWriter(mpsc::Sender<String>);
+struct ChannelWriter(mpsc::Sender<String>);
 
-impl Write for ChanWriter {
+impl Write for ChannelWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let _ = self.0.send(String::from_utf8_lossy(buf).into_owned());
         Ok(buf.len())

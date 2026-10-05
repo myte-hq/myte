@@ -3,7 +3,6 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, Mouse
 use crate::action::{Action, Edit, Global, Scroll, Select};
 
 pub fn on_event(event: Event) -> Option<Action> {
-    tracing::info!("{event:#?}");
     match event {
         Event::Mouse(ev) => mouse_bindings(ev),
         Event::Key(ev) => {

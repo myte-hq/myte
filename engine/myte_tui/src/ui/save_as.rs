@@ -3,17 +3,16 @@ use ratatui::widgets::{Block, Borders, Clear};
 
 use crate::action::Action;
 use crate::persistence::is_valid_key;
-use crate::state::Effect;
-use crate::user_input::UserInput;
+use crate::state::{Effect, TextInputState};
 
 pub struct SaveAs {
-    input: UserInput,
+    input: TextInputState,
 }
 
 impl SaveAs {
     pub fn new(key: &str) -> Self {
         Self {
-            input: UserInput {
+            input: TextInputState {
                 text: key.to_string(),
             },
         }

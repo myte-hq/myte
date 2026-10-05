@@ -64,19 +64,7 @@ pub fn render_command_log<'a>(
 }
 
 pub fn build_command_log_pane<'a>(text: Text<'a>, area: Rect, focused: bool) -> impl Widget {
-    let block = crate::ui::pane_block("Command log", focused);
-
-    // Derive the inner rect from the block itself: its TOP border eats one
-    // row from the text area, so scroll math based on the raw `area` height
-    // lands one short of the tail and hides the newest line.
-    let inner = block.inner(area);
-
-    // Wrap before the scroll math: the wrapped line count is the true text
-    // height. A plain Paragraph clips lines at the widget edge instead.
-    let lines = wrap_and_tint(text, inner.width as usize, Style::default());
-
-    // Pin the scroll offset to the tail of the log.
-    let log_scroll = (lines.len() as u16).saturating_sub(inner.height);
-
-    Paragraph::new(lines).scroll((log_scroll, 0)).block(block)
+    let lines = wrap_and_tint(text, area.width as usize, Style::default());
+    let log_scroll = (lines.len() as u16).saturating_sub(area.height);
+    Paragraph::new(lines).scroll((log_scroll, 0))
 }

@@ -3,13 +3,11 @@ use std::collections::{HashMap, HashSet};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::prelude::*;
-use ratatui::text::ToSpan;
 use ratatui::widgets::Paragraph;
 
-use crate::scroll::UserScroll;
-use crate::select::UserSelection;
 use crate::session::{Checkpoint, CheckpointId, Session};
-use crate::ui::{MID_DOT, pane_block};
+use crate::state::{ScrollState, SelectionState};
+use crate::ui::MID_DOT;
 
 /// One visible row: a checkpoint plus the tree guides needed to draw it.
 struct Row<'a> {
@@ -23,8 +21,8 @@ struct Row<'a> {
 }
 
 pub fn render(
-    selection: &mut UserSelection,
-    scroll: &mut UserScroll,
+    selection: &mut SelectionState,
+    scroll: &mut ScrollState,
     frame: &mut Frame,
     focused: bool,
     area: Rect,
@@ -48,21 +46,9 @@ pub fn render(
         .map(|(i, row)| row_line(row, Some(i) == cursor_row, i == selected))
         .collect::<Vec<_>>();
 
-    let block = pane_block(
-        vec![
-            "Sessions".gray(),
-            MID_DOT.to_span(),
-            "Checkpoints".green().bold(),
-        ],
-        focused,
-    );
-    let inner = block.inner(area);
-    scroll.readjust(inner.height, total as u16);
-
+    scroll.readjust(area.height, total as u16);
     frame.render_widget(
-        Paragraph::new(Text::from(lines))
-            .block(block)
-            .scroll((scroll.offset, 0)),
+        Paragraph::new(Text::from(lines)).scroll((scroll.offset, 0)),
         area,
     );
 }
@@ -72,7 +58,7 @@ pub fn render(
 /// can never disagree.
 pub fn selected_checkpoint(
     session: &Session,
-    selection: &mut UserSelection,
+    selection: &mut SelectionState,
 ) -> Option<CheckpointId> {
     let rows = build_rows(session);
     if rows.is_empty() {
@@ -111,7 +97,7 @@ fn build_rows(session: &Session) -> Vec<Row<'_>> {
 
 /// Row under the selection, clamped into `selection` so the stored value
 /// stays a valid row index. `rows` must not be empty.
-fn selected_row(rows: &[Row], selection: &mut UserSelection) -> usize {
+fn selected_row(rows: &[Row], selection: &mut SelectionState) -> usize {
     // Clamp first: y must be within usize bounds.
     selection.clamp_y(0, rows.len() as i16 - 1);
     selection.y as usize

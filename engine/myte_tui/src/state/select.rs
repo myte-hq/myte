@@ -1,16 +1,29 @@
+use crate::action::Select;
+
 /// Selection state for any pane; allows picking out in a 2d grid using left/right/up/down actions.
 /// Panes should each use and limit/wrap each of the selection axes according to its own rules.
 ///
 /// Assumed coordinate space: +Y moves from top to bottom of terminal, +X from left to right.
 #[derive(Default)]
-pub struct UserSelection {
+pub struct SelectionState {
     /// X-axis selection e.g. colums.
     pub x: i16,
     /// Y-axis selection e.g. rows.
     pub y: i16,
 }
 
-impl UserSelection {
+impl SelectionState {
+    pub fn process(&mut self, event: Select) {
+        match event {
+            Select::Next => self.down(),
+            Select::Prev => self.up(),
+            Select::Down => self.down(),
+            Select::Up => self.up(),
+            Select::Left => self.left(),
+            Select::Right => self.right(),
+        }
+    }
+
     pub fn up(&mut self) {
         self.y -= 1;
     }

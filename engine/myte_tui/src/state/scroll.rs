@@ -1,15 +1,15 @@
 use crate::action::Scroll;
 
 #[derive(Debug, Clone)]
-pub struct UserScroll {
+pub struct ScrollState {
     pub offset: u16,
     pub sticky: bool,
     pub viewport_height: u16,
 }
 
-impl Default for UserScroll {
+impl Default for ScrollState {
     fn default() -> Self {
-        UserScroll {
+        ScrollState {
             offset: 0,
             sticky: true,
             viewport_height: 0,
@@ -17,7 +17,7 @@ impl Default for UserScroll {
     }
 }
 
-impl UserScroll {
+impl ScrollState {
     const JUMP_FLOOR: u16 = 10;
 
     /// Process a [`Scroll`] user action.

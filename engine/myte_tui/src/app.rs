@@ -32,7 +32,7 @@ where
     let mut state = AppState::new(engine, streaming_pipe_tx)?;
 
     'main: loop {
-        state.data.drain_logs(&log_rx);
+        state.drain_logs(&log_rx);
         terminal.draw(|frame| crate::ui::render(frame, &mut state))?;
 
         tokio::select! {

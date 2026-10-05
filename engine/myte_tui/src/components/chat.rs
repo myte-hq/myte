@@ -8,11 +8,9 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::action::Action;
-use crate::scroll::UserScroll;
-use crate::state::{AppData, Effect};
+use crate::state::{AppData, Effect, ScrollState, TextInputState};
 use crate::ui::markdown;
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
-use crate::user_input::UserInput;
 
 /// Muted chrome for tool traffic: frame, label, and body text. Span
 /// styles from markdown still beat this base, so code keeps its colors.
@@ -20,8 +18,8 @@ const TOOL: Style = Style::new().fg(Color::DarkGray);
 
 #[derive(Default)]
 pub struct MainChat {
-    pub input: UserInput,
-    pub scroll: UserScroll,
+    pub input: TextInputState,
+    pub scroll: ScrollState,
 }
 
 impl MainChat {
@@ -47,18 +45,18 @@ impl MainChat {
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
         let input_lines = render_input_lines(&self.input.text, area.width as usize);
 
-        let [chat_area, input_area] = *Layout::new(
+        let [chat_area, input_area] = Layout::new(
             Direction::Vertical,
             [
                 Constraint::Fill(1),
-                Constraint::Length(input_lines.len() as u16 + 2),
+                Constraint::Length(input_lines.len() as u16 + 1),
             ],
         )
-        .split(area) else {
-            unreachable!()
-        };
+        .areas(area);
 
-        crate::ui::update_cursor_pos(frame, input_area, &input_lines);
+        if focused {
+            update_cursor_pos(frame, input_area, &input_lines);
+        }
         let input_border_color = if focused && !data.streaming.is_streaming() {
             Color::Blue
         } else {
@@ -73,16 +71,24 @@ impl MainChat {
     }
 }
 
+fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_>]) {
+    let last_line_width = input_lines.last().map(|l| l.width()).unwrap_or(0);
+    let cursor_y = input_area.y + input_area.height.saturating_sub(1);
+    // The input block borders top and bottom only, so the cursor column
+    // needs the pane offset, no border offset.
+    frame.set_cursor_position((input_area.x + last_line_width as u16, cursor_y));
+}
+
 pub struct WorkerChat {
     pub target: WorkerId,
-    pub scroll: UserScroll,
+    pub scroll: ScrollState,
 }
 
 impl WorkerChat {
     pub fn new(target: WorkerId) -> Self {
         Self {
             target,
-            scroll: UserScroll::default(),
+            scroll: ScrollState::default(),
         }
     }
 
@@ -103,7 +109,7 @@ impl WorkerChat {
 
 #[allow(clippy::too_many_arguments)]
 fn render_chat(
-    scroll: &mut UserScroll,
+    scroll: &mut ScrollState,
     frame: &mut Frame,
     area: Rect,
     data: &AppData,
@@ -120,7 +126,7 @@ fn render_chat(
     frame.render_widget(build_pane(transcript, scroll), area);
 }
 
-fn build_pane<'a>(transcript: Vec<Line<'a>>, scroll: &UserScroll) -> impl Widget {
+fn build_pane<'a>(transcript: Vec<Line<'a>>, scroll: &ScrollState) -> impl Widget {
     Paragraph::new(Text::from(transcript)).scroll((scroll.offset, 0))
 }
 
@@ -409,7 +415,7 @@ fn render_input_lines(user_input: &str, width: usize) -> Vec<Line<'_>> {
 fn build_input_field(input_lines: Vec<Line<'_>>, border_color: Color) -> impl Widget {
     Paragraph::new(Text::from(input_lines)).block(
         Block::new()
-            .borders(Borders::TOP | Borders::BOTTOM)
+            .borders(Borders::TOP)
             .border_style(Style::default().fg(border_color)),
     )
 }

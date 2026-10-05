@@ -93,13 +93,11 @@ impl Widget for StatusLine<'_> {
         let inner = block.inner(area);
         block.render(area, buf);
 
-        let [status, spinner] = *Layout::new(
+        let [status, spinner] = Layout::new(
             Direction::Horizontal,
             [Constraint::Fill(1), Constraint::Length(3)],
         )
-        .split(inner) else {
-            unreachable!()
-        };
+        .areas(inner);
 
         let (left_w, right_w) = resolve_areas(status.width, self.right.width() as u16);
 

@@ -2,44 +2,62 @@ use std::collections::VecDeque;
 
 use ratatui::Frame;
 use ratatui::prelude::*;
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
 
-use crate::scroll::UserScroll;
+use crate::action::Action;
+use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::wrap::wrap_and_tint;
 
-pub fn render(
-    scroll: &mut UserScroll,
+#[derive(Default)]
+pub struct ConsoleState {
+    pub log_lines: VecDeque<String>,
+    pub scroll: ScrollState,
+}
+
+impl ConsoleState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
+        match action {
+            Action::Scroll(scroll) => {
+                self.scroll.process(scroll);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    pub fn render(&mut self, frame: &mut Frame, area: Rect) {
+        let block = Block::new()
+            .title("Console")
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(Color::Magenta));
+
+        let inner = block.inner(area);
+
+        frame.render_widget(block, area);
+        render_log(&mut self.scroll, frame, inner, &self.log_lines)
+    }
+}
+
+fn render_log(
+    scroll: &mut ScrollState,
     frame: &mut Frame,
-    focused: bool,
     area: Rect,
     log_lines: &VecDeque<String>,
 ) {
-    let block = crate::ui::pane_block("Console log", focused);
-    // Derive the inner rect from the block: its TOP border eats one row,
-    // so scroll math on the raw area hides the newest line.
-    let inner = block.inner(area);
-
     let text = Text::from(
         log_lines
             .iter()
             .map(|line| Line::from(line.as_str()).style(level_style(line)))
             .collect::<Vec<_>>(),
     );
-
-    // Wrap before the scroll math: the wrapped line count is the true
-    // text height. A plain Paragraph clips long traces at the widget edge.
-    let lines = wrap_and_tint(text, inner.width as usize, Style::default());
-
-    // Sticky scroll pins a fresh pane to the tail, so the log live-tails.
-    // The first upward scroll unsticks it (Scroll::readjust).
-    scroll.readjust(inner.height, lines.len() as u16);
-
-    frame.render_widget(
-        Paragraph::new(lines)
-            .block(block)
-            .scroll((scroll.offset, 0)),
-        area,
-    );
+    let lines = wrap_and_tint(text, area.width as usize, Style::default());
+    scroll.readjust(area.height, lines.len() as u16);
+    frame.render_widget(Paragraph::new(lines).scroll((scroll.offset, 0)), area);
 }
 
 /// Tint by tracing level. The fmt layer writes "{timestamp} {LEVEL}

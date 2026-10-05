@@ -1,11 +1,11 @@
 use crate::action::Edit;
 
 #[derive(Debug, Default, Clone)]
-pub struct UserInput {
+pub struct TextInputState {
     pub text: String,
 }
 
-impl UserInput {
+impl TextInputState {
     pub fn new() -> Self {
         Self::default()
     }

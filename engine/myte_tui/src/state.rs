@@ -1,7 +1,6 @@
 use color_eyre::eyre::Result;
 use myte_core::campaign::NONE;
 use myte_dm::prompt::{PromptInput, PromptMode};
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::mpsc;
 
@@ -13,9 +12,21 @@ use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, GameMode, Session, SessionKey};
 use crate::state::streaming::Streaming;
+use crate::ui::console_log::ConsoleState;
 use crate::ui::save_as;
 
+/// User input state
+pub mod input;
+/// Text scrolling state
+pub mod scroll;
+/// UI element selection
+pub mod select;
+/// LLM output streaming
 pub mod streaming;
+
+pub use input::TextInputState;
+pub use scroll::ScrollState;
+pub use select::SelectionState;
 
 pub type EventPipe = UnboundedSender<EnginePromptEvent>;
 
@@ -24,6 +35,7 @@ pub struct AppState {
     pub engine: Arc<Engine>,
     pub pane: PaneState,
     pub popup: Option<Popup>,
+    pub console: ConsoleState,
     pub quit: bool,
     pub data: AppData,
 }
@@ -34,7 +46,6 @@ pub struct AppData {
     pub session_key: Option<SessionKey>,
     pub session: Session,
     pub streaming: Streaming,
-    pub log_lines: VecDeque<String>,
     pub show_tool_calls: bool,
     pub show_reasoning: bool,
     pub show_console: bool,
@@ -53,13 +64,13 @@ impl AppState {
             engine: Arc::new(engine),
             pane: PaneState::new(Pane::Chat), // Start directly in chat
             popup: None,
+            console: ConsoleState::new(),
             quit: false,
             data: AppData {
                 session_dir: persistence::find_sessions()?,
                 session_key: None,
                 session: persistence::load_anon_session(),
                 streaming: Streaming::new(ev_pipe),
-                log_lines: VecDeque::new(),
                 show_tool_calls: true,
                 show_reasoning: false,
                 show_console: false,
@@ -73,6 +84,7 @@ impl AppState {
             _ => {
                 let effect = match &mut self.popup {
                     Some(Popup::SaveAs(popup)) => popup.on_action(action),
+                    None if self.data.show_console => self.console.on_action(action, &self.data),
                     None => self.pane.on_action(action, &self.data),
                 };
 
@@ -81,6 +93,17 @@ impl AppState {
                 }
             }
         }
+    }
+
+    /// Pull pending trace lines into `log_lines`.
+    pub fn drain_logs(&mut self, log_rx: &mpsc::Receiver<String>) {
+        let lines: Vec<String> = log_rx
+            .try_iter()
+            .flat_map(|chunk| chunk.lines().map(str::to_owned).collect::<Vec<_>>())
+            .collect();
+        self.console.log_lines.extend(lines);
+        let overflow = self.console.log_lines.len().saturating_sub(LOG_LINE_CAP);
+        self.console.log_lines.drain(..overflow);
     }
 }
 
@@ -97,17 +120,6 @@ impl AppData {
         if let Err(err) = persistence::save_session(&self.session, self.save_as()) {
             tracing::warn!("cannot save {}: {err}", self.save_as());
         }
-    }
-
-    /// Pull pending trace lines into `log_lines`.
-    pub fn drain_logs(&mut self, log_rx: &mpsc::Receiver<String>) {
-        let lines: Vec<String> = log_rx
-            .try_iter()
-            .flat_map(|chunk| chunk.lines().map(str::to_owned).collect::<Vec<_>>())
-            .collect();
-        self.log_lines.extend(lines);
-        let overflow = self.log_lines.len().saturating_sub(LOG_LINE_CAP);
-        self.log_lines.drain(..overflow);
     }
 
     pub fn on_stream_event(&mut self, ev: EnginePromptEvent) {
@@ -142,7 +154,7 @@ impl Effect {
             Effect::Quit => state.quit = true,
             Effect::StopStreaming => state.data.streaming.reset(),
             Effect::SendMessage(text) => submit_input_text(state, text),
-            Effect::Show(pane) => state.pane.show(pane),
+            Effect::Show(pane) => init_and_show(state, pane),
             Effect::OpenPopup(popup) => state.popup = Some(popup),
             Effect::ClosePopup => state.popup = None,
             Effect::EnterSession(key) => enter_session(state, key),
@@ -151,6 +163,21 @@ impl Effect {
             Effect::RewindTo(_) => todo!(),
         }
     }
+}
+
+fn init_and_show(state: &mut AppState, pane: Pane) {
+    if pane == Pane::SessionSelect {
+        let reloaded = persistence::find_sessions();
+        match reloaded {
+            Ok(dir) => {
+                state.data.session_dir = dir;
+            }
+            Err(err) => {
+                tracing::error!("{err}");
+            }
+        }
+    }
+    state.pane.show(pane);
 }
 
 fn save_session_as(state: &mut AppState, new_key: SessionKey) {
@@ -196,6 +223,9 @@ fn context_aware_close(state: &mut AppState) {
     state.data.autosave_session();
     if state.popup.is_some() {
         state.popup = None;
+    } else if state.data.show_console {
+        // Console takes focus from pane; must close first
+        state.data.show_console = false;
     } else {
         match state.pane.zoom_out() {
             Some(new_pane) => state.pane.show(new_pane),
@@ -272,6 +302,14 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
     state.data.session_key = if is_anon { None } else { Some(key) };
     state.data.session = session;
     state.pane.show(Pane::Chat);
+    tracing::info!(
+        "Session entered: {}",
+        state
+            .data
+            .session_key
+            .as_ref()
+            .map_or("<anonymous session>", |v| v)
+    );
 }
 
 // fn on_pick_checkpoint(&mut self, focus: FocusMode) {
