@@ -2,12 +2,10 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders};
 
 use crate::state::{AppState, Popup};
-use crate::ui::layout::UiLayout;
 use crate::ui::status::StatusLine;
 
 mod command_log;
 mod console_log;
-mod layout;
 mod status;
 mod work_tree;
 
@@ -20,11 +18,54 @@ pub mod wrap;
 /// Stylish middle dot separator for one-line listings.
 pub const MID_DOT: &str = " · ";
 
+/// Calculated layout areas for the interface.
+struct UiLayout {
+    /// Top bar
+    pub top_bar: Rect,
+    /// Pane area
+    pub pane: Rect,
+    /// Console log area
+    pub console: Option<Rect>,
+}
+
+impl UiLayout {
+    pub fn new(area: Rect, show_console: bool) -> Self {
+        let [top_bar, main_area] = *Layout::new(
+            Direction::Vertical,
+            [Constraint::Length(3), Constraint::Fill(1)],
+        )
+        .split(area) else {
+            unreachable!()
+        };
+
+        if !show_console {
+            Self {
+                top_bar,
+                pane: main_area,
+                console: None,
+            }
+        } else {
+            let [pane, console] = *Layout::new(
+                Direction::Horizontal,
+                [Constraint::Fill(1), Constraint::Fill(1)],
+            )
+            .split(main_area) else {
+                unreachable!()
+            };
+            Self {
+                top_bar,
+                pane,
+                console: Some(console),
+            }
+        }
+    }
+}
+
 /// Render the entire interface onto `frame` using `state`.
 pub fn render(frame: &mut Frame, state: &mut AppState) {
     let area = frame.area();
 
-    let layout = UiLayout::new(area);
+    let layout = UiLayout::new(area, state.data.show_console);
     frame.render_widget(StatusLine::new(&state.data), layout.top_bar);
     state
         .pane

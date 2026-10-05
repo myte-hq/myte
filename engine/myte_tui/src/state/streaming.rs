@@ -59,6 +59,7 @@ impl Streaming {
         }
     }
 
+    /// Reset streaming state, cancelling any currently active stream.
     pub fn reset(&mut self) {
         self.started_at = Instant::now();
         self.main_messages.clear();

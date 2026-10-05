@@ -1,49 +1,63 @@
 use ratatui::prelude::*;
 use ratatui::widgets::{Clear, List, ListItem};
 
+use crate::action::Action;
 use crate::persistence::{SessionKind, SessionListItem, SessionListItemKind, is_valid_key};
-use crate::ui;
+use crate::state::{AppData, Effect};
 use crate::user_input::UserInput;
 
-pub enum Effect {
-    Load(String),
-    Create(String),
-    /// Keep the loaded session as-is and enter.
-    Continue,
+#[derive(Default)]
+pub struct SessionPicker {
+    input: UserInput,
+}
+
+impl SessionPicker {
+    pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
+        match action {
+            Action::Edit(edit) => {
+                self.input.process(edit);
+                None
+            }
+            Action::Submit => submit(&data.session_dir, &mut self.input),
+            _ => None,
+        }
+    }
+
+    pub fn render(&self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
+        render(frame, area, &data.session_dir, &self.input, focused)
+    }
 }
 
 fn is_enter_target(item: &SessionListItem, query: &str) -> bool {
     matches!(item.kind, SessionListItemKind::Valid { .. }) && item.key.contains(query)
 }
 
-pub fn submit(choices: &[SessionListItem], input: &UserInput) -> Option<Effect> {
+fn submit(choices: &[SessionListItem], input: &mut UserInput) -> Option<Effect> {
     let query = input.text.trim();
     if query.is_empty() {
-        return Some(Effect::Continue);
+        return Some(Effect::ContinueActiveSession);
     }
-    match choices.iter().position(|i| is_enter_target(i, query)) {
-        Some(idx) => Some(Effect::Load(choices[idx].key.clone())),
-        None if is_valid_key(query) => Some(Effect::Create(query.to_string())),
+    let effect = match choices.iter().position(|i| is_enter_target(i, query)) {
+        Some(idx) => Some(Effect::EnterSession(choices[idx].key.clone())),
+        None if is_valid_key(query) => Some(Effect::EnterSession(query.to_string())),
         None => None,
-    }
+    };
+    if effect.is_some() {
+        input.clear()
+    };
+    effect
 }
 
-pub fn render(
+fn render(
     frame: &mut Frame,
     area: Rect,
     choices: &[SessionListItem],
     input: &UserInput,
     focused: bool,
 ) {
-    let block = ui::pane_block("Sessions".blue().bold(), focused);
-    let inner = block.inner(area);
-
-    frame.render_widget(Clear, area);
-    frame.render_widget(block, area);
-
     // One line for the search header, the rest for the results.
     let [search_area, list_area] =
-        Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(inner);
+        Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
 
     // The filter predicate must match on_user_action: the top visible row is
     // always what Enter submits. Whitespace never becomes a session key.

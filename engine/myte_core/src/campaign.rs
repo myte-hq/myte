@@ -152,11 +152,12 @@ impl<T: Label + ?Sized> Label for &T {
     }
 }
 
+pub const NONE: &str = "<none>";
 impl<T: Label> Label for Option<T> {
     fn label(&self) -> Cow<'_, str> {
         match self {
             Some(val) => val.label(),
-            None => "<none>".into(),
+            None => NONE.into(),
         }
     }
 }

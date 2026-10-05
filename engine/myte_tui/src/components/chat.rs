@@ -9,7 +9,7 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::action::Action;
 use crate::scroll::UserScroll;
-use crate::state::{AppData, AppEffect};
+use crate::state::{AppData, Effect};
 use crate::ui::markdown;
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 use crate::user_input::UserInput;
@@ -29,9 +29,9 @@ impl MainChat {
         Self::default()
     }
 
-    pub fn on_action(&mut self, action: Action) -> Option<AppEffect> {
+    pub fn on_action(&mut self, action: Action) -> Option<Effect> {
         match action {
-            Action::Submit => Some(AppEffect::SendMessage(self.input.text.to_string())),
+            Action::Submit => Some(Effect::SendMessage(self.input.text.to_string())),
             Action::Edit(edit) => {
                 self.input.process(edit);
                 None
@@ -86,7 +86,7 @@ impl WorkerChat {
         }
     }
 
-    pub fn on_action(&mut self, action: Action) -> Option<AppEffect> {
+    pub fn on_action(&mut self, action: Action) -> Option<Effect> {
         match action {
             Action::Scroll(scroll) => {
                 self.scroll.process(scroll);

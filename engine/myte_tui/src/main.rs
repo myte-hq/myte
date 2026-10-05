@@ -59,7 +59,13 @@ async fn main() -> Result<()> {
         // Escape codes would draw as garbage once lines render inside ratatui.
         .with_ansi(false)
         // Filter with RUST_LOG, e.g. RUST_LOG=myte_dm=debug,engine=trace.
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        // An unset RUST_LOG falls back to warn: failure paths that only log
+        // (session switch bails) must reach the console pane.
+        .with_env_filter(
+            tracing_subscriber::filter::EnvFilter::builder()
+                .with_default_directive(tracing_subscriber::filter::LevelFilter::DEBUG.into())
+                .from_env_lossy(),
+        )
         .init();
     color_eyre::install()?;
     dotenvy::dotenv()?;

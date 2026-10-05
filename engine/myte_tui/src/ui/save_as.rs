@@ -3,7 +3,7 @@ use ratatui::widgets::{Block, Borders, Clear};
 
 use crate::action::Action;
 use crate::persistence::is_valid_key;
-use crate::state::AppEffect;
+use crate::state::Effect;
 use crate::user_input::UserInput;
 
 pub struct SaveAs {
@@ -19,7 +19,7 @@ impl SaveAs {
         }
     }
 
-    pub fn on_action(&mut self, action: Action) -> Option<AppEffect> {
+    pub fn on_action(&mut self, action: Action) -> Option<Effect> {
         match action {
             Action::Edit(input) => self.input.process(input),
             Action::Submit => {
@@ -28,7 +28,7 @@ impl SaveAs {
                 let key = self.input.text.trim();
                 // Invalid or empty keys do nothing. The render hint says why.
                 if is_valid_key(key) {
-                    return Some(AppEffect::SaveSessionAs(key.to_string()));
+                    return Some(Effect::SaveSessionAs(key.to_string()));
                 }
             }
             _ => return None,

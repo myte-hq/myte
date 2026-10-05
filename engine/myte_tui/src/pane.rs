@@ -9,8 +9,9 @@ use ratatui::widgets::{Block, BorderType, Borders};
 
 use crate::action::Action;
 use crate::components::chat::{MainChat, WorkerChat};
-use crate::state::{AppData, AppEffect};
+use crate::state::{AppData, Effect};
 use crate::ui::MID_DOT;
+use crate::ui::session_picker::SessionPicker;
 
 /// Pane identifier, used to select pane component + data source.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
@@ -67,6 +68,7 @@ pub struct PaneState {
     /// Marks the currently shown pane.
     shown: Pane,
 
+    session_picker: SessionPicker,
     main_chat: MainChat,
     worker_chat: HashMap<WorkerId, WorkerChat>,
 }
@@ -85,7 +87,9 @@ impl PaneState {
 
     pub fn show(&mut self, pane: Pane) {
         self.shown = pane;
-    }
+        if matches!(self.shown, Pane::SessionSelect) {
+            self.session_picker.reload();
+        }
 
     pub fn clear_chat_input(&mut self) {
         self.main_chat.input.clear();
@@ -97,9 +101,9 @@ impl PaneState {
             .or_insert(WorkerChat::new(worker_id.clone()))
     }
 
-    pub fn on_action(&mut self, action: Action) -> Option<AppEffect> {
+    pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         match &self.shown {
-            Pane::SessionSelect => None,
+            Pane::SessionSelect => self.session_picker.on_action(action, data),
             Pane::SessionHub => None,
             Pane::Campaign => None,
             Pane::Timeline => None,
@@ -127,7 +131,7 @@ impl PaneState {
         frame.render_widget(block, area);
 
         match &self.shown {
-            Pane::SessionSelect => {}
+            Pane::SessionSelect => self.session_picker.render(frame, inner, data, focused),
             Pane::SessionHub => {}
             Pane::Campaign => {}
             Pane::Chat => self.main_chat.render(frame, inner, data, focused),
