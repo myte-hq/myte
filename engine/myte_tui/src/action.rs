@@ -1,17 +1,27 @@
+/// Enum covering all user actions
 #[derive(Debug, Clone)]
 pub enum Action {
     Submit,
-    Cancel,
-    Open,
-    Close,
     Select(Select),
+    /// Text edit related actions
     Edit(Edit),
+    /// Scroll related actions
     Scroll(Scroll),
+    /// Global actions; handled by the app, never forwarded to panes or popups.
+    Global(Global),
+}
+
+/// Global app actions
+#[derive(Debug, Clone)]
+pub enum Global {
     ConsoleLog,
     SaveAs,
     ShowReasoning,
+    Close,
+    Cancel,
 }
 
+/// Selection actions
 #[derive(Debug, Clone)]
 pub enum Select {
     Next,
@@ -22,6 +32,7 @@ pub enum Select {
     Right,
 }
 
+/// Text edit actions
 #[derive(Debug, Clone)]
 pub enum Edit {
     Type(char),
@@ -32,6 +43,7 @@ pub enum Edit {
     Copy,
 }
 
+/// Scroll actions
 #[derive(Debug, Clone)]
 pub enum Scroll {
     Top,

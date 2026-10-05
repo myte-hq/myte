@@ -20,7 +20,8 @@ impl Default for UserScroll {
 impl UserScroll {
     const JUMP_FLOOR: u16 = 10;
 
-    pub fn scroll(&mut self, scroll: &Scroll) {
+    /// Process a [`Scroll`] user action.
+    pub fn process(&mut self, scroll: Scroll) {
         match scroll {
             Scroll::Top => self.top(),
             Scroll::Bottom => self.bottom(),

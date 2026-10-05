@@ -10,6 +10,7 @@ impl UserInput {
         Self::default()
     }
 
+    /// Process a [`Edit`] user action.
     pub fn process(&mut self, action: Edit) {
         match action {
             Edit::Type(char) => self.push_symbol(char),

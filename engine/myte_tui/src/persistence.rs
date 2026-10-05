@@ -1,5 +1,6 @@
 use color_eyre::eyre::{Context, Report, Result};
 use directories::ProjectDirs;
+use ratatui::style::Color;
 use std::path::PathBuf;
 
 use crate::persistence;
@@ -39,9 +40,9 @@ pub fn load_session(key: &str) -> Result<Session> {
     Ok(session)
 }
 
-pub const EPHEMERAL_KEY: &str = ".autosave";
-pub fn load_ephemeral_slot() -> Session {
-    persistence::load_session(EPHEMERAL_KEY).unwrap_or_default()
+pub const ANON_KEY: &str = ".anonymous-session";
+pub fn load_anon_session() -> Session {
+    persistence::load_session(ANON_KEY).unwrap_or_default()
 }
 
 /// Characters a session key may contain besides letters and numbers.
@@ -64,17 +65,16 @@ pub struct SessionListItem {
 }
 
 pub enum SessionListItemKind {
-    Valid {
-        title: String,
-    },
-    /// Valid, but hidden due to file name (e.g. `.autosave`)
-    Hidden {
-        title: String,
-    },
-    Invalid {
-        error: String,
-    },
+    Valid { title: String, kind: SessionKind },
+    Invalid { error: String },
     OtherFileExtension,
+}
+
+#[derive(Default)]
+pub enum SessionKind {
+    #[default]
+    Standard,
+    Anon,
 }
 
 pub fn find_sessions() -> Result<Vec<SessionListItem>> {
@@ -96,14 +96,13 @@ pub fn find_sessions() -> Result<Vec<SessionListItem>> {
                     Ok(s) => {
                         let title = s.active_campaign().title.to_string();
 
-                        let is_hidden = path
-                            .file_name()
-                            .and_then(|s| s.to_str())
-                            .is_some_and(|s| s.starts_with('.'));
-                        if is_hidden {
-                            SessionListItemKind::Hidden { title }
-                        } else {
-                            SessionListItemKind::Valid { title }
+                        SessionListItemKind::Valid {
+                            title,
+                            kind: if key == ANON_KEY {
+                                SessionKind::Anon
+                            } else {
+                                SessionKind::Standard
+                            },
                         }
                     }
                     Err(err) => SessionListItemKind::Invalid {

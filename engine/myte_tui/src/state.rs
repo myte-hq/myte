@@ -7,13 +7,12 @@ use std::sync::mpsc;
 use myte_dm::engine::{Engine, EnginePromptEvent};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::action::Action;
+use crate::action::{Action, Global};
 use crate::pane::{Pane, PaneState};
-use crate::persistence::{self, SessionListItem, SessionListItemKind};
+use crate::persistence::{self, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, GameMode, Session, SessionKey};
 use crate::state::streaming::Streaming;
-use crate::ui::session_picker;
-use crate::ui::{checkpoints, save_as};
+use crate::ui::save_as;
 
 pub mod streaming;
 
@@ -40,8 +39,11 @@ pub struct AppData {
     pub show_console: bool,
 }
 
+/// Elm-inspired app effects created by UI components in response to user actions.
+/// This allows components to run code that affect other parts of app state, without closures or pointer aliasing.
 pub enum AppEffect {
     Quit,
+    SendMessage(String),
     Show(Pane),
     OpenPopup(Popup),
     ClosePopup,
@@ -57,6 +59,11 @@ impl AppEffect {
     pub fn apply(self, state: &mut AppState) {
         match self {
             AppEffect::Quit => state.quit = true,
+            AppEffect::SendMessage(text) => {
+                if state.data.submit_input_text(text, &state.engine) {
+                    state.pane.clear_chat_input();
+                }
+            }
             AppEffect::Show(pane) => state.pane.show(pane),
             AppEffect::OpenPopup(popup) => state.popup = Some(popup),
             AppEffect::ClosePopup => state.popup = None,
@@ -81,6 +88,7 @@ impl AppEffect {
                         key: new_key.to_string(),
                         kind: SessionListItemKind::Valid {
                             title: state.data.session.active_campaign().title.to_string(),
+                            kind: SessionKind::default(),
                         },
                     });
                 }
@@ -103,29 +111,25 @@ impl AppState {
     pub fn new(engine: Engine, ev_pipe: EventPipe) -> Result<Self> {
         Ok(AppState {
             engine: Arc::new(engine),
-            pane: PaneState::new(&Pane::SessionSelect),
+            pane: PaneState::new(Pane::Chat), // Start directly in chat
             popup: None,
             quit: false,
             data: AppData {
                 session_dir: persistence::find_sessions()?,
                 session_key: None,
-                session: persistence::load_ephemeral_slot(),
+                session: persistence::load_anon_session(),
+                streaming: Streaming::new(ev_pipe),
                 log_lines: VecDeque::new(),
                 show_tool_calls: true,
                 show_reasoning: false,
                 show_console: false,
-                streaming: Streaming::new(ev_pipe),
             },
         })
     }
 
     pub fn on_action(&mut self, action: Action) {
         match action {
-            Action::ShowReasoning => self.data.show_reasoning = !self.data.show_reasoning,
-            Action::ConsoleLog => self.data.show_console = !self.data.show_console,
-            Action::SaveAs => {
-                self.popup = Some(Popup::SaveAs(save_as::SaveAs::new(self.data.save_as())))
-            }
+            Action::Global(action) => self.on_global_action(action),
             _ => {
                 let effect = match &mut self.popup {
                     Some(Popup::SaveAs(popup)) => popup.on_action(action),
@@ -139,16 +143,34 @@ impl AppState {
         }
     }
 
-    fn on_cancel(&mut self) {
-        self.data.streaming.reset();
+    pub fn on_global_action(&mut self, action: Global) {
+        match action {
+            Global::ShowReasoning => self.data.show_reasoning = !self.data.show_reasoning,
+            Global::ConsoleLog => self.data.show_console = !self.data.show_console,
+            Global::SaveAs => self.on_save_as(),
+            Global::Close => self.on_close(),
+            Global::Cancel => self.on_cancel(),
+        }
+    }
+
+    fn on_save_as(&mut self) {
+        self.popup = Some(Popup::SaveAs(save_as::SaveAs::new(self.data.save_as())))
     }
 
     fn on_close(&mut self) {
         self.data.autosave_session();
-        match self.pane.zoom_out() {
-            Some(new_pane) => self.pane.show(new_pane),
-            None => self.quit = true,
+        if self.popup.is_some() {
+            self.popup = None;
+        } else {
+            match self.pane.zoom_out() {
+                Some(new_pane) => self.pane.show(new_pane),
+                None => self.quit = true,
+            }
         }
+    }
+
+    fn on_cancel(&mut self) {
+        self.data.streaming.reset();
     }
 
     // fn on_pick_session(&mut self) {
@@ -264,17 +286,14 @@ impl AppData {
 
     /// Returns the key this session will autosave as.
     pub fn save_as(&self) -> &str {
-        self.session_key
-            .as_ref()
-            .map(String::as_str)
-            .unwrap_or(persistence::EPHEMERAL_KEY)
+        self.session_key.as_deref().unwrap_or(persistence::ANON_KEY)
     }
 
     fn autosave_session(&self) {
         if self.session.is_empty() {
             return;
         }
-        if let Err(err) = persistence::save_session(&self.session, &self.save_as()) {
+        if let Err(err) = persistence::save_session(&self.session, self.save_as()) {
             tracing::warn!("cannot save {}: {err}", self.save_as());
         }
     }
@@ -291,6 +310,12 @@ impl AppData {
     }
 
     pub fn on_stream_event(&mut self, ev: EnginePromptEvent) {
-        self.streaming.on_stream_event(ev, &mut self.session)
+        let is_end = matches!(ev, EnginePromptEvent::End { .. });
+        self.streaming.on_stream_event(ev, &mut self.session);
+        if is_end {
+            // Autosave once *after* every End event folded into the session,
+            // ensures a finished prompt is never accidentally forgotten
+            self.autosave_session();
+        }
     }
 }

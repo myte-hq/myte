@@ -1,6 +1,6 @@
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 
-use crate::action::{Action, Edit, Scroll, Select};
+use crate::action::{Action, Edit, Global, Scroll, Select};
 
 pub fn on_event(event: Event) -> Option<Action> {
     tracing::info!("{event:#?}");
@@ -35,7 +35,7 @@ fn base_bindings(ev: KeyEvent) -> Option<Action> {
         Some(Action::Edit(Edit::Type(char)))
     } else {
         match ev.code {
-            KeyCode::Esc => Some(Action::Close),
+            KeyCode::Esc => Some(Action::Global(Global::Close)),
             KeyCode::Enter => Some(Action::Submit),
             KeyCode::Backspace => Some(Action::Edit(Edit::EraseSymbol)),
 
@@ -53,15 +53,14 @@ fn base_bindings(ev: KeyEvent) -> Option<Action> {
 
 fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
     match ev.code {
-        KeyCode::Esc => Some(Action::Close),
+        KeyCode::Esc => Some(Action::Global(Global::Close)),
         KeyCode::Char('n') => Some(Action::Select(Select::Next)),
         KeyCode::Char('p') => Some(Action::Select(Select::Prev)),
         KeyCode::Char(' ') => Some(Action::Submit),
-        KeyCode::Char('c') => Some(Action::Cancel),
-        KeyCode::Char('o') => Some(Action::Open),
-        KeyCode::Char('s') => Some(Action::SaveAs),
-        KeyCode::Char('l') => Some(Action::ConsoleLog),
-        KeyCode::Char('r') => Some(Action::ShowReasoning),
+        KeyCode::Char('c') => Some(Action::Global(Global::Cancel)),
+        KeyCode::Char('s') => Some(Action::Global(Global::SaveAs)),
+        KeyCode::Char('l') => Some(Action::Global(Global::ConsoleLog)),
+        KeyCode::Char('r') => Some(Action::Global(Global::ShowReasoning)),
 
         KeyCode::Char('x') => Some(Action::Edit(Edit::Clear)),
         KeyCode::Char('w') => Some(Action::Edit(Edit::EraseWord)),

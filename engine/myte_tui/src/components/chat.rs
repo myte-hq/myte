@@ -7,8 +7,9 @@ use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
+use crate::action::Action;
 use crate::scroll::UserScroll;
-use crate::state::AppData;
+use crate::state::{AppData, AppEffect};
 use crate::ui::markdown;
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 use crate::user_input::UserInput;
@@ -26,6 +27,21 @@ pub struct MainChat {
 impl MainChat {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn on_action(&mut self, action: Action) -> Option<AppEffect> {
+        match action {
+            Action::Submit => Some(AppEffect::SendMessage(self.input.text.to_string())),
+            Action::Edit(edit) => {
+                self.input.process(edit);
+                None
+            }
+            Action::Scroll(scroll) => {
+                self.scroll.process(scroll);
+                None
+            }
+            _ => None,
+        }
     }
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
@@ -67,6 +83,16 @@ impl WorkerChat {
         Self {
             target,
             scroll: UserScroll::default(),
+        }
+    }
+
+    pub fn on_action(&mut self, action: Action) -> Option<AppEffect> {
+        match action {
+            Action::Scroll(scroll) => {
+                self.scroll.process(scroll);
+                None
+            }
+            _ => None,
         }
     }
 

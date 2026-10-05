@@ -31,7 +31,6 @@ impl SaveAs {
                     return Some(AppEffect::SaveSessionAs(key.to_string()));
                 }
             }
-            Action::Close => return Some(AppEffect::ClosePopup),
             _ => return None,
         }
         None

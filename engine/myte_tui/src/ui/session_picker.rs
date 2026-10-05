@@ -1,7 +1,7 @@
 use ratatui::prelude::*;
 use ratatui::widgets::{Clear, List, ListItem};
 
-use crate::persistence::{SessionListItem, SessionListItemKind, is_valid_key};
+use crate::persistence::{SessionKind, SessionListItem, SessionListItemKind, is_valid_key};
 use crate::ui;
 use crate::user_input::UserInput;
 
@@ -106,13 +106,24 @@ pub fn render(
 
 fn render_list_item<'a>(item: &'a SessionListItem) -> ListItem<'a> {
     let spans: Vec<Span> = vec![
-        Some(Span::from(item.key.as_str()).bold()),
+        Some(
+            if matches!(
+                item.kind,
+                SessionListItemKind::Valid {
+                    kind: SessionKind::Anon,
+                    ..
+                }
+            ) {
+                Span::from("Anonymous Session").blue().bold().italic()
+            } else {
+                Span::from(item.key.as_str()).bold()
+            },
+        ),
         Some(Span::from(" ")),
         match &item.kind {
-            SessionListItemKind::Valid { title } => Some(Span::from(title).gray()),
+            SessionListItemKind::Valid { title, .. } => Some(Span::from(title).gray()),
             SessionListItemKind::Invalid { error } => Some(Span::from(error).red()),
             SessionListItemKind::OtherFileExtension => Some(Span::from("<other file ext>").gray()),
-            SessionListItemKind::Hidden { .. } => None, // TODO: Show if flag
         },
     ]
     .into_iter()
