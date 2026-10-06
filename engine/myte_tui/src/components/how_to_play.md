@@ -1,3 +1,5 @@
+Use Ctrl + U and Ctrl + D to scroll this help window.
+
 Myte allows you to play with named sessions, but by default you are in an unnamed anonymous session. All sessions are saved automatically.
 
 Each session is made up of checkpoints; each checkpoint marks a change in the campaign, caused by running commands.

@@ -227,7 +227,7 @@ where
 
         let id = WorkerId::new();
 
-        let agent = self.env.factory.build_agent(
+        let (agent, outcome_log) = self.env.factory.build_agent(
             self.client.clone(),
             (self.persona_builder)(),
             &self.env.child_env(&id),
@@ -248,13 +248,15 @@ where
             while let Some(item) = stream.next().await {
                 if let Ok(MultiTurnStreamItem::FinalResponse(resp)) = &item {
                     final_text = resp.output.clone();
-                    let worker_messages =
+                    let mut worker_messages =
                         import_rig_messages(resp.messages.clone().unwrap_or_default());
+                    outcome_log.stamp_messages(&mut worker_messages);
                     self.env
                         .ledger
                         .record_worker_transcript(&id, worker_messages);
                 }
-                if let Some(event) = crate::prompt::map_to_event(item) {
+                if let Some(mut event) = crate::prompt::map_to_event(item) {
+                    crate::prompt::stamp_prompt_outcomes(&mut event, &outcome_log);
                     self.env.sink.worker_prompt_event(event, &id);
                 }
             }

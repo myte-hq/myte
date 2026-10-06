@@ -10,14 +10,16 @@ use myte_core::campaign::Campaign;
 use myte_core::command::Command;
 use myte_core::document::Print;
 use rig_core::agent::Agent;
+use rig_core::agent::hook::{AgentHook, Flow, HookContext, StepEvent, StepEventKind};
 use rig_core::client::CompletionClient;
-use rig_core::tool::{Tool, ToolDyn};
+use rig_core::completion::CompletionModel;
+use rig_core::tool::{Tool, ToolDyn, ToolOutcome};
 use serde::{Deserialize, Serialize};
 use tera::Tera;
 use ts_rs::TS;
 
 use crate::config::Config;
-use crate::message::{Message, stamp_correlation_keys};
+use crate::message::{Message, ToolResultContent, UserContent, stamp_correlation_keys};
 use crate::persona::{Persona, Role};
 use crate::templating;
 use crate::tools::{AgentToolEnv, WorkerId, WorkerTool};
@@ -138,6 +140,124 @@ impl Default for RoundLedger {
     }
 }
 
+/// Per-agent-run record of tool execution outcomes.
+///
+/// `rig` drops the structured [`ToolOutcome`] when it folds a result into the
+/// message history; only the model-visible text survives there. This log keeps
+/// the outcome knowledge alive so the engine can stamp `is_error` onto both
+/// streamed [`ToolResult`](crate::message::ToolResult) events and imported
+/// transcript messages. One log lives per agent run (`build_agent`).
+#[derive(Debug, Clone, Default)]
+pub struct ToolOutcomeLog {
+    inner: Arc<Mutex<LogInner>>,
+}
+
+#[derive(Debug, Default)]
+struct LogInner {
+    /// `rig` internal call id -> error flag. Keyed by the stream correlation id.
+    by_call_id: HashMap<String, bool>,
+    /// (provider call id, model-visible output) -> error flags in observation order.
+    /// Keyed by the only stable identity a history message carries.
+    results: HashMap<(String, String), Vec<bool>>,
+}
+
+impl ToolOutcomeLog {
+    /// Record the outcome of one executed tool call.
+    fn record(&self, internal_call_id: &str, call_id: Option<&str>, output: &str, error: bool) {
+        let mut inner = self.inner.lock().unwrap();
+        inner
+            .by_call_id
+            .insert(internal_call_id.to_string(), error);
+        inner
+            .results
+            .entry((call_id.unwrap_or_default().to_string(), output.to_string()))
+            .or_default()
+            .push(error);
+    }
+
+    /// Look up the error flag of a streamed tool result by its stream correlation id.
+    pub fn is_error(&self, internal_call_id: &str) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .by_call_id
+            .get(internal_call_id)
+            .copied()
+            .unwrap_or(false)
+    }
+
+    /// Stamp `is_error` onto every tool result of a transcript imported from `rig`.
+    ///
+    /// History messages carry no stream correlation ids, so results pair
+    /// against hook records by (provider call id, result text), consumed in
+    /// order per key. Synthetic results (invalid-call recovery feedback,
+    /// "not executed" notices) match no record and stay non-error.
+    /// Idempotent: occurrence counters restart on every call.
+    pub fn stamp_messages(&self, messages: &mut [Message]) {
+        let inner = self.inner.lock().unwrap();
+        let mut occurrences: HashMap<(String, String), usize> = HashMap::new();
+        for message in messages {
+            let Message::User { content } = message else {
+                continue;
+            };
+            for item in content {
+                let UserContent::ToolResult { result } = item else {
+                    continue;
+                };
+                let text = result
+                    .content
+                    .iter()
+                    .map(|item| match item {
+                        ToolResultContent::Text { text } => text.clone(),
+                    })
+                    .collect::<String>();
+                let key = (result.id.clone(), text);
+                let count = occurrences.get(&key).copied().unwrap_or(0);
+                if let Some(error) = inner.results.get(&key).and_then(|flags| flags.get(count)) {
+                    result.is_error = *error;
+                }
+                occurrences.insert(key, count + 1);
+            }
+        }
+    }
+}
+
+/// Agent hook feeding a [`ToolOutcomeLog`] from the `rig` agent loop.
+struct OutcomeRecorder {
+    log: ToolOutcomeLog,
+}
+
+impl OutcomeRecorder {
+    fn new(log: ToolOutcomeLog) -> Self {
+        Self { log }
+    }
+}
+
+impl<M: CompletionModel> AgentHook<M> for OutcomeRecorder {
+    fn observes(&self, kind: StepEventKind) -> bool {
+        matches!(kind, StepEventKind::ToolResult)
+    }
+
+    async fn on_event(&self, _ctx: &HookContext, event: StepEvent<'_, M>) -> Flow {
+        if let StepEvent::ToolResult {
+            tool_call_id,
+            internal_call_id,
+            result,
+            outcome,
+            ..
+        } = event
+        {
+            self.log.record(
+                internal_call_id,
+                tool_call_id,
+                result,
+                matches!(outcome, ToolOutcome::Error(_)),
+            );
+        }
+        Flow::cont()
+    }
+}
+
 /// Round-lifetime bundle used to build worker agents mid-round with fresh campaign context.
 #[derive(Clone)]
 pub struct AgentFactory {
@@ -198,7 +318,8 @@ impl AgentFactory {
         })
     }
 
-    /// Build a ready `rig` agent for this persona.
+    /// Build a ready `rig` agent for this persona, along with the
+    /// [`ToolOutcomeLog`] recording its tools' execution outcomes.
     ///
     /// Renders the persona templates against the current campaign in `env`,
     /// then wires up the persona tools plus one [`WorkerTool`] per worker persona.
@@ -207,7 +328,7 @@ impl AgentFactory {
         client: Arc<C>,
         persona: Persona,
         env: &AgentToolEnv,
-    ) -> Result<Agent<C::CompletionModel>, tera::Error>
+    ) -> Result<(Agent<C::CompletionModel>, ToolOutcomeLog), tera::Error>
     where
         C: CompletionClient,
         C::CompletionModel: 'static,
@@ -226,6 +347,8 @@ impl AgentFactory {
             )));
         }
 
+        let outcome_log = ToolOutcomeLog::default();
+
         let builder = client
             .agent(&agent_cx.model_id)
             .name(persona.name)
@@ -233,14 +356,18 @@ impl AgentFactory {
             .tools(tools)
             .default_max_turns(persona.max_turns)
             // .additional_params(json!({"parallel_tool_calls": false}))
-            .preamble(&agent_cx.preamble);
+            .preamble(&agent_cx.preamble)
+            .add_hook(OutcomeRecorder::new(outcome_log.clone()));
 
         // Submit each context document by folding the builder
-        Ok(agent_cx
-            .docs
-            .into_iter()
-            .fold(builder, |builder, doc| builder.context(&doc))
-            .build())
+        Ok((
+            agent_cx
+                .docs
+                .into_iter()
+                .fold(builder, |builder, doc| builder.context(&doc))
+                .build(),
+            outcome_log,
+        ))
     }
 }
 
@@ -293,6 +420,109 @@ impl CommandRecord {
                 Ok(output) => output.to_markdown(),
                 Err(error) => error.to_string(),
             },
+        }
+    }
+}
+
+#[cfg(test)]
+mod outcome_tests {
+    use super::*;
+    use crate::message::{Message, ToolResult, ToolResultContent, UserContent};
+
+    fn user_result(id: &str, text: &str) -> Message {
+        Message::User {
+            content: vec![UserContent::ToolResult {
+                result: ToolResult {
+                    id: id.to_string(),
+                    call_id: None,
+                    internal_call_id: String::new(),
+                    is_error: false,
+                    content: vec![ToolResultContent::Text {
+                        text: text.to_string(),
+                    }],
+                },
+            }],
+        }
+    }
+
+    #[test]
+    fn stream_lookup_and_history_pairing() {
+        let log = ToolOutcomeLog::default();
+        log.record("call-1", Some("id-a"), "ok text", false);
+        log.record("call-2", Some("id-a"), "boom", true);
+
+        assert!(!log.is_error("call-1"));
+        assert!(log.is_error("call-2"));
+        assert!(!log.is_error("call-unknown"));
+
+        // History carries provider ids only; pair by (id, text).
+        let mut messages = vec![
+            user_result("id-a", "ok text"),
+            user_result("id-a", "boom"),
+        ];
+        let flags = |messages: &[Message]| {
+            messages
+                .iter()
+                .map(|m| match m {
+                    Message::User { content } => match &content[0] {
+                        UserContent::ToolResult { result } => result.is_error,
+                        _ => unreachable!(),
+                    },
+                    _ => unreachable!(),
+                })
+                .collect::<Vec<_>>()
+        };
+        log.stamp_messages(&mut messages);
+        assert_eq!(flags(&messages), vec![false, true]);
+
+        // Idempotent: stamping again does not shift the flags.
+        log.stamp_messages(&mut messages);
+        assert_eq!(flags(&messages), vec![false, true]);
+    }
+
+    #[test]
+    fn repeated_identical_results_pair_in_order() {
+        let log = ToolOutcomeLog::default();
+        log.record("call-1", Some(""), "same output", true);
+        log.record("call-2", Some(""), "same output", false);
+
+        let mut messages = vec![
+            user_result("", "same output"),
+            user_result("", "same output"),
+        ];
+        log.stamp_messages(&mut messages);
+        let flags: Vec<bool> = messages
+            .iter_mut()
+            .map(|m| match m {
+                Message::User { content } => match &content[0] {
+                    UserContent::ToolResult { result } => result.is_error,
+                    _ => unreachable!(),
+                },
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(flags, vec![true, false]);
+    }
+
+    #[test]
+    fn synthetic_results_stay_non_error() {
+        let log = ToolOutcomeLog::default();
+        log.record("call-1", Some(""), "executed fine", false);
+
+        // Recovery feedback and "not executed" notices have no hook record.
+        let mut messages = vec![
+            user_result("", "tool not executed due to invalid peer"),
+            user_result("", "executed fine"),
+        ];
+        log.stamp_messages(&mut messages);
+        for message in &mut messages {
+            let Message::User { content } = message else {
+                unreachable!();
+            };
+            assert!(!matches!(
+                &content[0],
+                UserContent::ToolResult { result } if result.is_error
+            ));
         }
     }
 }

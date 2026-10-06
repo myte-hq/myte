@@ -18,6 +18,12 @@ export type ToolResult = {
    */
   internalCallId: string
   /**
+   * Whether the tool call this result answers failed.
+   * Stamped by the engine from agent-loop outcome knowledge;
+   * plain tool outputs never mark this themselves.
+   */
+  isError: boolean
+  /**
    * One or more content items produced by the tool.
    */
   content: Array<ToolResultContent>

@@ -287,15 +287,22 @@ fn render_transcript<'a>(
                                 .get(tool_call.internal_call_id.as_str())
                                 .and_then(|&s| calls[s].result);
 
+                            let errored = result.is_some_and(|r| r.is_error);
                             let status = if result.is_some() {
                                 Span::styled("Done", Color::DarkGray)
                             } else {
                                 Span::styled("Running…", Color::Yellow).bold()
                             };
 
+                            let name_style = if errored {
+                                Style::new().fg(Color::Red).add_modifier(Modifier::BOLD)
+                            } else {
+                                Style::new().fg(Color::Green).add_modifier(Modifier::BOLD)
+                            };
+
                             let label = vec![
                                 "Tool call: ".gray().bold(),
-                                tool_call.function.name.as_str().green().bold(),
+                                Span::styled(tool_call.function.name.as_str(), name_style),
                                 MID_DOT.to_span(),
                                 status,
                             ];
@@ -329,6 +336,11 @@ fn render_transcript<'a>(
 
 /// Bordered rendering of a tool result.
 fn result_lines(result: &ToolResult, width: usize) -> Vec<Line<'static>> {
+    let style = if result.is_error {
+        Style::new().fg(Color::Red)
+    } else {
+        TOOL_BORDER
+    };
     let mut lines = Vec::new();
     for item in &result.content {
         match item {
@@ -336,8 +348,8 @@ fn result_lines(result: &ToolResult, width: usize) -> Vec<Line<'static>> {
                 lines.extend(bordered_lines(
                     markdown::render(text),
                     width,
-                    Some(vec![Span::styled("Result", TOOL_BORDER.bold())]),
-                    TOOL_BORDER,
+                    Some(vec![Span::styled("Result", style.bold())]),
+                    style,
                     TOOL_CONTENT,
                 ));
             }

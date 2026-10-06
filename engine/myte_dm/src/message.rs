@@ -221,6 +221,11 @@ pub struct ToolResult {
     pub call_id: Option<String>,
     /// Engine-provided internal call id for correlation with tool calls.
     pub internal_call_id: String,
+    /// Whether the tool call this result answers failed.
+    /// Stamped by the engine from agent-loop outcome knowledge;
+    /// plain tool outputs never mark this themselves.
+    #[serde(default)]
+    pub is_error: bool,
     /// One or more content items produced by the tool.
     pub content: Vec<ToolResultContent>,
 }
@@ -320,6 +325,8 @@ impl From<rig::ToolResult> for ToolResult {
             call_id: value.call_id,
             // Stamped later by `stamp_correlation_keys`.
             internal_call_id: String::new(),
+            // Stamped later by `ToolOutcomeLog`; assume success until then.
+            is_error: false,
             content: value
                 .content
                 .into_iter()

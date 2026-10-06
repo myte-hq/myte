@@ -16,7 +16,7 @@ use ts_rs::TS;
 use crate::config::Config;
 use crate::message::{Message, import_rig_messages};
 use crate::persona::Persona;
-use crate::prompt::{PromptEvent, PromptInput, PromptOutput, extract_prompt_output};
+use crate::prompt::{PromptEvent, PromptInput, PromptOutput, extract_prompt_output, stamp_prompt_outcomes};
 use crate::provider::ProviderClient;
 use crate::round::{AgentFactory, CommandRecord, RoundLedger, RoundState};
 use crate::templating::Templates;
@@ -151,7 +151,7 @@ where
     C: CompletionClient + Send + Sync + 'static,
     C::CompletionModel: 'static,
 {
-    let agent = env.factory.build_agent(client, persona, &env)?;
+    let (agent, outcome_log) = env.factory.build_agent(client, persona, &env)?;
 
     // Clone the inner env handles used to handle stream end.
     let state = env.factory.state().clone();
@@ -167,8 +167,14 @@ where
         .history(history.to_vec())
         .tool_concurrency(TOOL_CONCURRENCY)
         .await
-        .filter_map(async |stream_item| {
-            crate::prompt::map_to_event(stream_item).map(EnginePromptEvent::master_prompt)
+        .filter_map(move |stream_item| {
+            let outcome_log = outcome_log.clone();
+            async move {
+                crate::prompt::map_to_event(stream_item).map(|mut ev| {
+                    stamp_prompt_outcomes(&mut ev, &outcome_log);
+                    EnginePromptEvent::master_prompt(ev)
+                })
+            }
         });
 
     let merged_stream = stream::select_with_strategy(event_rx, master_stream, always_first);
@@ -205,7 +211,7 @@ where
     C: CompletionClient + Send + Sync + 'static,
     C::CompletionModel: 'static,
 {
-    let agent = env.factory.build_agent(client, persona, &env)?;
+    let (agent, outcome_log) = env.factory.build_agent(client, persona, &env)?;
     let response: PromptResponse = agent
         .prompt(input)
         .history(history.to_vec())
@@ -213,8 +219,11 @@ where
         .extended_details()
         .await?;
 
+    let mut new_messages = import_rig_messages(response.messages.unwrap_or_default());
+    outcome_log.stamp_messages(&mut new_messages);
+
     Ok(extract_prompt_output(
-        import_rig_messages(response.messages.unwrap_or_default()),
+        new_messages,
         env.factory.state(),
         &env.ledger,
     ))

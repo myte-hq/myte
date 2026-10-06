@@ -11,7 +11,7 @@ use ts_rs::TS;
 use crate::acting::CharacterAction;
 use crate::message::{Message, Reasoning, ToolCall, ToolResult, import_rig_messages};
 use crate::persona::{Persona, masters};
-use crate::round::{CommandRecord, RoundLedger, RoundState};
+use crate::round::{CommandRecord, RoundLedger, RoundState, ToolOutcomeLog};
 use crate::tools::WorkerId;
 
 /// Collects data required for LLM prompting using the engine's custom agent loop.
@@ -193,6 +193,27 @@ pub struct PromptOutput {
     /// Used only by the Action Assistant persona when the DM and
     /// player agree on a character action for a turn.
     pub action: Option<CharacterAction>,
+}
+
+/// Stamp engine-side tool outcome knowledge onto a prompt event.
+///
+/// `rig` reports tool failures only through the hook stream; the message
+/// stream and the final transcript carry plain text results. This folds the
+/// outcomes recorded by [`ToolOutcomeLog`] back onto the two events that
+/// carry tool results: streamed [`PromptEvent::ToolResult`] items (paired by
+/// stream correlation id) and the imported transcript of a
+/// [`PromptEvent::FinalResponse`] (paired by provider call id and result text).
+pub fn stamp_prompt_outcomes(ev: &mut PromptEvent, log: &ToolOutcomeLog) {
+    match ev {
+        PromptEvent::ToolResult {
+            tool_result,
+            internal_call_id,
+        } => {
+            tool_result.is_error = log.is_error(internal_call_id);
+        }
+        PromptEvent::FinalResponse { new_messages } => log.stamp_messages(new_messages),
+        _ => {}
+    }
 }
 
 /// Map a single `rig` agent stream item to a potential myte `PromptEvent`.

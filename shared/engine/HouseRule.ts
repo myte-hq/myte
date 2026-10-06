@@ -14,7 +14,7 @@ export type HouseRule = {
    */
   name: NameField
   /**
-   * Summary used for house rule listings.
+   * Summary used for house rule listings; hard cap at 80 characters.
    */
   summary: LineField
   /**
