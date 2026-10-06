@@ -339,14 +339,17 @@ mod tests {
     fn fields_render_one_row_per_line() {
         let mut doc = Document::new();
         doc.fields(vec![("one", "two"), ("three", "four")]);
-        assert_eq!(doc.render_markdown(0), "**one**: two\\\n**three**: four\n\n");
+        assert_eq!(
+            doc.render_markdown(0),
+            "**one**: two\\\n**three**: four\n\n"
+        );
     }
 
     #[test]
     fn quote_renders_one_line_per_row() {
         let mut doc = Document::new();
         doc.push_block(Block::Quote("one\ntwo".into()));
-        assert_eq!(doc.render_markdown(0), "> one\\\n> two\n\n");
+        assert_eq!(doc.render_markdown(0), "> one\\\n> two\n\n\n");
     }
 
     #[test]

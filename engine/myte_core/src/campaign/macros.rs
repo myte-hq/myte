@@ -124,6 +124,10 @@ macro_rules! entry {
                         $($field: args.$field,)*
                     }
                 }
+
+                fn validate_create(args: &Self::CreateArgs, issues: &mut crate::crud::Issues) {
+                    $(issues.field(stringify!($field), &args.$field);)*
+                }
             }
 
             #[doc = "Edit args for [`"]
@@ -151,6 +155,10 @@ macro_rules! entry {
                 fn edit(&mut self, args: Self::EditArgs,
                     report: &mut crate::crud::EditReport) {
                     $(report.add_field(stringify!($field), args.$field.apply(&mut self.$field));)*
+                }
+
+                fn validate_edit(args: &Self::EditArgs, issues: &mut crate::crud::Issues) {
+                    $(issues.field(stringify!($field), &args.$field);)*
                 }
             }
 
@@ -231,6 +239,10 @@ macro_rules! entry {
                 fn edit(&mut self, args: Self::EditArgs,
                     report: &mut crate::crud::EditReport) {
                     $(report.add_field(stringify!($field), args.$field.apply(&mut self.$field));)*
+                }
+
+                fn validate_edit(args: &Self::EditArgs, issues: &mut crate::crud::Issues) {
+                    $(issues.field(stringify!($field), &args.$field);)*
                 }
             }
 

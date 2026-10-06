@@ -5,6 +5,7 @@ use ts_rs::TS;
 
 use crate::campaign::Campaign;
 use crate::command::{Command, Invoke, Register};
+use crate::crud::Issues;
 use crate::document::Print;
 use crate::field::{LineField, TextField};
 use crate::graph::link::Adjacency;
@@ -92,6 +93,9 @@ pub struct DisconnectLocationArgs {
 pub enum GraphError {
     #[error("missing entry")]
     MissingEntry,
+    /// The args failed validation. The campaign was not modified.
+    #[error("{0}")]
+    Validation(Issues),
 }
 
 /// Command: connect two locations with a travel distance.
@@ -170,13 +174,14 @@ impl Invoke for DisconnectLocations {
     }
 }
 
+/// Args for the `add_location_to_region` command. See [`AddLocationToRegion`].
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AddLocationToRegionArgs {
     /// The location to add.
     location_id: Id<Location>,
     /// The target region.
     region_id: Id<Region>,
-    /// Optionally assign a role to this location's map marker.
+    /// Optionally assign a role to this location's map marker; hard cap at 80 characters.
     /// The role should specify what the location means to that region, i.e. "capital".
     role: Option<LineField>,
 }
@@ -217,6 +222,11 @@ impl Invoke for AddLocationToRegion {
     type Error = GraphError;
 
     fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        let mut issues = Issues::new();
+        issues.field("role", &args.role);
+        if !issues.is_empty() {
+            return Err(GraphError::Validation(issues));
+        }
         c.graph.region_map.add(
             args.region_id,
             args.location_id,

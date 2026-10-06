@@ -19,7 +19,7 @@ entry! {
     pub struct HouseRule {
         /// Uniquely identifies this rule.
         pub name: NameField,
-        /// Summary used for house rule listings.
+        /// Summary used for house rule listings; hard cap at 80 characters.
         pub summary: LineField,
         /// Optional long text field for this rule, available only via lookup.
         pub details: Option<TextField>,

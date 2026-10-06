@@ -28,7 +28,6 @@
 //!   the scene, curating a relevant subset of the full campaign state to avoid polluting agent context.
 
 use std::borrow::Cow;
-use std::convert::Infallible;
 use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
@@ -36,6 +35,7 @@ use ts_rs::TS;
 
 use crate::brief::Brief;
 use crate::command::{Command, Invoke};
+use crate::crud::Issues;
 use crate::field::LineField;
 use crate::graph::WorldGraph;
 use crate::icons;
@@ -177,8 +177,16 @@ pub struct SetCampaignTitle;
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SetCampaignTitleArgs {
-    /// New title for this campaign.
+    /// New title for this campaign; hard cap at 80 characters.
     title: LineField,
+}
+
+/// Errors that can occur when setting the campaign title.
+#[derive(Debug, thiserror::Error)]
+pub enum SetTitleError {
+    /// The title failed validation. The campaign was not modified.
+    #[error("{0}")]
+    Validation(Issues),
 }
 
 impl Command for SetCampaignTitle {
@@ -200,9 +208,14 @@ impl Command for SetCampaignTitle {
 impl Invoke for SetCampaignTitle {
     type Args = SetCampaignTitleArgs;
     type Output = &'static str;
-    type Error = Infallible;
+    type Error = SetTitleError;
 
     fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+        let mut issues = Issues::new();
+        issues.field("title", &args.title);
+        if !issues.is_empty() {
+            return Err(SetTitleError::Validation(issues));
+        }
         c.title = args.title;
         Ok("Campaign title updated.")
     }

@@ -2,14 +2,16 @@
 
 use std::borrow::Cow;
 
-use schemars::JsonSchema;
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::campaign::Label;
+use crate::crud::Validate;
 
 /// Target line width for in-engine formatting.
 /// Mostly improves legibility in agent context (and thus output), and command messages etc.
+/// Also the hard cap for [`LineField`] input, enforced by validation.
 const LINE_WIDTH: usize = 80;
 
 /// Standard text field for prose.
@@ -53,11 +55,11 @@ impl Label for TextField {
     }
 }
 
-/// One-line text field for names, etc - 80 character cap.
-/// The type is set up so that all input is automatically truncated.
-#[derive(Clone, Debug, Default, JsonSchema, TS)]
+/// One-line text field for names, etc.
+/// Input wider than the line width is rejected by validation.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
+#[serde(transparent)]
 #[ts(type = "string")]
-#[schemars(with = "String")]
 pub struct LineField {
     /// The line content.
     text: String,
@@ -72,17 +74,13 @@ impl LineField {
 impl From<&str> for LineField {
     fn from(text: &str) -> Self {
         LineField {
-            text: unicode_ellipsis::truncate_str(text, LINE_WIDTH).to_string(),
+            text: text.to_string(),
         }
     }
 }
 
 impl From<String> for LineField {
     fn from(text: String) -> Self {
-        let text = match unicode_ellipsis::truncate_str(&text, LINE_WIDTH) {
-            Cow::Borrowed(_) => text,
-            Cow::Owned(cut) => cut,
-        };
         LineField { text }
     }
 }
@@ -95,26 +93,54 @@ impl std::fmt::Display for LineField {
 
 impl Label for LineField {
     fn label(&self) -> Cow<'_, str> {
-        // Invariant: Constructors auto-trim input.
-        self.as_str().into()
+        // Display only; the stored data stays exact.
+        unicode_ellipsis::truncate_str(self.as_str(), LINE_WIDTH)
     }
 }
 
-impl Serialize for LineField {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        unicode_ellipsis::truncate_str(&self.text, LINE_WIDTH).serialize(serializer)
+impl JsonSchema for LineField {
+    fn schema_name() -> Cow<'static, str> {
+        "LineField".into()
+    }
+
+    fn schema_id() -> Cow<'static, str> {
+        concat!(module_path!(), "::LineField").into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_gen: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "string",
+            "description": format!(
+                "One-line text. Hard cap at {LINE_WIDTH} characters; longer input is rejected."
+            )
+        })
     }
 }
 
-impl<'de> Deserialize<'de> for LineField {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        Ok(LineField::from(String::deserialize(deserializer)?))
+impl Validate for LineField {
+    fn validate(&self) -> Vec<String> {
+        let fits = matches!(
+            unicode_ellipsis::truncate_str(&self.text, LINE_WIDTH),
+            Cow::Borrowed(_)
+        );
+        if fits {
+            return Vec::new();
+        }
+        vec![format!(
+            "{} characters exceeds the {} character cap. Shorten the text.",
+            unicode_ellipsis::str_width(&self.text),
+            LINE_WIDTH
+        )]
+    }
+}
+
+impl Validate for TextField {
+    fn validate(&self) -> Vec<String> {
+        Vec::new()
     }
 }
 
@@ -156,5 +182,18 @@ impl std::fmt::Display for NameField {
 impl Label for NameField {
     fn label(&self) -> Cow<'_, str> {
         self.as_str().into()
+    }
+}
+
+impl Validate for NameField {
+    fn validate(&self) -> Vec<String> {
+        let mut issues = Vec::new();
+        if self.base.is_empty() {
+            issues.push("must not be empty.".into());
+        }
+        if self.alts.iter().any(|alt| alt.is_empty()) {
+            issues.push("alternative names must not be empty.".into());
+        }
+        issues
     }
 }

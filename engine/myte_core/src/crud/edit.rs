@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 
 use crate::campaign::{Address, Campaign, Categorize, Label, Stored};
 use crate::command::{ArgsSchema, Command, Invoke};
-use crate::crud::FieldReport;
+use crate::crud::{FieldReport, Issues};
 use crate::document::Print;
 use crate::icons;
 use indexmap::IndexMap;
@@ -23,6 +23,10 @@ pub trait Edit: Stored {
     /// Apply `args` to the entry, recording each change in `report`.
     fn edit(&mut self, args: Self::EditArgs, report: &mut EditReport);
 
+    /// Collect validation issues for the proposed edit args.
+    /// Called before [`Edit::edit`]; any found issue blocks the command.
+    fn validate_edit(args: &Self::EditArgs, issues: &mut Issues);
+
     /// Build the [`Command`] that edits entries of this type in a [`Campaign`].
     fn build_edit_command() -> EditCommand<Self> {
         EditCommand(PhantomData)
@@ -37,6 +41,9 @@ pub struct EditCommand<T>(PhantomData<T>);
 pub enum EditError {
     #[error("missing entry")]
     MissingEntry,
+    /// The args failed validation. The campaign was not modified.
+    #[error("{0}")]
+    Validation(Issues),
 }
 
 impl<T: Edit + Label + Categorize> Invoke for EditCommand<T> {
@@ -49,6 +56,11 @@ impl<T: Edit + Label + Categorize> Invoke for EditCommand<T> {
         args: Self::Args,
         campaign: &mut Campaign,
     ) -> Result<Self::Output, Self::Error> {
+        let mut issues = Issues::new();
+        T::validate_edit(&args, &mut issues);
+        if !issues.is_empty() {
+            return Err(EditError::Validation(issues));
+        }
         let entry = T::find_mut(args.address(), campaign).ok_or(EditError::MissingEntry)?;
         let mut report = EditReport::new();
         T::edit(entry, args, &mut report);
@@ -115,5 +127,60 @@ impl Print for EditReport {
                 Some((name.as_str(), format!("{from} -> {to}")))
             }));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crud::Patch;
+    use crate::field::{LineField, NameField};
+    use crate::id::Id;
+    use crate::rule::{EditHouseRuleArgs, HouseRule};
+
+    fn edit_args(target: Id<HouseRule>, summary: Patch<LineField>) -> EditHouseRuleArgs {
+        EditHouseRuleArgs {
+            target,
+            name: Patch(None),
+            summary,
+            details: Patch(None),
+        }
+    }
+
+    #[test]
+    fn edit_validates_before_entry_lookup() {
+        let mut campaign = Campaign::default();
+        let cmd = HouseRule::build_edit_command();
+        // The target does not exist, but validation still reports first.
+        let args = edit_args(Id::mint(), Patch(Some(LineField::from("x".repeat(120)))));
+        let result = cmd.invoke(args, &mut campaign);
+        assert!(matches!(result, Err(EditError::Validation(_))));
+    }
+
+    #[test]
+    fn edit_reports_missing_entry() {
+        let mut campaign = Campaign::default();
+        let cmd = HouseRule::build_edit_command();
+        let args = edit_args(Id::mint(), Patch(Some(LineField::from("New text."))));
+        let result = cmd.invoke(args, &mut campaign);
+        assert!(matches!(result, Err(EditError::MissingEntry)));
+    }
+
+    #[test]
+    fn edit_applies_valid_patch() {
+        let mut campaign = Campaign::default();
+        let id = campaign.rules.insert_new(HouseRule {
+            name: NameField::new("Flanking".into()),
+            summary: LineField::from("Old summary."),
+            details: None,
+        });
+        let cmd = HouseRule::build_edit_command();
+        let args = edit_args(id.clone(), Patch(Some(LineField::from("New summary."))));
+        let report = cmd.invoke(args, &mut campaign).unwrap();
+        assert!(matches!(
+            report.fields.get("summary"),
+            Some(FieldReport::Changed { .. })
+        ));
+        assert_eq!(campaign.rules.get(&id).unwrap().summary.as_str(), "New summary.");
     }
 }

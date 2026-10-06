@@ -1,13 +1,18 @@
 //! Utilities to edit campaign data.
+//!
+//! Create and edit commands validate their args before mutating anything;
+//! see [`Validate`] and [`Issues`].
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 mod create;
 mod edit;
+mod validate;
 
-pub use create::{Create, CreateCommand, CreateReport};
-pub use edit::{Edit, EditCommand, EditReport};
+pub use create::{Create, CreateCommand, CreateError, CreateReport};
+pub use edit::{Edit, EditCommand, EditError, EditReport};
+pub use validate::{Issues, Validate};
 
 use crate::campaign::Label;
 
