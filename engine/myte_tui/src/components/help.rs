@@ -84,18 +84,18 @@ impl Help {
         .flatten()
         .collect();
 
-        let help_lines = wrap_and_tint(Text::from(help), width.into(), Style::default());
-
+        let text_width = width.saturating_sub(4); // 2 border cols + 2 margin cols
+        let help_lines = wrap_and_tint(Text::from(help), text_width.into(), Style::default());
         let total_height = help_lines.len() as u16;
-        let visible_height = frame_area.height.min(help_lines.len() as u16);
 
-        self.scroll.readjust(visible_height, total_height);
+        let viewport_height = frame_area.height.saturating_sub(2).min(total_height);
+        self.scroll.readjust(viewport_height, total_height);
 
         let area = Rect {
             x: frame_area.x + (frame_area.width - width) / 2,
-            y: frame_area.y + (frame_area.height - visible_height) / 2,
+            y: frame_area.y + frame_area.height.saturating_sub(viewport_height + 2) / 2,
             width,
-            height: visible_height,
+            height: viewport_height + 2, // text rows plus borders
         };
 
         let block = Block::new()

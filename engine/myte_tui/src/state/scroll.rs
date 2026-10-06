@@ -91,6 +91,7 @@ impl ScrollState {
 
     pub fn bottom(&mut self) {
         self.sticky = true;
+        self.offset = u16::MAX; // readjust clamps to max_scroll
     }
 
     /// Readjust the scroll state to fit within `[ 0..(max(0, total-height - viewport_height)) ]`.
