@@ -71,8 +71,9 @@ export function accumulatePromptEvent(
       // TODO: Are final responses useful while streaming?
     })
     .with({ type: "error" }, () => {
-      // TODO: What to do with errors?
-      // There is no error variant of Message or user/assistant content at all.
+      // Informational only. A master error is terminal; the engine-level
+      // "failed" event that follows tells the stream consumer to salvage.
+      // Worker errors surface to their parent agent as failed tool results.
     })
     .exhaustive()
 }

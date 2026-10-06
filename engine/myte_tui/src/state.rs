@@ -117,7 +117,12 @@ impl AppData {
     }
 
     pub fn on_stream_event(&mut self, ev: EnginePromptEvent) {
-        let is_end = matches!(ev, EnginePromptEvent::End { .. });
+        // Autosave after every round-terminal event folded into the session;
+        // a failed round commits its salvage, so it must persist too.
+        let is_end = matches!(
+            ev,
+            EnginePromptEvent::End { .. } | EnginePromptEvent::Failed { .. }
+        );
         self.streaming.on_stream_event(ev, &mut self.session);
         if is_end {
             // Autosave once *after* every End event folded into the session,

@@ -18,6 +18,7 @@ use ts_rs::TS;
 use crate::engine::EventSink;
 use crate::message::import_rig_messages;
 use crate::persona::Persona;
+use crate::prompt::PromptEvent;
 use crate::round::{AgentFactory, RoundLedger, RoundState};
 
 /// Shared, prompt-lifetime environment carried by [`CmdTool`].
@@ -184,6 +185,10 @@ pub enum WorkerToolError {
     /// Rendering the context templates of the worker failed.
     #[error("{0}")]
     TeraError(#[from] tera::Error),
+    /// The worker agent stream failed before producing a final response.
+    /// The master sees this as the tool result, so it can react to the failure.
+    #[error("worker agent stream failed: {0}")]
+    StreamFailed(String),
 }
 
 // static WORKER_LOCK: LazyLock<AsyncMutex<()>> = LazyLock::new(|| AsyncMutex::new(()));
@@ -245,6 +250,7 @@ where
             let mut stream = agent.stream_prompt(args.prompt).await;
 
             let mut final_text = String::new();
+            let mut stream_error = None;
             while let Some(item) = stream.next().await {
                 if let Ok(MultiTurnStreamItem::FinalResponse(resp)) = &item {
                     final_text = resp.output.clone();
@@ -257,11 +263,21 @@ where
                 }
                 if let Some(mut event) = crate::prompt::map_to_event(item) {
                     crate::prompt::stamp_prompt_outcomes(&mut event, &outcome_log);
+                    // A worker stream error is terminal for the worker.
+                    // Remember it: an empty final text must not reach the
+                    // master as a silent success.
+                    if let PromptEvent::Error { message } = &event {
+                        stream_error = Some(message.clone());
+                    }
                     self.env.sink.worker_prompt_event(event, &id);
                 }
             }
 
             self.env.sink.worker_ended(&id);
+
+            if let Some(message) = stream_error {
+                return Err(WorkerToolError::StreamFailed(message));
+            }
 
             Ok(final_text)
         } else {

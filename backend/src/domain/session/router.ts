@@ -135,6 +135,12 @@ app.post("/:id/prompt", async (c) => {
             conversation.commit(event.output.newMessages, event.output.campaign)
           }
 
+          if (event.type === "failed") {
+            // Salvage: commit campaign mutations from commands that ran.
+            // The backend folds no transcript; clients own the partial.
+            conversation.commit(event.partial.newMessages, event.partial.campaign)
+          }
+
           await s.writeSSE({
             data: JSON.stringify(event),
             event: event.type,

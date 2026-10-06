@@ -37,7 +37,10 @@ function isPromptEvent(v: unknown): v is Engine.EnginePromptEvent {
     typeof v === "object" &&
     v !== null &&
     "type" in v &&
-    ((v as any).type === "prompt" || (v as any).type === "engine" || (v as any).type === "end")
+    ((v as any).type === "prompt" ||
+      (v as any).type === "engine" ||
+      (v as any).type === "end" ||
+      (v as any).type === "failed")
   )
 }
 

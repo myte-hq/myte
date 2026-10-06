@@ -34,3 +34,14 @@ export type EnginePromptEvent =
        */
       output: PromptOutput
     }
+  | {
+      type: "failed"
+      /**
+       * Error description.
+       */
+      message: string
+      /**
+       * Salvaged end-of-round state; `new_messages` is always empty.
+       */
+      partial: PromptOutput
+    }

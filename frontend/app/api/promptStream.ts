@@ -42,9 +42,9 @@ export async function runPrompt(opts: {
       if (!data) continue
 
       const ev = JSON.parse(data) as Engine.EnginePromptEvent
-      if (ev.type == "end") sawEnd = true
+      if (ev.type == "end" || ev.type == "failed") sawEnd = true
       opts.onEvent(ev)
     }
   }
-  if (!sawEnd) throw new Error("stream ended without an end event")
+  if (!sawEnd) throw new Error("stream ended without a terminal event")
 }

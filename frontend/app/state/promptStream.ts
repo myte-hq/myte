@@ -96,6 +96,12 @@ export class PromptStreamState {
           .exhaustive()
       })
       .with({ type: "end" }, ({ output }) => this.commit(output))
+      .with({ type: "failed" }, ({ message }) => {
+        // Keep the folded partial transcript visible; the next begin()
+        // replaces it. The engine salvaged campaign mutations and finished
+        // worker transcripts in `partial` — nothing to fold here.
+        this.status = { type: "error", message }
+      })
       .exhaustive()
     this.emit()
   }

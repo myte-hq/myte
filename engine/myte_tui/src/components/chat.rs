@@ -289,7 +289,11 @@ fn render_transcript<'a>(
 
                             let errored = result.is_some_and(|r| r.is_error);
                             let status = if result.is_some() {
-                                Span::styled("Done", Color::DarkGray)
+                                if errored {
+                                    Span::styled("Failed", Color::Red).bold()
+                                } else {
+                                    Span::styled("Done", Color::DarkGray)
+                                }
                             } else {
                                 Span::styled("Running…", Color::Yellow).bold()
                             };

@@ -1,6 +1,8 @@
 //! DM Engine instance
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::stream::{BoxStream, PollNext};
@@ -134,11 +136,68 @@ impl Engine {
     }
 }
 
+/// Round-completion tracking shared between the master stream map and the
+/// failure tail of [`stream_with`]: whether a `FinalResponse` arrived, and
+/// the message of the last master stream error if one did not.
+#[derive(Clone, Default)]
+struct RoundCompletion {
+    completed: Arc<AtomicBool>,
+    failure: Arc<Mutex<Option<String>>>,
+}
+
+impl RoundCompletion {
+    fn note_error(&self, message: &str) {
+        *self.failure.lock().unwrap() = Some(message.to_string());
+    }
+
+    fn note_completed(&self) {
+        self.completed.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Tail of [`stream_with`]: when the merged stream ends without a master
+/// `FinalResponse`, yield one [`EnginePromptEvent::Failed`] carrying the
+/// error description and every salvageable end-of-round asset (campaign
+/// mutations, command log, transcripts of workers that finished).
+/// Yield nothing if the round completed — the `End` event already fired.
+fn failed_tail(
+    completion: RoundCompletion,
+    state: RoundState,
+    ledger: RoundLedger,
+) -> impl futures::Stream<Item = EnginePromptEvent> {
+    stream::unfold(
+        (completion, state, ledger),
+        |(completion, state, ledger)| async move {
+            // Yield exactly one Failed event: `swap` reads and consumes in one
+            // step, so a completed round yields nothing and the tail ends
+            // after its first (and only) event.
+            if completion.completed.swap(true, Ordering::Relaxed) {
+                return None;
+            }
+            let message = completion
+                .failure
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or_else(|| {
+                    "agent stream ended without a final response".to_string()
+                });
+            let partial = extract_prompt_output(Vec::new(), &state, &ledger);
+            Some((
+                EnginePromptEvent::Failed { message, partial },
+                (completion, state, ledger),
+            ))
+        },
+    )
+}
+
 /// Run a prompt through any concrete `rig` client, streaming events incrementally.
 ///
 /// Shared machinery behind [`ProviderClient::stream_prompt`].
 /// Builds the master agent, merges its stream with worker events from the tool
-/// context channel, and maps the master final response to [`EnginePromptEvent::End`].
+/// context channel, maps the master final response to [`EnginePromptEvent::End`],
+/// and appends a failure tail that emits [`EnginePromptEvent::Failed`] when the
+/// agent stream dies before producing a final response.
 pub async fn stream_with<C>(
     client: Arc<C>,
     persona: Persona,
@@ -162,6 +221,10 @@ where
         PollNext::Left
     }
 
+    let completion = RoundCompletion::default();
+    let filter_completion = completion.clone();
+    let map_completion = completion.clone();
+
     let master_stream = agent
         .stream_prompt(input)
         .history(history.to_vec())
@@ -169,8 +232,14 @@ where
         .await
         .filter_map(move |stream_item| {
             let outcome_log = outcome_log.clone();
+            let completion = filter_completion.clone();
             async move {
                 crate::prompt::map_to_event(stream_item).map(|mut ev| {
+                    // `rig` streams end right after an error item; remember the
+                    // message for the failure tail of this stream.
+                    if let PromptEvent::Error { message } = &ev {
+                        completion.note_error(message);
+                    }
                     stamp_prompt_outcomes(&mut ev, &outcome_log);
                     EnginePromptEvent::master_prompt(ev)
                 })
@@ -182,19 +251,28 @@ where
     // NOTE: The prompt stream is ended only when both of its inner streams are dropped,
     // which means this closure must never own a shared handle to any of them,
     // otherwise the stream *will* stall on end.
-    Ok(Box::pin(merged_stream.map(
+    // Clones for the failure tail; the map closure above owns the originals.
+    let (tail_state, tail_ledger) = (state.clone(), ledger.clone());
+    let mapped_stream = merged_stream.map(
         move |event: EnginePromptEvent| match event {
             EnginePromptEvent::Prompt {
                 ev: PromptEvent::FinalResponse { new_messages },
                 worker_id: None,
             } => {
                 // Map the Master Final Response (tm) to a richer type carrying full end-of-round details.
+                map_completion.note_completed();
                 let output = extract_prompt_output(new_messages, &state, &ledger);
                 EnginePromptEvent::End { output }
             }
             ev => ev,
         },
-    )))
+    );
+
+    Ok(Box::pin(mapped_stream.chain(failed_tail(
+        completion,
+        tail_state,
+        tail_ledger,
+    ))))
 }
 
 /// Run a prompt through any concrete `rig` client, awaiting only the final output.
@@ -252,6 +330,21 @@ pub enum EnginePromptEvent {
     End {
         /// The final, authoritative output of the agent round.
         output: PromptOutput,
+    },
+    /// Marks the end of a failed stream; the agent round died before producing
+    /// a final response.
+    ///
+    /// Carries every salvageable end-of-round asset: campaign mutations
+    /// committed by commands that ran, the command log, and transcripts of
+    /// workers that finished. `partial.new_messages` is empty: the engine
+    /// cannot reconstruct the partial master transcript. Stream consumers
+    /// fold it themselves; commit what you folded, plus this error marker.
+    #[serde(rename_all = "camelCase")]
+    Failed {
+        /// Error description.
+        message: String,
+        /// Salvaged end-of-round state; `new_messages` is always empty.
+        partial: PromptOutput,
     },
 }
 
@@ -387,5 +480,82 @@ impl EventSink {
             ev,
             worker_id: Some(worker_id.clone()),
         });
+    }
+}
+
+#[cfg(test)]
+mod failed_tail_tests {
+    use super::*;
+    use crate::round::{CommandRecord, RoundLedger, RoundState};
+
+    fn record(name: &str) -> CommandRecord {
+        CommandRecord {
+            worker_id: None,
+            cmd_id: "c1".to_string(),
+            name: name.to_string(),
+            icon: "i".to_string(),
+            summary: "s".to_string(),
+            success: true,
+            mutated: true,
+            message: "m".to_string(),
+        }
+    }
+
+    #[test]
+    fn yields_failed_once_with_salvage() {
+        let completion = RoundCompletion::default();
+        completion.note_error("boom");
+        let ledger = RoundLedger::new();
+        ledger.record_command(record("set_campaign_title"));
+
+        let tail = failed_tail(
+            completion,
+            RoundState::new(Campaign::default()),
+            ledger,
+        );
+        let items = futures::executor::block_on(async {
+            futures::StreamExt::collect::<Vec<_>>(tail).await
+        });
+
+        let [EnginePromptEvent::Failed { message, partial }] = &items[..] else {
+            panic!("expected exactly one Failed event, got {items:?}");
+        };
+        assert_eq!(message, "boom");
+        assert_eq!(partial.command_log.len(), 1);
+        assert_eq!(partial.command_log[0].name, "set_campaign_title");
+        assert!(partial.new_messages.is_empty());
+        assert!(partial.campaign.is_none());
+    }
+
+    #[test]
+    fn yields_nothing_when_completed() {
+        let completion = RoundCompletion::default();
+        completion.note_completed();
+
+        let tail = failed_tail(
+            completion,
+            RoundState::new(Campaign::default()),
+            RoundLedger::new(),
+        );
+        let items = futures::executor::block_on(async {
+            futures::StreamExt::collect::<Vec<_>>(tail).await
+        });
+        assert!(items.is_empty());
+    }
+
+    #[test]
+    fn falls_back_to_generic_message() {
+        let tail = failed_tail(
+            RoundCompletion::default(),
+            RoundState::new(Campaign::default()),
+            RoundLedger::new(),
+        );
+        let items = futures::executor::block_on(async {
+            futures::StreamExt::collect::<Vec<_>>(tail).await
+        });
+        let [EnginePromptEvent::Failed { message, .. }] = &items[..] else {
+            panic!("expected exactly one Failed event");
+        };
+        assert_eq!(message, "agent stream ended without a final response");
     }
 }

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -7,7 +7,7 @@ use indexmap::IndexMap;
 use myte_dm::engine::{Engine, EngineEvent, EnginePromptEvent};
 use myte_dm::message::{
     AssistantContent, Message, Reasoning, ReasoningContent, ToolCall, ToolFunction, ToolResult,
-    UserContent,
+    ToolResultContent, UserContent,
 };
 use myte_dm::prompt::{PromptEvent, PromptInput, PromptOutput};
 use myte_dm::tools::WorkerId;
@@ -135,10 +135,20 @@ impl Streaming {
                     }
                 },
                 Err(error) => {
+                    // The stream never started; there is nothing to salvage
+                    // beyond the folded user prompt, which on_stream_failed
+                    // commits like any other failed round.
                     result_sender
-                        .send(EnginePromptEvent::master_prompt(PromptEvent::Error {
+                        .send(EnginePromptEvent::Failed {
                             message: error.to_string(),
-                        }))
+                            partial: PromptOutput {
+                                new_messages: Vec::new(),
+                                worker_messages: HashMap::new(),
+                                campaign: None,
+                                command_log: Vec::new(),
+                                action: None,
+                            },
+                        })
                         .expect("Stream channel closed");
                 }
             }
@@ -169,14 +179,22 @@ impl Streaming {
                             },
                         );
                     }
-                } else {
+                } else if !matches!(ev, PromptEvent::Error { .. }) {
+                    // A master error is terminal, but the Failed event that
+                    // follows owns the error status. Setting it here would
+                    // flip is_streaming() off and drop that Failed event.
                     self.update_streaming_status(&ev);
                 }
                 self.accumulate_prompt_event(&ev, worker_id);
             }
             EnginePromptEvent::Engine { ev } => {
                 match &ev {
-                    EngineEvent::WorkerStart { id, parent_id, .. } => {
+                    EngineEvent::WorkerStart {
+                        id,
+                        parent_id,
+                        prompt,
+                        ..
+                    } => {
                         // Feed the delegation tree. The parent's Paused
                         // state is derived from live_workers in
                         // status_for, never written directly.
@@ -188,45 +206,105 @@ impl Streaming {
                                 last_event: Instant::now(),
                             },
                         );
+                        // Seed the folded transcript with the worker prompt,
+                        // matching the committed shape of finished workers.
+                        self.worker_messages
+                            .entry(id.clone())
+                            .or_default()
+                            .push(Message::User {
+                                content: vec![UserContent::Text { text: prompt.clone() }],
+                            });
                     }
                     EngineEvent::WorkerEnd { id } => {
                         self.live_workers.remove(id);
                         // Keep the entry: "done" must outlive the worker.
+                        // An Error status must outlive it too; a worker that
+                        // died mid-stream must not read as finished.
                         if let Some(w) = self.worker_status.get_mut(id) {
-                            w.status = StreamingStatus::Done;
+                            if w.status.is_running() {
+                                w.status = StreamingStatus::Done;
+                            }
                         }
                     }
                     _ => {}
                 }
                 accumulate_engine_event(ev, session);
             }
-            EnginePromptEvent::End { output } => self.on_stream_end(Ok(output), session),
+            EnginePromptEvent::End { output } => self.on_stream_end(output, session),
+            EnginePromptEvent::Failed { message, partial } => {
+                self.on_stream_failed(message, partial, session)
+            }
         }
         self.last_event = Instant::now();
     }
 
-    fn on_stream_end(&mut self, result: Result<PromptOutput, String>, session: &mut Session) {
+    fn on_stream_end(&mut self, output: PromptOutput, session: &mut Session) {
         self.pending_tool_calls.clear();
         // Worker entries persist: WorkerEnd has already marked them Done
         // and the status line needs them after the stream ends.
 
-        self.status = if let Err(error) = &result {
-            // The stream died; any worker still running died with it.
-            for w in self.worker_status.values_mut() {
-                if w.status.is_running() {
-                    w.status = StreamingStatus::Error(error.clone());
-                }
-            }
-            StreamingStatus::Error(error.clone())
-        } else {
-            StreamingStatus::Ready
-        };
+        self.status = StreamingStatus::Ready;
 
-        if let Ok(output) = result {
-            self.main_messages.clear();
-            self.worker_messages.clear();
-            session.on_prompt_end(output);
+        let mut output = output;
+        // Salvage workers that never finished: a worker whose stream died
+        // has no ledger transcript, but its folded transcript streamed here.
+        for (id, mut folded) in std::mem::take(&mut self.worker_messages) {
+            if !output.worker_messages.contains_key(&id) {
+                synthesize_missing_results(&mut folded);
+                output.worker_messages.insert(id, folded);
+            }
         }
+
+        self.main_messages.clear();
+        session.on_prompt_end(output);
+    }
+
+    /// Terminal failure: the round died before producing a final response.
+    ///
+    /// The folded transcript is the only record of the partial round, so
+    /// commit it: unanswered tool calls get synthesized results, an error
+    /// marker is appended for the record, and the engine-salvaged campaign
+    /// and finished worker transcripts land in the session like a normal
+    /// round end. The next prompt then starts with the partial context.
+    fn on_stream_failed(
+        &mut self,
+        message: String,
+        partial: PromptOutput,
+        session: &mut Session,
+    ) {
+        let mut main = std::mem::take(&mut self.main_messages);
+        synthesize_missing_results(&mut main);
+        main.push(Message::User {
+            content: vec![UserContent::Text {
+                text: format!("⚠ The round failed: {message}"),
+            }],
+        });
+
+        let mut workers = partial.worker_messages;
+        for (id, mut folded) in std::mem::take(&mut self.worker_messages) {
+            if !workers.contains_key(&id) {
+                synthesize_missing_results(&mut folded);
+                workers.insert(id, folded);
+            }
+        }
+
+        session.on_prompt_end(PromptOutput {
+            new_messages: main,
+            worker_messages: workers,
+            campaign: partial.campaign,
+            command_log: partial.command_log,
+            action: partial.action,
+        });
+
+        self.pending_tool_calls.clear();
+        self.live_workers.clear();
+        // Any worker still running died with the stream.
+        for w in self.worker_status.values_mut() {
+            if w.status.is_running() {
+                w.status = StreamingStatus::Error(message.clone());
+            }
+        }
+        self.status = StreamingStatus::Error(message);
     }
 
     fn update_streaming_status(&mut self, event: &PromptEvent) {
@@ -306,9 +384,12 @@ impl Streaming {
             PromptEvent::FinalResponse { .. } => {
                 // TODO: Are final responses useful for tui?
             }
-            PromptEvent::Error { message: _ } => {
-                // TODO: What do do with errors?
-                // There is no error variant of Message or user/assistant content at all..
+            PromptEvent::Error { .. } => {
+                // Informational only. A master error is terminal, and the
+                // EnginePromptEvent::Failed that follows commits the salvage
+                // transcript plus an error marker. A worker error sets the
+                // worker status; its parent agent reads the failure as a
+                // failed tool result.
             }
         }
     }
@@ -455,4 +536,136 @@ fn push_tool_result(tool_result: &ToolResult, messages: &mut Vec<Message>) {
             result: tool_result.clone(),
         }],
     });
+}
+
+/// Append synthetic results for tool calls that never got answered, so a
+/// salvaged transcript stays complete: every call gets a result, and the
+/// result reads (to the model on the next round, and to the renderer) as an
+/// interruption error.
+fn synthesize_missing_results(messages: &mut Vec<Message>) {
+    let answered: HashSet<String> = messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::User { content } => Some(content.iter()),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|item| match item {
+            UserContent::ToolResult { result } => Some(result.internal_call_id.clone()),
+            _ => None,
+        })
+        .collect();
+
+    let missing: Vec<ToolCall> = messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::Assistant { content, .. } => Some(content.iter()),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|item| match item {
+            AssistantContent::ToolCall { tool_call }
+                if !answered.contains(&tool_call.internal_call_id) =>
+            {
+                Some(tool_call.clone())
+            }
+            _ => None,
+        })
+        .collect();
+
+    if missing.is_empty() {
+        return;
+    }
+
+    let content = missing
+        .into_iter()
+        .map(|tool_call| {
+            UserContent::ToolResult {
+                result: ToolResult {
+                    id: tool_call.id.clone(),
+                    call_id: tool_call.call_id.clone(),
+                    internal_call_id: tool_call.internal_call_id.clone(),
+                    is_error: true,
+                    content: vec![ToolResultContent::Text {
+                        text: "⚠ Interrupted: the agent stream failed before this call was answered.".to_string(),
+                    }],
+                },
+            }
+        })
+        .collect();
+    messages.push(Message::User { content });
+}
+
+#[cfg(test)]
+mod salvage_tests {
+    use super::*;
+
+    fn assistant_call(internal_call_id: &str) -> Message {
+        Message::Assistant {
+            id: None,
+            content: vec![AssistantContent::ToolCall {
+                tool_call: ToolCall {
+                    id: String::new(),
+                    call_id: None,
+                    internal_call_id: internal_call_id.to_string(),
+                    function: ToolFunction {
+                        name: "worldsmith".to_string(),
+                        arguments: serde_json::Value::Null,
+                    },
+                    signature: None,
+                },
+            }],
+        }
+    }
+
+    fn answered_result(internal_call_id: &str) -> Message {
+        Message::User {
+            content: vec![UserContent::ToolResult {
+                result: ToolResult {
+                    id: String::new(),
+                    call_id: None,
+                    internal_call_id: internal_call_id.to_string(),
+                    is_error: false,
+                    content: vec![ToolResultContent::Text {
+                        text: "ok".to_string(),
+                    }],
+                },
+            }],
+        }
+    }
+
+    fn is_synthesized_error(message: &Message, internal_call_id: &str) -> bool {
+        match message {
+            Message::User { content } => content.iter().any(|item| match item {
+                UserContent::ToolResult { result } => {
+                    result.internal_call_id == internal_call_id && result.is_error
+                }
+                _ => false,
+            }),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn synthesizes_results_for_unanswered_calls() {
+        let mut messages = vec![
+            assistant_call("call-1"),
+            answered_result("call-1"),
+            assistant_call("call-2"),
+        ];
+        synthesize_missing_results(&mut messages);
+
+        let last = messages.last().expect("synthetic result missing");
+        assert!(is_synthesized_error(last, "call-2"));
+        // The answered call keeps its real result; nothing duplicates it.
+        assert!(!is_synthesized_error(&messages[1], "call-1"));
+    }
+
+    #[test]
+    fn no_change_when_every_call_is_answered() {
+        let mut messages = vec![assistant_call("call-1"), answered_result("call-1")];
+        let len = messages.len();
+        synthesize_missing_results(&mut messages);
+        assert_eq!(messages.len(), len);
+    }
 }
