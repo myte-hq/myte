@@ -9,6 +9,7 @@ use ratatui::widgets::{Block, BorderType, Borders};
 
 use crate::action::Action;
 use crate::components::chat::{MainChat, WorkerChat};
+use crate::components::hub::Hub;
 use crate::components::session_picker::SessionPicker;
 use crate::state::{AppData, Effect};
 use crate::ui::MID_DOT;
@@ -36,9 +37,9 @@ impl Pane {
         match self {
             Pane::SessionSelect => "Sessions",
             Pane::SessionHub => "Hub",
-            Pane::Chat => "Chat",
             Pane::Campaign => "Campaign",
             Pane::Timeline => "Timeline",
+            Pane::Chat => "Chat",
             Pane::Worker(..) => "Worker Output",
         }
     }
@@ -46,9 +47,9 @@ impl Pane {
     pub fn breadcrumbs(&self) -> &'static [&'static str] {
         match self {
             Pane::SessionSelect => &[],
-            Pane::SessionHub => &["Sessions"],
-            Pane::Chat | Pane::Campaign | Pane::Timeline => &["Sessions", "Hub"],
-            Pane::Worker(..) => &["Sessions", "Hub", "Timeline"],
+            Pane::SessionHub => &["Session"],
+            Pane::Chat | Pane::Campaign | Pane::Timeline => &["Session", "Hub"],
+            Pane::Worker(..) => &["Session", "Hub", "Timeline"],
         }
     }
 
@@ -69,6 +70,7 @@ pub struct PaneState {
     shown: Pane,
 
     session_picker: SessionPicker,
+    session_hub: Hub,
     main_chat: MainChat,
     worker_chat: HashMap<WorkerId, WorkerChat>,
 }
@@ -106,7 +108,7 @@ impl PaneState {
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         match &self.shown {
             Pane::SessionSelect => self.session_picker.on_action(action, data),
-            Pane::SessionHub => None,
+            Pane::SessionHub => self.session_hub.on_action(action, data),
             Pane::Campaign => None,
             Pane::Timeline => None,
             Pane::Chat => self.main_chat.on_action(action),
@@ -134,7 +136,7 @@ impl PaneState {
 
         match &self.shown {
             Pane::SessionSelect => self.session_picker.render(frame, inner, data, focused),
-            Pane::SessionHub => {}
+            Pane::SessionHub => self.session_hub.render(frame, inner, data, focused),
             Pane::Campaign => {}
             Pane::Chat => self.main_chat.render(frame, inner, data, focused),
             Pane::Timeline => {}
@@ -155,5 +157,5 @@ where
         .title(title)
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(if focused { Color::Blue } else { Color::Gray }))
+        .border_style(Style::default().fg(if focused { Color::Green } else { Color::Gray }))
 }

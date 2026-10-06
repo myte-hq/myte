@@ -4,6 +4,8 @@ use crate::action::Scroll;
 pub struct ScrollState {
     pub offset: u16,
     pub sticky: bool,
+    /// Pager mode = `sticky` is always ignored.
+    pub pager: bool,
     pub viewport_height: u16,
 }
 
@@ -12,6 +14,7 @@ impl Default for ScrollState {
         ScrollState {
             offset: 0,
             sticky: true,
+            pager: false,
             viewport_height: 0,
         }
     }
@@ -19,6 +22,13 @@ impl Default for ScrollState {
 
 impl ScrollState {
     const JUMP_FLOOR: u16 = 10;
+
+    pub fn pager() -> Self {
+        ScrollState {
+            pager: true,
+            ..Default::default()
+        }
+    }
 
     /// Process a [`Scroll`] user action.
     pub fn process(&mut self, scroll: Scroll) {
@@ -87,7 +97,7 @@ impl ScrollState {
     /// Call to ensure scrolling stays within bounds and that jump actions use the most recent viewport height.
     pub fn readjust(&mut self, viewport_height: u16, total_height: u16) {
         let max_scroll = total_height.saturating_sub(viewport_height);
-        if self.sticky {
+        if self.sticky && !self.pager {
             self.offset = max_scroll;
         } else if self.offset >= max_scroll {
             self.sticky = true;

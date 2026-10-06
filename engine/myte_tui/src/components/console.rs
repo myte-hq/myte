@@ -50,7 +50,7 @@ impl ConsoleState {
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect) {
         let block = Block::new()
-            .title("Console")
+            .title(vec!["Console".bold()])
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(Color::Magenta));

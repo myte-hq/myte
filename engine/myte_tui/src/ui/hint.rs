@@ -5,7 +5,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
 use crate::pane::Pane;
-use crate::state::AppState;
+use crate::state::{AppState, Popup};
 use crate::ui::MID_DOT;
 
 pub struct HintLine<'a> {
@@ -20,27 +20,46 @@ impl<'a> HintLine<'a> {
         }
 
         let mut left = Vec::new();
-        match state.pane.shown() {
-            Pane::SessionSelect => {
-                left.extend(left_keybind("Escape", "Exit app"));
-                left.push(Span::from(MID_DOT));
-                left.extend(left_keybind("Enter", "Enter session"));
-            }
-            Pane::SessionHub => {
-                left.extend(left_keybind("Escape", "Session Select"));
-                left.push(Span::from(MID_DOT));
-                left.extend(left_keybind("Enter", "Enter main chat"));
-            }
-            Pane::Campaign => {}
-            Pane::Timeline => {}
-            Pane::Chat => {
-                left.extend(left_keybind("Escape", "Session Hub"));
-                if !state.data.streaming.is_streaming() {
-                    left.push(Span::from(MID_DOT));
-                    left.extend(left_keybind("Enter", "Send message"));
+
+        match &state.popup {
+            Some(popup) => {
+                left.extend(left_keybind("Esc", "Close popup"));
+                match popup {
+                    Popup::SaveAs(..) => {
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("Enter", "Confirm"));
+                    }
+                    Popup::Help(..) => {}
                 }
             }
-            Pane::Worker(worker_id) => {}
+            None => {
+                if state.data.show_console {
+                    left.extend(left_keybind("Esc", "Close console"));
+                } else {
+                    match state.pane.shown() {
+                        Pane::SessionSelect => {
+                            left.extend(left_keybind("Esc", "Exit app"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("Enter", "Enter session"));
+                        }
+                        Pane::SessionHub => {
+                            left.extend(left_keybind("Esc", "Session Select"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("Enter", "Enter main chat"));
+                        }
+                        Pane::Campaign => {}
+                        Pane::Timeline => {}
+                        Pane::Chat => {
+                            left.extend(left_keybind("Esc", "Session Hub"));
+                            if !state.data.streaming.is_streaming() {
+                                left.push(Span::from(MID_DOT));
+                                left.extend(left_keybind("Enter", "Send message"));
+                            }
+                        }
+                        Pane::Worker(worker_id) => {}
+                    }
+                }
+            }
         }
 
         fn right_keybind(key: &'static str, action: &'static str) -> Vec<Span<'static>> {
@@ -71,17 +90,8 @@ impl<'a> HintLine<'a> {
             right.extend(right_keybind("C", "⏹️  "));
         }
 
-        if state.data.show_console {
-            right.extend(right_keybind("L", "❌  "));
-        } else {
-            right.extend(right_keybind("L", "🪧  "));
-        }
-
-        if state.data.show_help {
-            right.extend(right_keybind("H", "❌  "));
-        } else {
-            right.extend(right_keybind("H", "❓  "));
-        }
+        right.extend(right_keybind("L", "🪧  "));
+        right.extend(right_keybind("H", "❓"));
 
         Self {
             left: Line::from(left),

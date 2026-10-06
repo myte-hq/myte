@@ -1,4 +1,5 @@
 use indexmap::IndexMap;
+use jiff::Timestamp;
 use myte_core::campaign::Campaign;
 use myte_core::id::Id;
 use myte_dm::acting::PlayerAction;
@@ -14,7 +15,7 @@ pub type CheckpointId = Id<Checkpoint>;
 /// a new checkpoint to be child of the current, allowing to rewind to before key decisions or
 /// creative/descructive campaign commands.
 /// A checkpoint represents either a gameplay seat turn or an edit-mode point of undo.
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Checkpoint {
     /// Creation timestamp.
     pub created_at: jiff::Timestamp,
@@ -34,6 +35,22 @@ pub struct Checkpoint {
     pub command_log: Vec<CommandRecord>,
     /// List of worker runs for this checkpoint.
     pub workers: IndexMap<WorkerId, WorkerNode>,
+}
+
+impl Default for Checkpoint {
+    fn default() -> Self {
+        Self {
+            created_at: Timestamp::now(),
+            parent: None,
+            mode: GameMode::default(),
+            seed: Box::default(),
+            edited: None,
+            chat: ChatLog::default(),
+            action: None,
+            command_log: Vec::new(),
+            workers: IndexMap::new(),
+        }
+    }
 }
 
 impl Checkpoint {

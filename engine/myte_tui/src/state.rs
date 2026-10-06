@@ -8,6 +8,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
 use crate::components::console::ConsoleState;
+use crate::components::help::Help;
 use crate::components::save_as::SaveAs;
 use crate::log::LogEntry;
 use crate::pane::{Pane, PaneState};
@@ -49,18 +50,18 @@ pub struct AppData {
     pub show_tool_calls: bool,
     pub show_reasoning: bool,
     pub show_console: bool,
-    pub show_help: bool,
 }
 
 pub enum Popup {
     SaveAs(SaveAs),
+    Help(Help),
 }
 
 impl AppState {
     pub fn new(engine: Engine, ev_pipe: EventPipe) -> Result<Self> {
         Ok(AppState {
             engine: Arc::new(engine),
-            pane: PaneState::new(Pane::Chat), // Start directly in chat
+            pane: PaneState::new(Pane::SessionHub),
             popup: None,
             console: ConsoleState::new(),
             quit: false,
@@ -72,7 +73,6 @@ impl AppState {
                 show_tool_calls: true,
                 show_reasoning: false,
                 show_console: false,
-                show_help: false,
             },
         })
     }
@@ -83,6 +83,7 @@ impl AppState {
             _ => {
                 let effect = match &mut self.popup {
                     Some(Popup::SaveAs(popup)) => popup.on_action(action),
+                    Some(Popup::Help(popup)) => popup.on_action(action),
                     None if self.data.show_console => self.console.on_action(action, &self.data),
                     None => self.pane.on_action(action, &self.data),
                 };
@@ -132,28 +133,24 @@ pub enum Effect {
     Quit,
     SendMessage(String),
     Show(Pane),
-    OpenPopup(Popup),
-    ClosePopup,
     EnterSession(SessionKey),
     SaveSessionAs(SessionKey),
     ContinueActiveSession,
     RewindTo(CheckpointId),
-    StopStreaming,
+    ClosePopup,
 }
 
 impl Effect {
     pub fn apply(self, state: &mut AppState) {
         match self {
             Effect::Quit => save_and_quit(state),
-            Effect::StopStreaming => state.data.streaming.reset(),
             Effect::SendMessage(text) => submit_input_text(state, text),
             Effect::Show(pane) => init_and_show(state, pane),
-            Effect::OpenPopup(popup) => state.popup = Some(popup),
-            Effect::ClosePopup => state.popup = None,
             Effect::EnterSession(key) => enter_session(state, key),
-            Effect::ContinueActiveSession => state.pane.show(Pane::Chat),
+            Effect::ContinueActiveSession => state.pane.show(Pane::SessionHub),
             Effect::SaveSessionAs(new_key) => save_session_as(state, new_key),
             Effect::RewindTo(_) => todo!(),
+            Effect::ClosePopup => state.popup = None,
         }
     }
 }
@@ -203,11 +200,21 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::ShowReasoning => state.data.show_reasoning = !state.data.show_reasoning,
         Global::ShowToolCalls => state.data.show_tool_calls = !state.data.show_tool_calls,
         Global::ShowConsole => state.data.show_console = !state.data.show_console,
-        Global::ShowHelp => state.data.show_help = !state.data.show_help,
+        Global::ShowHelp => toggle_help(state),
         Global::SaveAs => open_save_as(state),
         Global::Close => context_aware_close(state),
         Global::Quit => save_and_quit(state),
         Global::Cancel => cancel_streaming(state),
+    }
+}
+
+fn toggle_help(state: &mut AppState) {
+    if state.popup.is_some() {
+        if matches!(state.popup, Some(Popup::Help(..))) {
+            state.popup = None;
+        }
+    } else {
+        state.popup = Some(Popup::Help(Help::default()));
     }
 }
 
@@ -244,8 +251,6 @@ fn cancel_streaming(state: &mut AppState) {
     state.data.streaming.reset();
 }
 
-/// Submit some input text for streaming via `engine`. Uses app data to fill out a [`PromptInput`].
-/// Returns `true` if input was accepted and the engine has initiated a prompt.
 fn submit_input_text(state: &mut AppState, input_text: String) {
     if state.data.streaming.is_streaming() || input_text.is_empty() {
         return;
@@ -313,7 +318,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
 
     state.data.session_key = if is_anon { None } else { Some(key) };
     state.data.session = session;
-    state.pane.show(Pane::Chat);
+    state.pane.show(Pane::SessionHub);
     tracing::info!(
         "Session entered: {}",
         state

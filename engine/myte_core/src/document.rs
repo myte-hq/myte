@@ -63,8 +63,10 @@ pub enum Block<'a> {
     Paragraph(Cow<'a, str>),
     /// Block quote.
     Quote(Cow<'a, str>),
-    /// Key-value pairs as a list.
+    /// Key-value pairs, compact on a single line.
     Pairs(Vec<(Cow<'a, str>, Cow<'a, str>)>),
+    /// Key-value pairs, one row per line.
+    Fields(Vec<(Cow<'a, str>, Cow<'a, str>)>),
     /// Unordered list.
     List(Vec<Cow<'a, str>>),
     /// Ordered list.
@@ -192,6 +194,20 @@ impl<'a> Document<'a> {
         ));
     }
 
+    /// Push a block of named fields, one `**name**: value` row per line.
+    /// Rows are separated by a hard line break, unlike [`Document::paragraph`].
+    pub fn fields<K: Into<Cow<'a, str>>, V: Into<Cow<'a, str>>>(
+        &mut self,
+        items: impl IntoIterator<Item = (K, V)> + 'a,
+    ) {
+        self.push_block(Block::Fields(
+            items
+                .into_iter()
+                .map(|(name, value)| (name.into(), value.into()))
+                .collect(),
+        ));
+    }
+
     /// Push an unordered list built from an iterator over `&str`.
     pub fn list(&mut self, items: impl IntoIterator<Item = &'a str> + 'a) {
         self.push_block(Block::List(items.into_iter().map(Into::into).collect()));
@@ -220,9 +236,16 @@ impl<'a> Document<'a> {
             for block in &section.blocks {
                 match block {
                     Block::Quote(text) => {
-                        for line in text.lines() {
+                        let mut lines = text.lines().peekable();
+                        while let Some(line) = lines.next() {
                             s.push_str("> ");
                             s.push_str(line);
+                            if lines
+                                .peek()
+                                .is_some_and(|next| !line.is_empty() && !next.is_empty())
+                            {
+                                s.push('\\'); // Hard break between quote lines
+                            }
                             s.push('\n');
                         }
                     }
@@ -239,6 +262,20 @@ impl<'a> Document<'a> {
                             s.push_str(k);
                             s.push_str("**: ");
                             s.push_str(v);
+                            first = false;
+                        }
+                    }
+
+                    Block::Fields(items) => {
+                        let mut first = true;
+                        for (name, value) in items {
+                            if !first {
+                                s.push_str("\\\n"); // Hard break between rows
+                            }
+                            s.push_str("**");
+                            s.push_str(name);
+                            s.push_str("**: ");
+                            s.push_str(value);
                             first = false;
                         }
                     }
@@ -296,6 +333,20 @@ mod tests {
         let mut doc = Document::new();
         doc.pairs(vec![("one", "two"), ("three", "four")]);
         assert_eq!(doc.render_markdown(0), "**one**: two · **three**: four\n\n");
+    }
+
+    #[test]
+    fn fields_render_one_row_per_line() {
+        let mut doc = Document::new();
+        doc.fields(vec![("one", "two"), ("three", "four")]);
+        assert_eq!(doc.render_markdown(0), "**one**: two\\\n**three**: four\n\n");
+    }
+
+    #[test]
+    fn quote_renders_one_line_per_row() {
+        let mut doc = Document::new();
+        doc.push_block(Block::Quote("one\ntwo".into()));
+        assert_eq!(doc.render_markdown(0), "> one\\\n> two\n\n");
     }
 
     #[test]
