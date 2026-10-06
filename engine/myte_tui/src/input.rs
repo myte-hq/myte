@@ -52,15 +52,21 @@ fn base_bindings(ev: KeyEvent) -> Option<Action> {
 
 fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
     match ev.code {
-        KeyCode::Esc => Some(Action::Global(Global::Close)),
+        KeyCode::Char(' ') => Some(Action::Submit),
         KeyCode::Enter => Some(Action::SubmitNew),
+
         KeyCode::Char('n') => Some(Action::Select(Select::Next)),
         KeyCode::Char('p') => Some(Action::Select(Select::Prev)),
-        KeyCode::Char(' ') => Some(Action::Submit),
+
+        KeyCode::Esc => Some(Action::Global(Global::Quit)),
+        KeyCode::Char('q') => Some(Action::Global(Global::Quit)),
         KeyCode::Char('c') => Some(Action::Global(Global::Cancel)),
         KeyCode::Char('s') => Some(Action::Global(Global::SaveAs)),
-        KeyCode::Char('l') => Some(Action::Global(Global::ConsoleLog)),
+        KeyCode::Char('l') => Some(Action::Global(Global::ShowConsole)),
         KeyCode::Char('r') => Some(Action::Global(Global::ShowReasoning)),
+        KeyCode::Char('e') => Some(Action::Global(Global::ShowToolCalls)),
+        KeyCode::Char('h') => Some(Action::Global(Global::ShowHelp)),
+        KeyCode::Char('?') => Some(Action::Global(Global::ShowHelp)),
 
         KeyCode::Char('x') => Some(Action::Edit(Edit::Clear)),
         KeyCode::Char('w') => Some(Action::Edit(Edit::EraseWord)),

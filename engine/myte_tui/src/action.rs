@@ -17,11 +17,14 @@ pub enum Action {
 /// Global app actions
 #[derive(Debug, Clone)]
 pub enum Global {
-    ConsoleLog,
+    Close,
+    Quit,
+    Cancel,
     SaveAs,
     ShowReasoning,
-    Close,
-    Cancel,
+    ShowToolCalls,
+    ShowConsole,
+    ShowHelp,
 }
 
 /// Selection actions

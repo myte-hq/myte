@@ -381,10 +381,7 @@ fn border_bounds(
         Some(&(off, c)) if c == right && off == acc - 1 => {}
         _ => return None,
     }
-    if bounds[1..bounds.len() - 1]
-        .iter()
-        .any(|&(_, c)| c != mid)
-    {
+    if bounds[1..bounds.len() - 1].iter().any(|&(_, c)| c != mid) {
         return None;
     }
     Some(bounds.into_iter().map(|(off, _)| off).collect())
@@ -534,43 +531,41 @@ impl ParsedTable {
 
         // Wrap every cell to its new width; row height is the tallest
         // cell. Truncation keeps unbreakable overflow inside the frame.
-        let render_rows =
-            |rows: &[Vec<ParsedCell>], out: &mut Vec<Vec<(String, Style)>>| {
-                for row in rows {
-                    let cells: Vec<Vec<Vec<(String, Style)>>> = row
-                        .iter()
-                        .enumerate()
-                        .map(|(i, cell)| {
-                            wrap_graphemes(&cell.content, widths[i])
-                                .into_iter()
-                                .map(|chunk| truncate_to_width(&chunk, widths[i]))
-                                .collect()
-                        })
-                        .collect();
-                    let height = cells.iter().map(Vec::len).max().unwrap_or(1);
+        let render_rows = |rows: &[Vec<ParsedCell>], out: &mut Vec<Vec<(String, Style)>>| {
+            for row in rows {
+                let cells: Vec<Vec<Vec<(String, Style)>>> = row
+                    .iter()
+                    .enumerate()
+                    .map(|(i, cell)| {
+                        wrap_graphemes(&cell.content, widths[i])
+                            .into_iter()
+                            .map(|chunk| truncate_to_width(&chunk, widths[i]))
+                            .collect()
+                    })
+                    .collect();
+                let height = cells.iter().map(Vec::len).max().unwrap_or(1);
 
-                    for line_idx in 0..height {
-                        let mut line: Vec<(String, Style)> = self.prefix.clone();
+                for line_idx in 0..height {
+                    let mut line: Vec<(String, Style)> = self.prefix.clone();
+                    line.push(("│".into(), self.border_style));
+                    for (i, cell) in row.iter().enumerate() {
+                        let chunk = cells[i].get(line_idx).cloned().unwrap_or_default();
+                        let chunk_width: usize = chunk.iter().map(|(s, _)| s.width()).sum();
+                        let pad = widths[i] - chunk_width;
+                        let (lead, trail) = match self.aligns[i] {
+                            ColAlign::Left => (0, pad),
+                            ColAlign::Right => (pad, 0),
+                            ColAlign::Center => (pad / 2, pad - pad / 2),
+                        };
+                        line.push((" ".repeat(lead + 1), cell.pad_style));
+                        line.extend(chunk);
+                        line.push((" ".repeat(trail + 1), cell.pad_style));
                         line.push(("│".into(), self.border_style));
-                        for (i, cell) in row.iter().enumerate() {
-                            let chunk = cells[i].get(line_idx).cloned().unwrap_or_default();
-                            let chunk_width: usize =
-                                chunk.iter().map(|(s, _)| s.width()).sum();
-                            let pad = widths[i] - chunk_width;
-                            let (lead, trail) = match self.aligns[i] {
-                                ColAlign::Left => (0, pad),
-                                ColAlign::Right => (pad, 0),
-                                ColAlign::Center => (pad / 2, pad - pad / 2),
-                            };
-                            line.push((" ".repeat(lead + 1), cell.pad_style));
-                            line.extend(chunk);
-                            line.push((" ".repeat(trail + 1), cell.pad_style));
-                            line.push(("│".into(), self.border_style));
-                        }
-                        out.push(line);
                     }
+                    out.push(line);
                 }
-            };
+            }
+        };
 
         let mut out: Vec<Vec<(String, Style)>> = Vec::new();
 
@@ -600,13 +595,14 @@ impl ParsedTable {
 
 /// Surround wrapped text with single-line box-drawing borders.
 /// `border` styles the frame, `base` styles the padded interior.
-/// `label`, when given, is drawn bold into the top border as
-/// `┌─ label ────┐` and the body starts below it. Emits only the
-/// frame; callers insert surrounding blank lines.
+/// `label`, when given, is drawn into the top border as
+/// `┌─ label ────┐` with the span styles the caller supplies; the body
+/// starts below it. Emits only the frame; callers insert surrounding
+/// blank lines.
 pub fn bordered_lines(
     text: Text<'_>,
     width: usize,
-    label: Option<&str>,
+    label: Option<Vec<Span<'_>>>,
     border: Style,
     base: Style,
 ) -> Vec<Line<'static>> {
@@ -620,12 +616,22 @@ pub fn bordered_lines(
     // Top border: plain, or labeled. Labeled overhead beyond the label
     // is 5 columns (`┌─ `, ` `, `┐`). A label that cannot fit falls back
     // to the plain frame rather than breaking the width contract.
+    fn label_width(spans: &[Span<'_>]) -> usize {
+        spans.iter().fold(0, |accum, span| accum + span.width())
+    }
+
     let top = match label {
-        Some(l) if width >= l.width() + 5 => Line::from(vec![
-            Span::styled("┌─ ", border),
-            Span::styled(l.to_string(), border.add_modifier(Modifier::BOLD)),
-            Span::styled(format!(" {}┐", "─".repeat(width - l.width() - 5)), border),
-        ]),
+        Some(label) if width >= label_width(&label) + 5 => Line::from({
+            let mut vec = Vec::new();
+            vec.push(Span::styled("┌─ ", border));
+            let label_width = label_width(&label);
+            vec.extend(label.into_iter().map(|s| Span::styled(s.content.into_owned(), s.style)));
+            vec.push(Span::styled(
+                format!(" {}┐", "─".repeat(width - label_width - 5)),
+                border,
+            ));
+            vec
+        }),
         _ => Line::from(Span::styled(format!("┌{bar}┐"), border)),
     };
     out.push(top);

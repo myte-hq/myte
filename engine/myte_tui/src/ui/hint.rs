@@ -1,11 +1,11 @@
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
-use ratatui::text::{Line, Span, ToSpan};
-use ratatui::widgets::{Block, Borders, Widget};
+use ratatui::layout::Rect;
+use ratatui::style::Stylize;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Widget;
 
 use crate::pane::Pane;
-use crate::state::{AppData, AppState};
+use crate::state::AppState;
 use crate::ui::MID_DOT;
 
 pub struct HintLine<'a> {
@@ -16,7 +16,7 @@ pub struct HintLine<'a> {
 impl<'a> HintLine<'a> {
     pub fn new(state: &'a AppState) -> Self {
         fn left_keybind(key: &'static str, action: &'static str) -> Vec<Span<'static>> {
-            vec![key.blue().bold(), ": ".to_span(), action.italic()]
+            vec![key.blue(), ": ".gray(), action.bold()]
         }
 
         let mut left = Vec::new();
@@ -44,27 +44,43 @@ impl<'a> HintLine<'a> {
         }
 
         fn right_keybind(key: &'static str, action: &'static str) -> Vec<Span<'static>> {
-            vec![key.gray(), ": ".gray(), action.gray().italic()]
+            vec![key.gray(), ": ".gray(), action.gray().bold()]
         }
 
         let mut right = Vec::new();
+        right.push("Ctrl+ ".gray());
         if matches!(state.pane.shown(), Pane::Chat) {
-            if state.data.show_reasoning {
-                right.extend(right_keybind("Ctrl+R", "🗨️  "));
+            if state.data.show_tool_calls {
+                right.extend(right_keybind("E", "📕  "));
             } else {
-                right.extend(right_keybind("Ctrl+R", "💭  "));
+                right.extend(right_keybind("E", "📖  "));
+            }
+
+            if state.data.show_reasoning {
+                right.extend(right_keybind("R", "🗨️  "));
+            } else {
+                right.extend(right_keybind("R", "💭  "));
             }
         }
+
         if !state.data.session.is_empty() && state.popup.is_none() {
-            right.extend(right_keybind("Ctrl+S", "💾  "));
+            right.extend(right_keybind("S", "💾  "));
         }
+
         if state.data.streaming.is_streaming() {
-            right.extend(right_keybind("Ctrl+C", "⏹️  "));
+            right.extend(right_keybind("C", "⏹️  "));
         }
+
         if state.data.show_console {
-            right.extend(right_keybind("Ctrl+L", "❌  "));
+            right.extend(right_keybind("L", "❌  "));
         } else {
-            right.extend(right_keybind("Ctrl+L", "🪧  "));
+            right.extend(right_keybind("L", "🪧  "));
+        }
+
+        if state.data.show_help {
+            right.extend(right_keybind("H", "❌  "));
+        } else {
+            right.extend(right_keybind("H", "❓  "));
         }
 
         Self {

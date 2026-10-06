@@ -49,6 +49,7 @@ pub struct AppData {
     pub show_tool_calls: bool,
     pub show_reasoning: bool,
     pub show_console: bool,
+    pub show_help: bool,
 }
 
 pub enum Popup {
@@ -71,6 +72,7 @@ impl AppState {
                 show_tool_calls: true,
                 show_reasoning: false,
                 show_console: false,
+                show_help: false,
             },
         })
     }
@@ -142,7 +144,7 @@ pub enum Effect {
 impl Effect {
     pub fn apply(self, state: &mut AppState) {
         match self {
-            Effect::Quit => state.quit = true,
+            Effect::Quit => save_and_quit(state),
             Effect::StopStreaming => state.data.streaming.reset(),
             Effect::SendMessage(text) => submit_input_text(state, text),
             Effect::Show(pane) => init_and_show(state, pane),
@@ -199,9 +201,12 @@ fn save_session_as(state: &mut AppState, new_key: SessionKey) {
 fn handle_global_action(state: &mut AppState, action: Global) {
     match action {
         Global::ShowReasoning => state.data.show_reasoning = !state.data.show_reasoning,
-        Global::ConsoleLog => state.data.show_console = !state.data.show_console,
+        Global::ShowToolCalls => state.data.show_tool_calls = !state.data.show_tool_calls,
+        Global::ShowConsole => state.data.show_console = !state.data.show_console,
+        Global::ShowHelp => state.data.show_help = !state.data.show_help,
         Global::SaveAs => open_save_as(state),
         Global::Close => context_aware_close(state),
+        Global::Quit => save_and_quit(state),
         Global::Cancel => cancel_streaming(state),
     }
 }
@@ -217,7 +222,6 @@ fn open_save_as(state: &mut AppState) {
 }
 
 fn context_aware_close(state: &mut AppState) {
-    state.data.autosave_session();
     if state.popup.is_some() {
         state.popup = None;
     } else if state.data.show_console {
@@ -226,9 +230,14 @@ fn context_aware_close(state: &mut AppState) {
     } else {
         match state.pane.zoom_out() {
             Some(new_pane) => init_and_show(state, new_pane),
-            None => state.quit = true,
+            None => save_and_quit(state),
         }
     }
+}
+
+fn save_and_quit(state: &mut AppState) {
+    state.data.autosave_session();
+    state.quit = true;
 }
 
 fn cancel_streaming(state: &mut AppState) {
@@ -268,6 +277,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
         tracing::warn!("cannot switch sessions while streaming");
         return;
     }
+    // Autosave current session *first* to ensure no data loss
     state.data.autosave_session();
 
     let is_anon = key == ANON_KEY;

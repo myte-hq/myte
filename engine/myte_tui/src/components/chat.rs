@@ -5,16 +5,16 @@ use myte_dm::message::{
 };
 use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
+use ratatui::text::ToSpan;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::action::Action;
 use crate::state::{AppData, Effect, ScrollState, TextInputState};
-use crate::ui::markdown;
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
+use crate::ui::{MID_DOT, markdown};
 
-/// Muted chrome for tool traffic: frame, label, and body text. Span
-/// styles from markdown still beat this base, so code keeps its colors.
-const TOOL: Style = Style::new().fg(Color::DarkGray);
+const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
+const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
 
 #[derive(Default)]
 pub struct MainChat {
@@ -125,7 +125,12 @@ fn render_chat(
     let streaming_msgs = data.streaming.active_chat(target);
 
     let messages = stable_msgs.iter().chain(streaming_msgs.iter());
-    let transcript = render_transcript(messages, data.show_reasoning, area.width.into());
+    let transcript = render_transcript(
+        messages,
+        data.show_tool_calls,
+        data.show_reasoning,
+        area.width.into(),
+    );
 
     scroll.readjust(area.height, transcript.len() as u16);
 
@@ -138,6 +143,7 @@ fn build_pane<'a>(transcript: Vec<Line<'a>>, scroll: &ScrollState) -> impl Widge
 
 fn render_transcript<'a>(
     messages: impl IntoIterator<Item = &'a Message>,
+    show_tool_calls: bool,
     show_reasoning: bool,
     width: usize,
 ) -> Vec<Line<'a>> {
@@ -203,9 +209,11 @@ fn render_transcript<'a>(
                     {
                         continue;
                     }
+
                     if !lines.is_empty() {
                         lines.push(Line::default());
                     }
+
                     match item {
                         UserContent::Text { text } => {
                             lines.extend(box_lines(
@@ -215,7 +223,9 @@ fn render_transcript<'a>(
                             ));
                         }
                         UserContent::ToolResult { result } => {
-                            lines.extend(result_lines(result, width));
+                            if show_tool_calls {
+                                lines.extend(result_lines(result, width));
+                            }
                         }
                     }
                 }
@@ -269,7 +279,7 @@ fn render_transcript<'a>(
                                     }
                                 }
                             } else {
-                                lines.push(Line::from("Thinking…").fg(Color::Gray).italic());
+                                lines.push(Line::from("Thinking…").fg(Color::DarkGray).italic());
                             }
                         }
                         AssistantContent::ToolCall { tool_call } => {
@@ -277,24 +287,36 @@ fn render_transcript<'a>(
                                 .get(tool_call.internal_call_id.as_str())
                                 .and_then(|&s| calls[s].result);
 
-                            let label = if result.is_some() {
-                                tool_call.function.name.clone()
+                            let status = if result.is_some() {
+                                Span::styled("Done", Color::DarkGray)
                             } else {
-                                format!("{} · running…", tool_call.function.name)
+                                Span::styled("Running…", Color::Yellow).bold()
                             };
 
-                            lines.extend(bordered_lines(
-                                argument_text(&tool_call.function.arguments),
-                                width,
-                                Some(&label),
-                                TOOL,
-                                TOOL,
-                            ));
+                            let label = vec![
+                                "Tool call: ".gray().bold(),
+                                tool_call.function.name.as_str().green().bold(),
+                                MID_DOT.to_span(),
+                                status,
+                            ];
 
-                            // The result hugs its call: no blank line
-                            // between the two frames.
-                            if let Some(result) = result {
-                                lines.extend(result_lines(result, width));
+                            if show_tool_calls {
+                                lines.extend(bordered_lines(
+                                    argument_text(&tool_call.function.arguments),
+                                    width,
+                                    Some(label),
+                                    TOOL_BORDER,
+                                    TOOL_CONTENT,
+                                ));
+
+                                // The result hugs its call: no blank line
+                                // between the two frames.
+                                if let Some(result) = result {
+                                    lines.extend(result_lines(result, width));
+                                }
+                            } else {
+                                // Keep showing a one-liner when show_tool_calls is off.
+                                lines.push(Line::from(label))
                             }
                         }
                     }
@@ -305,9 +327,7 @@ fn render_transcript<'a>(
     lines
 }
 
-/// Bordered rendering of a tool result. Shared by the orphan result
-/// block in the user-message flow and the result block rendered
-/// directly under its tool call.
+/// Bordered rendering of a tool result.
 fn result_lines(result: &ToolResult, width: usize) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     for item in &result.content {
@@ -316,9 +336,9 @@ fn result_lines(result: &ToolResult, width: usize) -> Vec<Line<'static>> {
                 lines.extend(bordered_lines(
                     markdown::render(text),
                     width,
-                    Some("result"),
-                    TOOL,
-                    TOOL,
+                    Some(vec![Span::styled("Result", TOOL_BORDER.bold())]),
+                    TOOL_BORDER,
+                    TOOL_CONTENT,
                 ));
             }
         }
@@ -326,9 +346,7 @@ fn result_lines(result: &ToolResult, width: usize) -> Vec<Line<'static>> {
     lines
 }
 
-/// Tool-call arguments as display text. Mirrors the frontend
-/// `JsonContent` component: records become `key:` rows, scalars render
-/// inline, non-record values fall back to JSON.
+/// Tool-call arguments as display text.
 fn argument_text(args: &serde_json::Value) -> Text<'static> {
     match args {
         // Streaming case: arguments is the raw partial buffer wrapped as a
