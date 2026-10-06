@@ -16,7 +16,7 @@ pub struct HintLine<'a> {
 impl<'a> HintLine<'a> {
     pub fn new(state: &'a AppState) -> Self {
         fn left_keybind(key: &'static str, action: &'static str) -> Vec<Span<'static>> {
-            vec![key.blue(), ": ".gray(), action.bold()]
+            vec![key.green(), ": ".gray(), action.bold()]
         }
 
         let mut left = Vec::new();
@@ -40,12 +40,12 @@ impl<'a> HintLine<'a> {
                         Pane::SessionSelect => {
                             left.extend(left_keybind("Esc", "Exit app"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("Enter", "Enter session"));
+                            left.extend(left_keybind("Enter", "Confirm"));
                         }
                         Pane::SessionHub => {
                             left.extend(left_keybind("Esc", "Session Select"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("Enter", "Enter main chat"));
+                            left.extend(left_keybind("Enter", "Chat"));
                         }
                         Pane::Campaign => {}
                         Pane::Timeline => {}

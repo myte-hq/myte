@@ -58,7 +58,7 @@ impl MainChat {
             update_cursor_pos(frame, input_area, &input_lines);
         }
         let input_border_color = if focused && !data.streaming.is_streaming() {
-            Color::Blue
+            Color::Green
         } else {
             Color::Gray
         };

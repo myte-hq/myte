@@ -258,9 +258,9 @@ impl<'a> Document<'a> {
                             if !first {
                                 s.push_str(" · ");
                             }
-                            s.push_str("**");
+                            s.push('*');
                             s.push_str(k);
-                            s.push_str("**: ");
+                            s.push_str("*: ");
                             s.push_str(v);
                             first = false;
                         }
@@ -272,9 +272,9 @@ impl<'a> Document<'a> {
                             if !first {
                                 s.push_str("\\\n"); // Hard break between rows
                             }
-                            s.push_str("**");
+                            s.push('*');
                             s.push_str(name);
-                            s.push_str("**: ");
+                            s.push_str("*: ");
                             s.push_str(value);
                             first = false;
                         }
@@ -332,17 +332,14 @@ mod tests {
     fn pairs_render_as_bold_key_value_pairs() {
         let mut doc = Document::new();
         doc.pairs(vec![("one", "two"), ("three", "four")]);
-        assert_eq!(doc.render_markdown(0), "**one**: two · **three**: four\n\n");
+        assert_eq!(doc.render_markdown(0), "*one*: two · *three*: four\n\n");
     }
 
     #[test]
     fn fields_render_one_row_per_line() {
         let mut doc = Document::new();
         doc.fields(vec![("one", "two"), ("three", "four")]);
-        assert_eq!(
-            doc.render_markdown(0),
-            "**one**: two\\\n**three**: four\n\n"
-        );
+        assert_eq!(doc.render_markdown(0), "*one*: two\\\n*three*: four\n\n");
     }
 
     #[test]

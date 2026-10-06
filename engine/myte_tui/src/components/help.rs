@@ -1,5 +1,5 @@
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
@@ -34,10 +34,10 @@ impl Help {
 
     pub fn render(&mut self, frame: &mut Frame) {
         let frame_area = frame.area();
-        let width = frame_area.width.min(60);
+        let width = frame_area.width.min(80);
 
         fn keybind(key: &'static str, action: &'static str) -> Vec<Span<'static>> {
-            vec![key.blue(), ": ".gray(), action.bold()]
+            vec![key.green(), ": ".gray(), action.bold()]
         }
 
         let help: Vec<_> = vec![
@@ -89,7 +89,7 @@ impl Help {
         let total_height = help_lines.len() as u16;
         let visible_height = frame_area.height.min(help_lines.len() as u16);
 
-        self.scroll.readjust(frame_area.height, total_height);
+        self.scroll.readjust(visible_height, total_height);
 
         let area = Rect {
             x: frame_area.x + (frame_area.width - width) / 2,
@@ -109,7 +109,7 @@ impl Help {
         frame.render_widget(block, area);
         frame.render_widget(
             Paragraph::new(Text::from(help_lines)).scroll((self.scroll.offset, 0)),
-            inner,
+            inner.inner(Margin::new(1, 0)),
         );
     }
 }
