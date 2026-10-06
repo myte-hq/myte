@@ -108,16 +108,11 @@ impl EditReport {
 impl Print for EditReport {
     fn print<'a>(&'a self, doc: &mut crate::document::Document<'a>) {
         doc.section("Fields changed", |doc| {
-            doc.pairs(
-                self.fields
-                    .iter()
-                    .filter_map(|(name, report)| match report {
-                        FieldReport::Changed { from, to } => {
-                            Some((name.clone(), format!("{from} -> {to}")))
-                        }
-                        FieldReport::Unchanged => None,
-                    }),
-            )
+            for (name, report) in &self.fields {
+                if let FieldReport::Changed { from, to } = report {
+                    doc.paragraph(format!("**{name}**: {from} -> {to}"));
+                }
+            }
         });
     }
 }

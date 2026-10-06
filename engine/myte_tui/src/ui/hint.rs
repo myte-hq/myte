@@ -35,8 +35,10 @@ impl<'a> HintLine<'a> {
             Pane::Timeline => {}
             Pane::Chat => {
                 left.extend(left_keybind("Escape", "Session Hub"));
-                left.push(Span::from(MID_DOT));
-                left.extend(left_keybind("Enter", "Send message"));
+                if !state.data.streaming.is_streaming() {
+                    left.push(Span::from(MID_DOT));
+                    left.extend(left_keybind("Enter", "Send message"));
+                }
             }
             Pane::Worker(worker_id) => {}
         }
