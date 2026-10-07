@@ -1,9 +1,12 @@
 use std::time::Duration;
 
+use myte_dm::provider::ProviderChoice;
+use myte_dm::usage::TokenUsage;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 use tui_spinner::FluxSpinner;
 
+use crate::session::RoundStats;
 use crate::state::AppData;
 use crate::ui::MID_DOT;
 
@@ -36,6 +39,28 @@ impl<'a> StatusLine<'a> {
 
         if let Some(status_msg) = data.streaming.status_for(None).displayed_message() {
             right.push(status_msg);
+        }
+
+        // Live tick while streaming, last committed round otherwise.
+        let usage = if data.streaming.is_streaming() {
+            data.streaming.round_usage()
+        } else {
+            data.session
+                .active_checkpoint()
+                .last_stats()
+                .map(RoundStats::total)
+                .unwrap_or_default()
+        };
+        if usage.has_values() {
+            right.push(
+                Span::from(format!("{} in", compact_tokens(usage.input_tokens))).fg(Color::Gray),
+            );
+            right.push(
+                Span::from(format!("{} out", compact_tokens(usage.output_tokens))).fg(Color::Gray),
+            );
+            if let Some(cache) = cache_percent(&data.provider, &usage) {
+                right.push(Span::from(cache).fg(Color::Gray));
+            }
         }
 
         let worker_count = data
@@ -142,4 +167,41 @@ fn resolve_areas(status_w: u16, right_w: u16) -> (u16, u16) {
         Some(left_budget) => (left_budget, right_w),
         None => (0, status_w),
     }
+}
+
+/// Compact token count: `12.4k`, `1.5M`.
+fn compact_tokens(tokens: u64) -> String {
+    let (div, unit) = match tokens {
+        0..=999 => return tokens.to_string(),
+        1_000..=999_999 => (1_000, "k"),
+        _ => (1_000_000, "M"),
+    };
+    let value = format!("{:.1}", tokens as f64 / div as f64);
+    let value = value.strip_suffix(".0").unwrap_or(&value);
+    format!("{value}{unit}")
+}
+
+/// Share of input tokens served from the provider cache, as a percent string.
+/// Anthropic counts cache reads and writes outside `input_tokens`;
+/// OpenAI-compatible providers count cached tokens as input.
+fn cache_percent(provider: &ProviderChoice, usage: &TokenUsage) -> Option<String> {
+    let cached = usage.cached_input_tokens;
+    if cached == 0 {
+        return None;
+    }
+    let input = match provider {
+        ProviderChoice::Anthropic => {
+            usage.input_tokens + cached + usage.cache_creation_input_tokens
+        }
+        _ => usage.input_tokens,
+    };
+    if input == 0 {
+        return None;
+    }
+    let percent = cached * 100 / input;
+    Some(if percent == 0 {
+        "<1% cache".to_string()
+    } else {
+        format!("{percent}% cache")
+    })
 }

@@ -13,6 +13,7 @@ use crate::message::{Message, Reasoning, ToolCall, ToolResult, import_rig_messag
 use crate::persona::{Persona, masters};
 use crate::round::{CommandRecord, RoundLedger, RoundState, ToolOutcomeLog};
 use crate::tools::WorkerId;
+use crate::usage::TokenUsage;
 
 /// Collects data required for LLM prompting using the engine's custom agent loop.
 #[derive(Clone, Serialize, Deserialize, TS)]
@@ -161,6 +162,13 @@ pub enum PromptEvent {
         /// Engine-internal ID for correlating tool call events.
         internal_call_id: String,
     },
+    /// A completion request finished; the provider reported token usage for it.
+    /// Fires once per provider call, so one agent run emits one per turn.
+    #[serde(rename_all = "camelCase")]
+    Usage {
+        /// Token usage of the completed request.
+        usage: TokenUsage,
+    },
     /// The provider or the agent loop reported an error.
     Error {
         /// Error description.
@@ -172,6 +180,9 @@ pub enum PromptEvent {
         /// Transcript of all messages from this agent run.
         /// Authoritative over the folded delta events.
         new_messages: Vec<Message>,
+        /// Token usage aggregated over this agent run.
+        /// Authoritative over the summed `Usage` events.
+        usage: TokenUsage,
     },
 }
 
@@ -193,6 +204,11 @@ pub struct PromptOutput {
     /// Used only by the Action Assistant persona when the DM and
     /// player agree on a character action for a turn.
     pub action: Option<CharacterAction>,
+    /// Token usage of the master agent run.
+    /// Zero-valued when the provider reports no usage metrics.
+    pub usage: TokenUsage,
+    /// Token usage per worker run, keyed by worker ID.
+    pub worker_usage: HashMap<WorkerId, TokenUsage>,
 }
 
 /// Stamp engine-side tool outcome knowledge onto a prompt event.
@@ -211,7 +227,7 @@ pub fn stamp_prompt_outcomes(ev: &mut PromptEvent, log: &ToolOutcomeLog) {
         } => {
             tool_result.is_error = log.is_error(internal_call_id);
         }
-        PromptEvent::FinalResponse { new_messages } => log.stamp_messages(new_messages),
+        PromptEvent::FinalResponse { new_messages, .. } => log.stamp_messages(new_messages),
         _ => {}
     }
 }
@@ -269,8 +285,9 @@ pub fn map_to_event<R>(
                 // Unknown content is discarded
                 StreamedAssistantContent::Unknown(..) => None,
             },
-            // NOTE: Add event branch here for e.g. ticking a frontend usage
-            MultiTurnStreamItem::CompletionCall(..) => None,
+            MultiTurnStreamItem::CompletionCall(call) => Some(PromptEvent::Usage {
+                usage: TokenUsage::from(call.usage),
+            }),
 
             // Tool exec handling (tools return "user items")
             MultiTurnStreamItem::ToolExecutionStart {
@@ -298,6 +315,7 @@ pub fn map_to_event<R>(
 
             MultiTurnStreamItem::FinalResponse(fin) => Some(PromptEvent::FinalResponse {
                 new_messages: import_rig_messages(fin.messages.unwrap_or_default()),
+                usage: TokenUsage::from(fin.usage),
             }),
             // Non-exhaustive enum: the match handles all current existing cases,
             // but for future rig updates, a panic is appropirate on unknown variants.
@@ -310,10 +328,11 @@ pub fn map_to_event<R>(
 }
 
 /// Collect the authoritative end-of-round output: the message transcript,
-/// worker transcripts, the modified campaign (if the agent changed it)
-/// and the command log.
+/// worker transcripts, token usage per agent, the modified campaign (if the
+/// agent changed it) and the command log.
 pub fn extract_prompt_output(
     new_messages: Vec<Message>,
+    usage: TokenUsage,
     state: &RoundState,
     ledger: &RoundLedger,
 ) -> PromptOutput {
@@ -323,5 +342,7 @@ pub fn extract_prompt_output(
         campaign: state.take_campaign_if_modified().map(Box::new),
         command_log: ledger.get_command_log(),
         action: None, // TODO
+        usage,
+        worker_usage: ledger.get_worker_usage(),
     }
 }

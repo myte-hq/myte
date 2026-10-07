@@ -1,8 +1,8 @@
 //! DM Engine instance
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::stream::{BoxStream, PollNext};
@@ -18,11 +18,14 @@ use ts_rs::TS;
 use crate::config::Config;
 use crate::message::{Message, import_rig_messages};
 use crate::persona::Persona;
-use crate::prompt::{PromptEvent, PromptInput, PromptOutput, extract_prompt_output, stamp_prompt_outcomes};
-use crate::provider::ProviderClient;
+use crate::prompt::{
+    PromptEvent, PromptInput, PromptOutput, extract_prompt_output, stamp_prompt_outcomes,
+};
+use crate::provider::{ProviderChoice, ProviderClient};
 use crate::round::{AgentFactory, CommandRecord, RoundLedger, RoundState};
 use crate::templating::Templates;
 use crate::tools::{AgentToolEnv, WorkerId};
+use crate::usage::TokenUsage;
 use crate::{EngineResult, templating};
 
 /// Set to >1 to enable tool parallelism for all prompts.
@@ -69,6 +72,12 @@ impl Engine {
     /// Get a command by name if it exists (snake_case)
     pub fn get_command(&self, name: &str) -> Option<&CommandEntry> {
         self.commands.get(name)
+    }
+
+    /// Which LLM provider the engine connects to. Display code uses this to
+    /// pick provider-specific interpretations of token usage.
+    pub fn provider_choice(&self) -> &ProviderChoice {
+        &self.config.provider_choice
     }
 
     /// List available commands as an iterator of refs: (name, entry)
@@ -179,10 +188,11 @@ fn failed_tail(
                 .lock()
                 .unwrap()
                 .take()
-                .unwrap_or_else(|| {
-                    "agent stream ended without a final response".to_string()
-                });
-            let partial = extract_prompt_output(Vec::new(), &state, &ledger);
+                .unwrap_or_else(|| "agent stream ended without a final response".to_string());
+            // Master usage stays zero here: the engine cannot reconstruct
+            // the partial master transcript nor its usage. The stream
+            // consumer folds both and patches the payload.
+            let partial = extract_prompt_output(Vec::new(), TokenUsage::default(), &state, &ledger);
             Some((
                 EnginePromptEvent::Failed { message, partial },
                 (completion, state, ledger),
@@ -259,20 +269,22 @@ where
     // otherwise the stream *will* stall on end.
     // Clones for the failure tail; the map closure above owns the originals.
     let (tail_state, tail_ledger) = (state.clone(), ledger.clone());
-    let mapped_stream = merged_stream.map(
-        move |event: EnginePromptEvent| match event {
-            EnginePromptEvent::Prompt {
-                ev: PromptEvent::FinalResponse { new_messages },
-                worker_id: None,
-            } => {
-                // Map the Master Final Response (tm) to a richer type carrying full end-of-round details.
-                map_completion.note_completed();
-                let output = extract_prompt_output(new_messages, &state, &ledger);
-                EnginePromptEvent::End { output }
-            }
-            ev => ev,
-        },
-    );
+    let mapped_stream = merged_stream.map(move |event: EnginePromptEvent| match event {
+        EnginePromptEvent::Prompt {
+            ev:
+                PromptEvent::FinalResponse {
+                    new_messages,
+                    usage,
+                },
+            worker_id: None,
+        } => {
+            // Map the Master Final Response (tm) to a richer type carrying full end-of-round details.
+            map_completion.note_completed();
+            let output = extract_prompt_output(new_messages, usage, &state, &ledger);
+            EnginePromptEvent::End { output }
+        }
+        ev => ev,
+    });
 
     Ok(Box::pin(mapped_stream.chain(failed_tail(
         completion,
@@ -314,6 +326,7 @@ where
 
     Ok(extract_prompt_output(
         new_messages,
+        TokenUsage::from(response.usage),
         env.factory.state(),
         &env.ledger,
     ))
@@ -520,11 +533,7 @@ mod failed_tail_tests {
         let ledger = RoundLedger::new();
         ledger.record_command(record("set_campaign_title"));
 
-        let tail = failed_tail(
-            completion,
-            RoundState::new(Campaign::default()),
-            ledger,
-        );
+        let tail = failed_tail(completion, RoundState::new(Campaign::default()), ledger);
         let items = futures::executor::block_on(async {
             futures::StreamExt::collect::<Vec<_>>(tail).await
         });

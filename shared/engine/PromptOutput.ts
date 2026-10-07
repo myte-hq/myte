@@ -3,6 +3,7 @@ import type { Campaign } from "./Campaign"
 import type { CharacterAction } from "./CharacterAction"
 import type { CommandRecord } from "./CommandRecord"
 import type { Message } from "./Message"
+import type { TokenUsage } from "./TokenUsage"
 import type { WorkerId } from "./WorkerId"
 
 /**
@@ -30,4 +31,13 @@ export type PromptOutput = {
    * player agree on a character action for a turn.
    */
   action: CharacterAction | null
+  /**
+   * Token usage of the master agent run.
+   * Zero-valued when the provider reports no usage metrics.
+   */
+  usage: TokenUsage
+  /**
+   * Token usage per worker run, keyed by worker ID.
+   */
+  workerUsage: { [key in WorkerId]: TokenUsage }
 }

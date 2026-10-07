@@ -23,6 +23,7 @@ use crate::message::{Message, ToolResultContent, UserContent, stamp_correlation_
 use crate::persona::{Persona, Role};
 use crate::templating;
 use crate::tools::{AgentToolEnv, WorkerId, WorkerTool};
+use crate::usage::TokenUsage;
 
 /// Round-lifetime shared state used to let the agent update campaign state.
 #[derive(Debug, Clone)]
@@ -99,6 +100,8 @@ pub struct RoundLedger {
     commands: Arc<Mutex<Vec<CommandRecord>>>,
     /// Final text accumulator for workers, gathered from their End events.
     workers: Arc<Mutex<HashMap<WorkerId, Vec<Message>>>>,
+    /// Token usage accumulator for workers, gathered from their End events.
+    worker_usage: Arc<Mutex<HashMap<WorkerId, TokenUsage>>>,
 }
 
 impl RoundLedger {
@@ -106,6 +109,7 @@ impl RoundLedger {
         Self {
             commands: Arc::new(Mutex::new(Vec::new())),
             workers: Arc::new(Mutex::new(HashMap::new())),
+            worker_usage: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -123,6 +127,14 @@ impl RoundLedger {
             .insert(worker_id.clone(), messages);
     }
 
+    /// Record a worker's aggregated token usage at the end of its prompt run.
+    pub fn record_worker_usage(&self, worker_id: &WorkerId, usage: TokenUsage) {
+        self.worker_usage
+            .lock()
+            .unwrap()
+            .insert(worker_id.clone(), usage);
+    }
+
     /// Get an owned clone of the stored command log.
     pub fn get_command_log(&self) -> Vec<CommandRecord> {
         self.commands.lock().unwrap().clone()
@@ -131,6 +143,11 @@ impl RoundLedger {
     /// Get an owned clone of the stored worker message output.
     pub fn get_worker_transcripts(&self) -> HashMap<WorkerId, Vec<Message>> {
         self.workers.lock().unwrap().clone()
+    }
+
+    /// Get an owned clone of the stored worker token usage.
+    pub fn get_worker_usage(&self) -> HashMap<WorkerId, TokenUsage> {
+        self.worker_usage.lock().unwrap().clone()
     }
 }
 

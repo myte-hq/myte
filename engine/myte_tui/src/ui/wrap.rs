@@ -625,7 +625,11 @@ pub fn bordered_lines(
             let mut vec = Vec::new();
             vec.push(Span::styled("┌─ ", border));
             let label_width = label_width(&label);
-            vec.extend(label.into_iter().map(|s| Span::styled(s.content.into_owned(), s.style)));
+            vec.extend(
+                label
+                    .into_iter()
+                    .map(|s| Span::styled(s.content.into_owned(), s.style)),
+            );
             vec.push(Span::styled(
                 format!(" {}┐", "─".repeat(width - label_width - 5)),
                 border,

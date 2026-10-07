@@ -6,7 +6,9 @@ use myte_dm::acting::PlayerAction;
 use myte_dm::message::Message;
 use myte_dm::round::CommandRecord;
 use myte_dm::tools::WorkerId;
+use myte_dm::usage::TokenUsage;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 use crate::session::transcript::{Transcript, WorkerRun};
 
@@ -73,12 +75,14 @@ impl Checkpoint {
         author: Author,
         transcript: Option<Transcript>,
         campaign: Option<Box<Campaign>>,
+        stats: Option<RoundStats>,
     ) {
         self.nodes.push(Node {
             at: jiff::Timestamp::now(),
             author,
             transcript,
             campaign,
+            stats,
         });
     }
 
@@ -116,6 +120,11 @@ impl Checkpoint {
             .flat_map(|transcript| transcript.commands.iter())
             .collect()
     }
+
+    /// Token stats of the most recent node that reported any, if any.
+    pub fn last_stats(&self) -> Option<&RoundStats> {
+        self.nodes.iter().rev().find_map(|node| node.stats.as_ref())
+    }
 }
 
 /// Spawn a child of this checkpoint, using the active campaign as a seed
@@ -144,6 +153,9 @@ pub struct Node {
     pub transcript: Option<Transcript>,
     /// Campaign edit committed by this node, if any.
     pub campaign: Option<Box<Campaign>>,
+    /// Token usage reported for this round, if the author talked to an LLM
+    /// and the provider reported usage.
+    pub stats: Option<RoundStats>,
 }
 
 impl Node {
@@ -156,6 +168,32 @@ impl Node {
     }
 }
 
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoundStats {
+    /// Token usage of the master agent run.
+    pub master: TokenUsage,
+    /// Token usage per worker run, keyed by worker ID.
+    pub workers: HashMap<WorkerId, TokenUsage>,
+}
+
+impl RoundStats {
+    /// Whether any agent in the round reported usage at all.
+    pub fn has_values(&self) -> bool {
+        self.master.has_values() || self.workers.values().any(TokenUsage::has_values)
+    }
+
+    /// Aggregate token usage across master and workers.
+    pub fn total(&self) -> TokenUsage {
+        self.master
+            + self
+                .workers
+                .values()
+                .copied()
+                .fold(TokenUsage::default(), |acc, usage| acc + usage)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Author {
@@ -165,6 +203,24 @@ pub enum Author {
     User,
     /// Node was authored by the engine in response to a stall, for example on stream failure.
     Engine,
+}
+
+#[cfg(test)]
+mod node_serde_tests {
+    use super::*;
+
+    #[test]
+    fn deserializes_legacy_node_without_stats() {
+        let json = r#"{
+            "at": "2026-10-07T12:00:00Z",
+            "author": "agentRound",
+            "transcript": null,
+            "campaign": null
+        }"#;
+        let node: Node = serde_json::from_str(json).expect("legacy node must load");
+        assert!(matches!(node.author, Author::AgentRound));
+        assert!(node.stats.is_none());
+    }
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]

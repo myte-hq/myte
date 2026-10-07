@@ -12,9 +12,10 @@ use myte_dm::message::{
 };
 use myte_dm::prompt::{PromptEvent, PromptInput, PromptOutput};
 use myte_dm::tools::WorkerId;
+use myte_dm::usage::TokenUsage;
 use tokio_util::sync::CancellationToken;
 
-use crate::session::{Author, Session, Transcript, WorkerRun};
+use crate::session::{Author, RoundStats, Session, Transcript, WorkerRun};
 use crate::state::EventPipe;
 
 mod status;
@@ -39,6 +40,9 @@ pub struct Streaming {
     /// Input text of the round in flight. True cancel forgets the round but
     /// restores the prompt to the input field for editing and resubmitting.
     pub last_input: Option<String>,
+    /// Folded token usage per agent, master keyed `None`. Feeds the live
+    /// tick; on success the committed stats come from [`PromptOutput`] instead.
+    pub usage_by_agent: HashMap<Option<WorkerId>, TokenUsage>,
 }
 
 impl Streaming {
@@ -54,11 +58,20 @@ impl Streaming {
             pending_tool_calls: HashMap::new(),
             cancel_token: CancellationToken::new(),
             last_input: None,
+            usage_by_agent: HashMap::new(),
         }
     }
 
     pub fn active_chat(&self, worker_id: Option<&WorkerId>) -> &[Message] {
         self.transcript.messages_of(worker_id).map_or(&[], |v| v)
+    }
+
+    /// Aggregate token usage folded so far, across master and workers.
+    pub fn round_usage(&self) -> TokenUsage {
+        self.usage_by_agent
+            .values()
+            .copied()
+            .fold(TokenUsage::default(), |acc, usage| acc + usage)
     }
 
     /// Reset streaming state, cancelling any currently active stream.
@@ -70,6 +83,7 @@ impl Streaming {
         self.worker_streams.clear();
         self.live_workers.clear();
         self.pending_tool_calls.clear();
+        self.usage_by_agent.clear();
         self.cancel_token.cancel();
         self.cancel_token = CancellationToken::new();
     }
@@ -197,11 +211,7 @@ impl Streaming {
             }
             EnginePromptEvent::Engine { ev } => {
                 match &ev {
-                    EngineEvent::WorkerStart {
-                        id,
-                        parent_id,
-                        ..
-                    } => {
+                    EngineEvent::WorkerStart { id, parent_id, .. } => {
                         // Feed the delegation tree. The parent's Paused
                         // state is derived from live_workers in
                         // status_for, never written directly.
@@ -271,7 +281,16 @@ impl Streaming {
 
         transcript.chat = output.new_messages;
         transcript.commands = output.command_log;
-        session.append_node(author, transcript, output.campaign);
+
+        // Zero-valued usage means the provider reported nothing: no node stats.
+        let stats = {
+            let stats = RoundStats {
+                master: output.usage,
+                workers: output.worker_usage,
+            };
+            stats.has_values().then_some(stats)
+        };
+        session.append_node(author, transcript, output.campaign, stats);
     }
 
     /// Terminal failure: the round died before producing a final response.
@@ -298,6 +317,16 @@ impl Streaming {
             }],
         });
         partial.new_messages = main;
+
+        // The engine cannot reconstruct the partial master usage either:
+        // the fold is the only record. Folded worker usage fills the gaps
+        // the ledger never recorded; ledger values win on conflict.
+        partial.usage = self.usage_by_agent.get(&None).copied().unwrap_or_default();
+        for (id, usage) in &self.usage_by_agent {
+            if let Some(id) = id {
+                partial.worker_usage.entry(id.clone()).or_insert(*usage);
+            }
+        }
 
         // Workers without a ledger transcript streamed but died: their
         // folded messages are the only record.
@@ -347,12 +376,26 @@ impl Streaming {
                 _ => unreachable!(),
             }
         }
-        let messages = self.transcript.messages_of_mut(worker_id);
         let pending_tool_calls = &mut self.pending_tool_calls;
+
+        // Usage events touch no transcript state. Fold them first: the
+        // message fold below borrows the transcript for the whole match.
+        match event {
+            PromptEvent::Usage { usage } => {
+                *self.usage_by_agent.entry(worker_id).or_default() += *usage;
+                return;
+            }
+            PromptEvent::FinalResponse { usage, .. } => {
+                self.usage_by_agent.insert(worker_id, *usage);
+                return;
+            }
+            _ => {}
+        }
 
         // Only content-bearing events open an assistant message: a round
         // that dies before any output must leave no empty assistant message
         // in the folded transcript.
+        let messages = self.transcript.messages_of_mut(worker_id);
         match event {
             PromptEvent::TextDelta { text } => {
                 push_text_delta(text, last_assistant_message_content(messages))
@@ -403,9 +446,7 @@ impl Streaming {
             }
             PromptEvent::ToolExecution { .. } => {}
             PromptEvent::ToolResult { tool_result, .. } => push_tool_result(tool_result, messages),
-            PromptEvent::FinalResponse { .. } => {
-                // TODO: Are final responses useful for tui?
-            }
+            PromptEvent::Usage { .. } | PromptEvent::FinalResponse { .. } => {}
             PromptEvent::Error { .. } => {
                 // Informational only. A master error is terminal, and the
                 // EnginePromptEvent::Failed that follows commits the salvage
@@ -573,6 +614,8 @@ fn empty_prompt_output() -> PromptOutput {
         campaign: None,
         command_log: Vec::new(),
         action: None,
+        usage: TokenUsage::default(),
+        worker_usage: HashMap::new(),
     }
 }
 
@@ -732,10 +775,64 @@ mod salvage_tests {
         streaming.accumulate_prompt_event(
             &PromptEvent::FinalResponse {
                 new_messages: vec![],
+                usage: TokenUsage::default(),
             },
             None,
         );
 
         assert!(streaming.transcript.chat.is_empty());
+    }
+
+    #[test]
+    fn usage_folds_and_final_response_replaces() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut streaming = Streaming::new(tx);
+        let worker = WorkerId::new();
+
+        streaming.accumulate_prompt_event(
+            &PromptEvent::Usage {
+                usage: TokenUsage {
+                    input_tokens: 100,
+                    output_tokens: 10,
+                    ..Default::default()
+                },
+            },
+            None,
+        );
+        assert_eq!(streaming.round_usage().input_tokens, 100);
+
+        streaming.accumulate_prompt_event(
+            &PromptEvent::Usage {
+                usage: TokenUsage {
+                    input_tokens: 50,
+                    output_tokens: 5,
+                    ..Default::default()
+                },
+            },
+            Some(worker.clone()),
+        );
+        assert_eq!(streaming.round_usage().input_tokens, 150);
+
+        // FinalResponse usage is authoritative over the summed Usage events.
+        streaming.accumulate_prompt_event(
+            &PromptEvent::FinalResponse {
+                new_messages: vec![],
+                usage: TokenUsage {
+                    input_tokens: 40,
+                    output_tokens: 4,
+                    ..Default::default()
+                },
+            },
+            Some(worker.clone()),
+        );
+        assert_eq!(
+            streaming
+                .usage_by_agent
+                .get(&Some(worker))
+                .unwrap()
+                .input_tokens,
+            40
+        );
+        assert_eq!(streaming.round_usage().input_tokens, 140);
     }
 }

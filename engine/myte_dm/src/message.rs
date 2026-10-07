@@ -467,10 +467,8 @@ mod outbound_tests {
             .filter(|message| message.has_content())
             .cloned()
             .collect();
-        let rig_messages: Vec<rig::Message> = exportable
-            .into_iter()
-            .map(rig::Message::from)
-            .collect();
+        let rig_messages: Vec<rig::Message> =
+            exportable.into_iter().map(rig::Message::from).collect();
 
         assert_eq!(rig_messages.len(), 2);
     }

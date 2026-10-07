@@ -117,9 +117,9 @@ fn render_checkpoint<'a>(
         .chat(None)
         .iter()
         .filter(|msg| match msg {
-            Message::User { content } => {
-                content.iter().any(|c| matches!(c, UserContent::Text { .. }))
-            }
+            Message::User { content } => content
+                .iter()
+                .any(|c| matches!(c, UserContent::Text { .. })),
             _ => false,
         })
         .count();

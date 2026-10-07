@@ -67,6 +67,7 @@ export function accumulatePromptEvent(
     })
     .with({ type: "toolExecution" }, () => {})
     .with({ type: "toolResult" }, ({ toolResult }) => pushToolResult(toolResult, target))
+    .with({ type: "usage" }, () => {})
     .with({ type: "finalResponse" }, () => {
       // TODO: Are final responses useful while streaming?
     })

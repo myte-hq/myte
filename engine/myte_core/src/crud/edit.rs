@@ -181,6 +181,9 @@ mod tests {
             report.fields.get("summary"),
             Some(FieldReport::Changed { .. })
         ));
-        assert_eq!(campaign.rules.get(&id).unwrap().summary.as_str(), "New summary.");
+        assert_eq!(
+            campaign.rules.get(&id).unwrap().summary.as_str(),
+            "New summary."
+        );
     }
 }

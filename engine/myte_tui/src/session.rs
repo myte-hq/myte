@@ -5,7 +5,7 @@ use myte_dm::message::Message;
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
 
-pub use crate::session::checkpoint::{Author, Checkpoint, CheckpointId, GameMode};
+pub use crate::session::checkpoint::{Author, Checkpoint, CheckpointId, GameMode, RoundStats};
 pub use crate::session::transcript::{Transcript, WorkerRun};
 
 pub mod checkpoint;
@@ -75,9 +75,10 @@ impl Session {
         author: Author,
         transcript: Transcript,
         campaign: Option<Box<Campaign>>,
+        stats: Option<RoundStats>,
     ) {
         self.active_checkpoint_mut()
-            .append_node(author, Some(transcript), campaign);
+            .append_node(author, Some(transcript), campaign, stats);
     }
 
     /// Spawns a child checkpoint seeded from the current checkpoint and using the given game mode.

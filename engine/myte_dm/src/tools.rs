@@ -20,6 +20,7 @@ use crate::message::import_rig_messages;
 use crate::persona::Persona;
 use crate::prompt::PromptEvent;
 use crate::round::{AgentFactory, RoundLedger, RoundState};
+use crate::usage::TokenUsage;
 
 /// Shared, prompt-lifetime environment carried by [`CmdTool`].
 /// Used to apply campaign commands and record results into the ledger and stream.
@@ -254,6 +255,9 @@ where
             while let Some(item) = stream.next().await {
                 if let Ok(MultiTurnStreamItem::FinalResponse(resp)) = &item {
                     final_text = resp.output.clone();
+                    self.env
+                        .ledger
+                        .record_worker_usage(&id, TokenUsage::from(resp.usage));
                     let mut worker_messages =
                         import_rig_messages(resp.messages.clone().unwrap_or_default());
                     outcome_log.stamp_messages(&mut worker_messages);

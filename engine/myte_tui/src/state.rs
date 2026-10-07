@@ -4,6 +4,7 @@ use std::sync::mpsc;
 use color_eyre::eyre::Result;
 use myte_dm::engine::{Engine, EnginePromptEvent};
 use myte_dm::prompt::{PromptInput, PromptMode};
+use myte_dm::provider::ProviderChoice;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
@@ -47,6 +48,8 @@ pub struct AppData {
     pub session_key: Option<SessionKey>,
     pub session: Session,
     pub streaming: Streaming,
+    /// Provider the engine runs on; picks the token usage display formula.
+    pub provider: ProviderChoice,
     pub show_tool_calls: bool,
     pub show_reasoning: bool,
     pub show_console: bool,
@@ -59,6 +62,7 @@ pub enum Popup {
 
 impl AppState {
     pub fn new(engine: Engine, ev_pipe: EventPipe) -> Result<Self> {
+        let provider = engine.provider_choice().clone();
         Ok(AppState {
             engine: Arc::new(engine),
             pane: PaneState::new(Pane::SessionHub),
@@ -70,6 +74,7 @@ impl AppState {
                 session_key: None,
                 session: persistence::load_anon_session(),
                 streaming: Streaming::new(ev_pipe),
+                provider,
                 show_tool_calls: true,
                 show_reasoning: false,
                 show_console: false,
@@ -278,7 +283,13 @@ fn submit_input_text(state: &mut AppState, input_text: String) {
                 message: input_text.clone(),
             },
         },
-        state.data.session.active_chat(None).into_iter().cloned().collect(),
+        state
+            .data
+            .session
+            .active_chat(None)
+            .into_iter()
+            .cloned()
+            .collect(),
         state.data.session.active_campaign().clone(),
     );
     state

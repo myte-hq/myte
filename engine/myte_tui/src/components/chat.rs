@@ -350,9 +350,10 @@ fn render_user_text(text: &str) -> Text<'_> {
     };
     let mut rendered = markdown::render(rest);
     if let Some(first) = rendered.lines.first_mut() {
-        first
-            .spans
-            .insert(0, Span::styled(FAILURE_MARKER, Style::new().bold().fg(Color::Yellow)));
+        first.spans.insert(
+            0,
+            Span::styled(FAILURE_MARKER, Style::new().bold().fg(Color::Yellow)),
+        );
     }
     rendered
 }
