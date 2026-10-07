@@ -54,16 +54,15 @@ impl StyleSheet for Styles {
     }
 
     /// Marker before a heading. Empty string omits the marker and its space.
-    fn heading_marker(&self, _: u8) -> &str {
-        ""
-        // match level {
-        //     1 => "#",
-        //     2 => "##",
-        //     3 => "###",
-        //     4 => "####",
-        //     5 => "#####",
-        //     _ => "######",
-        // }
+    fn heading_marker(&self, level: u8) -> &str {
+        match level {
+            1 => "█",
+            2 => "▌",
+            3 => "▎",
+            4 => "▏",
+            5 => "▏",
+            _ => "▏",
+        }
     }
 
     /// Delimiter lines above and below block code.

@@ -1,7 +1,7 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Stylize;
-use ratatui::text::{Line, Span};
+use ratatui::text::{Line, Span, ToSpan};
 use ratatui::widgets::Widget;
 
 use crate::pane::Pane;
@@ -63,43 +63,43 @@ impl<'a> HintLine<'a> {
         }
 
         fn right_keybind(key: &'static str, action: &'static str) -> Vec<Span<'static>> {
-            vec![key.gray(), ": ".gray(), action.gray().bold()]
+            vec![key.gray(), ":".gray(), action.gray().bold(), " ".to_span()]
         }
 
         let mut right = Vec::new();
         right.push("Ctrl+ ".gray());
         if matches!(state.pane.shown(), Pane::Chat) {
             if state.data.show_tool_calls {
-                right.extend(right_keybind("E", "📕  "));
+                right.extend(right_keybind("E", "📕 "));
             } else {
-                right.extend(right_keybind("E", "📖  "));
+                right.extend(right_keybind("E", "📖 "));
             }
 
             if state.data.show_reasoning {
-                right.extend(right_keybind("R", "🗨️  "));
+                right.extend(right_keybind("R", "🗨️ "));
             } else {
-                right.extend(right_keybind("R", "💭  "));
+                right.extend(right_keybind("R", "💭 "));
             }
         }
 
         if !state.data.session.active_checkpoint().nodes.is_empty() {
-            right.extend(right_keybind("Z", "↩️  "));
+            right.extend(right_keybind("Z", "↩️ "));
         }
 
         if !state.data.session.active_checkpoint().redo.is_empty() {
-            right.extend(right_keybind("Y", "↪️  "));
+            right.extend(right_keybind("Y", "↪️ "));
         }
 
         if !state.data.session.is_empty() && state.popup.is_none() {
-            right.extend(right_keybind("S", "💾  "));
+            right.extend(right_keybind("S", "💾 "));
         }
 
         if state.data.streaming.is_streaming() {
-            right.extend(right_keybind("C", "⏹️  "));
+            right.extend(right_keybind("C", "⏹️ "));
         }
 
-        right.extend(right_keybind("L", "🪧  "));
-        right.extend(right_keybind("H", "❓  "));
+        right.extend(right_keybind("L", "🪧 "));
+        right.extend(right_keybind("H", "❓ "));
         right.extend(right_keybind("Q", "❌"));
 
         Self {
