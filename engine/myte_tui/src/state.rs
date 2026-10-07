@@ -15,7 +15,7 @@ use crate::log::LogEntry;
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, GameMode, Session, SessionKey};
-use crate::state::streaming::Streaming;
+use crate::state::streaming::{Streaming, StreamEvent};
 
 /// User input state
 pub mod input;
@@ -30,7 +30,7 @@ pub use input::TextInputState;
 pub use scroll::ScrollState;
 pub use select::SelectionState;
 
-pub type EventPipe = UnboundedSender<EnginePromptEvent>;
+pub type EventPipe = UnboundedSender<StreamEvent>;
 
 /// Full live application state bundle.
 pub struct AppState {
@@ -121,11 +121,11 @@ impl AppData {
         }
     }
 
-    pub fn on_stream_event(&mut self, ev: EnginePromptEvent) {
+    pub fn on_stream_event(&mut self, ev: StreamEvent) {
         // Autosave after every round-terminal event folded into the session;
         // a failed round commits its salvage, so it must persist too.
         let is_end = matches!(
-            ev,
+            ev.event,
             EnginePromptEvent::End { .. } | EnginePromptEvent::Failed { .. }
         );
         self.streaming.on_stream_event(ev, &mut self.session);

@@ -27,6 +27,15 @@ pub use status::StreamingStatus;
 /// back as plain text.
 pub const FAILURE_MARKER: &str = "[!] ";
 
+/// Engine event tagged with the generation of the round that produced it.
+/// An event from a cancelled or superseded round is dropped on arrival.
+pub struct StreamEvent {
+    /// Generation of the round this event belongs to.
+    pub generation: u64,
+    /// The engine event itself.
+    pub event: EnginePromptEvent,
+}
+
 pub struct Streaming {
     pub pipe: EventPipe,
     pub started_at: Instant,
@@ -37,6 +46,9 @@ pub struct Streaming {
     pub live_workers: HashMap<WorkerId, Option<WorkerId>>,
     pub pending_tool_calls: HashMap<String, PendingToolCall>,
     pub cancel_token: CancellationToken,
+    /// Identifies the round in flight. Events tagged with an older
+    /// generation belong to a dead round and are dropped on arrival.
+    pub generation: u64,
     /// Input text of the round in flight. True cancel forgets the round but
     /// restores the prompt to the input field for editing and resubmitting.
     pub last_input: Option<String>,
@@ -57,6 +69,7 @@ impl Streaming {
             live_workers: HashMap::new(),
             pending_tool_calls: HashMap::new(),
             cancel_token: CancellationToken::new(),
+            generation: 0,
             last_input: None,
             usage_by_agent: HashMap::new(),
         }
@@ -128,6 +141,8 @@ impl Streaming {
         let result_sender = self.pipe.clone();
 
         self.reset();
+        self.generation += 1;
+        let generation = self.generation;
         self.last_input = Some(input_text.clone());
         self.transcript.chat.push(Message::User {
             content: vec![UserContent::Text { text: input_text }],
@@ -147,7 +162,11 @@ impl Streaming {
                             _ = cancel.cancelled() => break,
                             event = stream.next() => {
                                 match event {
-                                    Some(ev) => {result_sender.send(ev).ok();}
+                                    Some(ev) => {
+                                        result_sender
+                                            .send(StreamEvent { generation, event: ev })
+                                            .ok();
+                                    }
                                     None => break,
                                 }
                             }
@@ -158,9 +177,12 @@ impl Streaming {
                         // beyond the folded user prompt, which on_stream_failed
                         // commits like any other failed round.
                         result_sender
-                            .send(EnginePromptEvent::Failed {
-                                message: error.to_string(),
-                                partial: empty_prompt_output(),
+                            .send(StreamEvent {
+                                generation,
+                                event: EnginePromptEvent::Failed {
+                                    message: error.to_string(),
+                                    partial: empty_prompt_output(),
+                                },
                             })
                             .ok();
                     }
@@ -168,21 +190,30 @@ impl Streaming {
             };
             if let Err(panic) = AssertUnwindSafe(round).catch_unwind().await {
                 result_sender
-                    .send(EnginePromptEvent::Failed {
-                        message: format!("panicked: {}", panic_message(panic.as_ref())),
-                        partial: empty_prompt_output(),
+                    .send(StreamEvent {
+                        generation,
+                        event: EnginePromptEvent::Failed {
+                            message: format!("panicked: {}", panic_message(panic.as_ref())),
+                            partial: empty_prompt_output(),
+                        },
                     })
                     .ok();
             }
         });
     }
 
-    pub fn on_stream_event(&mut self, event: EnginePromptEvent, session: &mut Session) {
+    /// Fold a streamed event into the round state. Events of a dead
+    /// generation are dropped without touching state.
+    pub fn on_stream_event(&mut self, ev: StreamEvent, session: &mut Session) {
+        if ev.generation != self.generation {
+            return;
+        }
         if !self.is_streaming() {
             // Prevent "stale" events from cancelled streams
             return;
         }
 
+        let event = ev.event;
         match event {
             EnginePromptEvent::Prompt { ev, worker_id } => {
                 if let Some(id) = &worker_id {
@@ -834,5 +865,41 @@ mod salvage_tests {
             40
         );
         assert_eq!(streaming.round_usage().input_tokens, 140);
+    }
+}
+
+#[cfg(test)]
+mod generation_tests {
+    use super::*;
+
+    fn failed_event(generation: u64, message: &str) -> StreamEvent {
+        StreamEvent {
+            generation,
+            event: EnginePromptEvent::Failed {
+                message: message.to_string(),
+                partial: empty_prompt_output(),
+            },
+        }
+    }
+
+    #[test]
+    fn drops_events_of_stale_generations() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut streaming = Streaming::new(tx);
+        let mut session = Session::default();
+
+        // Simulate round 2 in flight: only generation 2 events may land.
+        streaming.status = StreamingStatus::Waiting;
+        streaming.generation = 2;
+
+        streaming.on_stream_event(failed_event(1, "stale"), &mut session);
+
+        assert!(matches!(streaming.status, StreamingStatus::Waiting));
+        assert!(session.is_empty());
+
+        streaming.on_stream_event(failed_event(2, "current"), &mut session);
+
+        assert!(matches!(streaming.status, StreamingStatus::Error(_)));
+        assert!(!session.is_empty());
     }
 }
