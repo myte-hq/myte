@@ -267,7 +267,7 @@ fn submit_input_text(state: &mut AppState, input_text: String) {
                 message: input_text.clone(),
             },
         },
-        state.data.session.active_chat(None).to_vec(),
+        state.data.session.active_chat(None).into_iter().cloned().collect(),
         state.data.session.active_campaign().clone(),
     );
     state

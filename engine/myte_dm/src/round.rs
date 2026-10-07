@@ -98,14 +98,14 @@ pub struct RoundLedger {
     /// Command log accumulator for final prompt output.
     commands: Arc<Mutex<Vec<CommandRecord>>>,
     /// Final text accumulator for workers, gathered from their End events.
-    worker_transcripts: Arc<Mutex<HashMap<WorkerId, Vec<Message>>>>,
+    workers: Arc<Mutex<HashMap<WorkerId, Vec<Message>>>>,
 }
 
 impl RoundLedger {
     pub fn new() -> Self {
         Self {
             commands: Arc::new(Mutex::new(Vec::new())),
-            worker_transcripts: Arc::new(Mutex::new(HashMap::new())),
+            workers: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -117,7 +117,7 @@ impl RoundLedger {
     /// Record a worker transcript at the end of its prompt run.
     pub fn record_worker_transcript(&self, worker_id: &WorkerId, mut messages: Vec<Message>) {
         stamp_correlation_keys(&mut messages);
-        self.worker_transcripts
+        self.workers
             .lock()
             .unwrap()
             .insert(worker_id.clone(), messages);
@@ -130,7 +130,7 @@ impl RoundLedger {
 
     /// Get an owned clone of the stored worker message output.
     pub fn get_worker_transcripts(&self) -> HashMap<WorkerId, Vec<Message>> {
-        self.worker_transcripts.lock().unwrap().clone()
+        self.workers.lock().unwrap().clone()
     }
 }
 
@@ -165,9 +165,7 @@ impl ToolOutcomeLog {
     /// Record the outcome of one executed tool call.
     fn record(&self, internal_call_id: &str, call_id: Option<&str>, output: &str, error: bool) {
         let mut inner = self.inner.lock().unwrap();
-        inner
-            .by_call_id
-            .insert(internal_call_id.to_string(), error);
+        inner.by_call_id.insert(internal_call_id.to_string(), error);
         inner
             .results
             .entry((call_id.unwrap_or_default().to_string(), output.to_string()))
@@ -456,10 +454,7 @@ mod outcome_tests {
         assert!(!log.is_error("call-unknown"));
 
         // History carries provider ids only; pair by (id, text).
-        let mut messages = vec![
-            user_result("id-a", "ok text"),
-            user_result("id-a", "boom"),
-        ];
+        let mut messages = vec![user_result("id-a", "ok text"), user_result("id-a", "boom")];
         let flags = |messages: &[Message]| {
             messages
                 .iter()

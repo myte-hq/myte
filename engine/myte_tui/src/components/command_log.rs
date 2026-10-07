@@ -6,12 +6,12 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Widget};
 
-use crate::session::WorkerNode;
+use crate::session::transcript::WorkerRun;
 use crate::ui::wrap::wrap_and_tint;
 
 pub fn render_command_log<'a>(
     log: &'a [CommandRecord],
-    worker_list: &'a IndexMap<WorkerId, WorkerNode>,
+    worker_list: &'a IndexMap<WorkerId, WorkerRun>,
 ) -> Text<'a> {
     let mut lines = Vec::new();
     for entry in log {

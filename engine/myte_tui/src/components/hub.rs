@@ -1,4 +1,4 @@
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use humantime::format_duration;
 use jiff::Timestamp;
@@ -98,9 +98,37 @@ fn render_checkpoint<'a>(
         },
     ]));
 
+    let num_nodes = checkpoint.nodes.len();
+    let num_edits = checkpoint
+        .nodes
+        .iter()
+        .filter(|n| n.campaign.is_some())
+        .count();
+
+    lines.push(Line::from(match (num_nodes, num_edits) {
+        (nodes, edits) if num_nodes == 1 && num_edits == 1 => {
+            vec![nodes.blue(), "node, ".gray(), edits.green(), " edit".gray()]
+        }
+        (nodes, edits) if num_nodes > 1 && num_edits == 1 => {
+            vec![
+                nodes.blue(),
+                "nodes, ".gray(),
+                edits.green(),
+                " edit".gray(),
+            ]
+        }
+        (nodes, edits) if num_nodes == 1 && num_edits > 1 => {
+            vec![
+                nodes.blue(),
+                "nodes, ".gray(),
+                edits.green(),
+                " edits".gray(),
+            ]
+        }
+        _ => vec!["Fresh".green()],
+    }));
     let num_exchanges = checkpoint
-        .chat
-        .master
+        .chat(None)
         .iter()
         .filter(|msg| matches!(msg, Message::User { .. }))
         .count();
@@ -119,7 +147,7 @@ fn render_checkpoint<'a>(
         .gray(),
     ]));
 
-    let num_commands = checkpoint.command_log.len();
+    let num_commands = checkpoint.commands().len();
     lines.push(Line::from(vec![
         if num_commands == 0 {
             "No".gray()
@@ -134,7 +162,7 @@ fn render_checkpoint<'a>(
         .gray(),
     ]));
 
-    let num_workers = checkpoint.workers.len();
+    let num_workers = checkpoint.workers().len();
     lines.push(Line::from(vec![
         if num_workers == 0 {
             "No".gray()

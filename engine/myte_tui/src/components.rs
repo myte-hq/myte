@@ -1,5 +1,4 @@
 pub mod chat;
-pub mod checkpoints;
 pub mod command_log;
 pub mod console;
 pub mod help;

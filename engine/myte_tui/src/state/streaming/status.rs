@@ -113,7 +113,7 @@ impl Streaming {
         let base = match agent {
             None => &self.status,
             Some(id) => self
-                .worker_status
+                .worker_streams
                 .get(id)
                 .map(|s| &s.status)
                 .unwrap_or(&StreamingStatus::Waiting),

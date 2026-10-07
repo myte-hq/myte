@@ -40,7 +40,7 @@ impl<'a> StatusLine<'a> {
 
         let worker_count = data
             .streaming
-            .worker_status
+            .worker_streams
             .values()
             .filter(|w| w.status.is_running())
             .count();

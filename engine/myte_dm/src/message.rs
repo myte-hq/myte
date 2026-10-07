@@ -457,7 +457,7 @@ mod outbound_tests {
             },
             Message::User {
                 content: vec![UserContent::Text {
-                    text: "⚠ The round failed".to_string(),
+                    text: "[!] The round failed".to_string(),
                 }],
             },
         ];

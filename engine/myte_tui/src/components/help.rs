@@ -42,7 +42,7 @@ impl Help {
 
         let help: Vec<_> = vec![
             vec![Line::from("How to play".bold())],
-            include_str!("how_to_play.md")
+            include_str!("help/how_to_play.md")
                 .lines()
                 .map(Line::from)
                 .collect(),

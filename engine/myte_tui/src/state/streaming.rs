@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use futures::{FutureExt, StreamExt};
-use indexmap::IndexMap;
 use myte_dm::engine::{Engine, EngineEvent, EnginePromptEvent};
 use myte_dm::message::{
     AssistantContent, Message, Reasoning, ReasoningContent, ToolCall, ToolFunction, ToolResult,
@@ -15,21 +14,25 @@ use myte_dm::prompt::{PromptEvent, PromptInput, PromptOutput};
 use myte_dm::tools::WorkerId;
 use tokio_util::sync::CancellationToken;
 
-use crate::session::{Session, WorkerNode};
+use crate::session::{Author, Session, Transcript, WorkerRun};
 use crate::state::EventPipe;
 
 mod status;
 
 pub use status::StreamingStatus;
 
+/// Failure-marker prefix written into committed transcripts.
+/// The chat renderer tints it bold yellow; the engine reads it
+/// back as plain text.
+pub const FAILURE_MARKER: &str = "[!] ";
+
 pub struct Streaming {
     pub pipe: EventPipe,
     pub started_at: Instant,
-    pub main_messages: Vec<Message>,
-    pub worker_messages: IndexMap<WorkerId, Vec<Message>>,
+    pub transcript: Transcript,
     pub status: StreamingStatus,
     pub last_event: Instant,
-    pub worker_status: HashMap<WorkerId, WorkerStream>,
+    pub worker_streams: HashMap<WorkerId, WorkerStream>,
     pub live_workers: HashMap<WorkerId, Option<WorkerId>>,
     pub pending_tool_calls: HashMap<String, PendingToolCall>,
     pub cancel_token: CancellationToken,
@@ -40,11 +43,10 @@ impl Streaming {
         Self {
             pipe,
             started_at: Instant::now(),
-            main_messages: Vec::new(),
-            worker_messages: IndexMap::new(),
+            transcript: Transcript::new(),
             status: StreamingStatus::default(),
             last_event: Instant::now(),
-            worker_status: HashMap::new(),
+            worker_streams: HashMap::new(),
             live_workers: HashMap::new(),
             pending_tool_calls: HashMap::new(),
             cancel_token: CancellationToken::new(),
@@ -52,23 +54,16 @@ impl Streaming {
     }
 
     pub fn active_chat(&self, worker_id: Option<&WorkerId>) -> &[Message] {
-        match worker_id {
-            Some(id) => match self.worker_messages.get(id) {
-                Some(messages) => messages,
-                None => &[],
-            },
-            None => self.main_messages.as_slice(),
-        }
+        self.transcript.messages_of(worker_id).map_or(&[], |v| v)
     }
 
     /// Reset streaming state, cancelling any currently active stream.
     pub fn reset(&mut self) {
         self.started_at = Instant::now();
-        self.main_messages.clear();
-        self.worker_messages.clear();
+        self.transcript.clear();
         self.status = StreamingStatus::Ready;
         self.last_event = Instant::now();
-        self.worker_status.clear();
+        self.worker_streams.clear();
         self.live_workers.clear();
         self.pending_tool_calls.clear();
         self.cancel_token.cancel();
@@ -105,7 +100,7 @@ impl Streaming {
 
     fn last_activity(&self, agent: Option<&WorkerId>) -> Instant {
         agent
-            .and_then(|id| self.worker_status.get(id))
+            .and_then(|id| self.worker_streams.get(id))
             .map(|w| w.last_event)
             .unwrap_or(self.last_event)
     }
@@ -115,7 +110,7 @@ impl Streaming {
         let result_sender = self.pipe.clone();
 
         self.reset();
-        self.main_messages.push(Message::User {
+        self.transcript.chat.push(Message::User {
             content: vec![UserContent::Text { text: input_text }],
         });
         self.status = StreamingStatus::Waiting;
@@ -172,13 +167,13 @@ impl Streaming {
         match event {
             EnginePromptEvent::Prompt { ev, worker_id } => {
                 if let Some(id) = &worker_id {
-                    if let Some(w) = self.worker_status.get_mut(id) {
+                    if let Some(w) = self.worker_streams.get_mut(id) {
                         if let Some(status) = status::status_from_event(&ev) {
                             w.status = status;
                         }
                         w.last_event = Instant::now();
                     } else {
-                        self.worker_status.insert(
+                        self.worker_streams.insert(
                             id.clone(),
                             WorkerStream {
                                 last_event: Instant::now(),
@@ -200,35 +195,26 @@ impl Streaming {
                     EngineEvent::WorkerStart {
                         id,
                         parent_id,
-                        prompt,
                         ..
                     } => {
                         // Feed the delegation tree. The parent's Paused
                         // state is derived from live_workers in
                         // status_for, never written directly.
                         self.live_workers.insert(id.clone(), parent_id.clone());
-                        self.worker_status.insert(
+                        self.worker_streams.insert(
                             id.clone(),
                             WorkerStream {
                                 status: StreamingStatus::Working,
                                 last_event: Instant::now(),
                             },
                         );
-                        // Seed the folded transcript with the worker prompt,
-                        // matching the committed shape of finished workers.
-                        self.worker_messages
-                            .entry(id.clone())
-                            .or_default()
-                            .push(Message::User {
-                                content: vec![UserContent::Text { text: prompt.clone() }],
-                            });
                     }
                     EngineEvent::WorkerEnd { id } => {
                         self.live_workers.remove(id);
                         // Keep the entry: "done" must outlive the worker.
                         // An Error status must outlive it too; a worker that
                         // died mid-stream must not read as finished.
-                        if let Some(w) = self.worker_status.get_mut(id) {
+                        if let Some(w) = self.worker_streams.get_mut(id) {
                             if w.status.is_running() {
                                 w.status = StreamingStatus::Done;
                             }
@@ -236,7 +222,7 @@ impl Streaming {
                     }
                     _ => {}
                 }
-                accumulate_engine_event(ev, session);
+                accumulate_engine_event(self, ev);
             }
             EnginePromptEvent::End { output } => self.on_stream_end(output, session),
             EnginePromptEvent::Failed { message, partial } => {
@@ -253,61 +239,78 @@ impl Streaming {
 
         self.status = StreamingStatus::Ready;
 
-        let mut output = output;
-        // Salvage workers that never finished: a worker whose stream died
-        // has no ledger transcript, but its folded transcript streamed here.
-        for (id, mut folded) in std::mem::take(&mut self.worker_messages) {
-            if !output.worker_messages.contains_key(&id) {
-                synthesize_missing_results(&mut folded);
-                output.worker_messages.insert(id, folded);
+        self.commit_round(output, Author::AgentRound, session);
+    }
+
+    /// Commit the round as one node. [`PromptOutput`] is authoritative for
+    /// the transcript content; the live fold contributes what the engine
+    /// cannot carry: worker run metadata and transcripts of workers whose
+    /// streams died mid-round.
+    fn commit_round(&mut self, mut output: PromptOutput, author: Author, session: &mut Session) {
+        let mut transcript = std::mem::take(&mut self.transcript);
+
+        // The ledger view of a finished worker wins over the fold. A worker
+        // with no ledger transcript streamed but died: its folded messages
+        // are the only record, so they are completed for the next round.
+        for (id, run) in transcript.workers.iter_mut() {
+            match output.worker_messages.remove(id) {
+                Some(ledger_messages) => run.messages = ledger_messages,
+                None => synthesize_missing_results(&mut run.messages),
             }
         }
+        // Workers the fold never saw keep their ledger transcripts with
+        // bare metadata; the pipe guarantees WorkerStart before any of them.
+        for (id, messages) in output.worker_messages {
+            transcript.workers.entry(id).or_default().messages = messages;
+        }
 
-        self.main_messages.clear();
-        session.on_prompt_end(output);
+        transcript.chat = output.new_messages;
+        transcript.commands = output.command_log;
+        session.append_node(author, transcript, output.campaign);
     }
 
     /// Terminal failure: the round died before producing a final response.
     ///
-    /// The folded transcript is the only record of the partial round, so
-    /// commit it: unanswered tool calls get synthesized results, an error
-    /// marker is appended for the record, and the engine-salvaged campaign
-    /// and finished worker transcripts land in the session like a normal
-    /// round end. The next prompt then starts with the partial context.
-    fn on_stream_failed(
-        &mut self,
-        message: String,
-        partial: PromptOutput,
-        session: &mut Session,
-    ) {
-        let mut main = std::mem::take(&mut self.main_messages);
+    /// The folded transcript is the only record of the partial round, so it
+    /// is salvaged into the failure payload: unanswered tool calls get
+    /// synthesized results, an error marker is appended for the record, and
+    /// the engine-salvaged campaign and finished worker transcripts land in
+    /// the session like a normal round end. The next prompt then starts with
+    /// the partial context.
+    ///
+    /// The payload patch is a bandaid: `partial.new_messages` arrives empty
+    /// because the engine cannot reconstruct the partial master transcript,
+    /// so the fold fills it. Engine-side recovery will fill the payload
+    /// itself and delete the patch.
+    fn on_stream_failed(&mut self, message: String, partial: PromptOutput, session: &mut Session) {
+        let mut partial = partial;
+
+        let mut main = std::mem::take(&mut self.transcript.chat);
         synthesize_missing_results(&mut main);
         main.push(Message::User {
             content: vec![UserContent::Text {
-                text: format!("⚠ The round failed: {message}"),
+                text: format!("{FAILURE_MARKER}The round failed: {message}"),
             }],
         });
+        partial.new_messages = main;
 
-        let mut workers = partial.worker_messages;
-        for (id, mut folded) in std::mem::take(&mut self.worker_messages) {
-            if !workers.contains_key(&id) {
-                synthesize_missing_results(&mut folded);
-                workers.insert(id, folded);
+        // Workers without a ledger transcript streamed but died: their
+        // folded messages are the only record.
+        for (id, run) in self.transcript.workers.iter_mut() {
+            if !partial.worker_messages.contains_key(id) {
+                synthesize_missing_results(&mut run.messages);
+                partial
+                    .worker_messages
+                    .insert(id.clone(), std::mem::take(&mut run.messages));
             }
         }
 
-        session.on_prompt_end(PromptOutput {
-            new_messages: main,
-            worker_messages: workers,
-            campaign: partial.campaign,
-            command_log: partial.command_log,
-            action: partial.action,
-        });
+        self.commit_round(partial, Author::Engine, session);
 
         self.pending_tool_calls.clear();
         self.live_workers.clear();
         // Any worker still running died with the stream.
-        for w in self.worker_status.values_mut() {
+        for w in self.worker_streams.values_mut() {
             if w.status.is_running() {
                 w.status = StreamingStatus::Error(message.clone());
             }
@@ -339,10 +342,7 @@ impl Streaming {
                 _ => unreachable!(),
             }
         }
-        let messages = match worker_id {
-            Some(id) => self.worker_messages.entry(id).or_default(),
-            None => &mut self.main_messages,
-        };
+        let messages = self.transcript.messages_of_mut(worker_id);
         let pending_tool_calls = &mut self.pending_tool_calls;
 
         // Only content-bearing events open an assistant message: a round
@@ -424,11 +424,12 @@ pub struct WorkerStream {
     pub last_event: Instant,
 }
 
-fn accumulate_engine_event(event: EngineEvent, session: &mut Session) {
+/// Fold engine events into the live transcript. Display and salvage data
+/// only: nothing here commits; the committed node is built from
+/// [`PromptOutput`] at round end.
+fn accumulate_engine_event(streaming: &mut Streaming, event: EngineEvent) {
     match event {
-        EngineEvent::Command { record } => {
-            session.active_checkpoint_mut().command_log.push(record);
-        }
+        EngineEvent::Command { record } => streaming.transcript.commands.push(record),
         EngineEvent::WorkerStart {
             id,
             name,
@@ -436,16 +437,20 @@ fn accumulate_engine_event(event: EngineEvent, session: &mut Session) {
             prompt,
             parent_id,
         } => {
-            let worker_tree = &mut session.active_checkpoint_mut().workers;
-            worker_tree.insert(
-                id,
-                WorkerNode {
-                    name,
-                    title,
-                    prompt,
-                    parent: parent_id,
-                },
-            );
+            let run = streaming.transcript.workers.entry(id).or_default();
+            run.name = name;
+            run.title = title;
+            run.prompt = prompt.clone();
+            run.parent = parent_id;
+            // Seed the run with the worker prompt, matching the committed
+            // shape of finished workers. The engine guarantees WorkerStart
+            // before any worker stream event; the guard keeps a folded
+            // prefix if that ordering ever breaks.
+            if run.messages.is_empty() {
+                run.messages.push(Message::User {
+                    content: vec![UserContent::Text { text: prompt }],
+                });
+            }
         }
         EngineEvent::WorkerEnd { id: _ } => {}
     }
@@ -624,7 +629,9 @@ fn synthesize_missing_results(messages: &mut Vec<Message>) {
                     internal_call_id: tool_call.internal_call_id.clone(),
                     is_error: true,
                     content: vec![ToolResultContent::Text {
-                        text: "⚠ Interrupted: the agent stream failed before this call was answered.".to_string(),
+                        text: format!(
+                            "{FAILURE_MARKER}Interrupted: the agent stream failed before this call was answered."
+                        ),
                     }],
                 },
             }
@@ -718,10 +725,12 @@ mod salvage_tests {
             None,
         );
         streaming.accumulate_prompt_event(
-            &PromptEvent::FinalResponse { new_messages: vec![] },
+            &PromptEvent::FinalResponse {
+                new_messages: vec![],
+            },
             None,
         );
 
-        assert!(streaming.main_messages.is_empty());
+        assert!(streaming.transcript.chat.is_empty());
     }
 }

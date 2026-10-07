@@ -8,6 +8,8 @@ use myte_dm::round::CommandRecord;
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
 
+use crate::session::transcript::{Transcript, WorkerRun};
+
 /// Checkpoint identifier, unique within a session.
 pub type CheckpointId = Id<Checkpoint>;
 
@@ -25,16 +27,11 @@ pub struct Checkpoint {
     pub mode: GameMode,
     /// The campaign snapshot this turn was constructed from.
     pub seed: Box<Campaign>,
-    /// A snapshot with all campaign edits made while this checkpoint is current.
-    pub edited: Option<Box<Campaign>>,
-    /// Chat logs for master and workers prompted within this checkpoint.
-    pub chat: ChatLog,
+    /// A list of nodes, the latest node being active.
+    /// Each node is created as a self contained event applied to the checkpoint.
+    pub nodes: Vec<Node>,
     /// Player action decision for this turn if any, used for [`myte_dm::prompt::PromptMode::Commit`]
     pub action: Option<PlayerAction>,
-    /// List of commands run by agents in this checkpoint.
-    pub command_log: Vec<CommandRecord>,
-    /// List of worker runs for this checkpoint.
-    pub workers: IndexMap<WorkerId, WorkerNode>,
 }
 
 impl Default for Checkpoint {
@@ -44,11 +41,8 @@ impl Default for Checkpoint {
             parent: None,
             mode: GameMode::default(),
             seed: Box::default(),
-            edited: None,
-            chat: ChatLog::default(),
+            nodes: Vec::new(),
             action: None,
-            command_log: Vec::new(),
-            workers: IndexMap::new(),
         }
     }
 }
@@ -63,69 +57,119 @@ impl Checkpoint {
         }
     }
 
+    /// Returns the the campaign snapshot this checkpoint will use
+    /// as input for agent prompts and user commands.
     pub fn active_campaign(&self) -> &Campaign {
-        self.edited.as_ref().unwrap_or(&self.seed)
+        self.nodes
+            .iter()
+            .rev()
+            .find_map(|n| n.campaign.as_ref())
+            .unwrap_or(&self.seed)
     }
 
-    pub fn selectable_workers(&self) -> Vec<Option<WorkerId>> {
-        let mut workers = vec![None];
-        workers.extend(self.workers.keys().map(|id| Some(id.clone())));
+    /// Append a new node to this checkpoint.
+    pub fn append_node(
+        &mut self,
+        author: Author,
+        transcript: Option<Transcript>,
+        campaign: Option<Box<Campaign>>,
+    ) {
+        self.nodes.push(Node {
+            at: jiff::Timestamp::now(),
+            author,
+            transcript,
+            campaign,
+        });
+    }
+
+    /// Master or worker chat, accumulated over every node transcript in
+    /// node order. Nodes without a transcript contribute nothing.
+    pub fn chat(&self, worker_id: Option<&WorkerId>) -> Vec<&Message> {
+        self.nodes
+            .iter()
+            .filter_map(|node| node.transcript.as_ref())
+            .filter_map(|transcript| transcript.messages_of(worker_id))
+            .flatten()
+            .collect()
+    }
+
+    /// Worker runs accumulated over every node transcript, in first-seen
+    /// order. A later node replaces the entry for the same worker ID.
+    pub fn workers(&self) -> IndexMap<WorkerId, &WorkerRun> {
+        let mut workers = IndexMap::new();
+        for node in &self.nodes {
+            let Some(transcript) = node.transcript.as_ref() else {
+                continue;
+            };
+            for (id, run) in &transcript.workers {
+                workers.insert(id.clone(), run);
+            }
+        }
         workers
     }
 
-    pub fn spawn_child(&self, parent_id: CheckpointId, mode: GameMode) -> Checkpoint {
-        let seed = Box::new(self.active_campaign().clone());
-        Checkpoint {
-            parent: Some(parent_id),
-            mode,
-            seed,
-            ..Default::default()
+    /// Command records accumulated over every node transcript, in order.
+    pub fn commands(&self) -> Vec<&CommandRecord> {
+        self.nodes
+            .iter()
+            .filter_map(|node| node.transcript.as_ref())
+            .flat_map(|transcript| transcript.commands.iter())
+            .collect()
+    }
+}
+
+/// Spawn a child of this checkpoint, using the active campaign as a seed
+/// but with a fresh transcript and new game mode.
+pub fn spawn_child(parent_id: CheckpointId, mode: GameMode, seed: Box<Campaign>) -> Checkpoint {
+    Checkpoint {
+        parent: Some(parent_id),
+        mode,
+        seed,
+        ..Default::default()
+    }
+}
+
+/// Nodes act as a boundary between actions taken in the session within a single
+/// active checkpoint, storing a timestamp along with authorship, optionally a transcript and/or
+/// campaign snapshot.
+///
+/// Full checkpoint history becomes an accumulator over each node's inner history in order.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Node {
+    /// When this node was created.
+    pub at: jiff::Timestamp,
+    /// Author of this node.
+    pub author: Author,
+    /// The transcript segment carried by this node, if any.
+    pub transcript: Option<Transcript>,
+    /// Campaign edit committed by this node, if any.
+    pub campaign: Option<Box<Campaign>>,
+}
+
+impl Node {
+    pub fn message(&self) -> &'static str {
+        match &self.author {
+            Author::AgentRound => "Agent round",
+            Author::User => "User edit",
+            Author::Engine => "Engine stall",
         }
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Author {
+    /// Node was authored by a completed agent round.
+    AgentRound,
+    /// Node was authored by the user, as a manual campaign edit.
+    User,
+    /// Node was authored by the engine in response to a stall, for example on stream failure.
+    Engine,
+}
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum GameMode {
     #[default]
     Edit,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct WorkerNode {
-    pub name: String,
-    pub title: String,
-    pub prompt: String,
-    pub parent: Option<WorkerId>,
-}
-
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
-pub struct ChatLog {
-    pub master: Vec<Message>,
-    pub workers: IndexMap<WorkerId, Vec<Message>>,
-}
-
-impl ChatLog {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.master.is_empty() && self.workers.values().all(|chat| chat.is_empty())
-    }
-
-    pub fn messages(&self, worker_id: Option<&WorkerId>) -> Option<&Vec<Message>> {
-        match worker_id {
-            Some(id) => self.workers.get(id),
-            None => Some(&self.master),
-        }
-    }
-
-    /// Mutate chat messages for a worker (master if None).
-    /// Will insert a new message vec if one does not exist yet for the given worker ID.
-    pub fn messages_mut(&mut self, worker_id: Option<WorkerId>) -> &mut Vec<Message> {
-        match worker_id {
-            Some(id) => self.workers.entry(id).or_default(),
-            None => &mut self.master,
-        }
-    }
 }
