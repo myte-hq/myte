@@ -103,6 +103,10 @@ impl PaneState {
         self.main_chat.input.text = text;
     }
 
+    pub fn chat_input(&self) -> &str {
+        &self.main_chat.input.text
+    }
+
     fn get_worker_chat(&mut self, worker_id: &WorkerId) -> &mut WorkerChat {
         self.worker_chat
             .entry(worker_id.clone())

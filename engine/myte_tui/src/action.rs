@@ -20,6 +20,8 @@ pub enum Global {
     Close,
     Quit,
     Cancel,
+    Undo,
+    Redo,
     SaveAs,
     ShowReasoning,
     ShowToolCalls,

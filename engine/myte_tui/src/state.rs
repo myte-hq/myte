@@ -215,6 +215,8 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::Close => context_aware_close(state),
         Global::Quit => save_and_quit(state),
         Global::Cancel => cancel_streaming(state),
+        Global::Undo => undo_node(state),
+        Global::Redo => redo_node(state),
     }
 }
 
@@ -270,6 +272,23 @@ fn cancel_streaming(state: &mut AppState) {
     if let Some(text) = prompt {
         state.pane.set_chat_input(text);
     }
+}
+
+/// Undo rewinds the active checkpoint by one node. A round in flight dies
+/// through the true-cancel path first, so its fold can never commit onto
+/// the rewound state.
+fn undo_node(state: &mut AppState) {
+    cancel_streaming(state);
+    state.data.session.undo();
+    state.data.autosave_session();
+}
+
+/// Redo restores the most recently undone node. A round in flight dies
+/// first, for the same reason as undo.
+fn redo_node(state: &mut AppState) {
+    cancel_streaming(state);
+    state.data.session.redo();
+    state.data.autosave_session();
 }
 
 fn submit_input_text(state: &mut AppState, input_text: String) {
@@ -394,8 +413,14 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
 mod tests {
     use super::*;
     use crate::action::Edit;
+    use crate::session::{Author, Transcript};
+    use myte_core::campaign::Campaign;
     use myte_dm::config::Config;
     use myte_dm::provider::ProviderChoice;
+
+    /// Tests that touch the environment serialize through this lock:
+    /// `set_var` must never race an environment reader in another test.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// Build the app with a dummy offline engine.
     fn app() -> AppState {
@@ -409,6 +434,16 @@ mod tests {
         .unwrap();
         let (event_pipe, _rx) = tokio::sync::mpsc::unbounded_channel();
         AppState::new(engine, event_pipe).unwrap()
+    }
+
+    /// Redirect session storage to a fresh scratch dir. Callers must hold
+    /// `ENV_LOCK`.
+    fn redirect_data_dir(name: &str) {
+        let data_dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&data_dir);
+        std::fs::create_dir_all(&data_dir).unwrap();
+        // SAFETY: every test that touches the environment holds ENV_LOCK.
+        unsafe { std::env::set_var("XDG_DATA_HOME", &data_dir) };
     }
 
     /// Chat -> Hub -> SessionSelect.
@@ -425,15 +460,10 @@ mod tests {
         state.on_action(Action::Submit);
     }
 
-    /// The only test in this crate allowed to touch the environment:
-    /// session storage is redirected to a scratch dir.
     #[test]
     fn reentering_a_never_saved_session_recreates_it() {
-        let data_dir = std::env::temp_dir().join("myte_tui_state_test");
-        let _ = std::fs::remove_dir_all(&data_dir);
-        std::fs::create_dir_all(&data_dir).unwrap();
-        // SAFETY: no other test in this crate reads the environment.
-        unsafe { std::env::set_var("XDG_DATA_HOME", &data_dir) };
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_state_test");
 
         let mut state = app();
 
@@ -451,5 +481,43 @@ mod tests {
         open_picker(&mut state);
         enter_via_picker(&mut state, "a");
         assert_eq!(state.data.session_key, Some("a".to_string()));
+    }
+
+    #[tokio::test]
+    async fn undo_cancels_streaming_and_rewinds_the_last_node() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_undo_test");
+
+        let mut state = app();
+        state
+            .data
+            .session
+            .append_node(Author::User, Transcript::new(), None, None);
+
+        let prompt = PromptInput::new(
+            PromptMode::Edit {
+                message: "draft".into(),
+            },
+            Vec::new(),
+            Campaign::default(),
+        );
+        state
+            .data
+            .streaming
+            .begin_streaming(prompt, state.engine.clone());
+        assert!(state.data.streaming.is_streaming());
+
+        state.on_action(Action::Global(Global::Undo));
+
+        assert!(!state.data.streaming.is_streaming());
+        assert_eq!(state.pane.chat_input(), "draft");
+        let checkpoint = state.data.session.active_checkpoint();
+        assert!(checkpoint.nodes.is_empty());
+        assert_eq!(checkpoint.redo.len(), 1);
+
+        state.on_action(Action::Global(Global::Redo));
+        let checkpoint = state.data.session.active_checkpoint();
+        assert_eq!(checkpoint.nodes.len(), 1);
+        assert!(checkpoint.redo.is_empty());
     }
 }

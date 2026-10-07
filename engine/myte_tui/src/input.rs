@@ -61,6 +61,8 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
         KeyCode::Esc => Some(Action::Global(Global::Quit)),
         KeyCode::Char('q') => Some(Action::Global(Global::Quit)),
         KeyCode::Char('c') => Some(Action::Global(Global::Cancel)),
+        KeyCode::Char('z') => Some(Action::Global(Global::Undo)),
+        KeyCode::Char('y') => Some(Action::Global(Global::Redo)),
         KeyCode::Char('s') => Some(Action::Global(Global::SaveAs)),
         KeyCode::Char('l') => Some(Action::Global(Global::ShowConsole)),
         KeyCode::Char('e') => Some(Action::Global(Global::ShowToolCalls)),
@@ -69,7 +71,6 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
 
         KeyCode::Char('w') => Some(Action::Edit(Edit::EraseWord)),
         KeyCode::Char('x') => Some(Action::Edit(Edit::Clear)),
-        KeyCode::Char('y') => Some(Action::Edit(Edit::Copy)),
 
         KeyCode::Char('t') => Some(Action::Scroll(Scroll::Top)),
         KeyCode::Char('b') => Some(Action::Scroll(Scroll::Bottom)),
@@ -85,6 +86,7 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
 fn alt_bindings(ev: KeyEvent) -> Option<Action> {
     match ev.code {
         KeyCode::Enter => Some(Action::Edit(Edit::Type('\n'))),
+        KeyCode::Char('y') => Some(Action::Edit(Edit::Copy)),
         _ => None,
     }
 }

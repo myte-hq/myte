@@ -48,7 +48,7 @@ impl Session {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.tree.values().all(|c| c.nodes.is_empty())
+        self.tree.values().all(|c| c.nodes.is_empty() && c.redo.is_empty())
     }
 
     pub fn active_campaign(&self) -> &Campaign {
@@ -79,6 +79,16 @@ impl Session {
     ) {
         self.active_checkpoint_mut()
             .append_node(author, Some(transcript), campaign, stats);
+    }
+
+    /// Rewind the active checkpoint by one node. Returns false at the checkpoint root.
+    pub fn undo(&mut self) -> bool {
+        self.active_checkpoint_mut().undo()
+    }
+
+    /// Restore the most recently undone node on the active checkpoint.
+    pub fn redo(&mut self) -> bool {
+        self.active_checkpoint_mut().redo()
     }
 
     /// Spawns a child checkpoint seeded from the current checkpoint and using the given game mode.

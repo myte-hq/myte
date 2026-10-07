@@ -32,6 +32,10 @@ pub struct Checkpoint {
     /// A list of nodes, the latest node being active.
     /// Each node is created as a self contained event applied to the checkpoint.
     pub nodes: Vec<Node>,
+    /// Nodes removed by undo, in restore order: the last element comes back first.
+    /// Serialized so a redo survives a session reload; missing in legacy sessions.
+    #[serde(default)]
+    pub redo: Vec<Node>,
     /// Player action decision for this turn if any, used for [`myte_dm::prompt::PromptMode::Commit`]
     pub action: Option<PlayerAction>,
 }
@@ -44,6 +48,7 @@ impl Default for Checkpoint {
             mode: GameMode::default(),
             seed: Box::default(),
             nodes: Vec::new(),
+            redo: Vec::new(),
             action: None,
         }
     }
@@ -69,7 +74,7 @@ impl Checkpoint {
             .unwrap_or(&self.seed)
     }
 
-    /// Append a new node to this checkpoint.
+    /// Append a new node to this checkpoint, clobbering any redo history.
     pub fn append_node(
         &mut self,
         author: Author,
@@ -77,6 +82,7 @@ impl Checkpoint {
         campaign: Option<Box<Campaign>>,
         stats: Option<RoundStats>,
     ) {
+        self.redo.clear();
         self.nodes.push(Node {
             at: jiff::Timestamp::now(),
             author,
@@ -84,6 +90,28 @@ impl Checkpoint {
             campaign,
             stats,
         });
+    }
+
+    /// Rewind the latest live node onto the redo stack. Returns false at the checkpoint root.
+    pub fn undo(&mut self) -> bool {
+        match self.nodes.pop() {
+            Some(node) => {
+                self.redo.push(node);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Restore the most recently undone node. Returns false when the redo stack is empty.
+    pub fn redo(&mut self) -> bool {
+        match self.redo.pop() {
+            Some(node) => {
+                self.nodes.push(node);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Master or worker chat, accumulated over every node transcript in
@@ -220,6 +248,71 @@ mod node_serde_tests {
         let node: Node = serde_json::from_str(json).expect("legacy node must load");
         assert!(matches!(node.author, Author::AgentRound));
         assert!(node.stats.is_none());
+    }
+
+    #[test]
+    fn deserializes_legacy_checkpoint_without_redo() {
+        let checkpoint = Checkpoint::default();
+        let mut value = serde_json::to_value(&checkpoint).expect("checkpoint must serialize");
+        value
+            .as_object_mut()
+            .expect("checkpoint serializes as a map")
+            .remove("redo");
+        let legacy: Checkpoint =
+            serde_json::from_value(value).expect("legacy checkpoint must load");
+        assert!(legacy.redo.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod undo_redo_tests {
+    use super::*;
+
+    #[test]
+    fn undo_redo_moves_nodes_in_order() {
+        let mut checkpoint = Checkpoint::default();
+        assert!(!checkpoint.undo());
+
+        checkpoint.append_node(Author::User, None, None, None);
+        checkpoint.append_node(Author::AgentRound, None, None, None);
+
+        assert!(checkpoint.undo());
+        assert!(matches!(checkpoint.nodes[0].author, Author::User));
+        assert!(checkpoint.undo());
+        assert!(checkpoint.nodes.is_empty());
+        assert_eq!(checkpoint.redo.len(), 2);
+
+        assert!(checkpoint.redo());
+        assert!(matches!(checkpoint.nodes[0].author, Author::User));
+        assert!(checkpoint.redo());
+        assert!(matches!(checkpoint.nodes[1].author, Author::AgentRound));
+        assert!(!checkpoint.redo());
+    }
+
+    #[test]
+    fn append_clobbers_redo_stack() {
+        let mut checkpoint = Checkpoint::default();
+        checkpoint.append_node(Author::User, None, None, None);
+        checkpoint.undo();
+
+        checkpoint.append_node(Author::Engine, None, None, None);
+
+        assert!(checkpoint.redo.is_empty());
+        assert_eq!(checkpoint.nodes.len(), 1);
+        assert!(matches!(checkpoint.nodes[0].author, Author::Engine));
+        assert!(!checkpoint.redo());
+    }
+
+    #[test]
+    fn undo_rewinds_active_campaign_to_seed() {
+        let mut checkpoint = Checkpoint::default();
+        let seed = checkpoint.active_campaign() as *const Campaign;
+
+        checkpoint.append_node(Author::User, None, Some(Box::default()), None);
+        assert!(!std::ptr::eq(checkpoint.active_campaign(), seed));
+
+        checkpoint.undo();
+        assert!(std::ptr::eq(checkpoint.active_campaign(), seed));
     }
 }
 
