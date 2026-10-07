@@ -3,15 +3,17 @@
 use std::collections::HashMap;
 
 use myte_core::campaign::Campaign;
-use rig_core::agent::{MultiTurnStreamItem, StreamingError};
-use rig_core::streaming::{StreamedAssistantContent, StreamedUserContent, ToolCallDeltaContent};
+use rig::agent::MultiTurnStreamItem;
+use rig::completion::PromptError;
+use rig::message::AssistantContent;
+use rig::streaming::{Item, Part, PartKind, StreamEvent};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::acting::CharacterAction;
 use crate::message::{Message, Reasoning, ToolCall, ToolResult, import_rig_messages};
 use crate::persona::{Persona, masters};
-use crate::round::{CommandRecord, RoundLedger, RoundState, ToolOutcomeLog};
+use crate::round::{CommandRecord, RoundLedger, RoundState};
 use crate::tools::WorkerId;
 use crate::usage::TokenUsage;
 
@@ -110,12 +112,12 @@ pub enum PromptEvent {
     },
     /// The agent has emitted reasoning tokens, i.e. "thinking".
     ReasoningDelta {
-        /// Provider reasoning identifier, when supplied.
+        /// Engine-minted reasoning block identifier, correlating deltas of one block.
         id: Option<String>,
         /// The reasoning fragment.
         reasoning: String,
     },
-    /// The agent has emitted a full reasoning block, carrying full
+    /// The agent has emitted a full reasoning block, carrying the complete
     /// structured reasoning content that deltas can't reconstruct.
     ReasoningBlock {
         /// The full reasoning block.
@@ -123,7 +125,9 @@ pub enum PromptEvent {
     },
     /// The agent has started constructing a tool call.
     ToolCallBegin {
-        /// Provider-supplied tool call ID.
+        /// Stream correlation key of the call. A provider call ID arrives
+        /// only once the call completes, on the following
+        /// [`PromptEvent::ToolCall`].
         id: String,
         /// Name of the tool being called.
         name: String,
@@ -132,7 +136,7 @@ pub enum PromptEvent {
     },
     /// The agent is filling in tool call args.
     ToolCallDelta {
-        /// Provider-supplied tool call ID.
+        /// Stream correlation key of the call.
         id: String,
         /// The arg JSON fragment.
         text: String,
@@ -146,7 +150,7 @@ pub enum PromptEvent {
         /// Engine-internal ID for correlating tool call events.
         internal_call_id: String,
     },
-    /// The engine has executed a tool call.
+    /// The agent loop has routed a tool call of a committed model turn to execution.
     #[serde(rename_all = "camelCase")]
     ToolExecution {
         /// The tool call being executed.
@@ -154,7 +158,7 @@ pub enum PromptEvent {
         /// Engine-internal ID for correlating tool call events.
         internal_call_id: String,
     },
-    /// The engine is done running a tool call.
+    /// The agent is done running a tool call.
     #[serde(rename_all = "camelCase")]
     ToolResult {
         /// The result of the tool call.
@@ -211,119 +215,172 @@ pub struct PromptOutput {
     pub worker_usage: HashMap<WorkerId, TokenUsage>,
 }
 
-/// Stamp engine-side tool outcome knowledge onto a prompt event.
+/// Map a `rig` agent stream to myte [`PromptEvent`]s.
 ///
-/// `rig` reports tool failures only through the hook stream; the message
-/// stream and the final transcript carry plain text results. This folds the
-/// outcomes recorded by [`ToolOutcomeLog`] back onto the two events that
-/// carry tool results: streamed [`PromptEvent::ToolResult`] items (paired by
-/// stream correlation id) and the imported transcript of a
-/// [`PromptEvent::FinalResponse`] (paired by provider call id and result text).
-pub fn stamp_prompt_outcomes(ev: &mut PromptEvent, log: &ToolOutcomeLog) {
-    match ev {
-        PromptEvent::ToolResult {
-            tool_result,
-            internal_call_id,
-        } => {
-            tool_result.is_error = log.is_error(internal_call_id);
-        }
-        PromptEvent::FinalResponse { new_messages, .. } => log.stamp_messages(new_messages),
-        _ => {}
-    }
+/// `rig` correlates streamed content by stream part, not by tool call id:
+/// a tool call part opens under a name, grows with argument fragments and
+/// only carries its provider call id once it ends. The mapper therefore
+/// mints one engine correlation key per part and stamps it onto every
+/// event of that call: begin, deltas, the finished call, and its result.
+/// One mapper lives per agent stream.
+#[derive(Default)]
+pub struct StreamMapper {
+    /// Open stream parts and their engine correlation keys.
+    parts: HashMap<Part, String>,
+    /// Finished tool call ids and the correlation key of their stream part.
+    calls: HashMap<String, String>,
 }
 
-/// Map a single `rig` agent stream item to a potential myte `PromptEvent`.
-pub fn map_to_event<R>(
-    stream_item: Result<MultiTurnStreamItem<R>, StreamingError>,
-) -> Option<PromptEvent> {
-    match stream_item {
-        Ok(stream_item) => match stream_item {
+impl StreamMapper {
+    /// Map a single `rig` agent stream item to a potential myte `PromptEvent`.
+    pub fn map_to_event(
+        &mut self,
+        stream_item: Result<MultiTurnStreamItem, PromptError>,
+    ) -> Option<PromptEvent> {
+        match stream_item {
+            Ok(stream_item) => self.map_item(stream_item),
+            Err(error) => Some(PromptEvent::Error {
+                message: error.to_string(),
+            }),
+        }
+    }
+
+    fn map_item(&mut self, stream_item: MultiTurnStreamItem) -> Option<PromptEvent> {
+        match stream_item {
             // LLM items
-            MultiTurnStreamItem::StreamAssistantItem(item) => match item {
-                StreamedAssistantContent::Text(text) => Some(PromptEvent::TextDelta {
-                    text: text.to_string(),
-                }),
-                StreamedAssistantContent::ReasoningDelta { id, reasoning } => {
-                    Some(PromptEvent::ReasoningDelta { id, reasoning })
-                }
-                StreamedAssistantContent::ToolCallDelta {
-                    id,
-                    internal_call_id,
-                    content,
-                } => match content {
-                    ToolCallDeltaContent::Name(name) => Some(PromptEvent::ToolCallBegin {
-                        id,
-                        name,
-                        internal_call_id,
-                    }),
-                    ToolCallDeltaContent::Delta(text) => Some(PromptEvent::ToolCallDelta {
-                        id,
-                        text,
-                        internal_call_id,
-                    }),
-                },
-                StreamedAssistantContent::ToolCall {
-                    tool_call,
-                    internal_call_id,
-                } => {
-                    // Stamp the correlation key onto the call itself so any
-                    // consumer folding events into messages keeps the pairing.
-                    let mut tool_call = ToolCall::from(tool_call);
-                    tool_call.internal_call_id = internal_call_id.clone();
-                    Some(PromptEvent::ToolCall {
-                        tool_call,
-                        internal_call_id,
-                    })
-                }
-                StreamedAssistantContent::Reasoning(reasoning) => {
-                    Some(PromptEvent::ReasoningBlock {
-                        reasoning: Reasoning::from(reasoning),
-                    })
-                }
-                // Final provider response object is generic to provider and we don't care about it here
-                StreamedAssistantContent::Final(..) => None,
-                // Unknown content is discarded
-                StreamedAssistantContent::Unknown(..) => None,
-            },
+            MultiTurnStreamItem::StreamAssistantItem(item) => self.map_stream_item(item),
             MultiTurnStreamItem::CompletionCall(call) => Some(PromptEvent::Usage {
                 usage: TokenUsage::from(call.usage),
             }),
 
-            // Tool exec handling (tools return "user items")
-            MultiTurnStreamItem::ToolExecutionStart {
-                tool_call,
-                internal_call_id,
-            } => {
+            // Tool exec handling
+            MultiTurnStreamItem::ToolCall { tool_call } => {
                 let mut tool_call = ToolCall::from(tool_call);
-                tool_call.internal_call_id = internal_call_id.clone();
+                tool_call.internal_call_id = self.correlate(&tool_call.id);
                 Some(PromptEvent::ToolExecution {
+                    internal_call_id: tool_call.internal_call_id.clone(),
                     tool_call,
-                    internal_call_id,
                 })
             }
-            MultiTurnStreamItem::StreamUserItem(StreamedUserContent::ToolResult {
-                tool_result,
-                internal_call_id,
-            }) => {
+            MultiTurnStreamItem::ToolResult { tool_result } => {
                 let mut tool_result = ToolResult::from(tool_result);
-                tool_result.internal_call_id = internal_call_id.clone();
+                tool_result.internal_call_id = self.correlate(&tool_result.id);
                 Some(PromptEvent::ToolResult {
+                    internal_call_id: tool_result.internal_call_id.clone(),
                     tool_result,
-                    internal_call_id,
                 })
             }
+            // Execution confirmations arrive with their results, after the
+            // whole tool batch settles; the ToolCall event already covered
+            // execution start.
+            MultiTurnStreamItem::ToolExecutionCommitted { .. } => None,
+            // No myte hook rejects a turn, so the loop never retries one.
+            MultiTurnStreamItem::ModelTurnRetried { .. } => None,
 
             MultiTurnStreamItem::FinalResponse(fin) => Some(PromptEvent::FinalResponse {
-                new_messages: import_rig_messages(fin.messages.unwrap_or_default()),
+                new_messages: import_rig_messages(fin.messages),
                 usage: TokenUsage::from(fin.usage),
             }),
             // Non-exhaustive enum: the match handles all current existing cases,
             // but for future rig updates, a panic is appropirate on unknown variants.
             _ => todo!(),
-        },
-        Err(error) => Some(PromptEvent::Error {
-            message: error.to_string(),
-        }),
+        }
+    }
+
+    fn map_stream_item(&mut self, item: Item<StreamEvent>) -> Option<PromptEvent> {
+        let Item::Event(event) = item else {
+            // Unknown provider payloads are discarded.
+            return None;
+        };
+        match event {
+            StreamEvent::Start {
+                part,
+                kind: PartKind::ToolCall,
+                name,
+            } => {
+                // A tool call opens once its tool is named.
+                let name = name.expect("a tool call part opens with its tool named");
+                let key = nanoid::nanoid!();
+                self.parts.insert(part, key.clone());
+                Some(PromptEvent::ToolCallBegin {
+                    id: key.clone(),
+                    name: name.to_string(),
+                    internal_call_id: key,
+                })
+            }
+            StreamEvent::Start { .. } => None,
+            StreamEvent::Text { text, .. } => Some(PromptEvent::TextDelta { text }),
+            StreamEvent::Reasoning { part, text } => {
+                let id = self.reasoning_key(part);
+                Some(PromptEvent::ReasoningDelta {
+                    id: Some(id),
+                    reasoning: text,
+                })
+            }
+            StreamEvent::Arguments { part, json } => {
+                let key = self.tool_key(part);
+                Some(PromptEvent::ToolCallDelta {
+                    id: key.clone(),
+                    text: json,
+                    internal_call_id: key,
+                })
+            }
+            StreamEvent::End { part, content } => self.map_part_end(part, content),
+        }
+    }
+
+    fn map_part_end(&mut self, part: Part, content: AssistantContent) -> Option<PromptEvent> {
+        match content {
+            AssistantContent::ToolCall(tool_call) => {
+                let mut tool_call = ToolCall::from(tool_call);
+                let key = self.parts.remove(&part).unwrap_or_else(|| {
+                    // No Begin event was mapped (e.g. an unstreamed call);
+                    // correlate everything that follows by the call id.
+                    nanoid::nanoid!()
+                });
+                self.calls.insert(tool_call.id.clone(), key.clone());
+                tool_call.internal_call_id = key.clone();
+                Some(PromptEvent::ToolCall {
+                    tool_call,
+                    internal_call_id: key,
+                })
+            }
+            AssistantContent::Reasoning(reasoning) => {
+                let key = self.parts.remove(&part);
+                Some(PromptEvent::ReasoningBlock {
+                    reasoning: Reasoning {
+                        id: key,
+                        text: reasoning.text,
+                        redacted: reasoning.redacted,
+                    },
+                })
+            }
+            // Text deltas already covered the content; images and provider
+            // items are not mirrored.
+            _ => None,
+        }
+    }
+
+    /// The engine correlation key of a tool call's stream part.
+    fn tool_key(&mut self, part: Part) -> String {
+        self.parts.get(&part).cloned().unwrap_or_default()
+    }
+
+    /// The engine correlation key of a reasoning part, minted on first delta.
+    fn reasoning_key(&mut self, part: Part) -> String {
+        self.parts
+            .entry(part)
+            .or_insert_with(|| nanoid::nanoid!())
+            .clone()
+    }
+
+    /// The engine correlation key of a call by its provider id, minting a
+    /// fresh key for calls that never streamed.
+    fn correlate(&mut self, call_id: &str) -> String {
+        self.calls
+            .get(call_id)
+            .cloned()
+            .unwrap_or_else(|| nanoid::nanoid!())
     }
 }
 

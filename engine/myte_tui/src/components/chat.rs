@@ -1,8 +1,6 @@
 use std::collections::HashMap;
 
-use myte_dm::message::{
-    AssistantContent, Message, ReasoningContent, ToolResult, ToolResultContent, UserContent,
-};
+use myte_dm::message::{AssistantContent, Message, ToolResult, ToolResultContent, UserContent};
 use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
 use ratatui::text::ToSpan;
@@ -231,7 +229,7 @@ fn render_transcript<'a>(
                     }
                 }
             }
-            Message::Assistant { id: _, content } => {
+            Message::Assistant { content } => {
                 for item in content {
                     if !lines.is_empty() {
                         lines.push(Line::default());
@@ -246,38 +244,18 @@ fn render_transcript<'a>(
                         }
                         AssistantContent::Reasoning { reasoning } => {
                             if show_reasoning {
-                                for item in &reasoning.content {
-                                    match item {
-                                        ReasoningContent::Text { text, .. } => {
-                                            lines.extend(wrap_and_tint(
-                                                markdown::render(text),
-                                                width,
-                                                Style::default().fg(Color::Gray).italic(),
-                                            ));
-                                        }
-                                        ReasoningContent::Encrypted { .. } => {
-                                            lines.push(
-                                                Line::from("<Encrypted thinking>")
-                                                    .fg(Color::Magenta)
-                                                    .italic(),
-                                            );
-                                        }
-                                        ReasoningContent::Redacted { .. } => {
-                                            lines.push(
-                                                Line::from("<Redacted thinking>")
-                                                    .fg(Color::Magenta)
-                                                    .italic(),
-                                            );
-                                        }
-                                        ReasoningContent::Summary { summary } => {
-                                            lines.push(
-                                                Line::from(summary.as_str())
-                                                    .fg(Color::Gray)
-                                                    .bold()
-                                                    .italic(),
-                                            );
-                                        }
-                                    }
+                                if reasoning.redacted {
+                                    lines.push(
+                                        Line::from("<Redacted thinking>")
+                                            .fg(Color::Magenta)
+                                            .italic(),
+                                    );
+                                } else {
+                                    lines.extend(wrap_and_tint(
+                                        markdown::render(&reasoning.text),
+                                        width,
+                                        Style::default().fg(Color::Gray).italic(),
+                                    ));
                                 }
                             } else {
                                 lines.push(Line::from("Thinking…").fg(Color::DarkGray).italic());

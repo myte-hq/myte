@@ -23,10 +23,6 @@ export type Message =
   | {
       type: "assistant"
       /**
-       * Provider-assigned assistant message ID, when available.
-       */
-      id: string | null
-      /**
        * The assistant content items.
        */
       content: Array<AssistantContent>

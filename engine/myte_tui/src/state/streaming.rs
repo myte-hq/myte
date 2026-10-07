@@ -7,8 +7,8 @@ use std::time::Instant;
 use futures::{FutureExt, StreamExt};
 use myte_dm::engine::{Engine, EngineEvent, EnginePromptEvent};
 use myte_dm::message::{
-    AssistantContent, Message, Reasoning, ReasoningContent, ToolCall, ToolFunction, ToolResult,
-    ToolResultContent, UserContent,
+    AssistantContent, Message, Reasoning, ToolCall, ToolFunction, ToolResult, ToolResultContent,
+    UserContent,
 };
 use myte_dm::prompt::{PromptEvent, PromptInput, PromptOutput};
 use myte_dm::tools::WorkerId;
@@ -398,7 +398,6 @@ impl Streaming {
                 .is_none_or(|m| !matches!(m, Message::Assistant { .. }))
             {
                 messages.push(Message::Assistant {
-                    id: None,
                     content: Vec::new(),
                 });
             }
@@ -546,21 +545,13 @@ fn push_reasoning_delta(id: &Option<String>, delta: &str, content: &mut Vec<Assi
     match content.last_mut() {
         // NOTE: Reasoning looks for a block with matching reasoning ID, otherwise creates new block
         Some(AssistantContent::Reasoning { reasoning }) if &reasoning.id == id => {
-            match reasoning.content.last_mut() {
-                Some(ReasoningContent::Text { text, .. }) => text.push_str(delta),
-                _ => reasoning.content.push(ReasoningContent::Text {
-                    text: delta.to_string(),
-                    signature: None,
-                }),
-            }
+            reasoning.text.push_str(delta);
         }
         _ => content.push(AssistantContent::Reasoning {
             reasoning: Reasoning {
                 id: id.clone(),
-                content: vec![ReasoningContent::Text {
-                    text: delta.to_string(),
-                    signature: None,
-                }],
+                text: delta.to_string(),
+                redacted: false,
             },
         }),
     }
@@ -586,7 +577,6 @@ fn push_tool_call_begin(
     content.push(AssistantContent::ToolCall {
         tool_call: ToolCall {
             id: id.to_string(),
-            call_id: None,
             // The final ToolCall event re-stamps this on replacement; the
             // placeholder must already carry it so a result can never
             // arrive to a keyless call.
@@ -595,7 +585,6 @@ fn push_tool_call_begin(
                 name: name.to_string(),
                 arguments: serde_json::Value::Null,
             },
-            signature: None,
         },
     });
 }
@@ -704,7 +693,7 @@ fn synthesize_missing_results(messages: &mut Vec<Message>) {
             UserContent::ToolResult {
                 result: ToolResult {
                     id: tool_call.id.clone(),
-                    call_id: tool_call.call_id.clone(),
+                    name: tool_call.function.name.clone(),
                     internal_call_id: tool_call.internal_call_id.clone(),
                     is_error: true,
                     content: vec![ToolResultContent::Text {
@@ -725,17 +714,14 @@ mod salvage_tests {
 
     fn assistant_call(internal_call_id: &str) -> Message {
         Message::Assistant {
-            id: None,
             content: vec![AssistantContent::ToolCall {
                 tool_call: ToolCall {
                     id: String::new(),
-                    call_id: None,
                     internal_call_id: internal_call_id.to_string(),
                     function: ToolFunction {
                         name: "worldsmith".to_string(),
                         arguments: serde_json::Value::Null,
                     },
-                    signature: None,
                 },
             }],
         }
@@ -746,7 +732,7 @@ mod salvage_tests {
             content: vec![UserContent::ToolResult {
                 result: ToolResult {
                     id: String::new(),
-                    call_id: None,
+                    name: "worldsmith".to_string(),
                     internal_call_id: internal_call_id.to_string(),
                     is_error: false,
                     content: vec![ToolResultContent::Text {

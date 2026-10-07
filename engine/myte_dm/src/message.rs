@@ -6,8 +6,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use rig_core::agent::Text;
-use rig_core::{OneOrMany, message as rig};
+use rig::message as rig;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -32,7 +31,7 @@ pub fn stamp_correlation_keys(messages: &mut [Message]) {
     let mut open: HashMap<String, VecDeque<String>> = HashMap::new();
     for message in messages {
         match message {
-            Message::Assistant { content, .. } => {
+            Message::Assistant { content } => {
                 open.clear();
                 for item in content.iter_mut() {
                     if let AssistantContent::ToolCall { tool_call } = item {
@@ -82,8 +81,6 @@ pub enum Message {
     },
     /// Assistant message containing one or more content types defined by `AssistantContent`.
     Assistant {
-        /// Provider-assigned assistant message ID, when available.
-        id: Option<String>,
         /// The assistant content items.
         content: Vec<AssistantContent>,
     },
@@ -127,78 +124,36 @@ pub enum AssistantContent {
     },
 }
 
-/// A single block of structured reasoning content.
+/// Structured reasoning ("thinking") emitted by a model, as a single text block.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum ReasoningContent {
-    /// Plain reasoning text with an optional provider signature.
-    Text {
-        /// The reasoning text.
-        text: String,
-        /// Provider signature for the reasoning text, when supplied.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        signature: Option<String>,
-    },
-    /// Provider-encrypted reasoning payload.
-    Encrypted {
-        /// The opaque encrypted payload.
-        data: String,
-    },
-    /// Redacted reasoning payload preserved as opaque data.
-    Redacted {
-        /// The opaque redacted payload.
-        data: String,
-    },
-    /// Provider-generated reasoning summary text.
-    Summary {
-        /// The summary text.
-        summary: String,
-    },
+#[serde(rename_all = "camelCase")]
+pub struct Reasoning {
+    /// Engine-generated block correlation key. Groups streaming reasoning
+    /// deltas into blocks; not provider-supplied.
+    pub id: Option<String>,
+    /// The reasoning text, summaries included.
+    pub text: String,
+    /// Whether the provider withheld the reasoning text.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub redacted: bool,
 }
 
-/// Structured reasoning ("thinking") emitted by a model, as a list of content blocks.
-#[derive(Clone, Debug, Deserialize, Serialize, TS)]
-pub struct Reasoning {
-    /// Provider reasoning identifier, when supplied by the upstream API.
-    pub id: Option<String>,
-    /// Ordered reasoning content blocks.
-    pub content: Vec<ReasoningContent>,
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Describes a tool call with an id and function to call, generally produced by a provider.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolCall {
-    /// Provider-supplied tool call ID.
-    /// This ID is not guaranteed to be unique per tool call.
+    /// The call's one identity: the provider's id, or one `rig` issued
+    /// when the provider sent none. Not guaranteed to be unique per tool call.
     pub id: String,
-    /// Provider-specific call ID used by some APIs for tool result correlation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub call_id: Option<String>,
     /// Engine-generated correlation key, guaranteed to be unique
     /// per tool call and may match one ToolResult.
     pub internal_call_id: String,
     /// Function name and JSON arguments requested by the model.
     pub function: ToolFunction,
-    /// Optional cryptographic signature for the tool call.
-    pub signature: Option<String>,
-}
-
-impl From<rig::ToolCall> for ToolCall {
-    fn from(value: rig::ToolCall) -> Self {
-        ToolCall {
-            id: value.id,
-            call_id: value.call_id,
-            // NOTE: internal ID is empty until stamped,
-            // see stamp_correlation_keys.
-            internal_call_id: String::new(),
-            function: ToolFunction {
-                name: value.function.name,
-                arguments: value.function.arguments,
-            },
-            signature: value.signature,
-        }
-    }
 }
 
 /// Describes a tool function to call with a name and arguments, generally produced by a provider.
@@ -215,16 +170,14 @@ pub struct ToolFunction {
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolResult {
-    /// Tool call ID that this result answers.
+    /// ID of the tool call this result answers.
     pub id: String,
-    /// Provider-specific call ID, when distinct from `id`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub call_id: Option<String>,
+    /// Name of the executed tool, required by providers to replay the result.
+    pub name: String,
     /// Engine-provided internal call id for correlation with tool calls.
     pub internal_call_id: String,
-    /// Whether the tool call this result answers failed.
-    /// Stamped by the engine from agent-loop outcome knowledge;
-    /// plain tool outputs never mark this themselves.
+    /// Whether the tool call this result answers failed, was refused,
+    /// or never ran.
     #[serde(default)]
     pub is_error: bool,
     /// One or more content items produced by the tool.
@@ -243,14 +196,13 @@ pub enum ToolResultContent {
 }
 
 impl Message {
-    /// Whether this message converts into a `rig` message: `OneOrMany`
-    /// requires at least one content item, so content-less messages must
-    /// never reach the outbound history conversion.
+    /// Whether this message converts into a `rig` message:
+    /// content-less messages must never reach the outbound history conversion.
     pub fn has_content(&self) -> bool {
         match self {
             Message::System { .. } => true,
             Message::User { content } => !content.is_empty(),
-            Message::Assistant { content, .. } => !content.is_empty(),
+            Message::Assistant { content } => !content.is_empty(),
         }
     }
 }
@@ -268,8 +220,7 @@ impl From<rig::Message> for Message {
             rig::Message::User { content } => Message::User {
                 content: content.into_iter().flat_map(user_content_inbound).collect(),
             },
-            rig::Message::Assistant { id, content } => Message::Assistant {
-                id,
+            rig::Message::Assistant(rig::AssistantMessage { content, .. }) => Message::Assistant {
                 content: content
                     .into_iter()
                     .flat_map(assistant_content_inbound)
@@ -282,13 +233,13 @@ impl From<rig::Message> for Message {
 fn user_content_inbound(content: rig::UserContent) -> Option<UserContent> {
     match content {
         rig::UserContent::Text(text) => Some(UserContent::Text { text: text.text }),
-        rig::UserContent::ToolResult(value) => Some(UserContent::ToolResult {
-            result: ToolResult::from(value),
+        rig::UserContent::ToolResult(result) => Some(UserContent::ToolResult {
+            result: ToolResult::from(result),
         }),
-        rig::UserContent::Image(..) => None,
-        rig::UserContent::Audio(..) => None,
-        rig::UserContent::Video(..) => None,
-        rig::UserContent::Document(..) => None,
+        rig::UserContent::Image(..)
+        | rig::UserContent::Audio(..)
+        | rig::UserContent::Video(..)
+        | rig::UserContent::Document(..) => None,
     }
 }
 
@@ -299,35 +250,28 @@ fn assistant_content_inbound(content: rig::AssistantContent) -> Option<Assistant
             tool_call: ToolCall::from(tool_call),
         }),
         rig::AssistantContent::Reasoning(reasoning) => Some(AssistantContent::Reasoning {
-            reasoning: Reasoning::from(reasoning),
+            reasoning: Reasoning {
+                id: None,
+                text: reasoning.text,
+                redacted: reasoning.redacted,
+            },
         }),
-        rig::AssistantContent::Image(..) => None,
+        // Images and provider-only items are not mirrored.
+        _ => None,
     }
 }
 
-impl From<rig::Reasoning> for Reasoning {
-    fn from(reasoning: rig::Reasoning) -> Self {
-        Reasoning {
-            id: reasoning.id,
-            content: reasoning
-                .content
-                .into_iter()
-                .flat_map(|content| match content {
-                    rig::ReasoningContent::Text { text, signature } => {
-                        Some(ReasoningContent::Text { text, signature })
-                    }
-                    rig::ReasoningContent::Summary(summary) => {
-                        Some(ReasoningContent::Summary { summary })
-                    }
-                    rig::ReasoningContent::Encrypted(data) => {
-                        Some(ReasoningContent::Encrypted { data })
-                    }
-                    rig::ReasoningContent::Redacted { data } => {
-                        Some(ReasoningContent::Redacted { data })
-                    }
-                    _ => None,
-                })
-                .collect(),
+impl From<rig::ToolCall> for ToolCall {
+    fn from(value: rig::ToolCall) -> Self {
+        ToolCall {
+            id: value.id.to_string(),
+            // NOTE: internal ID is empty until stamped,
+            // see stamp_correlation_keys.
+            internal_call_id: String::new(),
+            function: ToolFunction {
+                name: value.function.name.to_string(),
+                arguments: serde_json::Value::Object(value.function.arguments),
+            },
         }
     }
 }
@@ -335,12 +279,11 @@ impl From<rig::Reasoning> for Reasoning {
 impl From<rig::ToolResult> for ToolResult {
     fn from(value: rig::ToolResult) -> Self {
         ToolResult {
-            id: value.id,
-            call_id: value.call_id,
+            id: value.call.to_string(),
+            name: value.name.to_string(),
             // Stamped later by `stamp_correlation_keys`.
             internal_call_id: String::new(),
-            // Stamped later by `ToolOutcomeLog`; assume success until then.
-            is_error: false,
+            is_error: value.is_error,
             content: value
                 .content
                 .into_iter()
@@ -348,7 +291,7 @@ impl From<rig::ToolResult> for ToolResult {
                     rig::ToolResultContent::Text(text) => {
                         Some(ToolResultContent::Text { text: text.text })
                     }
-                    rig::ToolResultContent::Image(..) => None,
+                    rig::ToolResultContent::Image(..) | rig::ToolResultContent::Json { .. } => None,
                 })
                 .collect(),
         }
@@ -362,77 +305,66 @@ impl From<Message> for rig::Message {
         match value {
             Message::System { content } => rig::Message::System { content },
             Message::User { content } => rig::Message::User {
-                content: rig_core::OneOrMany::many(content.into_iter().map(user_content_outbound))
-                    .expect("Missing user content"),
+                content: content.into_iter().map(user_content_outbound).collect(),
             },
-            Message::Assistant { id, content } => rig::Message::Assistant {
-                id,
-                content: rig_core::OneOrMany::many(
-                    content.into_iter().map(assistant_content_outbound),
-                )
-                .expect("Missing assistant content"),
-            },
+            Message::Assistant { content } => rig::Message::Assistant(rig::AssistantMessage::new(
+                content
+                    .into_iter()
+                    .map(assistant_content_outbound)
+                    .collect(),
+            )),
         }
     }
 }
 
 fn user_content_outbound(content: UserContent) -> rig::UserContent {
     match content {
-        UserContent::Text { text } => rig::UserContent::Text(Text::new(text)),
+        UserContent::Text { text } => rig::UserContent::Text(rig::Text::new(text)),
         UserContent::ToolResult { result } => rig::UserContent::ToolResult(rig::ToolResult {
-            id: result.id,
-            call_id: result.call_id,
-            content: OneOrMany::many(
-                result
-                    .content
-                    .into_iter()
-                    .map(|content| match content {
-                        ToolResultContent::Text { text } => {
-                            rig::ToolResultContent::Text(Text::new(text))
-                        }
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .expect("Missing tool result content."),
+            call: rig::CallId::from_wire(result.id),
+            name: tool_name(result.name),
+            content: result
+                .content
+                .into_iter()
+                .map(|content| match content {
+                    ToolResultContent::Text { text } => {
+                        rig::ToolResultContent::Text(rig::Text::new(text))
+                    }
+                })
+                .collect(),
+            is_error: result.is_error,
         }),
     }
 }
 
 fn assistant_content_outbound(content: AssistantContent) -> rig::AssistantContent {
     match content {
-        AssistantContent::Text { text } => rig::AssistantContent::Text(Text::new(text)),
-        AssistantContent::Reasoning { reasoning } => rig::AssistantContent::Reasoning({
-            let mut output = rig::Reasoning::new("");
-            output.id = reasoning.id;
-            output.content = reasoning
-                .content
-                .into_iter()
-                .map(|content| match content {
-                    ReasoningContent::Text { text, signature } => {
-                        rig::ReasoningContent::Text { text, signature }
-                    }
-                    ReasoningContent::Summary { summary } => {
-                        rig::ReasoningContent::Summary(summary)
-                    }
-                    ReasoningContent::Encrypted { data } => rig::ReasoningContent::Encrypted(data),
-                    ReasoningContent::Redacted { data } => rig::ReasoningContent::Redacted { data },
-                })
-                .collect();
-            output
-        }),
-        AssistantContent::ToolCall { tool_call } => {
-            rig::AssistantContent::ToolCall(rig::ToolCall {
-                id: tool_call.id,
-                call_id: tool_call.call_id,
-                function: rig::ToolFunction {
-                    name: tool_call.function.name,
-                    arguments: tool_call.function.arguments,
-                },
-                signature: tool_call.signature,
-                additional_params: None,
+        AssistantContent::Text { text } => rig::AssistantContent::Text(rig::Text::new(text)),
+        AssistantContent::Reasoning { reasoning } => {
+            rig::AssistantContent::Reasoning(rig::Reasoning {
+                text: reasoning.text,
+                redacted: reasoning.redacted,
+                native: None,
             })
         }
+        AssistantContent::ToolCall { tool_call } => {
+            rig::AssistantContent::ToolCall(rig::ToolCall::new(
+                rig::CallId::from_wire(tool_call.id),
+                rig::ToolFunction::new(
+                    tool_name(tool_call.function.name),
+                    tool_call.function.arguments,
+                ),
+            ))
+        }
     }
+}
+
+/// A tool name as `rig` requires it: never empty, so a corrupted mirror
+/// falls back to a placeholder instead of failing the history export.
+fn tool_name(name: String) -> rig::ToolName {
+    rig::ToolName::new(name).unwrap_or_else(|_| {
+        rig::ToolName::new("unknown").expect("ToolName::new must accept the non-empty fallback")
+    })
 }
 
 #[cfg(test)]
@@ -440,9 +372,8 @@ mod outbound_tests {
     use super::*;
 
     /// The shape a salvaged failed round used to commit: an empty assistant
-    /// message between two user messages. `OneOrMany` rejects empty content,
-    /// so the unfiltered history panics in the `rig` conversion. The filter
-    /// at the `.history()` boundary must keep it out.
+    /// message between two user messages. The filter at the `.history()`
+    /// boundary must keep it out; an empty assistant turn replays poorly.
     #[test]
     fn poisoned_history_exports_without_panic() {
         let history = vec![
@@ -451,10 +382,7 @@ mod outbound_tests {
                     text: "d".to_string(),
                 }],
             },
-            Message::Assistant {
-                id: None,
-                content: vec![],
-            },
+            Message::Assistant { content: vec![] },
             Message::User {
                 content: vec![UserContent::Text {
                     text: "[!] The round failed".to_string(),
@@ -471,5 +399,27 @@ mod outbound_tests {
             exportable.into_iter().map(rig::Message::from).collect();
 
         assert_eq!(rig_messages.len(), 2);
+    }
+
+    #[test]
+    fn tool_result_round_trip() {
+        let rig_result = rig::ToolResult {
+            call: rig::CallId::from_wire("call_1"),
+            name: rig::ToolName::new("set_campaign_title").unwrap(),
+            content: vec![rig::ToolResultContent::Text(rig::Text::new("done"))],
+            is_error: false,
+        };
+
+        let myte = ToolResult::from(rig_result.clone());
+        assert_eq!(myte.id, "call_1");
+        assert_eq!(myte.name, "set_campaign_title");
+
+        let outbound = user_content_outbound(UserContent::ToolResult { result: myte });
+        let rig::UserContent::ToolResult(result) = outbound else {
+            panic!("expected a tool result");
+        };
+        assert_eq!(result.call, rig_result.call);
+        assert_eq!(result.name, rig_result.name);
+        assert_eq!(result.content, rig_result.content);
     }
 }

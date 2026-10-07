@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use myte_dm::provider::ProviderChoice;
 use myte_dm::usage::TokenUsage;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
@@ -58,7 +57,7 @@ impl<'a> StatusLine<'a> {
             right.push(
                 Span::from(format!("{} out", compact_tokens(usage.output_tokens))).fg(Color::Gray),
             );
-            if let Some(cache) = cache_percent(&data.provider, &usage) {
+            if let Some(cache) = cache_percent(&usage) {
                 right.push(Span::from(cache).fg(Color::Gray));
             }
         }
@@ -182,19 +181,13 @@ fn compact_tokens(tokens: u64) -> String {
 }
 
 /// Share of input tokens served from the provider cache, as a percent string.
-/// Anthropic counts cache reads and writes outside `input_tokens`;
-/// OpenAI-compatible providers count cached tokens as input.
-fn cache_percent(provider: &ProviderChoice, usage: &TokenUsage) -> Option<String> {
+/// Input counts every prompt token, cache reads included.
+fn cache_percent(usage: &TokenUsage) -> Option<String> {
     let cached = usage.cached_input_tokens;
     if cached == 0 {
         return None;
     }
-    let input = match provider {
-        ProviderChoice::Anthropic => {
-            usage.input_tokens + cached + usage.cache_creation_input_tokens
-        }
-        _ => usage.input_tokens,
-    };
+    let input = usage.input_tokens;
     if input == 0 {
         return None;
     }

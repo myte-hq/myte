@@ -6,14 +6,10 @@ import type { ToolFunction } from "./ToolFunction"
  */
 export type ToolCall = {
   /**
-   * Provider-supplied tool call ID.
-   * This ID is not guaranteed to be unique per tool call.
+   * The call's one identity: the provider's id, or one `rig` issued
+   * when the provider sent none. Not guaranteed to be unique per tool call.
    */
   id: string
-  /**
-   * Provider-specific call ID used by some APIs for tool result correlation.
-   */
-  callId?: string | null
   /**
    * Engine-generated correlation key, guaranteed to be unique
    * per tool call and may match one ToolResult.
@@ -23,8 +19,4 @@ export type ToolCall = {
    * Function name and JSON arguments requested by the model.
    */
   function: ToolFunction
-  /**
-   * Optional cryptographic signature for the tool call.
-   */
-  signature: string | null
 }

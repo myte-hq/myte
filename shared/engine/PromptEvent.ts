@@ -23,7 +23,7 @@ export type PromptEvent =
   | {
       type: "reasoningDelta"
       /**
-       * Provider reasoning identifier, when supplied.
+       * Engine-minted reasoning block identifier, correlating deltas of one block.
        */
       id: string | null
       /**
@@ -41,7 +41,9 @@ export type PromptEvent =
   | {
       type: "toolCallBegin"
       /**
-       * Provider-supplied tool call ID.
+       * Stream correlation key of the call. A provider call ID arrives
+       * only once the call completes, on the following
+       * [`PromptEvent::ToolCall`].
        */
       id: string
       /**
@@ -56,7 +58,7 @@ export type PromptEvent =
   | {
       type: "toolCallDelta"
       /**
-       * Provider-supplied tool call ID.
+       * Stream correlation key of the call.
        */
       id: string
       /**

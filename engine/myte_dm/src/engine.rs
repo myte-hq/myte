@@ -9,18 +9,14 @@ use futures::stream::{BoxStream, PollNext};
 use futures::{StreamExt, stream};
 use myte_core::campaign::Campaign;
 use myte_core::command::{CommandEntry, CommandError, CommandOutput, CommandRegistry};
-use rig_core::agent::PromptResponse;
-use rig_core::client::CompletionClient;
-use rig_core::prelude::{Prompt, StreamingPrompt};
+use rig::message::Message as RigMessage;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::config::Config;
 use crate::message::{Message, import_rig_messages};
 use crate::persona::Persona;
-use crate::prompt::{
-    PromptEvent, PromptInput, PromptOutput, extract_prompt_output, stamp_prompt_outcomes,
-};
+use crate::prompt::{PromptEvent, PromptInput, PromptOutput, StreamMapper, extract_prompt_output};
 use crate::provider::{ProviderChoice, ProviderClient};
 use crate::round::{AgentFactory, CommandRecord, RoundLedger, RoundState};
 use crate::templating::Templates;
@@ -133,6 +129,7 @@ impl Engine {
         let factory = AgentFactory::new(
             Arc::new(templating::create_tera_instance(&self.templates, &state)?),
             self.config.clone(),
+            self.client.clone(),
             state,
         );
         let env = AgentToolEnv {
@@ -201,26 +198,21 @@ fn failed_tail(
     )
 }
 
-/// Run a prompt through any concrete `rig` client, streaming events incrementally.
+/// Run a prompt through the configured provider, streaming events incrementally.
 ///
 /// Shared machinery behind [`ProviderClient::stream_prompt`].
 /// Builds the master agent, merges its stream with worker events from the tool
 /// context channel, maps the master final response to [`EnginePromptEvent::End`],
 /// and appends a failure tail that emits [`EnginePromptEvent::Failed`] when the
 /// agent stream dies before producing a final response.
-pub async fn stream_with<C>(
-    client: Arc<C>,
+pub async fn stream_with(
     persona: Persona,
     env: AgentToolEnv,
     event_rx: UnboundedReceiver<EnginePromptEvent>,
     input: &str,
     history: &[Message],
-) -> EngineResult<EnginePromptStream>
-where
-    C: CompletionClient + Send + Sync + 'static,
-    C::CompletionModel: 'static,
-{
-    let (agent, outcome_log) = env.factory.build_agent(client, persona, &env)?;
+) -> EngineResult<EnginePromptStream> {
+    let agent = env.factory.build_agent(persona, &env)?;
 
     // Clone the inner env handles used to handle stream end.
     let state = env.factory.state().clone();
@@ -235,28 +227,25 @@ where
     let filter_completion = completion.clone();
     let map_completion = completion.clone();
 
+    // One mapper per master stream: it correlates tool call and reasoning
+    // events by stream part, so it must live as long as the stream. The
+    // filter never holds the lock across an await, and one poller drives it.
+    let mapper = Arc::new(Mutex::new(StreamMapper::default()));
     let master_stream = agent
-        .stream_prompt(input)
-        .history(
-            history
-                .iter()
-                .filter(|message| message.has_content())
-                .cloned()
-                .collect::<Vec<_>>(),
-        )
+        .prompt(input)
+        .history(outbound_history(history))
         .tool_concurrency(TOOL_CONCURRENCY)
-        .await
+        .stream()
         .filter_map(move |stream_item| {
-            let outcome_log = outcome_log.clone();
+            let mapper = mapper.clone();
             let completion = filter_completion.clone();
             async move {
-                crate::prompt::map_to_event(stream_item).map(|mut ev| {
+                mapper.lock().unwrap().map_to_event(stream_item).map(|ev| {
                     // `rig` streams end right after an error item; remember the
                     // message for the failure tail of this stream.
                     if let PromptEvent::Error { message } = &ev {
                         completion.note_error(message);
                     }
-                    stamp_prompt_outcomes(&mut ev, &outcome_log);
                     EnginePromptEvent::master_prompt(ev)
                 })
             }
@@ -293,36 +282,23 @@ where
     ))))
 }
 
-/// Run a prompt through any concrete `rig` client, awaiting only the final output.
+/// Run a prompt through the configured provider, awaiting only the final output.
 ///
 /// Shared machinery behind [`ProviderClient::prompt`].
-pub async fn prompt_with<C>(
-    client: Arc<C>,
+pub async fn prompt_with(
     persona: Persona,
     env: AgentToolEnv,
     input: &str,
     history: &[Message],
-) -> crate::EngineResult<PromptOutput>
-where
-    C: CompletionClient + Send + Sync + 'static,
-    C::CompletionModel: 'static,
-{
-    let (agent, outcome_log) = env.factory.build_agent(client, persona, &env)?;
-    let response: PromptResponse = agent
+) -> crate::EngineResult<PromptOutput> {
+    let agent = env.factory.build_agent(persona, &env)?;
+    let response = agent
         .prompt(input)
-        .history(
-            history
-                .iter()
-                .filter(|message| message.has_content())
-                .cloned()
-                .collect::<Vec<_>>(),
-        )
+        .history(outbound_history(history))
         .tool_concurrency(TOOL_CONCURRENCY)
-        .extended_details()
         .await?;
 
-    let mut new_messages = import_rig_messages(response.messages.unwrap_or_default());
-    outcome_log.stamp_messages(&mut new_messages);
+    let new_messages = import_rig_messages(response.messages);
 
     Ok(extract_prompt_output(
         new_messages,
@@ -330,6 +306,16 @@ where
         env.factory.state(),
         &env.ledger,
     ))
+}
+
+/// The history a `rig` prompt run starts from: only messages that convert.
+fn outbound_history(history: &[Message]) -> Vec<RigMessage> {
+    history
+        .iter()
+        .filter(|message| message.has_content())
+        .cloned()
+        .map(RigMessage::from)
+        .collect()
 }
 
 /// Union of events sent by the backing LLM provider and events sent by the game engine.

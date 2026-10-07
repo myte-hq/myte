@@ -1,7 +1,8 @@
 //! Agent persona system
 
 use myte_core::command::Command;
-use rig_core::tool::ToolDyn;
+use rig::prelude::Tool;
+use rig::tool::RegisteredTool;
 
 use crate::tools::{CmdTool, CmdToolEnv};
 
@@ -25,7 +26,7 @@ impl AsRef<str> for TemplateRef {
     }
 }
 
-pub type CmdSpec = Box<dyn FnOnce(&CmdToolEnv) -> Box<dyn ToolDyn> + Send>;
+pub type CmdSpec = Box<dyn FnOnce(&CmdToolEnv) -> RegisteredTool + Send>;
 
 /// Configuration for an agent persona.
 /// Context and preamble are template names must be rendered in a tera context to be useful.
@@ -44,8 +45,8 @@ pub struct Persona {
     /// Context document template references, rendered into the knowledge of the agent.
     pub docs: Vec<TemplateRef>,
 
-    /// Raw rig tools with no engine access.
-    pub tools: Vec<Box<dyn ToolDyn>>,
+    /// Raw `rig` tools with no engine access.
+    pub tools: Vec<RegisteredTool>,
     /// Command specs, builders to create command tools with access to shared state.
     pub cmd_specs: Vec<CmdSpec>,
     /// Worker personas this persona can delegate to, exposed as tools. See
@@ -99,8 +100,8 @@ impl Persona {
     }
 
     /// Add a raw `rig` tool.
-    pub fn with_tool(mut self, tool: impl Into<Box<dyn ToolDyn>> + 'static) -> Self {
-        self.tools.push(tool.into());
+    pub fn with_tool<T: Tool + 'static>(mut self, tool: T) -> Self {
+        self.tools.push(RegisteredTool::from_tool(tool));
         self
     }
 
@@ -112,7 +113,7 @@ impl Persona {
 
     fn push_cmd<T: Command>(&mut self, cmd: T) {
         self.cmd_specs.push(Box::new(move |env: &CmdToolEnv| {
-            Box::new(CmdTool::new(cmd, env))
+            RegisteredTool::from_tool(CmdTool::new(cmd, env))
         }));
     }
 

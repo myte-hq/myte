@@ -9,8 +9,6 @@
 //! It does not track sessions, turns or anything of that kind, and instead
 //! takes in all nessecary state as arguments in `prompt` and `stream_prompt.
 
-use rig_core::prelude::PromptError;
-
 pub mod acting;
 pub mod config;
 pub mod engine;
@@ -26,21 +24,22 @@ pub mod usage;
 /// Error type for [`Engine`](crate::engine::Engine) operations.
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
-    /// HTTP client error from the LLM provider.
-    #[error("http client error: {0}")]
-    Http(#[from] rig_core::http_client::Error),
-    /// Error from the streaming agent loop.
-    #[error("llm streaming error: {0}")]
-    Streaming(#[from] rig_core::agent::StreamingError),
     /// JSON (de)serialization failure.
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
     /// Template rendering failure.
     #[error("template engine error: {0}")]
     Template(#[from] tera::Error),
-    /// Prompt failure from the non-streaming agent loop.
+    /// Prompt failure from the agent loop.
+    /// Boxed: the agent error carries the run's whole chat history.
     #[error("prompt error: {0}")]
-    Prompt(#[from] PromptError),
+    Prompt(Box<rig::completion::PromptError>),
+}
+
+impl From<rig::completion::PromptError> for EngineError {
+    fn from(error: rig::completion::PromptError) -> Self {
+        Self::Prompt(Box::new(error))
+    }
 }
 
 /// Result type for [`Engine`](crate::engine::Engine) operations.

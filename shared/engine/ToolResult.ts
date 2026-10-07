@@ -6,21 +6,20 @@ import type { ToolResultContent } from "./ToolResultContent"
  */
 export type ToolResult = {
   /**
-   * Tool call ID that this result answers.
+   * ID of the tool call this result answers.
    */
   id: string
   /**
-   * Provider-specific call ID, when distinct from `id`.
+   * Name of the executed tool, required by providers to replay the result.
    */
-  callId?: string | null
+  name: string
   /**
    * Engine-provided internal call id for correlation with tool calls.
    */
   internalCallId: string
   /**
-   * Whether the tool call this result answers failed.
-   * Stamped by the engine from agent-loop outcome knowledge;
-   * plain tool outputs never mark this themselves.
+   * Whether the tool call this result answers failed, was refused,
+   * or never ran.
    */
   isError: boolean
   /**

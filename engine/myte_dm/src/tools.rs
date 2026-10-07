@@ -1,15 +1,12 @@
 //! Agent tools for use in personas
 
-use std::sync::Arc;
-
 use derive_more::Display;
 use futures::StreamExt;
 use myte_core::command::Command;
 use myte_core::document::Document;
-use rig_core::agent::MultiTurnStreamItem;
-use rig_core::client::CompletionClient;
-use rig_core::prelude::{Prompt, PromptError, StreamingPrompt};
-use rig_core::tool::Tool;
+use rig::agent::MultiTurnStreamItem;
+use rig::message::ToolName;
+use rig::tool::{DynamicTool, Tool, ToolContext, ToolExecutionError, ToolOutput};
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -18,7 +15,7 @@ use ts_rs::TS;
 use crate::engine::EventSink;
 use crate::message::import_rig_messages;
 use crate::persona::Persona;
-use crate::prompt::PromptEvent;
+use crate::prompt::{PromptEvent, StreamMapper};
 use crate::round::{AgentFactory, RoundLedger, RoundState};
 use crate::usage::TokenUsage;
 
@@ -30,15 +27,6 @@ pub struct CmdToolEnv {
     sink: EventSink,
     state: RoundState,
     ledger: RoundLedger,
-}
-
-#[derive(Debug, thiserror::Error, Serialize)]
-#[error("{error}")]
-pub struct CmdFailure<E> {
-    /// Unique command identifier string
-    command_id: String,
-    /// Command error type
-    error: E,
 }
 
 /// Adapter that exposes a campaign [`Command`] as a `rig` tool.
@@ -74,7 +62,11 @@ impl<T: Command> Tool for CmdTool<T> {
         self.inner.parameters().into()
     }
 
-    async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
+    async fn call(
+        &self,
+        _context: &mut ToolContext,
+        args: Self::Args,
+    ) -> Result<Self::Output, Self::Error> {
         let (result, record) =
             self.env
                 .state
@@ -142,33 +134,7 @@ impl Default for WorkerId {
     }
 }
 
-/// Rig tool representing a callable worker agent.
-/// Stores enough context to be able to construct a new agent from a persona at tool call time,
-/// so that the context docs are ensured up-to-date. Stale campaign context = bad agent decisions.
-pub struct WorkerTool<C: CompletionClient + 'static> {
-    persona_builder: fn() -> Persona,
-    client: Arc<C>,
-    env: AgentToolEnv,
-    name: &'static str,
-    description: &'static str,
-}
-
-impl<C: CompletionClient + 'static> WorkerTool<C> {
-    /// New worker tool from a persona builder function.
-    /// Builds the persona once to capture its name and description.
-    pub fn new(persona_builder: fn() -> Persona, client: Arc<C>, env: AgentToolEnv) -> Self {
-        let persona = persona_builder();
-        Self {
-            persona_builder,
-            client,
-            env,
-            name: persona.name,
-            description: persona.description,
-        }
-    }
-}
-
-/// Args for [`WorkerTool`]; written by the calling master agent.
+/// Args for the worker tool; written by the calling master agent.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WorkerToolArgs {
     /// An user-facing title for this task.
@@ -177,119 +143,108 @@ pub struct WorkerToolArgs {
     prompt: String,
 }
 
-/// Errors from [`WorkerTool`] calls.
-#[derive(Debug, thiserror::Error)]
-pub enum WorkerToolError {
-    /// The worker agent prompt failed.
-    #[error("{0}")]
-    PromptError(#[from] PromptError),
-    /// Rendering the context templates of the worker failed.
-    #[error("{0}")]
-    TeraError(#[from] tera::Error),
-    /// The worker agent stream failed before producing a final response.
-    /// The master sees this as the tool result, so it can react to the failure.
-    #[error("worker agent stream failed: {0}")]
-    StreamFailed(String),
+/// Rig tool representing a callable worker agent.
+///
+/// Stores enough context to be able to construct a new agent from a persona at tool call time,
+/// so that the context docs are ensured up-to-date. Stale campaign context = bad agent decisions.
+///
+/// Worker personas become one tool each, so the tool carries the persona's
+/// name; `rig` derives a tool's registration name from its type, so a worker
+/// tool is defined at runtime as a [`DynamicTool`] rather than a [`Tool`] impl.
+pub fn worker_tool(persona_builder: fn() -> Persona, env: AgentToolEnv) -> DynamicTool {
+    let persona = persona_builder();
+    let name = persona.name.to_lowercase();
+    let description = format!(
+        "
+        Prompt a specialized worker to do tasks for you.
+
+        Name: {name}
+        Description: {description}
+        ",
+        name = name,
+        description = persona.description,
+    );
+    let parameters = json!(schema_for!(WorkerToolArgs));
+
+    DynamicTool::new_with_context(
+        ToolName::new(&name).expect("persona names are non-empty"),
+        description,
+        parameters,
+        move |_context: &mut ToolContext, args: serde_json::Value| {
+            let env = env.clone();
+            let name = name.clone();
+            Box::pin(async move {
+                let args: WorkerToolArgs = serde_json::from_value(args)
+                    .map_err(|error| ToolExecutionError::invalid_args(error.to_string()))?;
+                run_worker(persona_builder, env, name, args).await
+            })
+        },
+    )
 }
 
-// static WORKER_LOCK: LazyLock<AsyncMutex<()>> = LazyLock::new(|| AsyncMutex::new(()));
+/// Run one worker agent, streaming its events onto the round's sink and
+/// returning its final answer as the tool output.
+async fn run_worker(
+    persona_builder: fn() -> Persona,
+    env: AgentToolEnv,
+    name: String,
+    args: WorkerToolArgs,
+) -> Result<ToolOutput, ToolExecutionError> {
+    let id = WorkerId::new();
 
-impl<C> Tool for WorkerTool<C>
-where
-    C: CompletionClient + Send + Sync + 'static,
-{
-    const NAME: &'static str = "worker_tool";
+    let agent = env
+        .factory
+        .build_agent(persona_builder(), &env.child_env(&id))
+        .map_err(|error| ToolExecutionError::other(error.to_string()))?;
 
-    type Error = WorkerToolError;
-    type Args = WorkerToolArgs;
-    type Output = String;
-
-    fn name(&self) -> String {
-        self.name.to_lowercase()
+    if !env.sink.is_live() {
+        // Non-streaming fallback
+        let response = agent
+            .prompt(args.prompt)
+            .await
+            .map_err(|error| ToolExecutionError::other(error.to_string()))?;
+        return Ok(ToolOutput::text(response.output()));
     }
 
-    fn description(&self) -> String {
-        format!(
-            "
-            Prompt a specialized worker to do tasks for you.
+    env.sink.worker_started(
+        &id,
+        env.worker_id.as_ref(),
+        name,
+        args.title.clone(),
+        args.prompt.clone(),
+    );
 
-            Name: {name}
-            Description: {description}
-            ",
-            name = self.name,
-            description = self.description,
-        )
-    }
+    let mut final_text = String::new();
+    let mut stream_error = None;
+    let mut mapper = StreamMapper::default();
+    let mut stream = agent.prompt(args.prompt).stream();
 
-    fn parameters(&self) -> serde_json::Value {
-        json!(schema_for!(WorkerToolArgs))
-    }
-
-    async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
-        // Parallel tool-call guard: lock a global semaphore before running worker agents.
-        // Kept alive until end of tool call.
-        // NOTE: This locking approach **does not support nested worker calls** - would deadlock.
-        // let _guard = WORKER_LOCK.lock().await;
-
-        let id = WorkerId::new();
-
-        let (agent, outcome_log) = self.env.factory.build_agent(
-            self.client.clone(),
-            (self.persona_builder)(),
-            &self.env.child_env(&id),
-        )?;
-
-        if self.env.sink.is_live() {
-            self.env.sink.worker_started(
-                &id,
-                self.env.worker_id.clone().as_ref(),
-                self.name(),
-                args.title.clone(),
-                args.prompt.clone(),
-            );
-
-            let mut stream = agent.stream_prompt(args.prompt).await;
-
-            let mut final_text = String::new();
-            let mut stream_error = None;
-            while let Some(item) = stream.next().await {
-                if let Ok(MultiTurnStreamItem::FinalResponse(resp)) = &item {
-                    final_text = resp.output.clone();
-                    self.env
-                        .ledger
-                        .record_worker_usage(&id, TokenUsage::from(resp.usage));
-                    let mut worker_messages =
-                        import_rig_messages(resp.messages.clone().unwrap_or_default());
-                    outcome_log.stamp_messages(&mut worker_messages);
-                    self.env
-                        .ledger
-                        .record_worker_transcript(&id, worker_messages);
-                }
-                if let Some(mut event) = crate::prompt::map_to_event(item) {
-                    crate::prompt::stamp_prompt_outcomes(&mut event, &outcome_log);
-                    // A worker stream error is terminal for the worker.
-                    // Remember it: an empty final text must not reach the
-                    // master as a silent success.
-                    if let PromptEvent::Error { message } = &event {
-                        stream_error = Some(message.clone());
-                    }
-                    self.env.sink.worker_prompt_event(event, &id);
-                }
+    while let Some(item) = stream.next().await {
+        if let Ok(MultiTurnStreamItem::FinalResponse(resp)) = &item {
+            final_text = resp.output();
+            env.ledger
+                .record_worker_usage(&id, TokenUsage::from(resp.usage));
+            let worker_messages = import_rig_messages(resp.messages.clone());
+            env.ledger.record_worker_transcript(&id, worker_messages);
+        }
+        if let Some(event) = mapper.map_to_event(item) {
+            // A worker stream error is terminal for the worker.
+            // Remember it: an empty final text must not reach the
+            // master as a silent success.
+            if let PromptEvent::Error { message } = &event {
+                stream_error = Some(message.clone());
             }
-
-            self.env.sink.worker_ended(&id);
-
-            if let Some(message) = stream_error {
-                return Err(WorkerToolError::StreamFailed(message));
-            }
-
-            Ok(final_text)
-        } else {
-            // Non-streaming fallback
-            agent
-                .prompt(args.prompt)
-                .await
-                .map_err(WorkerToolError::from)
+            env.sink.worker_prompt_event(event, &id);
         }
     }
+
+    env.sink.worker_ended(&id);
+
+    if let Some(message) = stream_error {
+        return Err(ToolExecutionError::other(format!(
+            "worker agent stream failed: {message}"
+        )));
+    }
+
+    Ok(ToolOutput::text(final_text))
 }

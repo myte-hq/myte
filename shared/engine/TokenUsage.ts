@@ -6,14 +6,15 @@
  * Zero-valued usage is the sentinel for "the provider reported no usage
  * metrics" (e.g. Ollama). Check [`TokenUsage::has_values`] before displaying.
  *
- * Provider semantics differ: Anthropic counts cache reads and writes
- * separately from `input_tokens`, OpenAI-compatible providers count cached
- * tokens as part of `input_tokens`. Display code picks the interpretation
- * per provider.
+ * One meaning on every provider: `input_tokens` counts every prompt token,
+ * cache reads and writes included; `cached_input_tokens` and
+ * `cache_creation_input_tokens` are the parts of it served from a
+ * provider-managed cache.
  */
 export type TokenUsage = {
   /**
-   * Input ("prompt") tokens.
+   * Input ("prompt") tokens: every prompt token of the request,
+   * including tokens served from a provider cache.
    */
   inputTokens: number
   /**
@@ -26,19 +27,20 @@ export type TokenUsage = {
    */
   totalTokens: number
   /**
-   * Input tokens read from a provider-managed cache.
+   * The part of `input_tokens` read from a provider-managed cache.
    */
   cachedInputTokens: number
   /**
-   * Input tokens written to a provider-managed cache.
+   * The part of `input_tokens` written to a provider-managed cache.
    */
   cacheCreationInputTokens: number
   /**
-   * Tokens spent on tool-use prompt segments, when reported separately.
+   * The part of `input_tokens` spent on tool-use prompt segments,
+   * when reported separately.
    */
   toolUsePromptTokens: number
   /**
-   * Tokens spent on internal reasoning ("thinking").
+   * The part of `output_tokens` spent on internal reasoning ("thinking").
    */
   reasoningTokens: number
 }
