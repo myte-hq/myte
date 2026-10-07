@@ -36,6 +36,9 @@ pub struct Streaming {
     pub live_workers: HashMap<WorkerId, Option<WorkerId>>,
     pub pending_tool_calls: HashMap<String, PendingToolCall>,
     pub cancel_token: CancellationToken,
+    /// Input text of the round in flight. True cancel forgets the round but
+    /// restores the prompt to the input field for editing and resubmitting.
+    pub last_input: Option<String>,
 }
 
 impl Streaming {
@@ -50,6 +53,7 @@ impl Streaming {
             live_workers: HashMap::new(),
             pending_tool_calls: HashMap::new(),
             cancel_token: CancellationToken::new(),
+            last_input: None,
         }
     }
 
@@ -110,6 +114,7 @@ impl Streaming {
         let result_sender = self.pipe.clone();
 
         self.reset();
+        self.last_input = Some(input_text.clone());
         self.transcript.chat.push(Message::User {
             content: vec![UserContent::Text { text: input_text }],
         });

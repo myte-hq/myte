@@ -252,8 +252,19 @@ fn save_and_quit(state: &mut AppState) {
     state.quit = true;
 }
 
+/// True cancel: forget the in-flight round entirely and roll back. The
+/// round state dies with the stream and the fold dies with `reset`, so
+/// nothing commits; the only surviving artifact is the prompt itself,
+/// restored to the input field for editing and resubmitting.
 fn cancel_streaming(state: &mut AppState) {
+    if !state.data.streaming.is_streaming() {
+        return;
+    }
+    let prompt = state.data.streaming.last_input.take();
     state.data.streaming.reset();
+    if let Some(text) = prompt {
+        state.pane.set_chat_input(text);
+    }
 }
 
 fn submit_input_text(state: &mut AppState, input_text: String) {

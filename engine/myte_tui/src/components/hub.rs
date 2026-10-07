@@ -5,7 +5,7 @@ use jiff::Timestamp;
 use myte_core::campaign::Campaign;
 use myte_core::document::Document;
 use myte_core::views;
-use myte_dm::message::Message;
+use myte_dm::message::{Message, UserContent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
@@ -105,32 +105,23 @@ fn render_checkpoint<'a>(
         .filter(|n| n.campaign.is_some())
         .count();
 
-    lines.push(Line::from(match (num_nodes, num_edits) {
-        (nodes, edits) if num_nodes == 1 && num_edits == 1 => {
-            vec![nodes.blue(), "node, ".gray(), edits.green(), " edit".gray()]
-        }
-        (nodes, edits) if num_nodes > 1 && num_edits == 1 => {
-            vec![
-                nodes.blue(),
-                "nodes, ".gray(),
-                edits.green(),
-                " edit".gray(),
-            ]
-        }
-        (nodes, edits) if num_nodes == 1 && num_edits > 1 => {
-            vec![
-                nodes.blue(),
-                "nodes, ".gray(),
-                edits.green(),
-                " edits".gray(),
-            ]
-        }
-        _ => vec!["Fresh".green()],
-    }));
+    lines.push(if num_edits == 0 {
+        Line::from("Fresh".green())
+    } else {
+        Line::from(vec![
+            num_edits.green().bold(),
+            (if num_edits == 1 { " edit" } else { " edits" }).gray(),
+        ])
+    });
     let num_exchanges = checkpoint
         .chat(None)
         .iter()
-        .filter(|msg| matches!(msg, Message::User { .. }))
+        .filter(|msg| match msg {
+            Message::User { content } => {
+                content.iter().any(|c| matches!(c, UserContent::Text { .. }))
+            }
+            _ => false,
+        })
         .count();
 
     lines.push(Line::from(vec![

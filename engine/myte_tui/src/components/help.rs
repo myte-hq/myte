@@ -51,7 +51,7 @@ impl Help {
                 Line::from(""),
                 Line::from("Always available".gray().italic()),
                 Line::from(keybind("Ctrl + Q", "Exit app")),
-                Line::from(keybind("Ctrl + C", "Cancel current prompt")),
+                Line::from(keybind("Ctrl + C", "Cancel round, restore prompt")),
                 Line::from(keybind("Ctrl + S", "Save session as new name")),
                 Line::from(keybind("Ctrl + L", "Show/hide console")),
                 Line::from(keybind("Ctrl + H", "Show/hide help")),

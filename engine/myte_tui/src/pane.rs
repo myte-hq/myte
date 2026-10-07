@@ -99,6 +99,10 @@ impl PaneState {
         self.main_chat.input.clear();
     }
 
+    pub fn set_chat_input(&mut self, text: String) {
+        self.main_chat.input.text = text;
+    }
+
     fn get_worker_chat(&mut self, worker_id: &WorkerId) -> &mut WorkerChat {
         self.worker_chat
             .entry(worker_id.clone())
