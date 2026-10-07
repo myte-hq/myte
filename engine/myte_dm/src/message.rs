@@ -63,6 +63,7 @@ pub fn stamp_correlation_keys(messages: &mut [Message]) {
 }
 
 // ------- TYPE DEFINITIONS -------
+
 // Owned, TS-compatible mirror of Rig's provider-agonistic Message type.
 
 /// A provider-agnostic chat message.
@@ -239,6 +240,19 @@ pub enum ToolResultContent {
         /// The text content.
         text: String,
     },
+}
+
+impl Message {
+    /// Whether this message converts into a `rig` message: `OneOrMany`
+    /// requires at least one content item, so content-less messages must
+    /// never reach the outbound history conversion.
+    pub fn has_content(&self) -> bool {
+        match self {
+            Message::System { .. } => true,
+            Message::User { content } => !content.is_empty(),
+            Message::Assistant { content, .. } => !content.is_empty(),
+        }
+    }
 }
 
 // ------- INBOUND: Rig to Myte --------
@@ -418,5 +432,46 @@ fn assistant_content_outbound(content: AssistantContent) -> rig::AssistantConten
                 additional_params: None,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod outbound_tests {
+    use super::*;
+
+    /// The shape a salvaged failed round used to commit: an empty assistant
+    /// message between two user messages. `OneOrMany` rejects empty content,
+    /// so the unfiltered history panics in the `rig` conversion. The filter
+    /// at the `.history()` boundary must keep it out.
+    #[test]
+    fn poisoned_history_exports_without_panic() {
+        let history = vec![
+            Message::User {
+                content: vec![UserContent::Text {
+                    text: "d".to_string(),
+                }],
+            },
+            Message::Assistant {
+                id: None,
+                content: vec![],
+            },
+            Message::User {
+                content: vec![UserContent::Text {
+                    text: "⚠ The round failed".to_string(),
+                }],
+            },
+        ];
+
+        let exportable: Vec<Message> = history
+            .iter()
+            .filter(|message| message.has_content())
+            .cloned()
+            .collect();
+        let rig_messages: Vec<rig::Message> = exportable
+            .into_iter()
+            .map(rig::Message::from)
+            .collect();
+
+        assert_eq!(rig_messages.len(), 2);
     }
 }

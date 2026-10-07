@@ -227,7 +227,13 @@ where
 
     let master_stream = agent
         .stream_prompt(input)
-        .history(history.to_vec())
+        .history(
+            history
+                .iter()
+                .filter(|message| message.has_content())
+                .cloned()
+                .collect::<Vec<_>>(),
+        )
         .tool_concurrency(TOOL_CONCURRENCY)
         .await
         .filter_map(move |stream_item| {
@@ -292,7 +298,13 @@ where
     let (agent, outcome_log) = env.factory.build_agent(client, persona, &env)?;
     let response: PromptResponse = agent
         .prompt(input)
-        .history(history.to_vec())
+        .history(
+            history
+                .iter()
+                .filter(|message| message.has_content())
+                .cloned()
+                .collect::<Vec<_>>(),
+        )
         .tool_concurrency(TOOL_CONCURRENCY)
         .extended_details()
         .await?;

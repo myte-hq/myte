@@ -60,6 +60,7 @@ async fn main() -> Result<()> {
         .with(ChannelWriter::new(log_tx))
         .init();
     color_eyre::install()?;
+    install_panic_hook();
     dotenvy::dotenv()?;
 
     let mut terminal = setup(std::io::stdout())?;
@@ -93,4 +94,46 @@ fn teardown<B: Backend + Write>(terminal: &mut Terminal<B>) -> Result<()> {
         PopKeyboardEnhancementFlags
     )?;
     Ok(())
+}
+
+/// Route panics away from the TUI.
+///
+/// The main thread dies with its panic: restore the terminal first, then
+/// delegate to the previous hook so the report prints on a clean screen.
+/// Any other thread survives (tokio catches task panics): report through
+/// tracing so the entry lands in the console log, with no stderr flash.
+fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        let name = thread.name().unwrap_or("<unnamed>");
+        if name == "main" {
+            let _ = disable_raw_mode();
+            let _ = execute!(
+                std::io::stdout(),
+                LeaveAlternateScreen,
+                DisableMouseCapture,
+                DisableBracketedPaste,
+                PopKeyboardEnhancementFlags
+            );
+            previous(info);
+            return;
+        }
+
+        let payload = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "unknown panic payload".to_string());
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}", l.file(), l.line()))
+            .unwrap_or_else(|| "unknown location".to_string());
+        tracing::error!(
+            target: "panic",
+            "panic in thread '{name}': {payload} at {location}\n{}",
+            std::backtrace::Backtrace::force_capture()
+        );
+    }));
 }

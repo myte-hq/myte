@@ -1,8 +1,10 @@
+use std::any::Any;
 use std::collections::{HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Instant;
 
-use futures::StreamExt;
+use futures::{FutureExt, StreamExt};
 use indexmap::IndexMap;
 use myte_dm::engine::{Engine, EngineEvent, EnginePromptEvent};
 use myte_dm::message::{
@@ -119,38 +121,44 @@ impl Streaming {
         self.status = StreamingStatus::Waiting;
 
         // Streaming runs as a detached async task and reports back to the app via a channel.
+        // The task catches its own panics: a panic becomes a Failed event and
+        // flows through the same salvage path as any other dead round.
         let cancel = self.cancel_token.clone();
         tokio::spawn(async move {
-            match engine.stream_prompt(prompt).await {
-                Ok(mut stream) => loop {
-                    tokio::select! {
-                        biased;
-                        _ = cancel.cancelled() => break,
-                        event = stream.next() => {
-                            match event {
-                                Some(ev) => {result_sender.send(ev).ok();}
-                                None => break,
+            let round = async {
+                match engine.stream_prompt(prompt).await {
+                    Ok(mut stream) => loop {
+                        tokio::select! {
+                            biased;
+                            _ = cancel.cancelled() => break,
+                            event = stream.next() => {
+                                match event {
+                                    Some(ev) => {result_sender.send(ev).ok();}
+                                    None => break,
+                                }
                             }
                         }
+                    },
+                    Err(error) => {
+                        // The stream never started; there is nothing to salvage
+                        // beyond the folded user prompt, which on_stream_failed
+                        // commits like any other failed round.
+                        result_sender
+                            .send(EnginePromptEvent::Failed {
+                                message: error.to_string(),
+                                partial: empty_prompt_output(),
+                            })
+                            .ok();
                     }
-                },
-                Err(error) => {
-                    // The stream never started; there is nothing to salvage
-                    // beyond the folded user prompt, which on_stream_failed
-                    // commits like any other failed round.
-                    result_sender
-                        .send(EnginePromptEvent::Failed {
-                            message: error.to_string(),
-                            partial: PromptOutput {
-                                new_messages: Vec::new(),
-                                worker_messages: HashMap::new(),
-                                campaign: None,
-                                command_log: Vec::new(),
-                                action: None,
-                            },
-                        })
-                        .expect("Stream channel closed");
                 }
+            };
+            if let Err(panic) = AssertUnwindSafe(round).catch_unwind().await {
+                result_sender
+                    .send(EnginePromptEvent::Failed {
+                        message: format!("panicked: {}", panic_message(panic.as_ref())),
+                        partial: empty_prompt_output(),
+                    })
+                    .ok();
             }
         });
     }
@@ -337,20 +345,25 @@ impl Streaming {
         };
         let pending_tool_calls = &mut self.pending_tool_calls;
 
-        let content = last_assistant_message_content(messages);
+        // Only content-bearing events open an assistant message: a round
+        // that dies before any output must leave no empty assistant message
+        // in the folded transcript.
         match event {
-            PromptEvent::TextDelta { text } => push_text_delta(text, content),
+            PromptEvent::TextDelta { text } => {
+                push_text_delta(text, last_assistant_message_content(messages))
+            }
             PromptEvent::ReasoningDelta { id, reasoning } => {
-                push_reasoning_delta(id, reasoning, content)
+                push_reasoning_delta(id, reasoning, last_assistant_message_content(messages))
             }
             PromptEvent::ReasoningBlock { reasoning: block } => {
-                push_reasoning_block(block, content)
+                push_reasoning_block(block, last_assistant_message_content(messages))
             }
             PromptEvent::ToolCallBegin {
                 id,
                 internal_call_id,
                 name,
             } => {
+                let content = last_assistant_message_content(messages);
                 push_tool_call_begin(id, internal_call_id, name, content);
                 pending_tool_calls.insert(
                     internal_call_id.clone(),
@@ -366,7 +379,11 @@ impl Streaming {
                 internal_call_id,
             } => {
                 if let Some(pending) = pending_tool_calls.get_mut(internal_call_id) {
-                    update_pending_tool_call(text, pending, content);
+                    update_pending_tool_call(
+                        text,
+                        pending,
+                        last_assistant_message_content(messages),
+                    );
                 }
             }
             PromptEvent::ToolCall {
@@ -376,7 +393,7 @@ impl Streaming {
                 push_tool_call(
                     pending_tool_calls.remove(internal_call_id),
                     final_tool_call,
-                    content,
+                    last_assistant_message_content(messages),
                 );
             }
             PromptEvent::ToolExecution { .. } => {}
@@ -538,6 +555,26 @@ fn push_tool_result(tool_result: &ToolResult, messages: &mut Vec<Message>) {
     });
 }
 
+/// Empty salvage payload for a round that produced nothing to salvage.
+fn empty_prompt_output() -> PromptOutput {
+    PromptOutput {
+        new_messages: Vec::new(),
+        worker_messages: HashMap::new(),
+        campaign: None,
+        command_log: Vec::new(),
+        action: None,
+    }
+}
+
+/// Extract a readable message from a caught panic payload.
+fn panic_message(payload: &(dyn Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unknown panic payload".to_string())
+}
+
 /// Append synthetic results for tool calls that never got answered, so a
 /// salvaged transcript stays complete: every call gets a result, and the
 /// result reads (to the model on the next round, and to the renderer) as an
@@ -667,5 +704,24 @@ mod salvage_tests {
         let len = messages.len();
         synthesize_missing_results(&mut messages);
         assert_eq!(messages.len(), len);
+    }
+
+    #[test]
+    fn error_and_final_events_add_no_assistant_message() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut streaming = Streaming::new(tx);
+
+        streaming.accumulate_prompt_event(
+            &PromptEvent::Error {
+                message: "boom".to_string(),
+            },
+            None,
+        );
+        streaming.accumulate_prompt_event(
+            &PromptEvent::FinalResponse { new_messages: vec![] },
+            None,
+        );
+
+        assert!(streaming.main_messages.is_empty());
     }
 }

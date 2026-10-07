@@ -29,5 +29,4 @@ ts-rs = { version = "12.0.1", features = [
 opt-level = "z"
 strip = "symbols"
 lto = true
-panic = "abort"
 codegen-units = 1
