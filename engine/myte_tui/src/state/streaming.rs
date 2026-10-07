@@ -15,7 +15,7 @@ use myte_dm::tools::WorkerId;
 use myte_dm::usage::TokenUsage;
 use tokio_util::sync::CancellationToken;
 
-use crate::session::{Author, RoundStats, Session, Transcript, WorkerRun};
+use crate::session::{Author, RoundStats, Session, Transcript};
 use crate::state::EventPipe;
 
 mod status;

@@ -82,6 +82,14 @@ impl<'a> HintLine<'a> {
             }
         }
 
+        if !state.data.session.active_checkpoint().nodes.is_empty() {
+            right.extend(right_keybind("Z", "↩️  "));
+        }
+
+        if !state.data.session.active_checkpoint().redo.is_empty() {
+            right.extend(right_keybind("Y", "↪️  "));
+        }
+
         if !state.data.session.is_empty() && state.popup.is_none() {
             right.extend(right_keybind("S", "💾  "));
         }
@@ -91,7 +99,8 @@ impl<'a> HintLine<'a> {
         }
 
         right.extend(right_keybind("L", "🪧  "));
-        right.extend(right_keybind("H", "❓"));
+        right.extend(right_keybind("H", "❓  "));
+        right.extend(right_keybind("Q", "❌"));
 
         Self {
             left: Line::from(left),
