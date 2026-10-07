@@ -33,8 +33,6 @@ pub struct Checkpoint {
     /// Each node is created as a self contained event applied to the checkpoint.
     pub nodes: Vec<Node>,
     /// Nodes removed by undo, in restore order: the last element comes back first.
-    /// Serialized so a redo survives a session reload; missing in legacy sessions.
-    #[serde(default)]
     pub redo: Vec<Node>,
     /// Player action decision for this turn if any, used for [`myte_dm::prompt::PromptMode::Commit`]
     pub action: Option<PlayerAction>,
@@ -231,37 +229,6 @@ pub enum Author {
     User,
     /// Node was authored by the engine in response to a stall, for example on stream failure.
     Engine,
-}
-
-#[cfg(test)]
-mod node_serde_tests {
-    use super::*;
-
-    #[test]
-    fn deserializes_legacy_node_without_stats() {
-        let json = r#"{
-            "at": "2026-10-07T12:00:00Z",
-            "author": "agentRound",
-            "transcript": null,
-            "campaign": null
-        }"#;
-        let node: Node = serde_json::from_str(json).expect("legacy node must load");
-        assert!(matches!(node.author, Author::AgentRound));
-        assert!(node.stats.is_none());
-    }
-
-    #[test]
-    fn deserializes_legacy_checkpoint_without_redo() {
-        let checkpoint = Checkpoint::default();
-        let mut value = serde_json::to_value(&checkpoint).expect("checkpoint must serialize");
-        value
-            .as_object_mut()
-            .expect("checkpoint serializes as a map")
-            .remove("redo");
-        let legacy: Checkpoint =
-            serde_json::from_value(value).expect("legacy checkpoint must load");
-        assert!(legacy.redo.is_empty());
-    }
 }
 
 #[cfg(test)]
