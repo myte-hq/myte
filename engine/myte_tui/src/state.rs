@@ -15,7 +15,7 @@ use crate::log::LogEntry;
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, GameMode, Session, SessionKey};
-use crate::state::streaming::{Streaming, StreamEvent};
+use crate::state::streaming::{StreamEvent, Streaming};
 
 /// User input state
 pub mod input;
@@ -75,7 +75,7 @@ impl AppState {
                 session: persistence::load_anon_session(),
                 streaming: Streaming::new(ev_pipe),
                 provider,
-                show_tool_calls: true,
+                show_tool_calls: false,
                 show_reasoning: false,
                 show_console: false,
             },
