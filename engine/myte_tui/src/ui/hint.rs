@@ -72,7 +72,7 @@ impl<'a> HintLine<'a> {
             if state.data.show_tool_calls {
                 right.extend(right_keybind("E", "📕 "));
             } else {
-                right.extend(right_keybind("E", "📖 "));
+                right.extend(right_keybind("E", "📗 "));
             }
 
             if state.data.show_reasoning {

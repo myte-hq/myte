@@ -388,6 +388,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
 
     state.data.session_key = if is_anon { None } else { Some(key) };
     state.data.session = session;
+    state.data.streaming.reset();
     state.pane.show(Pane::SessionHub);
     tracing::info!(
         "Session entered: {}",
@@ -565,10 +566,8 @@ mod tests {
         let Message::User { content } = chat else {
             panic!("expected the failure-marker user message");
         };
-        assert!(
-            matches!(&content[0], UserContent::Text { text }
-                if text.contains(FAILURE_MARKER) && text.contains("interrupted by user"))
-        );
+        assert!(matches!(&content[0], UserContent::Text { text }
+                if text.contains(FAILURE_MARKER) && text.contains("interrupted by user")));
     }
 
     #[tokio::test]
