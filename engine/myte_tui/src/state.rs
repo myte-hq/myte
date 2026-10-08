@@ -15,7 +15,7 @@ use crate::log::LogEntry;
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, GameMode, Session, SessionKey};
-use crate::state::streaming::{StreamEvent, Streaming};
+use crate::state::streaming::{StreamEvent, Streaming, empty_prompt_output};
 
 /// User input state
 pub mod input;
@@ -215,6 +215,7 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::Close => context_aware_close(state),
         Global::Quit => save_and_quit(state),
         Global::Cancel => cancel_streaming(state),
+        Global::Interrupt => interrupt_streaming(state),
         Global::Undo => undo_node(state),
         Global::Redo => redo_node(state),
     }
@@ -272,6 +273,29 @@ fn cancel_streaming(state: &mut AppState) {
     if let Some(text) = prompt {
         state.pane.set_chat_input(text);
     }
+}
+
+/// Manual lever for the stream-failure path. The pump dies through the
+/// cancel token but the fold survives, and a synthetic `Failed` event
+/// rides the pipe like a real one. The round then dies through the exact
+/// salvage path a stream failure runs, so recovery can be tested on
+/// demand. A no-op unless a round is in flight.
+fn interrupt_streaming(state: &mut AppState) {
+    let streaming = &mut state.data.streaming;
+    if !streaming.is_streaming() {
+        return;
+    }
+    streaming.cancel_token.cancel();
+    streaming
+        .pipe
+        .send(StreamEvent {
+            generation: streaming.generation,
+            event: EnginePromptEvent::Failed {
+                message: "interrupted by user".to_string(),
+                partial: empty_prompt_output(),
+            },
+        })
+        .ok();
 }
 
 /// Undo rewinds the active checkpoint by one node. A round in flight dies
@@ -414,8 +438,10 @@ mod tests {
     use super::*;
     use crate::action::Edit;
     use crate::session::{Author, Transcript};
+    use crate::state::streaming::{FAILURE_MARKER, StreamingStatus};
     use myte_core::campaign::Campaign;
     use myte_dm::config::Config;
+    use myte_dm::message::{AssistantContent, Message, UserContent};
     use myte_dm::provider::ProviderChoice;
 
     /// Tests that touch the environment serialize through this lock:
@@ -481,6 +507,68 @@ mod tests {
         open_picker(&mut state);
         enter_via_picker(&mut state, "a");
         assert_eq!(state.data.session_key, Some("a".to_string()));
+    }
+
+    #[test]
+    fn interrupt_runs_the_stream_failure_path() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_interrupt_test");
+
+        let engine = Engine::new(Config {
+            provider_choice: ProviderChoice::Ollama,
+            base_url: "http://127.0.0.1:11434".into(),
+            api_key: "unused".into(),
+            master_model_id: "unused".into(),
+            worker_model_id: "unused".into(),
+        })
+        .unwrap();
+        let (event_pipe, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut state = AppState::new(engine, event_pipe).unwrap();
+
+        // A round in flight with a folded partial response.
+        state.data.streaming.generation = 1;
+        state.data.streaming.status = StreamingStatus::Typing;
+        state
+            .data
+            .streaming
+            .transcript
+            .chat
+            .push(Message::Assistant {
+                content: vec![AssistantContent::Text {
+                    text: "partial".to_string(),
+                }],
+            });
+
+        state.on_action(Action::Global(Global::Interrupt));
+
+        assert!(state.data.streaming.cancel_token.is_cancelled());
+
+        // The main loop drains the pipe; mirror it here.
+        while let Ok(ev) = event_rx.try_recv() {
+            state.data.on_stream_event(ev);
+        }
+
+        assert!(matches!(
+            state.data.streaming.status,
+            StreamingStatus::Error(ref message) if message == "interrupted by user"
+        ));
+        let checkpoint = state.data.session.active_checkpoint();
+        let node = checkpoint.nodes.last().expect("salvage node committed");
+        assert!(matches!(node.author, Author::Engine));
+        let chat = node
+            .transcript
+            .as_ref()
+            .expect("salvage node has a transcript")
+            .chat
+            .last()
+            .expect("failure marker message");
+        let Message::User { content } = chat else {
+            panic!("expected the failure-marker user message");
+        };
+        assert!(
+            matches!(&content[0], UserContent::Text { text }
+                if text.contains(FAILURE_MARKER) && text.contains("interrupted by user"))
+        );
     }
 
     #[tokio::test]

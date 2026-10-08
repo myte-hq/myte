@@ -627,7 +627,7 @@ fn push_tool_result(tool_result: &ToolResult, messages: &mut Vec<Message>) {
 }
 
 /// Empty salvage payload for a round that produced nothing to salvage.
-fn empty_prompt_output() -> PromptOutput {
+pub(crate) fn empty_prompt_output() -> PromptOutput {
     PromptOutput {
         new_messages: Vec::new(),
         worker_messages: HashMap::new(),

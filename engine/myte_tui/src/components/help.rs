@@ -52,6 +52,7 @@ impl Help {
                 Line::from("Always available".gray().italic()),
                 Line::from(keybind("Ctrl + Q", "Exit app")),
                 Line::from(keybind("Ctrl + C", "Cancel round, restore prompt")),
+                Line::from(keybind("Ctrl + I", "Interrupt round, simulate stream failure")),
                 Line::from(keybind("Ctrl + Z", "Undo last node, cancel round")),
                 Line::from(keybind("Ctrl + Y", "Redo undone node")),
                 Line::from(keybind("Ctrl + S", "Save session as new name")),
