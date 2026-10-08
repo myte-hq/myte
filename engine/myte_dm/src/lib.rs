@@ -12,6 +12,7 @@
 pub mod acting;
 pub mod auth;
 pub mod config;
+pub mod copilot;
 pub mod engine;
 pub mod message;
 pub mod models;

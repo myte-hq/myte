@@ -323,6 +323,7 @@ impl ConfigPopup {
                 api_key,
                 base_url: self.base_url.text.trim().to_string(),
                 account_id: None,
+                copilot: None,
             })
         };
 

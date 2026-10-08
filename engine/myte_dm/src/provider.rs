@@ -11,7 +11,6 @@ use std::sync::Arc;
 use futures::channel::mpsc::UnboundedReceiver;
 use rig::providers::anthropic::AnthropicConfig;
 use rig::providers::chatgpt;
-use rig::providers::copilot::CopilotConfig;
 use rig::providers::gemini::GeminiConfig;
 use rig::providers::ollama::OllamaConfig;
 use rig::providers::openai;
@@ -144,6 +143,7 @@ impl ProviderClient {
             api_key: config.api_key.clone(),
             base_url: config.base_url.clone(),
             account_id: None,
+            copilot: None,
         });
         let models = build_model_factory(&config.provider_choice, &credentials)?;
         Ok(ProviderClient {
@@ -225,14 +225,9 @@ fn build_model_factory(
         // Azure needs a deployment name as the "model id".
         ProviderChoice::Azure => Arc::new(openai_dialect(&openai::wire::AZURE, handle)),
         ProviderChoice::Chatgpt => Arc::new(openai_dialect(&chatgpt::DIALECT, handle)),
-        ProviderChoice::Copilot => Arc::new(move |model_id: &str| {
-            let creds = handle.get();
-            let mut cfg = CopilotConfig::new(creds.api_key.as_str());
-            if !creds.base_url.is_empty() {
-                cfg = cfg.with_base_url(creds.base_url.as_str());
-            }
-            cfg.client().completion(model_id).erase()
-        }),
+        ProviderChoice::Copilot => {
+            Arc::new(move |model_id: &str| crate::copilot::completion_model(&handle, model_id))
+        }
         ProviderChoice::DeepSeek => Arc::new(openai_dialect(&openai::wire::DEEPSEEK, handle)),
         ProviderChoice::Gemini => Arc::new(move |model_id: &str| {
             let creds = handle.get();

@@ -13,6 +13,7 @@ use rig::providers::copilot::CopilotConfig;
 use rig::providers::copilot::auth as copilot_auth;
 use rig::providers::openai::OpenAIConfig;
 
+use crate::copilot::{self, CopilotSession};
 use crate::provider::ProviderChoice;
 
 /// Shortest wait between two refreshes of a session token.
@@ -58,6 +59,8 @@ pub struct Credentials {
     pub base_url: String,
     /// Account the token belongs to, for providers that ask.
     pub account_id: Option<String>,
+    /// The Copilot auto session. `None` for other providers, or when Copilot gave none.
+    pub copilot: Option<Arc<CopilotSession>>,
 }
 
 impl std::fmt::Debug for Credentials {
@@ -66,6 +69,7 @@ impl std::fmt::Debug for Credentials {
             .field("api_key", &"<redacted>")
             .field("base_url", &self.base_url)
             .field("account_id", &self.account_id)
+            .field("copilot", &self.copilot)
             .finish()
     }
 }
@@ -162,9 +166,13 @@ pub async fn resolve(
         false,
     )
     .await?;
+    let mut refresh_in = refresh_in(choice, &dir);
+    if let Some(session) = &credentials.copilot {
+        refresh_in = refresh_in.min(session.refresh_in());
+    }
     Ok(Session {
         credentials,
-        refresh_in: refresh_in(choice, &dir),
+        refresh_in,
     })
 }
 
@@ -189,10 +197,15 @@ async fn authenticate(
                 .authenticate(&authenticator)
                 .await?;
             let config = client.config();
+            let api_key = config.api_key.expose().to_string();
+            let base_url = config.base_url.clone();
+            // Without a session, named models keep working on plans that allow them.
+            let session = copilot::fetch_session(&api_key, &base_url).await.ok();
             Credentials {
-                api_key: config.api_key.expose().to_string(),
-                base_url: config.base_url.clone(),
+                api_key,
+                base_url,
                 account_id: None,
+                copilot: session.map(Arc::new),
             }
         }
         ProviderChoice::Chatgpt => {
@@ -211,6 +224,7 @@ async fn authenticate(
                 api_key: config.api_key.expose().to_string(),
                 base_url: String::new(),
                 account_id: config.account_id.clone(),
+                copilot: None,
             }
         }
         other => return Err(AuthError::Unsupported(other.label())),

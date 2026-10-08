@@ -4,6 +4,7 @@
 //! When that fails, it falls back to the model catalog that ships with `rig`.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use rig::catalog::Catalog;
 use rig::model::ModelList;
@@ -17,6 +18,7 @@ use rig::providers::openai::wire::Dialect;
 use rig::providers::openai::{self};
 
 use crate::auth::Credentials;
+use crate::copilot::{self, CopilotSession};
 use crate::provider::ProviderChoice;
 
 /// One model a provider offers.
@@ -77,6 +79,11 @@ pub async fn list(
         ));
     }
     let tools = tool_support(choice);
+    if *choice == ProviderChoice::Copilot
+        && let Some(listing) = copilot_listing(credentials, &tools).await
+    {
+        return Ok(listing);
+    }
     match fetch(choice, credentials).await {
         Ok(listed) => {
             let models = from_live(listed, &tools);
@@ -91,6 +98,44 @@ pub async fn list(
         }
         Err(reason) => fall_back(choice, reason),
     }
+}
+
+/// The models of a Copilot auto session, led by the `auto` entry. `None` when Copilot gives no session.
+async fn copilot_listing(
+    creds: &Credentials,
+    tools: &HashMap<&'static str, bool>,
+) -> Option<ModelListing> {
+    let session = match &creds.copilot {
+        Some(session) => session.clone(),
+        None => Arc::new(
+            copilot::fetch_session(&creds.api_key, &creds.base_url)
+                .await
+                .ok()?,
+        ),
+    };
+    Some(ModelListing {
+        models: from_session(&session, tools),
+        source: ModelSource::Live,
+    })
+}
+
+fn from_session(session: &CopilotSession, tools: &HashMap<&'static str, bool>) -> Vec<ModelChoice> {
+    let picked = session.resolve(copilot::AUTO_MODEL);
+    let auto = ModelChoice {
+        id: copilot::AUTO_MODEL.into(),
+        name: Some(format!("Auto (the server picks, now {picked})")),
+        tools: None,
+    };
+    let named = session
+        .available_models
+        .iter()
+        .filter(|id| id.as_str() != copilot::AUTO_MODEL)
+        .map(|id| ModelChoice {
+            id: id.clone(),
+            name: session.names.get(id).filter(|name| *name != id).cloned(),
+            tools: tools.get(id.as_str()).copied(),
+        });
+    std::iter::once(auto).chain(named).collect()
 }
 
 fn fall_back(choice: &ProviderChoice, reason: String) -> Result<ModelListing, ModelsError> {
@@ -288,6 +333,26 @@ mod tests {
         let list = ModelList::new(vec![ModelInfo::from_id("gpt-4.1")]);
         let models = from_live(list, &tools);
         assert_eq!(models[0].tools, Some(true));
+    }
+
+    #[test]
+    fn session_models_start_with_auto_and_keep_the_server_order() {
+        let session = CopilotSession::from_replies(
+            &serde_json::json!({
+                "session_token": "t",
+                "available_models": ["b-model", "a-model"],
+                "selected_model": "b-model",
+            }),
+            Some(&serde_json::json!({ "data": [
+                { "id": "a-model", "name": "A Model" },
+            ]})),
+        )
+        .unwrap();
+        let models = from_session(&session, &HashMap::new());
+        let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["auto", "b-model", "a-model"]);
+        assert!(models[0].name.as_deref().unwrap().contains("b-model"));
+        assert_eq!(models[2].name.as_deref(), Some("A Model"));
     }
 
     #[tokio::test]
