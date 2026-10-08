@@ -21,6 +21,7 @@ use rig::{DynModel, operation::Completion};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::auth::{CredentialHandle, Credentials};
 use crate::config::Config;
 use crate::engine::{EnginePromptEvent, EnginePromptStream};
 use crate::message::Message;
@@ -33,7 +34,7 @@ type ModelFactory = Arc<dyn Fn(&str) -> DynModel<Completion> + Send + Sync>;
 
 /// Selects which supported LLM provider an [`Engine`](crate::engine::Engine) connects to.
 /// Set inside [`Config`].
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum ProviderChoice {
     /// Anthropic. Note that anthropic reserves the right to ban any third party harness' access to
@@ -61,17 +62,108 @@ pub enum ProviderChoice {
     Ollama,
 }
 
+impl ProviderChoice {
+    /// Every provider, in display order.
+    pub const ALL: [ProviderChoice; 10] = [
+        ProviderChoice::Anthropic,
+        ProviderChoice::Azure,
+        ProviderChoice::Chatgpt,
+        ProviderChoice::Copilot,
+        ProviderChoice::DeepSeek,
+        ProviderChoice::Gemini,
+        ProviderChoice::Groq,
+        ProviderChoice::HuggingFace,
+        ProviderChoice::Mistral,
+        ProviderChoice::Ollama,
+    ];
+
+    /// Human-readable provider name.
+    pub fn label(&self) -> &'static str {
+        match self {
+            ProviderChoice::Anthropic => "Anthropic",
+            ProviderChoice::Azure => "Azure OpenAI",
+            ProviderChoice::Chatgpt => "ChatGPT",
+            ProviderChoice::Copilot => "GitHub Copilot",
+            ProviderChoice::DeepSeek => "DeepSeek",
+            ProviderChoice::Gemini => "Gemini",
+            ProviderChoice::Groq => "Groq",
+            ProviderChoice::HuggingFace => "Hugging Face",
+            ProviderChoice::Mistral => "Mistral",
+            ProviderChoice::Ollama => "Ollama",
+        }
+    }
+
+    /// Short lowercase name for env vars and display of settings.
+    pub fn id(&self) -> &'static str {
+        match self {
+            ProviderChoice::Anthropic => "anthropic",
+            ProviderChoice::Azure => "azure",
+            ProviderChoice::Chatgpt => "chatgpt",
+            ProviderChoice::Copilot => "copilot",
+            ProviderChoice::DeepSeek => "deepseek",
+            ProviderChoice::Gemini => "gemini",
+            ProviderChoice::Groq => "groq",
+            ProviderChoice::HuggingFace => "huggingface",
+            ProviderChoice::Mistral => "mistral",
+            ProviderChoice::Ollama => "ollama",
+        }
+    }
+
+    /// Find a provider by [`id`](Self::id). Case and separators are ignored.
+    pub fn parse(name: &str) -> Option<Self> {
+        let key: String = name
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect();
+        Self::ALL.into_iter().find(|choice| choice.id() == key)
+    }
+
+    /// True when the provider signs in through [`auth`](crate::auth) instead of an API key.
+    pub fn uses_oauth(&self) -> bool {
+        matches!(self, ProviderChoice::Chatgpt | ProviderChoice::Copilot)
+    }
+
+    /// True when the provider works without an API key.
+    pub fn key_is_optional(&self) -> bool {
+        matches!(self, ProviderChoice::Ollama)
+    }
+
+    /// Model id that a fresh setup of this provider starts with. Empty when no good default exists.
+    pub fn suggested_model(&self) -> &'static str {
+        match self {
+            ProviderChoice::Chatgpt => chatgpt::GPT_5_3_CODEX,
+            ProviderChoice::Copilot => rig::providers::copilot::GPT_4_1,
+            _ => "",
+        }
+    }
+}
+
 /// A live connection to an LLM provider, erased to a model factory.
 #[derive(Clone)]
 pub struct ProviderClient {
     models: ModelFactory,
+    credentials: CredentialHandle,
 }
 
 impl ProviderClient {
     /// Build a provider client from a [`Config`].
     pub fn new(config: &Config) -> crate::EngineResult<Self> {
-        let models = build_model_factory(&config.provider_choice, config)?;
-        Ok(ProviderClient { models })
+        let credentials = CredentialHandle::new(Credentials {
+            api_key: config.api_key.clone(),
+            base_url: config.base_url.clone(),
+            account_id: None,
+        });
+        let models = build_model_factory(&config.provider_choice, &credentials)?;
+        Ok(ProviderClient {
+            models,
+            credentials,
+        })
+    }
+
+    /// The credentials every model of this client sends with. Replace them to rotate a token.
+    pub fn credentials(&self) -> CredentialHandle {
+        self.credentials.clone()
     }
 
     /// The model of `model_id` on this provider.
@@ -106,92 +198,123 @@ impl ProviderClient {
 }
 
 /// Build the model factory of one provider: a client on its default
-/// transport, erased to "model id to model".
+/// transport, erased to "model id to model". Every call reads the live
+/// credentials, so a rotated token reaches the next model without a rebuild.
 fn build_model_factory(
     choice: &ProviderChoice,
-    config: &Config,
+    credentials: &CredentialHandle,
 ) -> crate::EngineResult<ModelFactory> {
     // An OpenAI-dialect vendor: the dialect's own completion route
     // (Responses for ChatGPT, Chat Completions for most gateways).
     fn openai_dialect(
         dialect: &'static Dialect,
-        api_key: String,
-        base_url: String,
+        credentials: CredentialHandle,
     ) -> impl Fn(&str) -> DynModel<Completion> + Send + Sync {
         move |model_id: &str| {
-            let mut cfg = OpenAIConfig::with_key(dialect, api_key.as_str());
-            if !base_url.is_empty() {
-                cfg = cfg.with_base_url(base_url.as_str());
+            let creds = credentials.get();
+            let mut cfg = OpenAIConfig::with_key(dialect, creds.api_key.as_str());
+            if !creds.base_url.is_empty() {
+                cfg = cfg.with_base_url(creds.base_url.as_str());
             }
+            cfg.account_id = creds.account_id;
             cfg.client().completion(model_id).erase()
         }
     }
 
-    let key = config.api_key.clone();
-    let base_url = config.base_url.clone();
+    let handle = credentials.clone();
     let factory: ModelFactory = match choice {
         ProviderChoice::Anthropic => Arc::new(move |model_id: &str| {
-            let mut cfg = AnthropicConfig::new(key.as_str());
-            if !base_url.is_empty() {
-                cfg = cfg.with_base_url(base_url.as_str());
+            let creds = handle.get();
+            let mut cfg = AnthropicConfig::new(creds.api_key.as_str());
+            if !creds.base_url.is_empty() {
+                cfg = cfg.with_base_url(creds.base_url.as_str());
             }
             cfg.client().completion(model_id).erase()
         }),
         // Azure needs a deployment name as the "model id".
-        ProviderChoice::Azure => Arc::new(openai_dialect(
-            &openai::wire::AZURE,
-            config.api_key.clone(),
-            config.base_url.clone(),
-        )),
-        ProviderChoice::Chatgpt => Arc::new(openai_dialect(
-            &chatgpt::DIALECT,
-            config.api_key.clone(),
-            config.base_url.clone(),
-        )),
+        ProviderChoice::Azure => Arc::new(openai_dialect(&openai::wire::AZURE, handle)),
+        ProviderChoice::Chatgpt => Arc::new(openai_dialect(&chatgpt::DIALECT, handle)),
         ProviderChoice::Copilot => Arc::new(move |model_id: &str| {
-            let mut cfg = CopilotConfig::new(key.as_str());
-            if !base_url.is_empty() {
-                cfg = cfg.with_base_url(base_url.as_str());
+            let creds = handle.get();
+            let mut cfg = CopilotConfig::new(creds.api_key.as_str());
+            if !creds.base_url.is_empty() {
+                cfg = cfg.with_base_url(creds.base_url.as_str());
             }
             cfg.client().completion(model_id).erase()
         }),
-        ProviderChoice::DeepSeek => Arc::new(openai_dialect(
-            &openai::wire::DEEPSEEK,
-            config.api_key.clone(),
-            config.base_url.clone(),
-        )),
+        ProviderChoice::DeepSeek => Arc::new(openai_dialect(&openai::wire::DEEPSEEK, handle)),
         ProviderChoice::Gemini => Arc::new(move |model_id: &str| {
-            let mut cfg = GeminiConfig::new(key.as_str());
-            if !base_url.is_empty() {
-                cfg = cfg.with_base_url(base_url.as_str());
+            let creds = handle.get();
+            let mut cfg = GeminiConfig::new(creds.api_key.as_str());
+            if !creds.base_url.is_empty() {
+                cfg = cfg.with_base_url(creds.base_url.as_str());
             }
             cfg.client().completion(model_id).erase()
         }),
-        ProviderChoice::Groq => Arc::new(openai_dialect(
-            &openai::wire::GROQ,
-            config.api_key.clone(),
-            config.base_url.clone(),
-        )),
-        ProviderChoice::HuggingFace => Arc::new(openai_dialect(
-            &openai::wire::HUGGINGFACE,
-            config.api_key.clone(),
-            config.base_url.clone(),
-        )),
-        ProviderChoice::Mistral => Arc::new(openai_dialect(
-            &openai::wire::MISTRAL,
-            config.api_key.clone(),
-            config.base_url.clone(),
-        )),
+        ProviderChoice::Groq => Arc::new(openai_dialect(&openai::wire::GROQ, handle)),
+        ProviderChoice::HuggingFace => Arc::new(openai_dialect(&openai::wire::HUGGINGFACE, handle)),
+        ProviderChoice::Mistral => Arc::new(openai_dialect(&openai::wire::MISTRAL, handle)),
         ProviderChoice::Ollama => Arc::new(move |model_id: &str| {
+            let creds = handle.get();
             let mut cfg = OllamaConfig::new();
-            if !base_url.is_empty() {
-                cfg = cfg.with_base_url(base_url.as_str());
+            if !creds.base_url.is_empty() {
+                cfg = cfg.with_base_url(creds.base_url.as_str());
             }
-            if !key.is_empty() {
-                cfg = cfg.with_api_key(key.as_str());
+            if !creds.api_key.is_empty() {
+                cfg = cfg.with_api_key(creds.api_key.as_str());
             }
             cfg.client().completion(model_id).erase()
         }),
     };
     Ok(factory)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_matches_every_id_loosely() {
+        for choice in ProviderChoice::ALL {
+            assert_eq!(ProviderChoice::parse(choice.id()), Some(choice.clone()));
+            assert_eq!(
+                ProviderChoice::parse(&choice.id().to_uppercase()),
+                Some(choice)
+            );
+        }
+        assert_eq!(
+            ProviderChoice::parse("Hugging-Face"),
+            Some(ProviderChoice::HuggingFace)
+        );
+        assert_eq!(ProviderChoice::parse("nope"), None);
+    }
+
+    #[test]
+    fn only_subscription_providers_use_oauth() {
+        let oauth: Vec<_> = ProviderChoice::ALL
+            .into_iter()
+            .filter(ProviderChoice::uses_oauth)
+            .collect();
+        assert_eq!(oauth, [ProviderChoice::Chatgpt, ProviderChoice::Copilot]);
+    }
+
+    #[test]
+    fn factory_reads_rotated_credentials_without_a_rebuild() {
+        let config = Config {
+            provider_choice: ProviderChoice::Ollama,
+            base_url: "http://127.0.0.1:1".into(),
+            api_key: String::new(),
+            master_model_id: "m".into(),
+            worker_model_id: "m".into(),
+        };
+        let client = ProviderClient::new(&config).unwrap();
+        let handle = client.credentials();
+        assert!(handle.get().api_key.is_empty());
+        handle.set(Credentials {
+            api_key: "rotated".into(),
+            ..handle.get()
+        });
+        assert_eq!(client.credentials().get().api_key, "rotated");
+        let _model = client.model("m");
+    }
 }

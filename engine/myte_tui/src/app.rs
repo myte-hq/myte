@@ -3,15 +3,14 @@ use std::time::Duration;
 
 use color_eyre::eyre::Result;
 use futures::StreamExt;
-use myte_dm::config::Config;
 use myte_dm::engine::Engine;
-use myte_dm::provider::ProviderChoice;
 use ratatui::Terminal;
 use ratatui::prelude::Backend;
 use tokio::sync::mpsc::unbounded_channel;
 use walkdir::WalkDir;
 
 use crate::log::LogEntry;
+use crate::settings::Settings;
 use crate::state::AppState;
 
 pub async fn run<B: Backend + Write>(
@@ -25,12 +24,16 @@ where
     let mut crossterm_events = crossterm::event::EventStream::new();
     let mut status_tick = tokio::time::interval(Duration::from_millis(100));
 
-    let config = build_config()?;
-    let mut engine = Engine::new(config)?;
-
+    let settings = Settings::load();
+    let mut engine = Engine::new(settings.config())?;
     load_templates(&mut engine);
 
-    let mut state = AppState::new(engine, streaming_pipe_tx)?;
+    let (auth_pipe_tx, mut auth_pipe_rx) = unbounded_channel();
+    let mut state = AppState::new(engine, streaming_pipe_tx, auth_pipe_tx, settings)?;
+    state.restart_oauth_session();
+    if !state.settings.is_ready() {
+        state.open_config(Some("Choose a provider to get started.".into()));
+    }
 
     'main: loop {
         state.drain_logs(&log_rx);
@@ -51,27 +54,16 @@ where
             Some(ev) = streaming_pipe_rx.recv() => {
                 state.data.on_stream_event(ev);
             }
+            Some(ev) = auth_pipe_rx.recv() => {
+                state.on_auth_event(ev);
+            }
         }
     }
 
     Ok(())
 }
 
-fn build_config() -> Result<Config> {
-    Ok(Config {
-        base_url: std::env::var("BASE_URL")?,
-        api_key: std::env::var("API_KEY")?,
-        master_model_id: std::env::var("MASTER_MODEL_ID").or(std::env::var("MODEL_ID"))?,
-        worker_model_id: std::env::var("WORKER_MODEL_ID").or(std::env::var("MODEL_ID"))?,
-        provider_choice: match std::env::var("PROVIDER").as_deref() {
-            Ok("ollama") => ProviderChoice::Ollama,
-            // Use the cultural norm as a default
-            _ => ProviderChoice::Copilot,
-        },
-    })
-}
-
-fn load_templates(engine: &mut Engine) {
+pub fn load_templates(engine: &mut Engine) {
     // The TUI just registers all files under `templates/` in the working dir (usually `engine/`)
     // A web backend would do a similar strategy but sourced from database.
     for entry in WalkDir::new("templates").into_iter().filter_map(|e| e.ok()) {

@@ -28,6 +28,7 @@ pub enum Global {
     ShowToolCalls,
     ShowConsole,
     ShowHelp,
+    ShowConfig,
 }
 
 /// Selection actions

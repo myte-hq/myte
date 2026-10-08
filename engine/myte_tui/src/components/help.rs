@@ -58,6 +58,7 @@ impl Help {
                 Line::from(keybind("Ctrl + S", "Save session as new name")),
                 Line::from(keybind("Ctrl + L", "Show/hide console")),
                 Line::from(keybind("Ctrl + H", "Show/hide help")),
+                Line::from(keybind("Ctrl + O", "Show/hide provider settings")),
                 Line::from(""),
                 Line::from("General interaction".gray().italic()),
                 Line::from(keybind("Esc", "Close focused component or exit app")),

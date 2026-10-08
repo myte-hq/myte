@@ -71,6 +71,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
         match popup {
             Popup::SaveAs(p) => p.render(frame),
             Popup::Help(p) => p.render(frame),
+            Popup::Config(p) => p.render(frame),
         }
     }
 }

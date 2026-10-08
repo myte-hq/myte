@@ -69,6 +69,7 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
         KeyCode::Char('e') => Some(Action::Global(Global::ShowToolCalls)),
         KeyCode::Char('r') => Some(Action::Global(Global::ShowReasoning)),
         KeyCode::Char('h') => Some(Action::Global(Global::ShowHelp)),
+        KeyCode::Char('o') => Some(Action::Global(Global::ShowConfig)),
 
         KeyCode::Char('w') => Some(Action::Edit(Edit::EraseWord)),
         KeyCode::Char('x') => Some(Action::Edit(Edit::Clear)),

@@ -13,6 +13,7 @@ use rig::message::Message as RigMessage;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::auth::CredentialHandle;
 use crate::config::Config;
 use crate::message::{Message, import_rig_messages};
 use crate::persona::Persona;
@@ -68,6 +69,11 @@ impl Engine {
     /// Get a command by name if it exists (snake_case)
     pub fn get_command(&self, name: &str) -> Option<&CommandEntry> {
         self.commands.get(name)
+    }
+
+    /// Live credentials of the provider connection. Replace them to rotate a token in place.
+    pub fn credentials(&self) -> CredentialHandle {
+        self.client.credentials()
     }
 
     /// Which LLM provider the engine connects to. Display code uses this to

@@ -30,6 +30,16 @@ impl<'a> HintLine<'a> {
                         left.extend(left_keybind("Enter", "Confirm"));
                     }
                     Popup::Help(..) => {}
+                    Popup::Config(..) => {
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("↑/↓", "Field"));
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("←/→", "Provider"));
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("Enter", "Select"));
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("Ctrl+Enter", "Apply"));
+                    }
                 }
             }
             None => {
@@ -98,6 +108,7 @@ impl<'a> HintLine<'a> {
             right.extend(right_keybind("C", "⏹️ "));
         }
 
+        right.extend(right_keybind("O", "⚙️ "));
         right.extend(right_keybind("L", "🪧 "));
         right.extend(right_keybind("H", "❓ "));
         right.extend(right_keybind("Q", "❌"));

@@ -1,5 +1,6 @@
 pub mod chat;
 pub mod command_log;
+pub mod config;
 pub mod console;
 pub mod help;
 pub mod hub;

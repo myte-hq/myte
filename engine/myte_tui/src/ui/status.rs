@@ -62,6 +62,10 @@ impl<'a> StatusLine<'a> {
             }
         }
 
+        if data.auth_error.is_some() {
+            right.push(Span::from("sign-in failed, Ctrl+O").fg(Color::Red));
+        }
+
         let worker_count = data
             .streaming
             .worker_streams
@@ -83,6 +87,8 @@ impl<'a> StatusLine<'a> {
                 .fg(Color::Gray),
             );
         }
+
+        right.push(Span::from(data.provider.label()).fg(Color::DarkGray));
 
         let spinner = if data.streaming.is_streaming() {
             const SPINNER_FRAME: Duration = Duration::from_millis(100);

@@ -38,12 +38,16 @@ mod components;
 mod input;
 /// Structured trace records and the tracing layer that produces them
 mod log;
+/// Background OAuth tasks and their events
+mod oauth;
 /// Interface panes
 mod pane;
 /// Save and load sessions
 mod persistence;
 /// Game session state
 mod session;
+/// Saved provider settings
+mod settings;
 /// App state and core ops
 mod state;
 /// Terminal ui - layout and design

@@ -2,19 +2,23 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use color_eyre::eyre::Result;
+use myte_dm::auth;
 use myte_dm::engine::{Engine, EnginePromptEvent};
 use myte_dm::prompt::{PromptInput, PromptMode};
 use myte_dm::provider::ProviderChoice;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
+use crate::components::config::ConfigPopup;
 use crate::components::console::ConsoleState;
 use crate::components::help::Help;
 use crate::components::save_as::SaveAs;
 use crate::log::LogEntry;
+use crate::oauth::{self, AbortOnDrop, AuthEvent};
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, GameMode, Session, SessionKey};
+use crate::settings::{self, Settings};
 use crate::state::streaming::{StreamEvent, Streaming, empty_prompt_output};
 
 /// User input state
@@ -31,6 +35,7 @@ pub use scroll::ScrollState;
 pub use select::SelectionState;
 
 pub type EventPipe = UnboundedSender<StreamEvent>;
+pub type AuthPipe = UnboundedSender<AuthEvent>;
 
 /// Full live application state bundle.
 pub struct AppState {
@@ -40,6 +45,11 @@ pub struct AppState {
     pub console: ConsoleState,
     pub quit: bool,
     pub data: AppData,
+    /// Saved provider settings; the active provider is the one the engine runs on.
+    pub settings: Settings,
+    auth_pipe: AuthPipe,
+    /// Keeps the OAuth session token of the engine fresh. Dropping it stops the refresh.
+    oauth_session: Option<AbortOnDrop>,
 }
 
 /// Subset of app state that can be shared with ui components.
@@ -53,15 +63,23 @@ pub struct AppData {
     pub show_tool_calls: bool,
     pub show_reasoning: bool,
     pub show_console: bool,
+    /// Why the OAuth session could not refresh, until it recovers.
+    pub auth_error: Option<String>,
 }
 
 pub enum Popup {
     SaveAs(SaveAs),
     Help(Help),
+    Config(Box<ConfigPopup>),
 }
 
 impl AppState {
-    pub fn new(engine: Engine, ev_pipe: EventPipe) -> Result<Self> {
+    pub fn new(
+        engine: Engine,
+        ev_pipe: EventPipe,
+        auth_pipe: AuthPipe,
+        settings: Settings,
+    ) -> Result<Self> {
         let provider = engine.provider_choice().clone();
         Ok(AppState {
             engine: Arc::new(engine),
@@ -78,8 +96,60 @@ impl AppState {
                 show_tool_calls: false,
                 show_reasoning: false,
                 show_console: false,
+                auth_error: None,
             },
+            settings,
+            auth_pipe,
+            oauth_session: None,
         })
+    }
+
+    /// Open the provider settings popup, with an optional message at the bottom.
+    pub fn open_config(&mut self, notice: Option<String>) {
+        self.popup = Some(Popup::Config(Box::new(ConfigPopup::new(
+            self.settings.clone(),
+            self.auth_pipe.clone(),
+            notice,
+        ))));
+    }
+
+    /// Start the task that keeps the OAuth session token of the engine fresh.
+    /// Does nothing when the active provider has no stored login.
+    pub fn restart_oauth_session(&mut self) {
+        self.oauth_session = None;
+        let choice = self.settings.active.clone();
+        let Some(root) = settings::oauth_root() else {
+            return;
+        };
+        if !choice.uses_oauth() || !auth::has_login(&choice, &root) {
+            return;
+        }
+        let base_url = self.settings.profile(&choice).base_url.trim().to_string();
+        self.oauth_session = Some(oauth::spawn_session(
+            choice,
+            root,
+            self.engine.credentials(),
+            base_url,
+            self.auth_pipe.clone(),
+        ));
+    }
+
+    pub fn on_auth_event(&mut self, event: AuthEvent) {
+        match event {
+            AuthEvent::SessionReady => {
+                tracing::info!("{} session ready", self.data.provider.label());
+                self.data.auth_error = None;
+            }
+            AuthEvent::SessionFailed(message) => {
+                tracing::warn!("{} session failed: {message}", self.data.provider.label());
+                self.data.auth_error = Some(message);
+            }
+            other => {
+                if let Some(Popup::Config(popup)) = &mut self.popup {
+                    popup.on_auth_event(other);
+                }
+            }
+        }
     }
 
     pub fn on_action(&mut self, action: Action) {
@@ -89,6 +159,7 @@ impl AppState {
                 let effect = match &mut self.popup {
                     Some(Popup::SaveAs(popup)) => popup.on_action(action),
                     Some(Popup::Help(popup)) => popup.on_action(action),
+                    Some(Popup::Config(popup)) => popup.on_action(action),
                     None if self.data.show_console => self.console.on_action(action, &self.data),
                     None => self.pane.on_action(action, &self.data),
                 };
@@ -148,6 +219,8 @@ pub enum Effect {
     ContinueActiveSession,
     RewindTo(CheckpointId),
     ClosePopup,
+    /// Save the settings and switch the engine to the active provider in them.
+    ApplyConfig(Box<Settings>),
 }
 
 impl Effect {
@@ -161,6 +234,7 @@ impl Effect {
             Effect::SaveSessionAs(new_key) => save_session_as(state, new_key),
             Effect::RewindTo(_) => todo!(),
             Effect::ClosePopup => state.popup = None,
+            Effect::ApplyConfig(settings) => apply_settings(state, *settings),
         }
     }
 }
@@ -211,6 +285,7 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::ShowToolCalls => state.data.show_tool_calls = !state.data.show_tool_calls,
         Global::ShowConsole => state.data.show_console = !state.data.show_console,
         Global::ShowHelp => toggle_help(state),
+        Global::ShowConfig => toggle_config(state),
         Global::SaveAs => open_save_as(state),
         Global::Close => context_aware_close(state),
         Global::Quit => save_and_quit(state),
@@ -229,6 +304,41 @@ fn toggle_help(state: &mut AppState) {
     } else {
         state.popup = Some(Popup::Help(Help::default()));
     }
+}
+
+fn toggle_config(state: &mut AppState) {
+    match state.popup {
+        Some(Popup::Config(..)) => state.popup = None,
+        Some(_) => {}
+        None => state.open_config(None),
+    }
+}
+
+/// Switch to the provider in `settings`. A round already in flight keeps the old engine,
+/// since it holds its own handle. The next round uses the new one.
+fn apply_settings(state: &mut AppState, settings: Settings) {
+    let mut engine = match Engine::new(settings.config()) {
+        Ok(engine) => engine,
+        Err(err) => {
+            tracing::error!("cannot start engine: {err}");
+            if let Some(Popup::Config(popup)) = &mut state.popup {
+                popup.show_error(format!("Cannot start the engine: {err}"));
+            }
+            return;
+        }
+    };
+    crate::app::load_templates(&mut engine);
+
+    if let Err(err) = settings.save() {
+        tracing::warn!("cannot save settings: {err:#}");
+    }
+    state.data.provider = settings.active.clone();
+    state.data.auth_error = None;
+    state.engine = Arc::new(engine);
+    state.settings = settings;
+    state.restart_oauth_session();
+    state.popup = None;
+    tracing::info!("switched to {}", state.data.provider.label());
 }
 
 fn open_save_as(state: &mut AppState) {
@@ -460,7 +570,8 @@ mod tests {
         })
         .unwrap();
         let (event_pipe, _rx) = tokio::sync::mpsc::unbounded_channel();
-        AppState::new(engine, event_pipe).unwrap()
+        let (auth_pipe, _auth_rx) = tokio::sync::mpsc::unbounded_channel();
+        AppState::new(engine, event_pipe, auth_pipe, Settings::default()).unwrap()
     }
 
     /// Redirect session storage to a fresh scratch dir. Callers must hold
@@ -524,7 +635,8 @@ mod tests {
         })
         .unwrap();
         let (event_pipe, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut state = AppState::new(engine, event_pipe).unwrap();
+        let (auth_pipe, _auth_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut state = AppState::new(engine, event_pipe, auth_pipe, Settings::default()).unwrap();
 
         // A round in flight with a folded partial response.
         state.data.streaming.generation = 1;
