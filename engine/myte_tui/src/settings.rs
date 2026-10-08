@@ -32,15 +32,6 @@ pub struct ProviderSettings {
 }
 
 impl ProviderSettings {
-    fn fresh(choice: &ProviderChoice) -> Self {
-        let model = choice.suggested_model().to_string();
-        Self {
-            master_model_id: model.clone(),
-            worker_model_id: model,
-            ..Self::default()
-        }
-    }
-
     pub fn trimmed(&self) -> Self {
         Self {
             base_url: self.base_url.trim().to_string(),
@@ -89,7 +80,7 @@ impl Settings {
         let active = var("PROVIDER")
             .and_then(|name| ProviderChoice::parse(&name))
             .unwrap_or(ProviderChoice::Copilot);
-        let mut profile = ProviderSettings::fresh(&active);
+        let mut profile = ProviderSettings::default();
         if let Some(value) = var("BASE_URL") {
             profile.base_url = value;
         }
@@ -113,10 +104,7 @@ impl Settings {
 
     /// Saved settings of `choice`, or fresh defaults.
     pub fn profile(&self, choice: &ProviderChoice) -> ProviderSettings {
-        self.providers
-            .get(choice.id())
-            .cloned()
-            .unwrap_or_else(|| ProviderSettings::fresh(choice))
+        self.providers.get(choice.id()).cloned().unwrap_or_default()
     }
 
     pub fn set_profile(&mut self, choice: &ProviderChoice, profile: ProviderSettings) {
@@ -240,9 +228,11 @@ mod tests {
                 .api_key
                 .is_empty()
         );
-        assert_eq!(
-            settings.profile(&ProviderChoice::Chatgpt).master_model_id,
-            ProviderChoice::Chatgpt.suggested_model()
+        assert!(
+            settings
+                .profile(&ProviderChoice::Chatgpt)
+                .master_model_id
+                .is_empty()
         );
     }
 

@@ -28,8 +28,8 @@ where
     let mut engine = Engine::new(settings.config())?;
     load_templates(&mut engine);
 
-    let (auth_pipe_tx, mut auth_pipe_rx) = unbounded_channel();
-    let mut state = AppState::new(engine, streaming_pipe_tx, auth_pipe_tx, settings)?;
+    let (task_pipe_tx, mut task_pipe_rx) = unbounded_channel();
+    let mut state = AppState::new(engine, streaming_pipe_tx, task_pipe_tx, settings)?;
     state.restart_oauth_session();
     if !state.settings.is_ready() {
         state.open_config(Some("Choose a provider to get started.".into()));
@@ -54,8 +54,8 @@ where
             Some(ev) = streaming_pipe_rx.recv() => {
                 state.data.on_stream_event(ev);
             }
-            Some(ev) = auth_pipe_rx.recv() => {
-                state.on_auth_event(ev);
+            Some(ev) = task_pipe_rx.recv() => {
+                state.on_task_event(ev);
             }
         }
     }

@@ -4564,6 +4564,7 @@ dependencies = [
  "serde_json",
  "tera",
  "thiserror 2.0.19",
+ "tokio",
  "ts-rs",
 ]
 

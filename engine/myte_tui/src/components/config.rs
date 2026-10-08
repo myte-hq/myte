@@ -1,19 +1,25 @@
+use std::cell::Cell;
 use std::path::PathBuf;
 
-use myte_dm::auth::{self, DeviceCode};
+use myte_dm::auth::{self, Credentials, DeviceCode};
+use myte_dm::models::{ModelChoice, ModelListing, ModelSource};
 use myte_dm::provider::ProviderChoice;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Edit, Select};
-use crate::oauth::{AbortOnDrop, AuthEvent, next_login_id, spawn_sign_in};
 use crate::settings::{ProviderSettings, Settings, oauth_root};
 use crate::state::{Effect, TextInputState};
+use crate::tasks::{
+    AbortOnDrop, ModelAccess, TaskEvent, next_request_id, spawn_models, spawn_sign_in,
+};
 
 const LABEL_WIDTH: u16 = 14;
 const POPUP_WIDTH: u16 = 72;
-const POPUP_HEIGHT: u16 = 15;
+const POPUP_HEIGHT: u16 = 17;
+const PICKER_FOOTER_HEIGHT: u16 = 3;
+const REASON_CHARS: usize = 160;
 const SECRET_TAIL: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +50,69 @@ enum Account {
     Failed(String),
 }
 
+/// What the model picker has to show.
+enum PickerState {
+    Loading,
+    Ready(ModelListing),
+    Failed(String),
+}
+
+/// A filterable list of the models a provider offers, for one model field.
+struct Picker {
+    target: Field,
+    filter: TextInputState,
+    selected: usize,
+    /// First visible row. Render updates it, so the selection stays in view.
+    offset: Cell<usize>,
+    state: PickerState,
+    request: u64,
+    /// Stops the lookup when the picker closes.
+    _task: AbortOnDrop,
+}
+
+impl Picker {
+    fn visible(&self) -> Vec<&ModelChoice> {
+        let PickerState::Ready(listing) = &self.state else {
+            return Vec::new();
+        };
+        let query = self.filter.text.trim().to_lowercase();
+        listing
+            .models
+            .iter()
+            .filter(|model| {
+                query.is_empty()
+                    || model.id.to_lowercase().contains(&query)
+                    || model
+                        .name
+                        .as_deref()
+                        .is_some_and(|name| name.to_lowercase().contains(&query))
+            })
+            .collect()
+    }
+
+    fn step(&mut self, delta: isize) {
+        let count = self.visible().len();
+        if count > 0 {
+            self.selected = (self.selected as isize + delta).rem_euclid(count as isize) as usize;
+        }
+    }
+
+    /// The id to use: the highlighted model, or the typed text when nothing matches.
+    fn choice(&self) -> Option<String> {
+        if let Some(model) = self.visible().get(self.selected) {
+            return Some(model.id.clone());
+        }
+        let typed = self.filter.text.trim();
+        (!typed.is_empty()).then(|| typed.to_string())
+    }
+
+    fn select_id(&mut self, id: &str) {
+        if let Some(at) = self.visible().iter().position(|model| model.id == id) {
+            self.selected = at;
+        }
+    }
+}
+
 /// Popup to pick the LLM provider and set how to reach it.
 /// API-key providers take typed values. OAuth providers sign in with a device code.
 pub struct ConfigPopup {
@@ -56,23 +125,24 @@ pub struct ConfigPopup {
     worker_model: TextInputState,
     account: Account,
     oauth_root: Option<PathBuf>,
-    auth_tx: UnboundedSender<AuthEvent>,
+    task_tx: UnboundedSender<TaskEvent>,
     login: Option<(u64, AbortOnDrop)>,
+    picker: Option<Picker>,
     notice: Option<String>,
 }
 
 impl ConfigPopup {
     pub fn new(
         settings: Settings,
-        auth_tx: UnboundedSender<AuthEvent>,
+        task_tx: UnboundedSender<TaskEvent>,
         notice: Option<String>,
     ) -> Self {
-        Self::with_oauth_root(settings, auth_tx, notice, oauth_root())
+        Self::with_oauth_root(settings, task_tx, notice, oauth_root())
     }
 
     fn with_oauth_root(
         settings: Settings,
-        auth_tx: UnboundedSender<AuthEvent>,
+        task_tx: UnboundedSender<TaskEvent>,
         notice: Option<String>,
         oauth_root: Option<PathBuf>,
     ) -> Self {
@@ -87,8 +157,9 @@ impl ConfigPopup {
             worker_model: TextInputState::new(),
             account: Account::SignedOut,
             oauth_root,
-            auth_tx,
+            task_tx,
             login: None,
+            picker: None,
             notice,
         };
         popup.load_inputs();
@@ -146,6 +217,7 @@ impl ConfigPopup {
         let next = (at as isize + step).rem_euclid(all.len() as isize) as usize;
         self.provider = all[next].clone();
         self.login = None;
+        self.picker = None;
         self.load_inputs();
         self.account = self.stored_account();
     }
@@ -162,6 +234,10 @@ impl ConfigPopup {
 
     pub fn on_action(&mut self, action: Action) -> Option<Effect> {
         self.notice = None;
+        if self.picker.is_some() {
+            self.on_picker_action(action);
+            return None;
+        }
         match action {
             Action::Select(select) => {
                 match select {
@@ -181,6 +257,86 @@ impl ConfigPopup {
             Action::SubmitNew => self.apply(),
             _ => None,
         }
+    }
+
+    /// Close the model picker when it is open. Returns false when there was nothing to close.
+    pub fn on_close(&mut self) -> bool {
+        self.picker.take().is_some()
+    }
+
+    pub fn picker_open(&self) -> bool {
+        self.picker.is_some()
+    }
+
+    fn on_picker_action(&mut self, action: Action) {
+        let Some(picker) = &mut self.picker else {
+            return;
+        };
+        match action {
+            Action::Select(Select::Up | Select::Prev) => picker.step(-1),
+            Action::Select(Select::Down | Select::Next) => picker.step(1),
+            Action::Edit(Edit::Type('\n') | Edit::Copy) => {}
+            Action::Edit(edit) => {
+                match edit {
+                    Edit::Paste(text) => picker.filter.paste(text.replace(['\n', '\r'], "")),
+                    other => picker.filter.process(other),
+                }
+                picker.selected = 0;
+            }
+            Action::Submit => {
+                if let Some(id) = picker.choice() {
+                    let target = picker.target;
+                    self.picker = None;
+                    match target {
+                        Field::MasterModel => self.master_model.text = id,
+                        Field::WorkerModel => self.worker_model.text = id,
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn open_picker(&mut self, target: Field) {
+        let access = if self.provider.uses_oauth() {
+            let root = match (&self.account, &self.oauth_root) {
+                (Account::SignedIn, Some(root)) => root.clone(),
+                _ => {
+                    self.focus_on(Field::Credential);
+                    self.notice = Some("Sign in to list the models.".into());
+                    return;
+                }
+            };
+            ModelAccess::Login {
+                root,
+                base_url: self.base_url.text.trim().to_string(),
+            }
+        } else {
+            let api_key = self.api_key.text.trim().to_string();
+            if api_key.is_empty() && !self.provider.key_is_optional() {
+                self.focus_on(Field::Credential);
+                self.notice = Some("Enter the API key to list the models.".into());
+                return;
+            }
+            ModelAccess::Keyed(Credentials {
+                api_key,
+                base_url: self.base_url.text.trim().to_string(),
+                account_id: None,
+            })
+        };
+
+        let request = next_request_id();
+        let task = spawn_models(self.provider.clone(), access, request, self.task_tx.clone());
+        self.picker = Some(Picker {
+            target,
+            filter: TextInputState::new(),
+            selected: 0,
+            offset: Cell::new(0),
+            state: PickerState::Loading,
+            request,
+            _task: task,
+        });
     }
 
     fn on_edit(&mut self, edit: Edit) {
@@ -221,6 +377,10 @@ impl ConfigPopup {
                 None
             }
             Field::Apply => self.apply(),
+            field @ (Field::MasterModel | Field::WorkerModel) => {
+                self.open_picker(field);
+                None
+            }
             _ => {
                 self.move_focus(1);
                 None
@@ -236,8 +396,8 @@ impl ConfigPopup {
         if matches!(self.account, Account::Failed(_)) {
             let _ = auth::sign_out(&self.provider, &root);
         }
-        let id = next_login_id();
-        let task = spawn_sign_in(self.provider.clone(), root, id, self.auth_tx.clone());
+        let id = next_request_id();
+        let task = spawn_sign_in(self.provider.clone(), root, id, self.task_tx.clone());
         self.login = Some((id, task));
         self.account = Account::Starting;
     }
@@ -253,18 +413,37 @@ impl ConfigPopup {
         self.account = Account::SignedOut;
     }
 
-    pub fn on_auth_event(&mut self, event: AuthEvent) {
+    pub fn on_task_event(&mut self, event: TaskEvent) {
         let current = self.login.as_ref().map(|(id, _)| *id);
         match event {
-            AuthEvent::DeviceCode { login, code } if Some(login) == current => {
+            TaskEvent::DeviceCode { login, code } if Some(login) == current => {
                 copy_to_clipboard(&code.user_code);
                 self.account = Account::Waiting(code);
             }
-            AuthEvent::SignedIn { login } if Some(login) == current => {
+            TaskEvent::SignedIn { login } if Some(login) == current => {
                 self.login = None;
                 self.account = Account::SignedIn;
+                if self.master_model.text.trim().is_empty() {
+                    self.focus_on(Field::MasterModel);
+                    self.open_picker(Field::MasterModel);
+                }
             }
-            AuthEvent::SignInFailed { login, message } if Some(login) == current => {
+            TaskEvent::Models { request, result } => {
+                if let Some(picker) = &mut self.picker
+                    && picker.request == request
+                {
+                    picker.state = match result {
+                        Ok(listing) => PickerState::Ready(listing),
+                        Err(message) => PickerState::Failed(message),
+                    };
+                    let current = match picker.target {
+                        Field::WorkerModel => self.worker_model.text.clone(),
+                        _ => self.master_model.text.clone(),
+                    };
+                    picker.select_id(current.trim());
+                }
+            }
+            TaskEvent::SignInFailed { login, message } if Some(login) == current => {
                 self.login = None;
                 self.account = Account::Failed(message);
             }
@@ -343,6 +522,17 @@ impl ConfigPopup {
         ])
         .split(inner);
 
+        if let Some(picker) = &self.picker {
+            self.render_row(frame, rows[0], Field::Provider, false);
+            let area = Rect {
+                y: rows[1].y,
+                height: inner.bottom().saturating_sub(rows[1].y),
+                ..inner
+            };
+            self.render_picker(frame, area, picker);
+            return;
+        }
+
         for (index, field) in FIELDS.iter().enumerate() {
             let row = rows[index + usize::from(*field == Field::Apply)];
             self.render_row(frame, row, *field, index == self.focus);
@@ -350,6 +540,73 @@ impl ConfigPopup {
 
         let message = Paragraph::new(Text::from(self.message())).wrap(Wrap { trim: true });
         frame.render_widget(message, rows[8]);
+    }
+
+    fn render_picker(&self, frame: &mut Frame, area: Rect, picker: &Picker) {
+        let [header, list, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Min(1),
+            Constraint::Length(PICKER_FOOTER_HEIGHT),
+        ])
+        .areas(area);
+
+        let target = match picker.target {
+            Field::WorkerModel => "worker model",
+            _ => "master model",
+        };
+        let typed = picker.filter.text.as_str();
+        let prompt = format!("Pick the {target} ");
+        frame.render_widget(
+            Line::from(vec![
+                "❯ ".yellow(),
+                prompt.clone().gray(),
+                Span::from(typed.to_string()),
+            ]),
+            header,
+        );
+        frame.set_cursor_position(Position {
+            x: header.x + 2 + prompt.chars().count() as u16 + typed.chars().count() as u16,
+            y: header.y,
+        });
+
+        let visible = picker.visible();
+        let height = list.height as usize;
+        let selected = picker.selected.min(visible.len().saturating_sub(1));
+        let offset = scroll_offset(selected, picker.offset.get(), height);
+        picker.offset.set(offset);
+
+        let lines: Vec<Line> = visible
+            .iter()
+            .enumerate()
+            .skip(offset)
+            .take(height)
+            .map(|(index, model)| model_line(model, index == selected))
+            .collect();
+        frame.render_widget(Paragraph::new(lines), list);
+
+        let note = match &picker.state {
+            PickerState::Loading => vec![Line::from("Loading models…".yellow())],
+            PickerState::Failed(reason) => vec![
+                Line::from(truncate(reason, REASON_CHARS).red()),
+                Line::from("Type a model id and press Enter to use it.".gray()),
+            ],
+            PickerState::Ready(listing) => {
+                let count = format!("{} of {} models", visible.len(), listing.models.len());
+                let mut lines = vec![match &listing.source {
+                    ModelSource::Live => Line::from(count.gray()),
+                    ModelSource::BuiltIn { reason } => Line::from(vec![
+                        count.gray(),
+                        "  Built-in list. Lookup failed: ".yellow(),
+                        truncate(reason, REASON_CHARS).dark_gray(),
+                    ]),
+                }];
+                if visible.is_empty() && !typed.trim().is_empty() {
+                    lines.push(Line::from("No match. Enter uses the typed text.".gray()));
+                }
+                lines
+            }
+        };
+        frame.render_widget(Paragraph::new(note).wrap(Wrap { trim: true }), footer);
     }
 
     fn render_row(&self, frame: &mut Frame, row: Rect, field: Field, focused: bool) {
@@ -499,6 +756,11 @@ impl ConfigPopup {
         if let Some(notice) = &self.notice {
             return vec![Line::from(notice.clone().red())];
         }
+        if matches!(self.field(), Field::MasterModel | Field::WorkerModel) {
+            return vec![Line::from(
+                "Enter lists the models of this provider. You can also type an id.".gray(),
+            )];
+        }
         if self.provider.uses_oauth() {
             match &self.account {
                 Account::Waiting(code) => {
@@ -540,6 +802,46 @@ fn provider_note(provider: &ProviderChoice) -> &'static str {
         ProviderChoice::Ollama => "A local or cloud Ollama server. The API key is optional.",
         _ => "",
     }
+}
+
+fn model_line(model: &ModelChoice, selected: bool) -> Line<'static> {
+    let marker = if selected { "❯ " } else { "  " };
+    let id_style = if selected {
+        Style::default().fg(Color::Yellow).bold()
+    } else {
+        Style::default()
+    };
+    let mut spans = vec![
+        Span::styled(marker, Style::default().fg(Color::Yellow)),
+        Span::styled(model.id.clone(), id_style),
+    ];
+    if let Some(name) = &model.name {
+        spans.push(Span::from(format!("  {name}")).dark_gray());
+    }
+    if model.tools == Some(false) {
+        spans.push(Span::from("  no tools").red());
+    }
+    Line::from(spans)
+}
+
+/// First visible row that keeps `selected` in view, moving as little as possible.
+fn scroll_offset(selected: usize, offset: usize, height: usize) -> usize {
+    if height == 0 || selected < offset {
+        selected
+    } else if selected >= offset + height {
+        selected + 1 - height
+    } else {
+        offset
+    }
+}
+
+fn truncate(text: &str, max: usize) -> String {
+    let flat = text.replace('\n', " ");
+    if flat.chars().count() <= max {
+        return flat;
+    }
+    let cut: String = flat.chars().take(max).collect();
+    format!("{cut}…")
 }
 
 /// Replace all but the last few characters with bullets.
@@ -691,13 +993,17 @@ mod tests {
         assert_eq!(popup.field(), Field::Credential);
 
         popup.account = Account::SignedIn;
+        assert!(popup.on_action(Action::SubmitNew).is_none());
+        assert_eq!(popup.field(), Field::MasterModel);
+
+        popup.master_model.text = "gpt-4.1".into();
         let Some(Effect::ApplyConfig(settings)) = popup.on_action(Action::SubmitNew) else {
             panic!("expected ApplyConfig");
         };
         let config = settings.config();
         assert_eq!(config.provider_choice, ProviderChoice::Copilot);
         assert!(config.api_key.is_empty());
-        assert!(!config.master_model_id.is_empty());
+        assert_eq!(config.master_model_id, "gpt-4.1");
     }
 
     #[tokio::test]
@@ -707,13 +1013,13 @@ mod tests {
         popup.login = Some((7, AbortOnDrop::new(task)));
         popup.account = Account::Starting;
 
-        popup.on_auth_event(AuthEvent::SignInFailed {
+        popup.on_task_event(TaskEvent::SignInFailed {
             login: 6,
             message: "stale".into(),
         });
         assert!(matches!(popup.account, Account::Starting));
 
-        popup.on_auth_event(AuthEvent::DeviceCode {
+        popup.on_task_event(TaskEvent::DeviceCode {
             login: 7,
             code: DeviceCode {
                 verification_uri: "https://example.test/device".into(),
@@ -725,7 +1031,7 @@ mod tests {
         assert!(shown.contains("https://example.test/device"));
         assert!(shown.contains("ABCD-1234"));
 
-        popup.on_auth_event(AuthEvent::SignedIn { login: 7 });
+        popup.on_task_event(TaskEvent::SignedIn { login: 7 });
         assert!(matches!(popup.account, Account::SignedIn));
         assert!(popup.login.is_none());
     }
@@ -752,5 +1058,230 @@ mod tests {
         assert_eq!(mask("abcdef"), "••cdef");
         assert_eq!(tail("abcdef", 3), "def");
         assert_eq!(tail("ab", 5), "ab");
+    }
+
+    fn listing(ids: &[&str]) -> ModelListing {
+        ModelListing {
+            models: ids
+                .iter()
+                .map(|id| ModelChoice {
+                    id: id.to_string(),
+                    name: None,
+                    tools: Some(!id.contains("old")),
+                })
+                .collect(),
+            source: ModelSource::Live,
+        }
+    }
+
+    /// Popup on Ollama at a dead address: the lookup fails fast and offline.
+    fn offline_popup(dir: &str) -> ConfigPopup {
+        let mut popup = popup_in(dir);
+        goto(&mut popup, ProviderChoice::Ollama);
+        popup.base_url.text = "http://127.0.0.1:1".into();
+        popup.focus_on(Field::MasterModel);
+        popup
+    }
+
+    fn deliver(popup: &mut ConfigPopup, result: Result<ModelListing, String>) {
+        let request = popup.picker.as_ref().expect("picker open").request;
+        popup.on_task_event(TaskEvent::Models { request, result });
+    }
+
+    #[tokio::test]
+    async fn enter_on_a_model_field_opens_the_picker_and_filters() {
+        let mut popup = offline_popup("myte_cfg_pick1");
+        popup.on_action(Action::Submit);
+        assert!(popup.picker_open());
+
+        deliver(
+            &mut popup,
+            Ok(listing(&["gpt-4.1", "gpt-4.1-mini", "claude-x"])),
+        );
+        let shown = screen(&popup);
+        assert!(shown.contains("gpt-4.1-mini"));
+        assert!(shown.contains("3 of 3 models"));
+
+        type_text(&mut popup, "mini");
+        assert_eq!(popup.picker.as_ref().unwrap().visible().len(), 1);
+        popup.on_action(Action::Submit);
+        assert!(!popup.picker_open());
+        assert_eq!(popup.master_model.text, "gpt-4.1-mini");
+    }
+
+    #[tokio::test]
+    async fn picker_moves_with_arrows_and_wraps() {
+        let mut popup = offline_popup("myte_cfg_pick2");
+        popup.on_action(Action::Submit);
+        deliver(&mut popup, Ok(listing(&["a", "b", "c"])));
+
+        press(&mut popup, Select::Up);
+        popup.on_action(Action::Submit);
+        assert_eq!(popup.master_model.text, "c");
+    }
+
+    #[tokio::test]
+    async fn picker_preselects_the_current_model_and_targets_the_worker() {
+        let mut popup = offline_popup("myte_cfg_pick3");
+        popup.worker_model.text = "b".into();
+        popup.focus_on(Field::WorkerModel);
+        popup.on_action(Action::Submit);
+        deliver(&mut popup, Ok(listing(&["a", "b", "c"])));
+        assert_eq!(popup.picker.as_ref().unwrap().selected, 1);
+
+        press(&mut popup, Select::Down);
+        popup.on_action(Action::Submit);
+        assert_eq!(popup.worker_model.text, "c");
+        assert!(popup.master_model.text.is_empty());
+    }
+
+    #[tokio::test]
+    async fn typed_text_is_used_when_nothing_matches_or_the_lookup_failed() {
+        let mut popup = offline_popup("myte_cfg_pick4");
+        popup.on_action(Action::Submit);
+        deliver(&mut popup, Err("connection refused".into()));
+        let shown = screen(&popup);
+        assert!(shown.contains("connection refused"));
+        assert!(shown.contains("Type a model id"));
+
+        type_text(&mut popup, "my-model");
+        popup.on_action(Action::Submit);
+        assert_eq!(popup.master_model.text, "my-model");
+    }
+
+    #[tokio::test]
+    async fn enter_with_nothing_to_use_keeps_the_picker_open() {
+        let mut popup = offline_popup("myte_cfg_pick5");
+        popup.on_action(Action::Submit);
+        deliver(&mut popup, Err("down".into()));
+        popup.on_action(Action::Submit);
+        assert!(popup.picker_open());
+    }
+
+    #[tokio::test]
+    async fn close_leaves_the_picker_before_the_popup() {
+        let mut popup = offline_popup("myte_cfg_pick6");
+        popup.on_action(Action::Submit);
+        assert!(popup.on_close());
+        assert!(!popup.picker_open());
+        assert!(!popup.on_close());
+    }
+
+    #[tokio::test]
+    async fn late_results_of_a_closed_picker_are_ignored() {
+        let mut popup = offline_popup("myte_cfg_pick7");
+        popup.on_action(Action::Submit);
+        let stale = popup.picker.as_ref().unwrap().request;
+        popup.on_close();
+        popup.on_action(Action::Submit);
+
+        popup.on_task_event(TaskEvent::Models {
+            request: stale,
+            result: Ok(listing(&["old"])),
+        });
+        assert!(matches!(
+            popup.picker.as_ref().unwrap().state,
+            PickerState::Loading
+        ));
+    }
+
+    #[tokio::test]
+    async fn switching_provider_closes_the_picker() {
+        let mut popup = offline_popup("myte_cfg_pick8");
+        popup.on_action(Action::Submit);
+        popup.focus_on(Field::Provider);
+        popup.switch_provider(1);
+        assert!(!popup.picker_open());
+    }
+
+    #[test]
+    fn picker_needs_a_login_or_a_key_first() {
+        let mut popup = popup_in("myte_cfg_pick9");
+        popup.focus_on(Field::MasterModel);
+        popup.on_action(Action::Submit);
+        assert!(!popup.picker_open());
+        assert_eq!(popup.field(), Field::Credential);
+        assert!(
+            popup
+                .notice
+                .as_deref()
+                .is_some_and(|n| n.contains("Sign in"))
+        );
+
+        goto(&mut popup, ProviderChoice::Groq);
+        popup.focus_on(Field::MasterModel);
+        popup.on_action(Action::Submit);
+        assert!(!popup.picker_open());
+        assert_eq!(popup.field(), Field::Credential);
+        assert!(
+            popup
+                .notice
+                .as_deref()
+                .is_some_and(|n| n.contains("API key"))
+        );
+    }
+
+    #[tokio::test]
+    async fn signing_in_with_no_model_opens_the_picker() {
+        let mut popup = popup_in("myte_cfg_pick10");
+        let task = tokio::spawn(std::future::pending::<()>());
+        popup.login = Some((3, AbortOnDrop::new(task)));
+        popup.account = Account::Starting;
+
+        popup.on_task_event(TaskEvent::SignedIn { login: 3 });
+        assert!(popup.picker_open());
+        assert_eq!(popup.picker.as_ref().unwrap().target, Field::MasterModel);
+    }
+
+    #[tokio::test]
+    async fn signing_in_with_a_model_set_leaves_the_picker_closed() {
+        let mut popup = popup_in("myte_cfg_pick11");
+        popup.master_model.text = "gpt-4.1".into();
+        let task = tokio::spawn(std::future::pending::<()>());
+        popup.login = Some((3, AbortOnDrop::new(task)));
+
+        popup.on_task_event(TaskEvent::SignedIn { login: 3 });
+        assert!(!popup.picker_open());
+    }
+
+    #[tokio::test]
+    async fn picker_flags_models_without_tools_and_a_built_in_source() {
+        let mut popup = offline_popup("myte_cfg_pick12");
+        popup.on_action(Action::Submit);
+        let mut listed = listing(&["good", "old-model"]);
+        listed.source = ModelSource::BuiltIn {
+            reason: "HTTP 404".into(),
+        };
+        deliver(&mut popup, Ok(listed));
+        let shown = screen(&popup);
+        assert!(shown.contains("no tools"));
+        assert!(shown.contains("Built-in list"));
+        assert!(shown.contains("HTTP 404"));
+    }
+
+    #[tokio::test]
+    async fn long_lists_scroll_with_the_selection() {
+        let mut popup = offline_popup("myte_cfg_pick13");
+        popup.on_action(Action::Submit);
+        let ids: Vec<String> = (0..40).map(|n| format!("model-{n:02}")).collect();
+        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        deliver(&mut popup, Ok(listing(&refs)));
+
+        for _ in 0..25 {
+            press(&mut popup, Select::Down);
+        }
+        let shown = screen(&popup);
+        assert!(shown.contains("model-25"));
+        assert!(!shown.contains("model-00"));
+    }
+
+    #[test]
+    fn scroll_offset_moves_only_as_far_as_needed() {
+        assert_eq!(scroll_offset(0, 0, 5), 0);
+        assert_eq!(scroll_offset(4, 0, 5), 0);
+        assert_eq!(scroll_offset(5, 0, 5), 1);
+        assert_eq!(scroll_offset(2, 6, 5), 2);
+        assert_eq!(scroll_offset(7, 6, 5), 6);
+        assert_eq!(scroll_offset(3, 0, 0), 3);
     }
 }

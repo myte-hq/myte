@@ -19,3 +19,6 @@ serde_json.workspace = true
 tera = { version = "2.1.0", features = ["fast"] }
 thiserror.workspace = true
 ts-rs.workspace = true
+
+[dev-dependencies]
+tokio = { version = "1.52.3", features = ["macros", "rt"] }

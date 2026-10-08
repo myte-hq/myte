@@ -2,7 +2,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use myte_dm::auth::{self, CredentialHandle, DeviceCode};
+use myte_dm::auth::{self, CredentialHandle, Credentials, DeviceCode};
+use myte_dm::models::{self, ModelListing};
 use myte_dm::provider::ProviderChoice;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
@@ -12,7 +13,7 @@ const RETRY_AFTER: Duration = Duration::from_secs(60);
 
 /// Messages from background auth tasks to the app loop.
 #[derive(Debug)]
-pub enum AuthEvent {
+pub enum TaskEvent {
     /// A sign-in needs the user to open a URL and type a code.
     DeviceCode { login: u64, code: DeviceCode },
     /// A sign-in finished and the login is stored.
@@ -23,6 +24,19 @@ pub enum AuthEvent {
     SessionReady,
     /// The refresh task could not get a session token.
     SessionFailed(String),
+    /// The model list a picker asked for.
+    Models {
+        request: u64,
+        result: Result<ModelListing, String>,
+    },
+}
+
+/// How a model lookup gets its credentials.
+pub enum ModelAccess {
+    /// Typed in by the user.
+    Keyed(Credentials),
+    /// The stored OAuth login. A non-empty `base_url` overrides the endpoint the login names.
+    Login { root: PathBuf, base_url: String },
 }
 
 /// Aborts its task when dropped. Closing a popup or replacing a session stops the work.
@@ -40,8 +54,8 @@ impl Drop for AbortOnDrop {
     }
 }
 
-/// Identify one sign-in attempt, so late events from an old attempt are ignored.
-pub fn next_login_id() -> u64 {
+/// Identify one background request, so late events from an old request are ignored.
+pub fn next_request_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
@@ -51,17 +65,17 @@ pub fn spawn_sign_in(
     choice: ProviderChoice,
     root: PathBuf,
     login: u64,
-    tx: UnboundedSender<AuthEvent>,
+    tx: UnboundedSender<TaskEvent>,
 ) -> AbortOnDrop {
     AbortOnDrop::new(tokio::spawn(async move {
         let code_tx = tx.clone();
         let result = auth::sign_in(&choice, &root, move |code| {
-            let _ = code_tx.send(AuthEvent::DeviceCode { login, code });
+            let _ = code_tx.send(TaskEvent::DeviceCode { login, code });
         })
         .await;
         let _ = tx.send(match result {
-            Ok(()) => AuthEvent::SignedIn { login },
-            Err(err) => AuthEvent::SignInFailed {
+            Ok(()) => TaskEvent::SignedIn { login },
+            Err(err) => TaskEvent::SignInFailed {
                 login,
                 message: err.to_string(),
             },
@@ -77,7 +91,7 @@ pub fn spawn_session(
     root: PathBuf,
     credentials: CredentialHandle,
     base_url: String,
-    tx: UnboundedSender<AuthEvent>,
+    tx: UnboundedSender<TaskEvent>,
 ) -> AbortOnDrop {
     AbortOnDrop::new(tokio::spawn(async move {
         let mut refresh = false;
@@ -90,15 +104,52 @@ pub fn spawn_session(
                     }
                     credentials.set(fresh);
                     refresh = true;
-                    let _ = tx.send(AuthEvent::SessionReady);
+                    let _ = tx.send(TaskEvent::SessionReady);
                     session.refresh_in
                 }
                 Err(err) => {
-                    let _ = tx.send(AuthEvent::SessionFailed(err.to_string()));
+                    let _ = tx.send(TaskEvent::SessionFailed(err.to_string()));
                     RETRY_AFTER
                 }
             };
             tokio::time::sleep(wait).await;
         }
     }))
+}
+
+/// List the models of `choice` in the background.
+pub fn spawn_models(
+    choice: ProviderChoice,
+    access: ModelAccess,
+    request: u64,
+    tx: UnboundedSender<TaskEvent>,
+) -> AbortOnDrop {
+    AbortOnDrop::new(tokio::spawn(async move {
+        let result = match resolve_access(&choice, access).await {
+            Ok(credentials) => models::list(&choice, &credentials)
+                .await
+                .map_err(|err| err.to_string()),
+            Err(message) => Err(message),
+        };
+        let _ = tx.send(TaskEvent::Models { request, result });
+    }))
+}
+
+async fn resolve_access(
+    choice: &ProviderChoice,
+    access: ModelAccess,
+) -> Result<Credentials, String> {
+    match access {
+        ModelAccess::Keyed(credentials) => Ok(credentials),
+        ModelAccess::Login { root, base_url } => {
+            let session = auth::resolve(choice, &root, false)
+                .await
+                .map_err(|err| err.to_string())?;
+            let mut credentials = session.credentials;
+            if !base_url.is_empty() {
+                credentials.base_url = base_url;
+            }
+            Ok(credentials)
+        }
+    }
 }

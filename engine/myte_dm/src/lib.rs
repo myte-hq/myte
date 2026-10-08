@@ -14,6 +14,7 @@ pub mod auth;
 pub mod config;
 pub mod engine;
 pub mod message;
+pub mod models;
 pub mod persona;
 pub mod prompt;
 pub mod provider;

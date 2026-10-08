@@ -38,8 +38,8 @@ mod components;
 mod input;
 /// Structured trace records and the tracing layer that produces them
 mod log;
-/// Background OAuth tasks and their events
-mod oauth;
+/// Background tasks and their events
+mod tasks;
 /// Interface panes
 mod pane;
 /// Save and load sessions

@@ -128,15 +128,6 @@ impl ProviderChoice {
     pub fn key_is_optional(&self) -> bool {
         matches!(self, ProviderChoice::Ollama)
     }
-
-    /// Model id that a fresh setup of this provider starts with. Empty when no good default exists.
-    pub fn suggested_model(&self) -> &'static str {
-        match self {
-            ProviderChoice::Chatgpt => chatgpt::GPT_5_3_CODEX,
-            ProviderChoice::Copilot => rig::providers::copilot::GPT_4_1,
-            _ => "",
-        }
-    }
 }
 
 /// A live connection to an LLM provider, erased to a model factory.

@@ -14,12 +14,12 @@ use crate::components::console::ConsoleState;
 use crate::components::help::Help;
 use crate::components::save_as::SaveAs;
 use crate::log::LogEntry;
-use crate::oauth::{self, AbortOnDrop, AuthEvent};
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, GameMode, Session, SessionKey};
 use crate::settings::{self, Settings};
 use crate::state::streaming::{StreamEvent, Streaming, empty_prompt_output};
+use crate::tasks::{self, AbortOnDrop, TaskEvent};
 
 /// User input state
 pub mod input;
@@ -35,7 +35,7 @@ pub use scroll::ScrollState;
 pub use select::SelectionState;
 
 pub type EventPipe = UnboundedSender<StreamEvent>;
-pub type AuthPipe = UnboundedSender<AuthEvent>;
+pub type TaskPipe = UnboundedSender<TaskEvent>;
 
 /// Full live application state bundle.
 pub struct AppState {
@@ -47,7 +47,7 @@ pub struct AppState {
     pub data: AppData,
     /// Saved provider settings; the active provider is the one the engine runs on.
     pub settings: Settings,
-    auth_pipe: AuthPipe,
+    task_pipe: TaskPipe,
     /// Keeps the OAuth session token of the engine fresh. Dropping it stops the refresh.
     oauth_session: Option<AbortOnDrop>,
 }
@@ -77,7 +77,7 @@ impl AppState {
     pub fn new(
         engine: Engine,
         ev_pipe: EventPipe,
-        auth_pipe: AuthPipe,
+        task_pipe: TaskPipe,
         settings: Settings,
     ) -> Result<Self> {
         let provider = engine.provider_choice().clone();
@@ -99,7 +99,7 @@ impl AppState {
                 auth_error: None,
             },
             settings,
-            auth_pipe,
+            task_pipe,
             oauth_session: None,
         })
     }
@@ -108,7 +108,7 @@ impl AppState {
     pub fn open_config(&mut self, notice: Option<String>) {
         self.popup = Some(Popup::Config(Box::new(ConfigPopup::new(
             self.settings.clone(),
-            self.auth_pipe.clone(),
+            self.task_pipe.clone(),
             notice,
         ))));
     }
@@ -125,28 +125,28 @@ impl AppState {
             return;
         }
         let base_url = self.settings.profile(&choice).base_url.trim().to_string();
-        self.oauth_session = Some(oauth::spawn_session(
+        self.oauth_session = Some(tasks::spawn_session(
             choice,
             root,
             self.engine.credentials(),
             base_url,
-            self.auth_pipe.clone(),
+            self.task_pipe.clone(),
         ));
     }
 
-    pub fn on_auth_event(&mut self, event: AuthEvent) {
+    pub fn on_task_event(&mut self, event: TaskEvent) {
         match event {
-            AuthEvent::SessionReady => {
+            TaskEvent::SessionReady => {
                 tracing::info!("{} session ready", self.data.provider.label());
                 self.data.auth_error = None;
             }
-            AuthEvent::SessionFailed(message) => {
+            TaskEvent::SessionFailed(message) => {
                 tracing::warn!("{} session failed: {message}", self.data.provider.label());
                 self.data.auth_error = Some(message);
             }
             other => {
                 if let Some(Popup::Config(popup)) = &mut self.popup {
-                    popup.on_auth_event(other);
+                    popup.on_task_event(other);
                 }
             }
         }
@@ -352,6 +352,11 @@ fn open_save_as(state: &mut AppState) {
 }
 
 fn context_aware_close(state: &mut AppState) {
+    if let Some(Popup::Config(popup)) = &mut state.popup
+        && popup.on_close()
+    {
+        return;
+    }
     if state.popup.is_some() {
         state.popup = None;
     } else if state.data.show_console {
@@ -570,8 +575,8 @@ mod tests {
         })
         .unwrap();
         let (event_pipe, _rx) = tokio::sync::mpsc::unbounded_channel();
-        let (auth_pipe, _auth_rx) = tokio::sync::mpsc::unbounded_channel();
-        AppState::new(engine, event_pipe, auth_pipe, Settings::default()).unwrap()
+        let (task_pipe, _task_rx) = tokio::sync::mpsc::unbounded_channel();
+        AppState::new(engine, event_pipe, task_pipe, Settings::default()).unwrap()
     }
 
     /// Redirect session storage to a fresh scratch dir. Callers must hold
@@ -635,8 +640,8 @@ mod tests {
         })
         .unwrap();
         let (event_pipe, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
-        let (auth_pipe, _auth_rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut state = AppState::new(engine, event_pipe, auth_pipe, Settings::default()).unwrap();
+        let (task_pipe, _task_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut state = AppState::new(engine, event_pipe, task_pipe, Settings::default()).unwrap();
 
         // A round in flight with a folded partial response.
         state.data.streaming.generation = 1;

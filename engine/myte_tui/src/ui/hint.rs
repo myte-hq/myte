@@ -23,13 +23,23 @@ impl<'a> HintLine<'a> {
 
         match &state.popup {
             Some(popup) => {
-                left.extend(left_keybind("Esc", "Close popup"));
+                let esc = match popup {
+                    Popup::Config(config) if config.picker_open() => "Close list",
+                    _ => "Close popup",
+                };
+                left.extend(left_keybind("Esc", esc));
                 match popup {
                     Popup::SaveAs(..) => {
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind("Enter", "Confirm"));
                     }
                     Popup::Help(..) => {}
+                    Popup::Config(config) if config.picker_open() => {
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("↑/↓", "Move"));
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("Enter", "Use model"));
+                    }
                     Popup::Config(..) => {
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind("↑/↓", "Field"));
