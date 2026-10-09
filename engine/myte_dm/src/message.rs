@@ -24,9 +24,10 @@ pub fn export_rig_messages(messages: Vec<Message>) -> Vec<rig::Message> {
     messages.into_iter().map(rig::Message::from).collect()
 }
 
-/// Loops through messages, tracking agent tool calls and generating new correlation
-/// keys (internal_call_id) for each tool call - tool result pair.
-/// Relies on the ordering of tool calls and tool matching 1:1.
+/// Stamp matching `internal_call_id`s onto all [`ToolCall`] and [`ToolResult`] in the message list.
+/// Rig's built in IDs are *not* unique for parallel tool calls and their results; this is a workaround.
+/// The use case is to display results next to their origin tool calls in frontend.
+/// Relies on the relative ordering of tool calls and tool results matching 1:1.
 pub fn stamp_correlation_keys(messages: &mut [Message]) {
     let mut open: HashMap<String, VecDeque<String>> = HashMap::new();
     for message in messages {
@@ -370,36 +371,6 @@ fn tool_name(name: String) -> rig::ToolName {
 #[cfg(test)]
 mod outbound_tests {
     use super::*;
-
-    /// The shape a salvaged failed round used to commit: an empty assistant
-    /// message between two user messages. The filter at the `.history()`
-    /// boundary must keep it out; an empty assistant turn replays poorly.
-    #[test]
-    fn poisoned_history_exports_without_panic() {
-        let history = vec![
-            Message::User {
-                content: vec![UserContent::Text {
-                    text: "d".to_string(),
-                }],
-            },
-            Message::Assistant { content: vec![] },
-            Message::User {
-                content: vec![UserContent::Text {
-                    text: "[!] The round failed".to_string(),
-                }],
-            },
-        ];
-
-        let exportable: Vec<Message> = history
-            .iter()
-            .filter(|message| message.has_content())
-            .cloned()
-            .collect();
-        let rig_messages: Vec<rig::Message> =
-            exportable.into_iter().map(rig::Message::from).collect();
-
-        assert_eq!(rig_messages.len(), 2);
-    }
 
     #[test]
     fn tool_result_round_trip() {

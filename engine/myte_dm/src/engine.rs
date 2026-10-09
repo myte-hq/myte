@@ -13,11 +13,11 @@ use rig::message::Message as RigMessage;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::auth::CredentialHandle;
 use crate::config::Config;
 use crate::message::{Message, import_rig_messages};
 use crate::persona::Persona;
 use crate::prompt::{PromptEvent, PromptInput, PromptOutput, StreamMapper, extract_prompt_output};
+use crate::provider::auth::CredentialHandle;
 use crate::provider::{ProviderChoice, ProviderClient};
 use crate::round::{AgentFactory, CommandRecord, RoundLedger, RoundState};
 use crate::templating::Templates;
@@ -31,7 +31,15 @@ const TOOL_CONCURRENCY: usize = 4;
 /// A stream of LLM and game output created by prompting the engine.
 pub type EnginePromptStream = BoxStream<'static, EnginePromptEvent>;
 
-/// Persistent engine state; holds several key assets:
+/// Persistent engine state carrying a configuration for using a LLM provider
+/// and a set of models for streaming Myte prompts.
+///
+/// To use an Engine it must be populated with templates for agent context generation,
+/// matching what the dungeon master setup expects; see [`crate::persona`];
+/// all templates are part of this collection of persona configurations.
+///
+/// Configuring templates lets you customize how Myte reacts to user input, by tweaking the instructions
+/// of each persona and changing how campaign/session details are pulled into the context.
 pub struct Engine {
     /// Shared engine configuration.
     config: Arc<Config>,

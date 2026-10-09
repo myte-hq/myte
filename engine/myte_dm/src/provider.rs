@@ -19,15 +19,16 @@ use rig::{DynModel, operation::Completion};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::auth::{CredentialHandle, Credentials};
 use crate::config::Config;
 use crate::engine::{EnginePromptEvent, EnginePromptStream};
 use crate::message::Message;
 use crate::persona::Persona;
 use crate::prompt::PromptOutput;
+use crate::provider::auth::{CredentialHandle, Credentials};
 use crate::tools::AgentToolEnv;
 
 pub mod anthropic;
+pub mod auth;
 pub mod copilot;
 
 /// Builds the model of `model_id` for the configured provider.

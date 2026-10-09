@@ -2,9 +2,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use myte_dm::auth::{self, CredentialHandle, Credentials, DeviceCode};
 use myte_dm::models::{self, ModelListing};
 use myte_dm::provider::ProviderChoice;
+use myte_dm::provider::auth::{self, CredentialHandle, Credentials, DeviceCode};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 

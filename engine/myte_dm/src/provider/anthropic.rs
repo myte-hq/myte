@@ -31,7 +31,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 use url::Url;
 
-use crate::auth::{AuthError, Credentials, ensure_private_dir};
+use crate::provider::auth::{AuthError, Credentials, ensure_private_dir};
 
 /// Name of the file that holds the stored login, inside the provider directory.
 pub(crate) const LOGIN_FILE: &str = "auth.json";

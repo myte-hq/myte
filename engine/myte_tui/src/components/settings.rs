@@ -1,9 +1,9 @@
 use std::cell::Cell;
 use std::path::PathBuf;
 
-use myte_dm::auth::{self, Credentials, DeviceCode};
 use myte_dm::models::{ModelChoice, ModelListing, ModelSource};
 use myte_dm::provider::ProviderChoice;
+use myte_dm::provider::auth::{self, Credentials, DeviceCode};
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 use tokio::sync::mpsc::UnboundedSender;
@@ -15,6 +15,8 @@ use crate::tasks::{
     AbortOnDrop, ModelAccess, TaskEvent, next_request_id, spawn_browser_sign_in, spawn_models,
     spawn_sign_in,
 };
+
+// TODO: This entire module is slop and due for a clean-up
 
 const LABEL_WIDTH: u16 = 14;
 const POPUP_WIDTH: u16 = 72;
@@ -121,7 +123,7 @@ impl Picker {
 /// Popup to pick the LLM provider and set how to reach it.
 /// API-key providers take typed values. OAuth providers sign in with a device code.
 /// Anthropic takes an API key, or a browser sign-in when the key is empty.
-pub struct ConfigPopup {
+pub struct SettingsMenu {
     settings: Settings,
     provider: ProviderChoice,
     focus: usize,
@@ -141,7 +143,7 @@ pub struct ConfigPopup {
     notice: Option<String>,
 }
 
-impl ConfigPopup {
+impl SettingsMenu {
     pub fn new(
         settings: Settings,
         task_tx: UnboundedSender<TaskEvent>,
@@ -1001,31 +1003,31 @@ mod tests {
 
     use super::*;
 
-    fn popup_in(dir: &str) -> ConfigPopup {
+    fn popup_in(dir: &str) -> SettingsMenu {
         let root = std::env::temp_dir().join(dir);
         let _ = std::fs::remove_dir_all(&root);
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-        ConfigPopup::with_oauth_root(Settings::default(), tx, None, Some(root))
+        SettingsMenu::with_oauth_root(Settings::default(), tx, None, Some(root))
     }
 
-    fn type_text(popup: &mut ConfigPopup, text: &str) {
+    fn type_text(popup: &mut SettingsMenu, text: &str) {
         for c in text.chars() {
             popup.on_action(Action::Edit(Edit::Type(c)));
         }
     }
 
-    fn press(popup: &mut ConfigPopup, select: Select) {
+    fn press(popup: &mut SettingsMenu, select: Select) {
         popup.on_action(Action::Select(select));
     }
 
-    fn goto(popup: &mut ConfigPopup, provider: ProviderChoice) {
+    fn goto(popup: &mut SettingsMenu, provider: ProviderChoice) {
         popup.focus_on(Field::Provider);
         while popup.provider != provider {
             press(popup, Select::Right);
         }
     }
 
-    fn screen(popup: &ConfigPopup) -> String {
+    fn screen(popup: &SettingsMenu) -> String {
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|frame| popup.render(frame)).unwrap();
         let buffer = terminal.backend().buffer().clone();
@@ -1165,7 +1167,7 @@ mod tests {
         assert!(popup.login.is_none());
     }
 
-    fn anthropic_popup(dir: &str) -> ConfigPopup {
+    fn anthropic_popup(dir: &str) -> SettingsMenu {
         let mut popup = popup_in(dir);
         goto(&mut popup, ProviderChoice::Anthropic);
         popup.focus_on(Field::Credential);
@@ -1294,7 +1296,7 @@ mod tests {
     }
 
     /// Popup on Ollama at a dead address: the lookup fails fast and offline.
-    fn offline_popup(dir: &str) -> ConfigPopup {
+    fn offline_popup(dir: &str) -> SettingsMenu {
         let mut popup = popup_in(dir);
         goto(&mut popup, ProviderChoice::Ollama);
         popup.base_url.text = "http://127.0.0.1:1".into();
@@ -1302,7 +1304,7 @@ mod tests {
         popup
     }
 
-    fn deliver(popup: &mut ConfigPopup, result: Result<ModelListing, String>) {
+    fn deliver(popup: &mut SettingsMenu, result: Result<ModelListing, String>) {
         let request = popup.picker.as_ref().expect("picker open").request;
         popup.on_task_event(TaskEvent::Models { request, result });
     }

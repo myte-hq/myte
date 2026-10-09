@@ -10,7 +10,6 @@
 //! takes in all nessecary state as arguments in `prompt` and `stream_prompt.
 
 pub mod acting;
-pub mod auth;
 pub mod config;
 pub mod engine;
 pub mod message;

@@ -2,17 +2,16 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use color_eyre::eyre::Result;
-use myte_dm::auth;
 use myte_dm::engine::{Engine, EnginePromptEvent};
 use myte_dm::prompt::{PromptInput, PromptMode};
-use myte_dm::provider::ProviderChoice;
+use myte_dm::provider::{ProviderChoice, auth};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
-use crate::components::config::ConfigPopup;
 use crate::components::console::ConsoleState;
 use crate::components::help::Help;
 use crate::components::save_as::SaveAs;
+use crate::components::settings::SettingsMenu;
 use crate::log::LogEntry;
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
@@ -70,7 +69,7 @@ pub struct AppData {
 pub enum Popup {
     SaveAs(SaveAs),
     Help(Help),
-    Config(Box<ConfigPopup>),
+    Config(Box<SettingsMenu>),
 }
 
 impl AppState {
@@ -106,7 +105,7 @@ impl AppState {
 
     /// Open the provider settings popup, with an optional message at the bottom.
     pub fn open_config(&mut self, notice: Option<String>) {
-        self.popup = Some(Popup::Config(Box::new(ConfigPopup::new(
+        self.popup = Some(Popup::Config(Box::new(SettingsMenu::new(
             self.settings.clone(),
             self.task_pipe.clone(),
             notice,

@@ -16,9 +16,9 @@ use rig::providers::openai::OpenAIConfig;
 use rig::providers::openai::wire::Dialect;
 use rig::providers::openai::{self};
 
-use crate::auth::Credentials;
 use crate::provider::ProviderChoice;
 use crate::provider::anthropic;
+use crate::provider::auth::Credentials;
 use crate::provider::copilot::{self, CopilotSession};
 
 /// One model a provider offers.

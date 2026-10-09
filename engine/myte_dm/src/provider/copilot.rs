@@ -15,7 +15,7 @@ use rig::DynModel;
 use rig::driver::Model;
 use rig::http_client::middleware::HttpMiddleware;
 use rig::http_client::{
-    DynHttpClient, HeaderMap, HeaderValue, HttpClientExt, Method, ReqwestClient, Request,
+    DynHttpClient, HeaderMap, HeaderValue, HttpClientExt, Method, Request, ReqwestClient,
 };
 use rig::operation::Completion;
 use rig::providers::copilot::wire::{CopilotWire, DIALECT};
@@ -25,7 +25,7 @@ use rig::providers::openai::{OpenAIConfig, Route};
 use rig::wasm_compat::WasmBoxedFuture;
 use serde_json::{Value, json};
 
-use crate::auth::{CredentialHandle, Credentials};
+use crate::provider::auth::{CredentialHandle, Credentials};
 
 /// The model id that means "let the server pick".
 pub const AUTO_MODEL: &str = "auto";
@@ -222,10 +222,7 @@ async fn send_json(
         .send::<_, Vec<u8>>(request)
         .await
         .map_err(|err| err.to_string())?;
-    let bytes = response
-        .into_body()
-        .await
-        .map_err(|err| err.to_string())?;
+    let bytes = response.into_body().await.map_err(|err| err.to_string())?;
     serde_json::from_slice(&bytes).map_err(|err| format!("unreadable reply: {err}"))
 }
 

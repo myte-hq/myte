@@ -20,6 +20,8 @@ use crate::state::EventPipe;
 
 mod status;
 
+// TODO: Motherlode of slop related to stream cancels, interruptions and failure handling in general. Needs careful review
+
 pub use status::StreamingStatus;
 
 /// Failure-marker prefix written into committed transcripts.

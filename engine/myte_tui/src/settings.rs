@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 
 use color_eyre::eyre::{Context, Result};
 use directories::ProjectDirs;
-use myte_dm::auth;
 use myte_dm::config::Config;
 use myte_dm::provider::ProviderChoice;
+use myte_dm::provider::auth;
 use serde::{Deserialize, Serialize};
 
 fn project_dirs() -> Option<ProjectDirs> {
