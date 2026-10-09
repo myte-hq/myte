@@ -4551,10 +4551,13 @@ name = "myte_dm"
 version = "0.0.1"
 dependencies = [
  "async-stream",
+ "base64 0.22.1",
  "bon",
+ "bytes",
  "color-eyre",
  "derive_more",
  "futures",
+ "getrandom 0.3.4",
  "myte_core",
  "nanoid",
  "napi",
@@ -4562,10 +4565,12 @@ dependencies = [
  "schemars 1.2.1",
  "serde",
  "serde_json",
+ "sha2",
  "tera",
  "thiserror 2.0.19",
  "tokio",
  "ts-rs",
+ "url",
 ]
 
 [[package]]

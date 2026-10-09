@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use rig::catalog::Catalog;
 use rig::model::ModelList;
-use rig::providers::anthropic::AnthropicConfig;
 use rig::providers::chatgpt;
 use rig::providers::copilot::CopilotConfig;
 use rig::providers::gemini::GeminiConfig;
@@ -17,6 +16,7 @@ use rig::providers::openai::OpenAIConfig;
 use rig::providers::openai::wire::Dialect;
 use rig::providers::openai::{self};
 
+use crate::anthropic;
 use crate::auth::Credentials;
 use crate::copilot::{self, CopilotSession};
 use crate::provider::ProviderChoice;
@@ -164,13 +164,7 @@ async fn fetch(choice: &ProviderChoice, creds: &Credentials) -> Result<ModelList
     }
 
     let result = match choice {
-        ProviderChoice::Anthropic => {
-            let mut cfg = AnthropicConfig::new(creds.api_key.as_str());
-            if !creds.base_url.is_empty() {
-                cfg = cfg.with_base_url(creds.base_url.as_str());
-            }
-            cfg.client().list_models().await
-        }
+        ProviderChoice::Anthropic => anthropic::client(creds).list_models().await,
         ProviderChoice::Azure => unreachable!("Azure is handled before the fetch"),
         ProviderChoice::Chatgpt => openai_dialect(&chatgpt::DIALECT, creds).await,
         ProviderChoice::Copilot => {

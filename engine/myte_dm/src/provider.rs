@@ -9,7 +9,6 @@
 use std::sync::Arc;
 
 use futures::channel::mpsc::UnboundedReceiver;
-use rig::providers::anthropic::AnthropicConfig;
 use rig::providers::chatgpt;
 use rig::providers::gemini::GeminiConfig;
 use rig::providers::ollama::OllamaConfig;
@@ -20,6 +19,7 @@ use rig::{DynModel, operation::Completion};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::anthropic;
 use crate::auth::{CredentialHandle, Credentials};
 use crate::config::Config;
 use crate::engine::{EnginePromptEvent, EnginePromptStream};
@@ -215,12 +215,9 @@ fn build_model_factory(
     let handle = credentials.clone();
     let factory: ModelFactory = match choice {
         ProviderChoice::Anthropic => Arc::new(move |model_id: &str| {
-            let creds = handle.get();
-            let mut cfg = AnthropicConfig::new(creds.api_key.as_str());
-            if !creds.base_url.is_empty() {
-                cfg = cfg.with_base_url(creds.base_url.as_str());
-            }
-            cfg.client().completion(model_id).erase()
+            anthropic::client(&handle.get())
+                .completion(model_id)
+                .erase()
         }),
         // Azure needs a deployment name as the "model id".
         ProviderChoice::Azure => Arc::new(openai_dialect(&openai::wire::AZURE, handle)),

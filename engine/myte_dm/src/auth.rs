@@ -1,6 +1,7 @@
 //! OAuth sign-in for subscription providers, and the live credentials an engine sends with.
 //!
-//! Sign-in uses the device-code flow of `rig`. The user opens a URL and types a short code.
+//! Copilot and ChatGPT sign in with the device-code flow of `rig`. The user opens a URL and types
+//! a short code. Anthropic signs in through the browser, see [`sign_in_browser`].
 //! Tokens stay in a directory the caller chooses. Frontends call [`sign_in`] once, then
 //! [`resolve`] whenever the session token needs a refresh.
 
@@ -13,8 +14,10 @@ use rig::providers::copilot::CopilotConfig;
 use rig::providers::copilot::auth as copilot_auth;
 use rig::providers::openai::OpenAIConfig;
 
+use crate::anthropic;
 use crate::copilot::{self, CopilotSession};
 use crate::provider::ProviderChoice;
+use tokio::sync::mpsc::UnboundedReceiver;
 
 /// Shortest wait between two refreshes of a session token.
 const MIN_REFRESH: Duration = Duration::from_secs(15);
@@ -42,9 +45,15 @@ pub enum AuthError {
     /// The provider has no OAuth sign-in.
     #[error("{0} does not support OAuth sign-in")]
     Unsupported(&'static str),
+    /// The provider signs in through the browser, not with a device code.
+    #[error("{0} signs in through the browser, not with a device code")]
+    BrowserOnly(&'static str),
     /// The provider rejected the sign-in or the token exchange.
     #[error("{0}")]
     Provider(#[from] copilot_auth::AuthError),
+    /// Anthropic rejected the sign-in or the token exchange, or the stored login is unusable.
+    #[error("{0}")]
+    Anthropic(String),
     /// The token directory could not be read or written.
     #[error("token storage: {0}")]
     Io(#[from] std::io::Error),
@@ -102,6 +111,7 @@ pub struct Session {
 
 fn provider_dir(choice: &ProviderChoice, root: &Path) -> Result<PathBuf, AuthError> {
     match choice {
+        ProviderChoice::Anthropic => Ok(root.join("anthropic")),
         ProviderChoice::Copilot => Ok(root.join("copilot")),
         ProviderChoice::Chatgpt => Ok(root.join("chatgpt")),
         other => Err(AuthError::Unsupported(other.label())),
@@ -114,6 +124,7 @@ pub fn has_login(choice: &ProviderChoice, root: &Path) -> bool {
         return false;
     };
     let file = match choice {
+        ProviderChoice::Anthropic => anthropic::LOGIN_FILE,
         ProviderChoice::Copilot => COPILOT_ACCESS_TOKEN_FILE,
         _ => CHATGPT_AUTH_FILE,
     };
@@ -132,12 +143,16 @@ pub fn sign_out(choice: &ProviderChoice, root: &Path) -> Result<(), AuthError> {
 
 /// Run the interactive device-code sign-in. `on_code` runs once the user must act.
 /// The future ends after the user approves and the tokens are stored.
+/// Anthropic has no device code. Use [`sign_in_browser`] for it.
 pub async fn sign_in(
     choice: &ProviderChoice,
     root: &Path,
     on_code: impl Fn(DeviceCode) + Send + Sync + 'static,
 ) -> Result<(), AuthError> {
     let dir = provider_dir(choice, root)?;
+    if matches!(choice, ProviderChoice::Anthropic) {
+        return Err(AuthError::BrowserOnly(choice.label()));
+    }
     let handler = copilot_auth::DeviceCodeHandler::new(move |prompt| {
         on_code(DeviceCode {
             verification_uri: prompt.verification_uri,
@@ -148,14 +163,41 @@ pub async fn sign_in(
     Ok(())
 }
 
+/// Run the interactive browser sign-in of Anthropic. `on_url` runs once with the URL the user
+/// must open. Text sent on `manual` is read as a pasted redirect URL or code, for a browser on
+/// another machine. The future ends after the user approves and the tokens are stored.
+pub async fn sign_in_browser(
+    choice: &ProviderChoice,
+    root: &Path,
+    on_url: impl Fn(String),
+    manual: UnboundedReceiver<String>,
+) -> Result<(), AuthError> {
+    if !matches!(choice, ProviderChoice::Anthropic) {
+        return Err(AuthError::Unsupported(choice.label()));
+    }
+    let dir = provider_dir(choice, root)?;
+    anthropic::sign_in(&dir, on_url, manual).await?;
+    restrict_files(&dir);
+    Ok(())
+}
+
 /// Resolve the stored login into a usable session without user interaction.
 /// With `force_refresh`, a Copilot session token is exchanged again before expiry.
+/// An Anthropic token refreshes only when it runs low, so `force_refresh` has no effect on it.
 pub async fn resolve(
     choice: &ProviderChoice,
     root: &Path,
     force_refresh: bool,
 ) -> Result<Session, AuthError> {
     let dir = provider_dir(choice, root)?;
+    if matches!(choice, ProviderChoice::Anthropic) {
+        let (credentials, refresh_in) = anthropic::resolve(&dir).await?;
+        restrict_files(&dir);
+        return Ok(Session {
+            credentials,
+            refresh_in,
+        });
+    }
     if force_refresh && matches!(choice, ProviderChoice::Copilot) {
         let _ = std::fs::remove_file(dir.join(COPILOT_SESSION_FILE));
     }
@@ -254,14 +296,14 @@ fn refresh_in(choice: &ProviderChoice, dir: &Path) -> Duration {
 }
 
 #[cfg(unix)]
-fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(dir)?;
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
 }
 
 #[cfg(not(unix))]
-fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)
 }
 
