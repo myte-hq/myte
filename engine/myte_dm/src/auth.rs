@@ -14,9 +14,9 @@ use rig::providers::copilot::CopilotConfig;
 use rig::providers::copilot::auth as copilot_auth;
 use rig::providers::openai::OpenAIConfig;
 
-use crate::anthropic;
-use crate::copilot::{self, CopilotSession};
 use crate::provider::ProviderChoice;
+use crate::provider::anthropic;
+use crate::provider::copilot::{self, CopilotSession};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// Shortest wait between two refreshes of a session token.

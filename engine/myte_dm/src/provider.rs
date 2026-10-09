@@ -19,7 +19,6 @@ use rig::{DynModel, operation::Completion};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::anthropic;
 use crate::auth::{CredentialHandle, Credentials};
 use crate::config::Config;
 use crate::engine::{EnginePromptEvent, EnginePromptStream};
@@ -27,6 +26,9 @@ use crate::message::Message;
 use crate::persona::Persona;
 use crate::prompt::PromptOutput;
 use crate::tools::AgentToolEnv;
+
+pub mod anthropic;
+pub mod copilot;
 
 /// Builds the model of `model_id` for the configured provider.
 type ModelFactory = Arc<dyn Fn(&str) -> DynModel<Completion> + Send + Sync>;
@@ -36,16 +38,13 @@ type ModelFactory = Arc<dyn Fn(&str) -> DynModel<Completion> + Send + Sync>;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum ProviderChoice {
-    /// Anthropic. Note that anthropic reserves the right to ban any third party harness' access to
-    /// their API. For example pi-coding-agent is blocked. Block is based on known context matches.
+    /// Anthropic API.
     Anthropic,
     /// Azure OpenAPI Client
     Azure,
     /// ChatGPT subscription
     Chatgpt,
     /// GitHub Copilot.
-    /// NOTE: Copilot does not support creating developer API keys directly.
-    /// Keys must instead be generated via oauth flow, by the backend.
     Copilot,
     /// DeepSeek API.
     DeepSeek,
@@ -234,7 +233,7 @@ fn build_model_factory(
         ProviderChoice::Azure => Arc::new(openai_dialect(&openai::wire::AZURE, handle)),
         ProviderChoice::Chatgpt => Arc::new(openai_dialect(&chatgpt::DIALECT, handle)),
         ProviderChoice::Copilot => {
-            Arc::new(move |model_id: &str| crate::copilot::completion_model(&handle, model_id))
+            Arc::new(move |model_id: &str| copilot::completion_model(&handle, model_id))
         }
         ProviderChoice::DeepSeek => Arc::new(openai_dialect(&openai::wire::DEEPSEEK, handle)),
         ProviderChoice::Gemini => Arc::new(move |model_id: &str| {

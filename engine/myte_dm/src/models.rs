@@ -16,10 +16,10 @@ use rig::providers::openai::OpenAIConfig;
 use rig::providers::openai::wire::Dialect;
 use rig::providers::openai::{self};
 
-use crate::anthropic;
 use crate::auth::Credentials;
-use crate::copilot::{self, CopilotSession};
 use crate::provider::ProviderChoice;
+use crate::provider::anthropic;
+use crate::provider::copilot::{self, CopilotSession};
 
 /// One model a provider offers.
 #[derive(Clone, Debug, PartialEq, Eq)]
