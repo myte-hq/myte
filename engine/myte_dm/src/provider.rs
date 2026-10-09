@@ -123,6 +123,17 @@ impl ProviderChoice {
         matches!(self, ProviderChoice::Chatgpt | ProviderChoice::Copilot)
     }
 
+    /// True when the provider can sign in through [`auth`](crate::auth).
+    /// Anthropic is the one provider that also takes an API key.
+    pub fn can_sign_in(&self) -> bool {
+        self.uses_oauth() || matches!(self, ProviderChoice::Anthropic)
+    }
+
+    /// True when the sign-in runs in a browser instead of with a device code.
+    pub fn signs_in_with_browser(&self) -> bool {
+        matches!(self, ProviderChoice::Anthropic)
+    }
+
     /// True when the provider works without an API key.
     pub fn key_is_optional(&self) -> bool {
         matches!(self, ProviderChoice::Ollama)
@@ -279,6 +290,25 @@ mod tests {
             .filter(ProviderChoice::uses_oauth)
             .collect();
         assert_eq!(oauth, [ProviderChoice::Chatgpt, ProviderChoice::Copilot]);
+    }
+
+    #[test]
+    fn anthropic_takes_a_key_or_a_browser_login() {
+        let can: Vec<_> = ProviderChoice::ALL
+            .into_iter()
+            .filter(ProviderChoice::can_sign_in)
+            .collect();
+        assert_eq!(
+            can,
+            [
+                ProviderChoice::Anthropic,
+                ProviderChoice::Chatgpt,
+                ProviderChoice::Copilot
+            ]
+        );
+        assert!(ProviderChoice::Anthropic.signs_in_with_browser());
+        assert!(!ProviderChoice::Anthropic.uses_oauth());
+        assert!(!ProviderChoice::Copilot.signs_in_with_browser());
     }
 
     #[test]

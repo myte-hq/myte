@@ -12,12 +12,15 @@ use crate::action::{Action, Edit, Select};
 use crate::settings::{ProviderSettings, Settings, oauth_root};
 use crate::state::{Effect, TextInputState};
 use crate::tasks::{
-    AbortOnDrop, ModelAccess, TaskEvent, next_request_id, spawn_models, spawn_sign_in,
+    AbortOnDrop, ModelAccess, TaskEvent, next_request_id, spawn_browser_sign_in, spawn_models,
+    spawn_sign_in,
 };
 
 const LABEL_WIDTH: u16 = 14;
 const POPUP_WIDTH: u16 = 72;
 const POPUP_HEIGHT: u16 = 17;
+/// The browser sign-in shows a long URL and the steps below it.
+const BROWSER_POPUP_HEIGHT: u16 = 24;
 const PICKER_FOOTER_HEIGHT: u16 = 3;
 const REASON_CHARS: usize = 160;
 const SECRET_TAIL: usize = 4;
@@ -47,6 +50,8 @@ enum Account {
     SignedIn,
     Starting,
     Waiting(DeviceCode),
+    /// A browser sign-in waits for the callback or for pasted text. Holds the URL to open.
+    WaitingBrowser(String),
     Failed(String),
 }
 
@@ -115,6 +120,7 @@ impl Picker {
 
 /// Popup to pick the LLM provider and set how to reach it.
 /// API-key providers take typed values. OAuth providers sign in with a device code.
+/// Anthropic takes an API key, or a browser sign-in when the key is empty.
 pub struct ConfigPopup {
     settings: Settings,
     provider: ProviderChoice,
@@ -127,6 +133,10 @@ pub struct ConfigPopup {
     oauth_root: Option<PathBuf>,
     task_tx: UnboundedSender<TaskEvent>,
     login: Option<(u64, AbortOnDrop)>,
+    /// Sends pasted text to a running browser sign-in.
+    manual_tx: Option<UnboundedSender<String>>,
+    /// Text the user pastes while a browser sign-in waits.
+    manual: TextInputState,
     picker: Option<Picker>,
     notice: Option<String>,
 }
@@ -159,6 +169,8 @@ impl ConfigPopup {
             oauth_root,
             task_tx,
             login: None,
+            manual_tx: None,
+            manual: TextInputState::new(),
             picker: None,
             notice,
         };
@@ -180,7 +192,7 @@ impl ConfigPopup {
     }
 
     fn stored_account(&self) -> Account {
-        let signed_in = self.provider.uses_oauth()
+        let signed_in = self.provider.can_sign_in()
             && self
                 .oauth_root
                 .as_deref()
@@ -217,14 +229,34 @@ impl ConfigPopup {
         let next = (at as isize + step).rem_euclid(all.len() as isize) as usize;
         self.provider = all[next].clone();
         self.login = None;
+        self.manual_tx = None;
         self.picker = None;
         self.load_inputs();
         self.account = self.stored_account();
     }
 
+    /// True when the credential row is a text field, false when it shows the account.
+    /// Anthropic shows the account while it holds a login or starts one.
+    fn credential_is_input(&self) -> bool {
+        if self.provider.uses_oauth() {
+            return false;
+        }
+        !(self.provider.can_sign_in()
+            && matches!(self.account, Account::SignedIn | Account::Starting))
+    }
+
+    /// True when the popup lists models with the stored login instead of a typed key.
+    fn uses_login(&self) -> bool {
+        self.provider.uses_oauth()
+            || (self.provider.can_sign_in() && matches!(self.account, Account::SignedIn))
+    }
+
     fn focused_input(&mut self) -> Option<&mut TextInputState> {
         match self.field() {
-            Field::Credential if !self.provider.uses_oauth() => Some(&mut self.api_key),
+            Field::Credential if matches!(self.account, Account::WaitingBrowser(_)) => {
+                Some(&mut self.manual)
+            }
+            Field::Credential if self.credential_is_input() => Some(&mut self.api_key),
             Field::BaseUrl => Some(&mut self.base_url),
             Field::MasterModel => Some(&mut self.master_model),
             Field::WorkerModel => Some(&mut self.worker_model),
@@ -259,9 +291,27 @@ impl ConfigPopup {
         }
     }
 
-    /// Close the model picker when it is open. Returns false when there was nothing to close.
+    /// Close the model picker, or cancel a browser sign-in. Returns false when there was nothing
+    /// to close.
     pub fn on_close(&mut self) -> bool {
-        self.picker.take().is_some()
+        if self.picker.take().is_some() {
+            return true;
+        }
+        let browser = self.provider.signs_in_with_browser()
+            && matches!(self.account, Account::Starting | Account::WaitingBrowser(_));
+        if browser {
+            self.login = None;
+            self.manual_tx = None;
+            self.manual = TextInputState::new();
+            self.account = Account::SignedOut;
+        }
+        browser
+    }
+
+    /// True while a browser sign-in runs. Esc cancels it.
+    pub fn browser_sign_in_open(&self) -> bool {
+        self.provider.signs_in_with_browser()
+            && matches!(self.account, Account::Starting | Account::WaitingBrowser(_))
     }
 
     pub fn picker_open(&self) -> bool {
@@ -299,7 +349,7 @@ impl ConfigPopup {
     }
 
     fn open_picker(&mut self, target: Field) {
-        let access = if self.provider.uses_oauth() {
+        let access = if self.uses_login() {
             let root = match (&self.account, &self.oauth_root) {
                 (Account::SignedIn, Some(root)) => root.clone(),
                 _ => {
@@ -362,6 +412,10 @@ impl ConfigPopup {
     fn copy(&mut self) {
         if let (Field::Credential, Account::Waiting(code)) = (self.field(), &self.account) {
             copy_to_clipboard(&code.user_code);
+        } else if let (Field::Credential, Account::WaitingBrowser(url)) =
+            (self.field(), &self.account)
+        {
+            copy_to_clipboard(url);
         } else if let Some(input) = self.focused_input() {
             input.copy();
         }
@@ -369,10 +423,17 @@ impl ConfigPopup {
 
     fn on_submit(&mut self) -> Option<Effect> {
         match self.field() {
-            Field::Credential if self.provider.uses_oauth() => {
+            Field::Credential if self.provider.can_sign_in() => {
                 match self.account {
                     Account::SignedIn => self.sign_out(),
-                    Account::SignedOut | Account::Failed(_) => self.start_sign_in(),
+                    Account::SignedOut | Account::Failed(_) => {
+                        if self.provider.uses_oauth() || self.api_key.text.trim().is_empty() {
+                            self.start_sign_in();
+                        } else {
+                            self.move_focus(1);
+                        }
+                    }
+                    Account::WaitingBrowser(_) => self.send_manual(),
                     Account::Starting | Account::Waiting(_) => {}
                 }
                 None
@@ -398,13 +459,36 @@ impl ConfigPopup {
             let _ = auth::sign_out(&self.provider, &root);
         }
         let id = next_request_id();
-        let task = spawn_sign_in(self.provider.clone(), root, id, self.task_tx.clone());
+        let task = if self.provider.signs_in_with_browser() {
+            let (task, manual_tx) =
+                spawn_browser_sign_in(self.provider.clone(), root, id, self.task_tx.clone());
+            self.manual_tx = Some(manual_tx);
+            self.manual = TextInputState::new();
+            task
+        } else {
+            spawn_sign_in(self.provider.clone(), root, id, self.task_tx.clone())
+        };
         self.login = Some((id, task));
+        self.account = Account::Starting;
+    }
+
+    /// Hand the pasted text to the browser sign-in.
+    fn send_manual(&mut self) {
+        let text = self.manual.text.trim().to_string();
+        if text.is_empty() {
+            self.notice = Some("Paste the redirect URL or the code first.".into());
+            return;
+        }
+        if let Some(tx) = &self.manual_tx {
+            let _ = tx.send(text);
+        }
+        self.manual = TextInputState::new();
         self.account = Account::Starting;
     }
 
     fn sign_out(&mut self) {
         self.login = None;
+        self.manual_tx = None;
         if let Some(root) = &self.oauth_root
             && let Err(err) = auth::sign_out(&self.provider, root)
         {
@@ -421,8 +505,13 @@ impl ConfigPopup {
                 copy_to_clipboard(&code.user_code);
                 self.account = Account::Waiting(code);
             }
+            TaskEvent::BrowserUrl { login, url } if Some(login) == current => {
+                copy_to_clipboard(&url);
+                self.account = Account::WaitingBrowser(url);
+            }
             TaskEvent::SignedIn { login } if Some(login) == current => {
                 self.login = None;
+                self.manual_tx = None;
                 self.account = Account::SignedIn;
                 if self.master_model.text.trim().is_empty() {
                     self.focus_on(Field::MasterModel);
@@ -446,6 +535,7 @@ impl ConfigPopup {
             }
             TaskEvent::SignInFailed { login, message } if Some(login) == current => {
                 self.login = None;
+                self.manual_tx = None;
                 self.account = Account::Failed(message);
             }
             _ => {}
@@ -456,11 +546,20 @@ impl ConfigPopup {
         self.store_inputs();
         let mut profile = self.settings.profile(&self.provider).trimmed();
 
+        let signing_in = matches!(
+            self.account,
+            Account::Starting | Account::Waiting(_) | Account::WaitingBrowser(_)
+        );
         if self.provider.uses_oauth() {
             if !matches!(self.account, Account::SignedIn) {
                 return self.reject(Field::Credential, "Sign in before applying.");
             }
-        } else if profile.api_key.is_empty() && !self.provider.key_is_optional() {
+        } else if self.provider.can_sign_in() && signing_in {
+            return self.reject(Field::Credential, "Finish the sign-in first, or press Esc.");
+        } else if profile.api_key.is_empty()
+            && !self.uses_login()
+            && !self.provider.key_is_optional()
+        {
             return self.reject(Field::Credential, "An API key is required.");
         }
         if profile.base_url.is_empty() && self.provider == ProviderChoice::Azure {
@@ -493,7 +592,12 @@ impl ConfigPopup {
     pub fn render(&self, frame: &mut Frame) {
         let frame_area = frame.area();
         let width = frame_area.width.min(POPUP_WIDTH);
-        let height = frame_area.height.min(POPUP_HEIGHT);
+        let wanted = if matches!(self.account, Account::WaitingBrowser(_)) {
+            BROWSER_POPUP_HEIGHT
+        } else {
+            POPUP_HEIGHT
+        };
+        let height = frame_area.height.min(wanted);
         let area = Rect {
             x: frame_area.x + (frame_area.width - width) / 2,
             y: frame_area.y + (frame_area.height - height) / 2,
@@ -632,7 +736,8 @@ impl ConfigPopup {
 
         let label = match field {
             Field::Provider => "Provider",
-            Field::Credential if self.provider.uses_oauth() => "Account",
+            Field::Credential if matches!(self.account, Account::WaitingBrowser(_)) => "Code",
+            Field::Credential if !self.credential_is_input() => "Account",
             Field::Credential => "API key",
             Field::BaseUrl => "Base URL",
             Field::MasterModel => "Master model",
@@ -696,6 +801,8 @@ impl ConfigPopup {
             Field::Provider => {
                 let mode = if self.provider.uses_oauth() {
                     "OAuth".cyan()
+                } else if self.provider.can_sign_in() {
+                    "API key or OAuth".cyan()
                 } else {
                     "API key".dark_gray()
                 };
@@ -715,9 +822,14 @@ impl ConfigPopup {
                     None,
                 )
             }
-            Field::Credential if self.provider.uses_oauth() => (self.account_spans(focused), None),
+            Field::Credential if matches!(self.account, Account::WaitingBrowser(_)) => {
+                text_field(&self.manual, "(paste the redirect URL or code)", true)
+            }
+            Field::Credential if !self.credential_is_input() => (self.account_spans(focused), None),
             Field::Credential => {
-                let placeholder = if self.provider.key_is_optional() {
+                let placeholder = if self.provider.can_sign_in() {
+                    "(Enter on an empty field signs in)"
+                } else if self.provider.key_is_optional() {
                     "(optional)"
                 } else {
                     "(required)"
@@ -745,8 +857,10 @@ impl ConfigPopup {
                 Span::from("○ Not signed in").gray(),
                 hint("  Enter: sign in"),
             ],
-            Account::Starting => vec![Span::from("◌ Requesting a device code…").yellow()],
-            Account::Waiting(_) => vec![Span::from("◌ Waiting for approval…").yellow()],
+            Account::Starting => vec![Span::from("◌ Signing in…").yellow()],
+            Account::Waiting(_) | Account::WaitingBrowser(_) => {
+                vec![Span::from("◌ Waiting for approval…").yellow()]
+            }
             Account::Failed(_) => {
                 vec![Span::from("✕ Sign-in failed").red(), hint("  Enter: retry")]
             }
@@ -762,8 +876,22 @@ impl ConfigPopup {
                 "Enter lists the models of this provider. You can also type an id.".gray(),
             )];
         }
-        if self.provider.uses_oauth() {
+        if self.provider.can_sign_in() {
             match &self.account {
+                Account::WaitingBrowser(url) => {
+                    return vec![
+                        Line::from("1. Open this URL and approve the access:".gray()),
+                        Line::from(url.clone().cyan().underlined()),
+                        Line::from(
+                            "2. If the browser runs on another machine, paste the final redirect URL or the code above, then press Enter."
+                                .gray(),
+                        ),
+                        Line::from(
+                            "The URL is copied if your terminal allows it. Alt+Y copies it again. Esc cancels."
+                                .dark_gray(),
+                        ),
+                    ];
+                }
                 Account::Waiting(code) => {
                     return vec![
                         Line::from(vec![
@@ -791,7 +919,7 @@ impl ConfigPopup {
 fn provider_note(provider: &ProviderChoice) -> &'static str {
     match provider {
         ProviderChoice::Anthropic => {
-            "API key only. Anthropic does not allow subscription logins in third-party apps."
+            "Use an API key, or leave it empty and press Enter to sign in with a Claude Pro or Max account."
         }
         ProviderChoice::Azure => "The model id is the deployment name. A base URL is required.",
         ProviderChoice::Chatgpt => {
@@ -961,7 +1089,7 @@ mod tests {
         let Some(Effect::ApplyConfig(settings)) = popup.on_action(Action::SubmitNew) else {
             panic!("expected ApplyConfig");
         };
-        let config = settings.config();
+        let config = settings.config_in(None);
         assert_eq!(settings.active, ProviderChoice::Anthropic);
         assert_eq!(config.api_key, "sk-ant-123");
         assert_eq!(config.master_model_id, "claude-x");
@@ -1035,6 +1163,96 @@ mod tests {
         popup.on_task_event(TaskEvent::SignedIn { login: 7 });
         assert!(matches!(popup.account, Account::SignedIn));
         assert!(popup.login.is_none());
+    }
+
+    fn anthropic_popup(dir: &str) -> ConfigPopup {
+        let mut popup = popup_in(dir);
+        goto(&mut popup, ProviderChoice::Anthropic);
+        popup.focus_on(Field::Credential);
+        popup
+    }
+
+    #[test]
+    fn anthropic_credential_row_is_a_key_field_until_signed_in() {
+        let mut popup = anthropic_popup("myte_cfg_ant1");
+        assert!(popup.credential_is_input());
+        type_text(&mut popup, "sk-ant-api03-key");
+        assert_eq!(popup.api_key.text, "sk-ant-api03-key");
+        popup.on_action(Action::Submit);
+        assert_eq!(popup.field(), Field::BaseUrl);
+        assert!(matches!(popup.account, Account::SignedOut));
+
+        popup.account = Account::SignedIn;
+        assert!(!popup.credential_is_input());
+        assert!(screen(&popup).contains("Signed in"));
+    }
+
+    #[tokio::test]
+    async fn enter_on_an_empty_anthropic_key_starts_the_browser_sign_in() {
+        let mut popup = anthropic_popup("myte_cfg_ant2");
+        popup.on_action(Action::Submit);
+        assert!(matches!(popup.account, Account::Starting));
+        assert!(popup.login.is_some());
+        assert!(popup.manual_tx.is_some());
+
+        assert!(popup.on_close());
+        assert!(matches!(popup.account, Account::SignedOut));
+        assert!(popup.login.is_none());
+        assert!(!popup.on_close());
+    }
+
+    #[tokio::test]
+    async fn browser_url_shows_the_steps_and_takes_pasted_text() {
+        let mut popup = anthropic_popup("myte_cfg_ant3");
+        let task = tokio::spawn(std::future::pending::<()>());
+        popup.login = Some((9, AbortOnDrop::new(task)));
+        let (manual_tx, mut manual_rx) = tokio::sync::mpsc::unbounded_channel();
+        popup.manual_tx = Some(manual_tx);
+        popup.account = Account::Starting;
+
+        popup.on_task_event(TaskEvent::BrowserUrl {
+            login: 8,
+            url: "https://stale.test".into(),
+        });
+        assert!(matches!(popup.account, Account::Starting));
+
+        popup.on_task_event(TaskEvent::BrowserUrl {
+            login: 9,
+            url: "https://claude.ai/oauth/authorize?code=true".into(),
+        });
+        assert!(matches!(popup.account, Account::WaitingBrowser(_)));
+        let shown = screen(&popup);
+        assert!(shown.contains("https://claude.ai/oauth/authorize?code=true"));
+        assert!(shown.contains("Code"));
+
+        popup.on_action(Action::Submit);
+        assert!(matches!(popup.account, Account::WaitingBrowser(_)));
+        assert!(manual_rx.try_recv().is_err());
+
+        popup.on_action(Action::Edit(Edit::Paste(" abc#state\n".into())));
+        assert!(popup.api_key.text.is_empty());
+        popup.on_action(Action::Submit);
+        assert_eq!(manual_rx.try_recv().unwrap(), "abc#state");
+        assert!(matches!(popup.account, Account::Starting));
+    }
+
+    #[tokio::test]
+    async fn anthropic_applies_with_a_login_and_no_key_but_not_while_signing_in() {
+        let mut popup = anthropic_popup("myte_cfg_ant4");
+        popup.master_model.text = "claude-x".into();
+
+        popup.account = Account::Starting;
+        assert!(popup.on_action(Action::SubmitNew).is_none());
+        assert_eq!(popup.field(), Field::Credential);
+
+        popup.account = Account::SignedOut;
+        assert!(popup.on_action(Action::SubmitNew).is_none());
+
+        popup.account = Account::SignedIn;
+        assert!(matches!(
+            popup.on_action(Action::SubmitNew),
+            Some(Effect::ApplyConfig(_))
+        ));
     }
 
     #[test]

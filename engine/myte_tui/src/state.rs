@@ -121,7 +121,7 @@ impl AppState {
         let Some(root) = settings::oauth_root() else {
             return;
         };
-        if !choice.uses_oauth() || !auth::has_login(&choice, &root) {
+        if !choice.can_sign_in() || !auth::has_login(&choice, &root) {
             return;
         }
         let base_url = self.settings.profile(&choice).base_url.trim().to_string();

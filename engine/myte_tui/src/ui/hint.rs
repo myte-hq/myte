@@ -25,6 +25,7 @@ impl<'a> HintLine<'a> {
             Some(popup) => {
                 let esc = match popup {
                     Popup::Config(config) if config.picker_open() => "Close list",
+                    Popup::Config(config) if config.browser_sign_in_open() => "Cancel sign-in",
                     _ => "Close popup",
                 };
                 left.extend(left_keybind("Esc", esc));

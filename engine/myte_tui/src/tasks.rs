@@ -5,7 +5,7 @@ use std::time::Duration;
 use myte_dm::auth::{self, CredentialHandle, Credentials, DeviceCode};
 use myte_dm::models::{self, ModelListing};
 use myte_dm::provider::ProviderChoice;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
 /// Wait before a failed token refresh runs again.
@@ -16,6 +16,8 @@ const RETRY_AFTER: Duration = Duration::from_secs(60);
 pub enum TaskEvent {
     /// A sign-in needs the user to open a URL and type a code.
     DeviceCode { login: u64, code: DeviceCode },
+    /// A browser sign-in needs the user to open a URL.
+    BrowserUrl { login: u64, url: String },
     /// A sign-in finished and the login is stored.
     SignedIn { login: u64 },
     /// A sign-in failed or timed out.
@@ -81,6 +83,37 @@ pub fn spawn_sign_in(
             },
         });
     }))
+}
+
+/// Run the browser sign-in of `choice` in the background.
+/// Text sent on the returned channel is read as a pasted redirect URL or code.
+pub fn spawn_browser_sign_in(
+    choice: ProviderChoice,
+    root: PathBuf,
+    login: u64,
+    tx: UnboundedSender<TaskEvent>,
+) -> (AbortOnDrop, UnboundedSender<String>) {
+    let (manual_tx, manual_rx) = unbounded_channel();
+    let task = AbortOnDrop::new(tokio::spawn(async move {
+        let url_tx = tx.clone();
+        let result = auth::sign_in_browser(
+            &choice,
+            &root,
+            move |url| {
+                let _ = url_tx.send(TaskEvent::BrowserUrl { login, url });
+            },
+            manual_rx,
+        )
+        .await;
+        let _ = tx.send(match result {
+            Ok(()) => TaskEvent::SignedIn { login },
+            Err(err) => TaskEvent::SignInFailed {
+                login,
+                message: err.to_string(),
+            },
+        });
+    }));
+    (task, manual_tx)
 }
 
 /// Keep the engine credentials fresh for an OAuth provider.

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use color_eyre::eyre::{Context, Result};
 use directories::ProjectDirs;
@@ -112,8 +112,20 @@ impl Settings {
     }
 
     /// Engine configuration of the active provider.
-    /// An OAuth provider leaves the API key empty: its session token comes from the login.
+    /// A provider that uses its login leaves the API key empty: its session token comes from the login.
     pub fn config(&self) -> Config {
+        self.config_in(oauth_root().as_deref())
+    }
+
+    /// True when the active provider sends the stored login instead of an API key.
+    /// Anthropic uses its login only while one is stored.
+    fn uses_login_in(&self, root: Option<&Path>) -> bool {
+        self.active.uses_oauth()
+            || (self.active.can_sign_in()
+                && root.is_some_and(|root| auth::has_login(&self.active, root)))
+    }
+
+    pub(crate) fn config_in(&self, root: Option<&Path>) -> Config {
         let profile = self.profile(&self.active).trimmed();
         let worker = if profile.worker_model_id.is_empty() {
             profile.master_model_id.clone()
@@ -123,7 +135,7 @@ impl Settings {
         Config {
             provider_choice: self.active.clone(),
             base_url: profile.base_url,
-            api_key: if self.active.uses_oauth() {
+            api_key: if self.uses_login_in(root) {
                 String::new()
             } else {
                 profile.api_key
@@ -136,10 +148,14 @@ impl Settings {
     /// True when the active provider has everything a prompt needs.
     pub fn is_ready(&self) -> bool {
         let profile = self.profile(&self.active).trimmed();
+        let root = oauth_root();
         let has_credential = if self.active.uses_oauth() {
-            oauth_root().is_some_and(|root| auth::has_login(&self.active, &root))
+            root.as_deref()
+                .is_some_and(|root| auth::has_login(&self.active, root))
         } else {
-            !profile.api_key.is_empty() || self.active.key_is_optional()
+            !profile.api_key.is_empty()
+                || self.active.key_is_optional()
+                || self.uses_login_in(root.as_deref())
         };
         has_credential && !profile.master_model_id.is_empty()
     }
@@ -209,6 +225,29 @@ mod tests {
         assert!(config.api_key.is_empty());
         assert_eq!(config.master_model_id, "m");
         assert_eq!(config.worker_model_id, "m");
+    }
+
+    #[test]
+    fn anthropic_uses_its_login_only_while_one_is_stored() {
+        let root = std::env::temp_dir().join("myte_settings_anthropic");
+        let _ = std::fs::remove_dir_all(&root);
+        let mut settings = Settings::default();
+        settings.active = ProviderChoice::Anthropic;
+        settings.set_profile(
+            &ProviderChoice::Anthropic,
+            ProviderSettings {
+                api_key: "sk-ant-api03-key".into(),
+                master_model_id: "m".into(),
+                ..ProviderSettings::default()
+            },
+        );
+        assert_eq!(settings.config_in(Some(&root)).api_key, "sk-ant-api03-key");
+
+        let dir = root.join("anthropic");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("auth.json"), "{}").unwrap();
+        assert!(settings.config_in(Some(&root)).api_key.is_empty());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
