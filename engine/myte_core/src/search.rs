@@ -39,7 +39,7 @@ impl<T: Mentions> Mentions for Option<T> {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchArgs {
-    /// Search is filtered by entries with content text matching `text` as a substring.
+    /// Search is filtered by entries with content or metadata text matching `text` as a substring.
     #[serde(default)]
     pub text: Option<String>,
     /// Search is filtered to only categories named in this array, unless the array is empty.
@@ -58,7 +58,7 @@ impl Command for Search {
     const CMD_NAME: &str = "search";
 
     fn description(&self) -> String {
-        "Search through campagin content for matching text. Matches IDs, names and text fields using a substring search. Search is case-insensitive. For a quick scan through all the lore and world, leave arguments as `{}`."
+        "Search through campagin content for matching text. Matches IDs, names, text fields and text metadata using a substring search. Search is case-insensitive. For a quick scan through all the lore and world, leave arguments as `{}`."
             .to_string()
     }
 
@@ -101,7 +101,11 @@ impl Query for Search {
             .iter()
             .filter(|(id, _)| args.includes(&id.kind().category()))
             .filter(|(id, entry)| match &needle {
-                Some(needle) => id.mentions(needle) || entry.mentions(needle),
+                Some(needle) => {
+                    id.mentions(needle)
+                        || entry.mentions(needle)
+                        || c.meta.list_fields(id).any(|(_, value)| value.mentions(needle))
+                }
                 None => true,
             })
             .collect();
@@ -146,9 +150,17 @@ mod tests {
     use crate::lore::character::Character;
     use crate::lore::item::Item;
     use crate::lore::LoreKind;
+    use crate::meta::schema::{FieldKind, FieldValue, SchemaField};
 
     fn campaign() -> Campaign {
         let mut c = Campaign::default();
+        for (key, kind) in [("origin", FieldKind::Text), ("weight", FieldKind::Integer)] {
+            let field = SchemaField {
+                kind,
+                summary: String::new(),
+            };
+            c.meta.create_schema_field(LoreKind::Item, key, field);
+        }
         Character {
             name: NameField::new("Brannoc".into()).with_alt("The Grey".into()),
             description: Some("A tired ferryman.".into()),
@@ -156,11 +168,17 @@ mod tests {
             background: None,
         }
         .insert_new(&mut c);
-        Item {
+        let bell = Item {
             name: NameField::new("Ferry Bell".into()),
             description: None,
         }
         .insert_new(&mut c);
+        c.meta
+            .set_field(bell.clone(), "origin".into(), FieldValue::Text("Cast in Highmoor".into()))
+            .unwrap();
+        c.meta
+            .set_field(bell, "weight".into(), FieldValue::Integer(4217))
+            .unwrap();
         c
     }
 
@@ -187,6 +205,17 @@ mod tests {
     #[test]
     fn text_matches_alt_names() {
         assert_eq!(search(Some("grey"), &[]), [LoreKind::Character]);
+    }
+
+    #[test]
+    fn text_matches_metadata_text() {
+        assert_eq!(search(Some("highmoor"), &[]), [LoreKind::Item]);
+    }
+
+    #[test]
+    fn text_ignores_metadata_keys_and_non_text_values() {
+        assert_eq!(search(Some("origin"), &[]), []);
+        assert_eq!(search(Some("4217"), &[]), []);
     }
 
     #[test]

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::document::{Document, Print};
+use crate::search::Mentions;
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
 pub struct Schema {
@@ -174,6 +175,16 @@ impl FieldValue {
                 expected,
                 found: v.kind(),
             }),
+        }
+    }
+}
+
+/// Only text values take part in search; numbers and booleans never match.
+impl Mentions for FieldValue {
+    fn mentions(&self, needle: &str) -> bool {
+        match self {
+            FieldValue::Text(text) => text.mentions(needle),
+            FieldValue::Integer(_) | FieldValue::Number(_) | FieldValue::Boolean(_) => false,
         }
     }
 }
