@@ -50,7 +50,7 @@ mod macros;
 
 pub use category::{Categorize, Category};
 
-pub(crate) use macros::{address, categorize, entry, print, stored};
+pub(crate) use macros::{address, categorize, entry, print, searchable, stored};
 
 /// Represents the world, lore and story of an ongoing myte campaign.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]

@@ -8,6 +8,7 @@ use ts_rs::TS;
 
 use crate::campaign::Label;
 use crate::crud::Validate;
+use crate::search::Mentions;
 
 /// Target line width for in-engine formatting.
 /// Mostly improves legibility in agent context (and thus output), and command messages etc.
@@ -143,6 +144,18 @@ impl Validate for TextField {
     }
 }
 
+impl Mentions for TextField {
+    fn mentions(&self, needle: &str) -> bool {
+        self.text.mentions(needle)
+    }
+}
+
+impl Mentions for LineField {
+    fn mentions(&self, needle: &str) -> bool {
+        self.text.mentions(needle)
+    }
+}
+
 /// Naming structure for a lore entry. Allows for alternative names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 pub struct NameField {
@@ -181,6 +194,12 @@ impl std::fmt::Display for NameField {
 impl Label for NameField {
     fn label(&self) -> Cow<'_, str> {
         self.as_str().into()
+    }
+}
+
+impl Mentions for NameField {
+    fn mentions(&self, needle: &str) -> bool {
+        self.base.mentions(needle) || self.alts.iter().any(|alt| alt.mentions(needle))
     }
 }
 

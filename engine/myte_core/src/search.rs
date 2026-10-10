@@ -4,9 +4,38 @@ use std::convert::Infallible;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::campaign::{Campaign, Category};
+use crate::campaign::{Campaign, Category, Label};
 use crate::command::{Command, Query};
+use crate::document::{Document, Print};
 use crate::icons;
+use crate::lore::{LoreId, LoreRef};
+
+/// Capacity to match a case-insensitive substring search.
+///
+/// The `needle` argument must already be lowercase.
+/// [`Search`] lowercases the needle once, so implementors only lowercase their own text.
+pub trait Mentions {
+    /// Returns `true` if `needle` is a substring of any text in `self`.
+    fn mentions(&self, needle: &str) -> bool;
+}
+
+impl Mentions for str {
+    fn mentions(&self, needle: &str) -> bool {
+        self.to_lowercase().contains(needle)
+    }
+}
+
+impl Mentions for String {
+    fn mentions(&self, needle: &str) -> bool {
+        self.as_str().mentions(needle)
+    }
+}
+
+impl<T: Mentions> Mentions for Option<T> {
+    fn mentions(&self, needle: &str) -> bool {
+        self.as_ref().is_some_and(|t| t.mentions(needle))
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchArgs {
@@ -16,6 +45,12 @@ pub struct SearchArgs {
     /// Search is filtered to only categories named in this array, unless the array is empty.
     #[serde(default)]
     pub in_categories: HashSet<Category>,
+}
+
+impl SearchArgs {
+    fn includes(&self, category: &Category) -> bool {
+        self.in_categories.is_empty() || self.in_categories.contains(category)
+    }
 }
 
 pub struct Search;
@@ -31,20 +66,132 @@ impl Command for Search {
         icons::search().into()
     }
 
-    fn summary(&self, args: &Self::Args, campaign: &Campaign) -> String {
-        todo!()
+    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
+        let scope = if args.in_categories.is_empty() {
+            "all lore".to_string()
+        } else {
+            let mut categories: Vec<_> = args.in_categories.iter().collect();
+            categories.sort();
+            categories
+                .iter()
+                .map(|c| c.name().plural().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        match &args.text {
+            Some(text) => format!("Search {scope} for \"{text}\""),
+            None => format!("List {scope}"),
+        }
     }
 }
+
 impl Query for Search {
     type Args = SearchArgs;
-    type Output<'c> = String;
+    type Output<'c> = SearchResults<'c>;
     type Error = Infallible;
 
     fn query<'c>(
         &self,
-        _args: Self::Args,
-        _c: &'c Campaign,
+        args: Self::Args,
+        c: &'c Campaign,
     ) -> Result<Self::Output<'c>, Self::Error> {
-        Ok("Search tool is not ready yet. try inspect".to_string())
+        let needle = args.text.as_deref().map(str::to_lowercase);
+        let hits = c
+            .lore
+            .iter()
+            .filter(|(id, _)| args.includes(&id.kind().category()))
+            .filter(|(id, entry)| match &needle {
+                Some(needle) => id.mentions(needle) || entry.mentions(needle),
+                None => true,
+            })
+            .collect();
+        Ok(SearchResults { hits })
+    }
+}
+
+/// Lore entries that matched a [`Search`], in lorebook order.
+pub struct SearchResults<'c> {
+    hits: Vec<(LoreId, LoreRef<'c>)>,
+}
+
+impl Print for SearchResults<'_> {
+    fn print<'a>(&'a self, doc: &mut Document<'a>) {
+        if self.hits.is_empty() {
+            doc.paragraph("No lore entries matched the search.");
+            return;
+        }
+        for group in self.hits.chunk_by(|(a, _), (b, _)| a.kind() == b.kind()) {
+            let kind = group[0].0.kind();
+            let header = format!(
+                "{} ({})",
+                kind.category().name().title_case().plural(),
+                group.len()
+            );
+            doc.section(header, |doc| {
+                doc.fields(
+                    group
+                        .iter()
+                        .map(|(id, entry)| (id.as_plain_str(), entry.short_label())),
+                );
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::campaign::Stored;
+    use crate::field::NameField;
+    use crate::lore::character::Character;
+    use crate::lore::item::Item;
+    use crate::lore::LoreKind;
+
+    fn campaign() -> Campaign {
+        let mut c = Campaign::default();
+        Character {
+            name: NameField::new("Brannoc".into()).with_alt("The Grey".into()),
+            description: Some("A tired ferryman.".into()),
+            personality: None,
+            background: None,
+        }
+        .insert_new(&mut c);
+        Item {
+            name: NameField::new("Ferry Bell".into()),
+            description: None,
+        }
+        .insert_new(&mut c);
+        c
+    }
+
+    fn search(text: Option<&str>, categories: &[Category]) -> Vec<LoreKind> {
+        let c = campaign();
+        let args = SearchArgs {
+            text: text.map(Into::into),
+            in_categories: categories.iter().copied().collect(),
+        };
+        let results = Search.query(args, &c).unwrap();
+        results.hits.iter().map(|(id, _)| id.kind()).collect()
+    }
+
+    #[test]
+    fn empty_args_list_all_lore() {
+        assert_eq!(search(None, &[]), [LoreKind::Character, LoreKind::Item]);
+    }
+
+    #[test]
+    fn text_matches_case_insensitive_across_fields() {
+        assert_eq!(search(Some("FERRY"), &[]), [LoreKind::Character, LoreKind::Item]);
+    }
+
+    #[test]
+    fn text_matches_alt_names() {
+        assert_eq!(search(Some("grey"), &[]), [LoreKind::Character]);
+    }
+
+    #[test]
+    fn categories_filter_results() {
+        let items = [LoreKind::Item.category()];
+        assert_eq!(search(Some("ferry"), &items), [LoreKind::Item]);
     }
 }

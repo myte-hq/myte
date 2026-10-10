@@ -12,6 +12,7 @@ use crate::campaign::{Category, Label};
 use crate::command::Register;
 use crate::document::Print;
 use crate::id::Id;
+use crate::search::Mentions;
 use crate::table::Table;
 
 use character::Character;
@@ -56,6 +57,25 @@ impl Lorebook {
     /// Returns `true` if this lorebook contains an entry of matching kind and ID.
     pub fn exists(&self, id: &LoreId) -> bool {
         self.find(id).is_some()
+    }
+
+    /// Iterate all lore entries, grouped by kind in `LoreKind` order.
+    pub fn iter(&self) -> impl Iterator<Item = (LoreId, LoreRef<'_>)> {
+        fn rows<'a, T: ts_rs::TS>(
+            table: &'a Table<T>,
+        ) -> impl Iterator<Item = (LoreId, LoreRef<'a>)>
+        where
+            LoreId: From<Id<T>>,
+            LoreRef<'a>: From<&'a T>,
+        {
+            table
+                .iter()
+                .map(|(id, entry)| (LoreId::from(id.clone()), LoreRef::from(entry)))
+        }
+        rows(&self.regions)
+            .chain(rows(&self.locations))
+            .chain(rows(&self.characters))
+            .chain(rows(&self.items))
     }
 }
 
@@ -130,6 +150,17 @@ impl LoreId {
     }
 }
 
+impl Mentions for LoreId {
+    fn mentions(&self, needle: &str) -> bool {
+        match self {
+            LoreId::Region(id) => id.mentions(needle),
+            LoreId::Location(id) => id.mentions(needle),
+            LoreId::Character(id) => id.mentions(needle),
+            LoreId::Item(id) => id.mentions(needle),
+        }
+    }
+}
+
 /// Address a lore entry by its kind and ID.
 #[derive(Serialize, Deserialize, JsonSchema, TS)]
 #[schemars(rename = "LoreId")]
@@ -195,6 +226,17 @@ impl Label for LoreRef<'_> {
             LoreRef::Location(entry) => entry.label(),
             LoreRef::Character(entry) => entry.label(),
             LoreRef::Item(entry) => entry.label(),
+        }
+    }
+}
+
+impl Mentions for LoreRef<'_> {
+    fn mentions(&self, needle: &str) -> bool {
+        match self {
+            LoreRef::Region(entry) => entry.mentions(needle),
+            LoreRef::Location(entry) => entry.mentions(needle),
+            LoreRef::Character(entry) => entry.mentions(needle),
+            LoreRef::Item(entry) => entry.mentions(needle),
         }
     }
 }

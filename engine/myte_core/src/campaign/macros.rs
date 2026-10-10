@@ -76,6 +76,18 @@ macro_rules! print {
 }
 pub(crate) use print;
 
+/// Implement [`Mentions`](crate::search::Mentions) for an entry; true if any field mentions the needle.
+macro_rules! searchable {
+    ($entry:ty, $($field:ident),* $(,)?) => {
+        impl crate::search::Mentions for $entry {
+            fn mentions(&self, needle: &str) -> bool {
+                false $(|| self.$field.mentions(needle))*
+            }
+        }
+    };
+}
+pub(crate) use searchable;
+
 /// Generates a full campaign entry implementation.
 macro_rules! entry {
     (
@@ -114,6 +126,7 @@ macro_rules! entry {
             }
 
             crate::campaign::print!($entry, $($field),*);
+            crate::campaign::searchable!($entry, $($field),*);
 
             #[doc = "Create args for [`"]
             #[doc = stringify!($entry)]
@@ -236,6 +249,7 @@ macro_rules! entry {
             }
 
             crate::campaign::print!($entry, $($field),*);
+            crate::campaign::searchable!($entry, $($field),*);
 
             #[doc = "Edit args for singleton [`"]
             #[doc = stringify!($entry)]

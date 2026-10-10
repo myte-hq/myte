@@ -9,6 +9,8 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::search::Mentions;
+
 /// A string used as an identifier of type `M`. Used to address campaign entries stored in [`Table`](crate::table::Table)s.
 #[derive(Debug)]
 pub struct Id<M> {
@@ -140,6 +142,12 @@ impl<M> Display for Id<M> {
 impl<M> Borrow<str> for Id<M> {
     fn borrow(&self) -> &str {
         &self.inner
+    }
+}
+
+impl<M> Mentions for Id<M> {
+    fn mentions(&self, needle: &str) -> bool {
+        self.inner.mentions(needle)
     }
 }
 
