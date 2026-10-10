@@ -2,9 +2,10 @@ use std::time::Duration;
 
 use humantime::format_duration;
 use jiff::Timestamp;
-use myte_core::campaign::Campaign;
+use myte_core::campaign::{Campaign, Categorize};
 use myte_core::document::Document;
-use myte_core::views;
+use myte_core::rule::HouseRule;
+use myte_core::views::{self, Stats};
 use myte_dm::message::{Message, UserContent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -52,10 +53,62 @@ impl Hub {
             area.width.min(32),
         ));
         lines.push(Line::default());
+        lines.extend(render_stats(data.session.active_campaign(), area.width));
+        lines.push(Line::default());
         lines.extend(render_overview(data.session.active_campaign(), area.width));
         self.scroll.readjust(area.height, lines.len() as u16);
         frame.render_widget(Paragraph::new(lines).scroll((self.scroll.offset, 0)), area);
     }
+}
+
+fn render_stats(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
+    fn line(counts: impl IntoIterator<Item = (usize, String, String)>) -> Line<'static> {
+        let mut spans = Vec::new();
+        for (count, singular, plural) in counts {
+            if !spans.is_empty() {
+                spans.push(" · ".dark_gray());
+            }
+            spans.push(if count == 0 {
+                count.gray()
+            } else {
+                count.cyan().bold()
+            });
+            spans.push(format!(" {}", if count == 1 { singular } else { plural }).gray());
+        }
+        Line::from(spans)
+    }
+
+    let stats = Stats::of(campaign);
+    let lore = stats.lore.map(|(kind, count)| {
+        let name = kind.category().name();
+        (count, name.to_string(), name.plural().to_string())
+    });
+    let rules_name = HouseRule::category().name();
+    let rest = [
+        (
+            stats.house_rules,
+            rules_name.to_string(),
+            rules_name.plural().to_string(),
+        ),
+        (
+            stats.location_links,
+            "location link".to_string(),
+            "location links".to_string(),
+        ),
+        (
+            stats.locations_in_regions,
+            "location in a region".to_string(),
+            "locations in regions".to_string(),
+        ),
+    ];
+
+    bordered_lines(
+        Text::from(vec![line(lore), line(rest)]),
+        width as usize,
+        Some(vec!["Campaign Stats".bold()]),
+        Style::default().gray(),
+        Style::default(),
+    )
 }
 
 fn render_overview(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {

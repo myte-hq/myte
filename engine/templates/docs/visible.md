@@ -1,9 +1,10 @@
 # User visibility
 
-Assume the following campaign details are always know by the user in their interface:
+Assume the user can always see these campaign details in their interface:
 - Campaign title, always visible.
-- Campaign brief, visible in a hub view.
-- House rules of the campaign.
+- Campaign stats in the hub view: entry counts per lore kind, house rule count, location link count and count of locations in regions.
+- Campaign brief, in the hub view.
+- House rules of the campaign, with full instructions, in the hub view.
 
 ---
 

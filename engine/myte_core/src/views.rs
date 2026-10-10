@@ -30,39 +30,60 @@ pub fn brief<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
     });
 }
 
+/// Entry counts across the campaign. Data source for the [`stats`] view and UI widgets.
+#[derive(Debug, Clone, Copy)]
+pub struct Stats {
+    /// Entry count per lore kind, in [`LoreKind`] order.
+    pub lore: [(LoreKind, usize); 4],
+    pub house_rules: usize,
+    pub location_links: usize,
+    pub locations_in_regions: usize,
+}
+
+impl Stats {
+    /// Count the entries of `c`.
+    pub fn of(c: &Campaign) -> Self {
+        Self {
+            lore: [
+                LoreKind::Region,
+                LoreKind::Location,
+                LoreKind::Character,
+                LoreKind::Item,
+            ]
+            .map(|kind| {
+                let count = c.lore.iter().filter(|(id, _)| id.kind() == kind).count();
+                (kind, count)
+            }),
+            house_rules: c.rules.iter().count(),
+            location_links: c.graph.location_links.link_count(),
+            locations_in_regions: c.graph.location_map.link_count(),
+        }
+    }
+}
+
 /// View of entry counts across the campaign.
 pub fn stats<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
-    let lore = [
-        LoreKind::Region,
-        LoreKind::Location,
-        LoreKind::Character,
-        LoreKind::Item,
-    ]
-    .map(|kind| {
-        let count = c.lore.iter().filter(|(id, _)| id.kind() == kind).count();
+    let stats = Stats::of(c);
+    let lore = stats.lore.map(|(kind, count)| {
         let label = kind.category().name().title_case().plural().to_string();
         (label, count)
     });
-    let rules = (
-        HouseRule::category().name().title_case().plural().to_string(),
-        c.rules.iter().count(),
-    );
-    let graph = [
+    let rest = [
         (
-            "Location links".to_string(),
-            c.graph.location_links.link_count(),
+            HouseRule::category().name().title_case().plural().to_string(),
+            stats.house_rules,
         ),
+        ("Location links".to_string(), stats.location_links),
         (
             "Locations in regions".to_string(),
-            c.graph.location_map.link_count(),
+            stats.locations_in_regions,
         ),
     ];
 
     doc.section("Stats", |doc| {
         doc.fields(
             lore.into_iter()
-                .chain([rules])
-                .chain(graph)
+                .chain(rest)
                 .map(|(label, count)| (label, count.to_string())),
         );
     });
