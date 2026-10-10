@@ -23,20 +23,20 @@ use crate::campaign::Label;
 #[serde(transparent)]
 pub struct Patch<T>(pub Option<T>);
 
-impl<T: Label> Patch<T> {
+impl<T: Label + PartialEq> Patch<T> {
     /// Apply the patch to a target value. `None` keeps the current value.
     pub fn apply(self, target: &mut T) -> FieldReport {
         match self.0 {
             None => FieldReport::Unchanged,
             Some(value) => {
-                let from = target.label().to_string();
-                let to = value.label().to_string();
-
-                *target = value;
-
-                if from == to {
+                if target == &value {
                     FieldReport::Unchanged
                 } else {
+                    let from = target.short_label().to_string();
+                    let to = value.short_label().to_string();
+
+                    *target = value;
+
                     FieldReport::Changed { from, to }
                 }
             }

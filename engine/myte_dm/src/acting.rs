@@ -3,6 +3,7 @@
 use myte_core::icons;
 use myte_core::id::Id;
 use myte_core::lore::character::Character;
+use myte_core::lore::item::Item;
 use myte_core::lore::location::Location;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

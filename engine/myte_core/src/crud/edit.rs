@@ -48,14 +48,14 @@ pub enum EditError {
 
 impl<T: Edit + Label + Categorize> Invoke for EditCommand<T> {
     type Args = T::EditArgs;
-    type Output = EditReport;
+    type Output<'c> = EditReport;
     type Error = EditError;
 
-    fn invoke(
+    fn invoke<'c>(
         &self,
         args: Self::Args,
-        campaign: &mut Campaign,
-    ) -> Result<Self::Output, Self::Error> {
+        campaign: &'c mut Campaign,
+    ) -> Result<Self::Output<'c>, Self::Error> {
         let mut issues = Issues::new();
         T::validate_edit(&args, &mut issues);
         if !issues.is_empty() {
@@ -91,7 +91,7 @@ impl<T: Edit + Label + Categorize> Command for EditCommand<T> {
         } else {
             format!(
                 "Update {article} {category}: {} [#{addr}]",
-                T::find(addr, campaign).label()
+                T::find(addr, campaign).short_label()
             )
         }
     }

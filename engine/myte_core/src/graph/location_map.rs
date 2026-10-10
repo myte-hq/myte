@@ -67,10 +67,14 @@ impl Command for AddLocationToRegion {
 
 impl Invoke for AddLocationToRegion {
     type Args = AddLocationToRegionArgs;
-    type Output = &'static str;
+    type Output<'c> = &'static str;
     type Error = GraphError;
 
-    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+    fn invoke<'c>(
+        &self,
+        args: Self::Args,
+        c: &'c mut Campaign,
+    ) -> Result<Self::Output<'c>, Self::Error> {
         let mut issues = Issues::new();
         issues.field("role", &args.role);
         if !issues.is_empty() {
@@ -118,10 +122,14 @@ impl Command for RemoveLocationFromRegion {
 
 impl Invoke for RemoveLocationFromRegion {
     type Args = AddLocationToRegionArgs;
-    type Output = &'static str;
+    type Output<'c> = &'static str;
     type Error = GraphError;
 
-    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+    fn invoke<'c>(
+        &self,
+        args: Self::Args,
+        c: &'c mut Campaign,
+    ) -> Result<Self::Output<'c>, Self::Error> {
         c.graph.location_map.remove(&args.location_id);
         Ok("Location removed from region.")
     }

@@ -5,8 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::campaign::Campaign;
 use crate::command::{Command, Query};
+use crate::document::{Document, Print};
 use crate::icons;
 use crate::lore::{LoreId, LoreRef};
+use crate::meta::schema::FieldValue;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct InspectArgs {
@@ -31,10 +33,53 @@ impl Command for Inspect {
     }
 }
 
-impl<'a> Query for Inspect {
+impl Query for Inspect {
     type Args = InspectArgs;
-    type Output = LoreRef<'a>;
+    type Output<'c> = Inspection<'c>;
     type Error = Infallible;
 
-    fn query(&self, args: Self::Args, c: &Campaign) -> Result<Self::Output, Self::Error> {}
+    fn query<'c>(
+        &self,
+        args: Self::Args,
+        c: &'c Campaign,
+    ) -> Result<Self::Output<'c>, Self::Error> {
+        Ok(match c.lore.find(&args.id) {
+            Some(entry) => {
+                let metadata = c
+                    .meta
+                    .list_fields(&args.id)
+                    .collect::<Vec<(&String, &FieldValue)>>();
+                Inspection::Found { entry, metadata }
+            }
+            None => Inspection::NotFound(args.id.clone()),
+        })
+    }
+}
+
+pub enum Inspection<'c> {
+    NotFound(LoreId),
+    Found {
+        entry: LoreRef<'c>,
+        metadata: Vec<(&'c String, &'c FieldValue)>,
+    },
+}
+
+impl Print for Inspection<'_> {
+    fn print<'a>(&'a self, doc: &mut Document<'a>) {
+        match self {
+            Inspection::NotFound(lore_id) => doc.paragraph(format!(
+                "No lore entry with ID [{lore_id}] was found in the campaign."
+            )),
+            Inspection::Found { entry, metadata } => {
+                entry.print(doc);
+                if !metadata.is_empty() {
+                    doc.section("Metadata", |doc| {
+                        doc.fields(
+                            metadata.iter().map(|(k, v)| (k.as_str(), v.to_string())),
+                        )
+                    });
+                }
+            }
+        }
+    }
 }

@@ -77,10 +77,14 @@ impl Command for ConnectLocations {
 
 impl Invoke for ConnectLocations {
     type Args = ConnectLocationArgs;
-    type Output = ConnectLocationOutput;
+    type Output<'c> = ConnectLocationOutput;
     type Error = GraphError;
 
-    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+    fn invoke<'c>(
+        &self,
+        args: Self::Args,
+        c: &'c mut Campaign,
+    ) -> Result<Self::Output<'c>, Self::Error> {
         let output = if c.graph.location_links.edge_exists(&args.left, &args.right) {
             ConnectLocationOutput::Replaced
         } else {
@@ -121,10 +125,14 @@ impl Command for DisconnectLocations {
 
 impl Invoke for DisconnectLocations {
     type Args = DisconnectLocationArgs;
-    type Output = &'static str;
+    type Output<'c> = &'static str;
     type Error = GraphError;
 
-    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+    fn invoke<'c>(
+        &self,
+        args: Self::Args,
+        c: &'c mut Campaign,
+    ) -> Result<Self::Output<'c>, Self::Error> {
         // TODO: Check first, print a nice message if no link was found.
         c.graph.location_links.disconnect(&args.left, &args.right);
         Ok("Locations disconnected.")

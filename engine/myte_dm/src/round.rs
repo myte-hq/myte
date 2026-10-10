@@ -43,12 +43,15 @@ impl RoundState {
 
     /// Invoke a command, potentially modifying the stored campaign.
     /// Builds and returns a [`CommandRecord`] along with the command result.
-    pub fn invoke_command<T: Command>(
+    /// The command output may borrow the working campaign, so `render` turns it
+    /// into an owned value before the working campaign is committed or dropped.
+    pub fn invoke_command<T: Command, R>(
         &self,
         cmd: &T,
         args: T::Args,
         worker_id: Option<WorkerId>,
-    ) -> (Result<T::Output, T::Error>, CommandRecord) {
+        render: impl for<'c> FnOnce(&T::Output<'c>, &CommandRecord) -> R,
+    ) -> (Result<R, T::Error>, CommandRecord) {
         // Take a working copy, avoiding accidental invalid campaign states.
         let mut work = self.campaign.lock().unwrap().clone();
 
@@ -57,12 +60,7 @@ impl RoundState {
         let summary = cmd.summary(&args, &work);
 
         let result = cmd.invoke(args, &mut work);
-
         let mutated = result.is_ok() && T::MUTATES;
-        if mutated {
-            *self.campaign.lock().unwrap() = work;
-            self.mutated.store(true, Ordering::Relaxed);
-        }
 
         let record = CommandRecord::new(
             worker_id,
@@ -73,6 +71,13 @@ impl RoundState {
             &result,
             mutated,
         );
+        let result = result.map(|output| render(&output, &record));
+
+        if mutated {
+            *self.campaign.lock().unwrap() = work;
+            self.mutated.store(true, Ordering::Relaxed);
+        }
+
         (result, record)
     }
 

@@ -12,10 +12,10 @@ use crate::crud::Validate;
 /// Target line width for in-engine formatting.
 /// Mostly improves legibility in agent context (and thus output), and command messages etc.
 /// Also the hard cap for [`LineField`] input, enforced by validation.
-const LINE_WIDTH: usize = 80;
+pub(crate) const LINE_WIDTH: usize = 80;
 
 /// Standard text field for prose.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, TS)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(transparent)]
 #[ts(type = "string")]
 pub struct TextField {
@@ -51,13 +51,13 @@ impl std::fmt::Display for TextField {
 
 impl Label for TextField {
     fn label(&self) -> Cow<'_, str> {
-        unicode_ellipsis::truncate_str(self.as_str(), LINE_WIDTH)
+        self.as_str().into()
     }
 }
 
 /// One-line text field for names, etc.
 /// Input wider than the line width is rejected by validation.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(transparent)]
 #[ts(type = "string")]
 pub struct LineField {
@@ -93,8 +93,7 @@ impl std::fmt::Display for LineField {
 
 impl Label for LineField {
     fn label(&self) -> Cow<'_, str> {
-        // Display only; the stored data stays exact.
-        unicode_ellipsis::truncate_str(self.as_str(), LINE_WIDTH)
+        self.as_str().into()
     }
 }
 
@@ -145,7 +144,7 @@ impl Validate for TextField {
 }
 
 /// Naming structure for a lore entry. Allows for alternative names.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 pub struct NameField {
     /// Primary name, used as label.
     base: String,

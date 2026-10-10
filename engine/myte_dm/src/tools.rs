@@ -67,21 +67,23 @@ impl<T: Command> Tool for CmdTool<T> {
         _context: &mut ToolContext,
         args: Self::Args,
     ) -> Result<Self::Output, Self::Error> {
-        let (result, record) =
-            self.env
-                .state
-                .invoke_command(&self.inner, args, self.env.worker_id.clone());
+        let (result, record) = self.env.state.invoke_command(
+            &self.inner,
+            args,
+            self.env.worker_id.clone(),
+            |output, record| {
+                let mut doc = Document::new();
+                doc.section(format!("{0} {1}", record.icon, record.summary), |doc| {
+                    doc.print(output);
+                });
+                doc.render_markdown(0)
+            },
+        );
 
         self.env.ledger.record_command(record.clone());
-        self.env.sink.command(record.clone());
+        self.env.sink.command(record);
 
-        result.map(|output| {
-            let mut doc = Document::new();
-            doc.section(format!("{0} {1}", &record.icon, &record.summary), |doc| {
-                doc.print(&output);
-            });
-            doc.render_markdown(0)
-        })
+        result
     }
 }
 

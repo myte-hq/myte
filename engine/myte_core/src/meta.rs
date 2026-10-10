@@ -123,11 +123,8 @@ impl Metadata {
     }
 
     /// List metadata fields tied to an entry.
-    pub fn list_fields(
-        &self,
-        entry_id: impl AsRef<LoreId>,
-    ) -> impl Iterator<Item = (&String, &FieldValue)> {
-        self.content.get(entry_id.as_ref()).into_iter().flatten()
+    pub fn list_fields(&self, entry_id: &LoreId) -> impl Iterator<Item = (&String, &FieldValue)> {
+        self.content.get(entry_id).into_iter().flatten()
     }
 
     /// Get a metadata field of entry.
@@ -198,7 +195,7 @@ impl Command for SetMetaField {
 
     fn summary(&self, args: &Self::Args, c: &Campaign) -> String {
         let category = args.target.kind().category().name().to_string();
-        let label = c.lore.find(&args.target).label().to_string();
+        let label = c.lore.find(&args.target).short_label().to_string();
 
         format!(
             "Set metadata for {0} {1}: {2} => {3}",
@@ -209,10 +206,14 @@ impl Command for SetMetaField {
 
 impl Invoke for SetMetaField {
     type Args = SetMetaFieldArgs;
-    type Output = &'static str;
+    type Output<'c> = &'static str;
     type Error = MetaError;
 
-    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+    fn invoke<'c>(
+        &self,
+        args: Self::Args,
+        c: &'c mut Campaign,
+    ) -> Result<Self::Output<'c>, Self::Error> {
         if !c.lore.exists(&args.target) {
             return Err(MetaError::Missing(args.target));
         }
@@ -253,10 +254,14 @@ impl Command for CreateMetaSchemaField {
 
 impl Invoke for CreateMetaSchemaField {
     type Args = CreateMetaSchemaFieldArgs;
-    type Output = CreateField;
+    type Output<'c> = CreateField;
     type Error = Infallible;
 
-    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+    fn invoke<'c>(
+        &self,
+        args: Self::Args,
+        c: &'c mut Campaign,
+    ) -> Result<Self::Output<'c>, Self::Error> {
         Ok(c.meta.create_schema_field(args.kind, &args.key, args.field))
     }
 }
@@ -292,10 +297,14 @@ impl Command for DropMetaSchemaField {
 
 impl Invoke for DropMetaSchemaField {
     type Args = DropMetaSchemaFieldArgs;
-    type Output = DropField;
+    type Output<'c> = DropField;
     type Error = Infallible;
 
-    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+    fn invoke<'c>(
+        &self,
+        args: Self::Args,
+        c: &'c mut Campaign,
+    ) -> Result<Self::Output<'c>, Self::Error> {
         Ok(c.meta.drop_schema_field(args.kind, &args.key))
     }
 }

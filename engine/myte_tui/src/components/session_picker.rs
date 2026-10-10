@@ -87,7 +87,7 @@ fn render(
     let query = raw.trim();
     let matches: Vec<&SessionListItem> = choices
         .iter()
-        .filter(|item| is_enter_target(item, query))
+        .filter(|item| item.key.contains(query))
         .collect();
 
     let header = Line::from(vec![

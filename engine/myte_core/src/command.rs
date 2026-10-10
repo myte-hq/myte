@@ -39,13 +39,6 @@ impl<T> ArgsSchema for T where
 {
 }
 
-/// Supertrait covering valid command output types.
-/// Output must support `Display` for creating an user-facing message, as well as `Serialize` for
-/// agent-facing display via messages.
-pub trait OutputSchema: Print + Send + Sync + 'static {}
-
-impl<T> OutputSchema for T where T: Print + Send + Sync + 'static {}
-
 /// Represents a named function that can be applied to a campaign by the DM (as agent tools) or by users (via registry).
 pub trait Command: Invoke + Send + Sync + 'static {
     /// Unique command name in snake_case. Used for registry lookups and agent tool calls.
@@ -107,7 +100,8 @@ pub trait Invoke {
     type Args: ArgsSchema;
 
     /// Structured output data type. Serialized to JSON in type-erased contexts.
-    type Output: OutputSchema;
+    /// Output may borrow campaign data for printing.
+    type Output<'c>: Print;
 
     type Error: std::error::Error + Send + Sync + 'static;
 
@@ -115,25 +109,34 @@ pub trait Invoke {
     const MUTATES: bool = true;
 
     /// Invoke on a campaign.
-    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error>;
+    fn invoke<'c>(
+        &self,
+        args: Self::Args,
+        c: &'c mut Campaign,
+    ) -> Result<Self::Output<'c>, Self::Error>;
 }
 
 /// Implemented for commands that are provably read-only.
 pub trait Query {
     type Args: ArgsSchema;
-    type Output: OutputSchema;
+    type Output<'c>: Print;
     type Error: std::error::Error + Send + Sync + 'static;
 
     /// Query a campaign.
-    fn query(&self, args: Self::Args, c: &Campaign) -> Result<Self::Output, Self::Error>;
+    fn query<'c>(&self, args: Self::Args, c: &'c Campaign)
+    -> Result<Self::Output<'c>, Self::Error>;
 }
 
 impl<T: Query> Invoke for T {
     type Args = T::Args;
-    type Output = T::Output;
+    type Output<'c> = T::Output<'c>;
     type Error = T::Error;
     const MUTATES: bool = false;
-    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+    fn invoke<'c>(
+        &self,
+        args: Self::Args,
+        c: &'c mut Campaign,
+    ) -> Result<Self::Output<'c>, Self::Error> {
         self.query(args, c)
     }
 }

@@ -37,14 +37,14 @@ pub struct CreateCommand<T>(PhantomData<T>);
 
 impl<T: Create + Label + Categorize> Invoke for CreateCommand<T> {
     type Args = T::CreateArgs;
-    type Output = CreateReport;
+    type Output<'c> = CreateReport;
     type Error = CreateError;
 
-    fn invoke(
+    fn invoke<'c>(
         &self,
         args: Self::Args,
-        campaign: &mut Campaign,
-    ) -> Result<Self::Output, Self::Error> {
+        campaign: &'c mut Campaign,
+    ) -> Result<Self::Output<'c>, Self::Error> {
         let mut issues = Issues::new();
         T::validate_create(&args, &mut issues);
         if !issues.is_empty() {
@@ -52,7 +52,7 @@ impl<T: Create + Label + Categorize> Invoke for CreateCommand<T> {
         }
         let entry = T::create(args);
         let category = T::category().name().to_string();
-        let label = entry.label().to_string(); // Produce label while we still own `entry`.
+        let label = entry.short_label().to_string(); // Produce label while we still own `entry`.
         let address = entry.insert_new(campaign).to_string();
         Ok(CreateReport {
             category,
@@ -85,7 +85,7 @@ impl<T: Create + Label + Categorize> Command for CreateCommand<T> {
 
     fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         let category = T::category().name().to_string();
-        let label = args.label();
+        let label = args.short_label();
         format!("Create {category}: {label}")
     }
 }

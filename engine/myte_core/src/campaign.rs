@@ -50,7 +50,7 @@ mod macros;
 
 pub use category::{Categorize, Category};
 
-pub(crate) use macros::{address, categorize, entry, stored};
+pub(crate) use macros::{address, categorize, entry, print, stored};
 
 /// Represents the world, lore and story of an ongoing myte campaign.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
@@ -142,8 +142,20 @@ pub trait Address<A> {
 /// Used for user-facing and agent-facing text, for example in
 /// [`EditReport`](crate::crud::EditReport).
 pub trait Label {
-    /// Produce a text label for this type.
+    /// Produce a full text label for this type.
     fn label(&self) -> Cow<'_, str>;
+
+    /// Produce a label truncated to fit on one line.
+    fn short_label(&self) -> Cow<'_, str> {
+        let width = crate::field::LINE_WIDTH;
+        match self.label() {
+            Cow::Borrowed(s) => unicode_ellipsis::truncate_str(s, width),
+            Cow::Owned(s) => match unicode_ellipsis::truncate_str(&s, width) {
+                Cow::Borrowed(_) => Cow::Owned(s),
+                Cow::Owned(t) => Cow::Owned(t),
+            },
+        }
+    }
 }
 
 impl<T: Label + ?Sized> Label for &T {
@@ -207,10 +219,14 @@ impl Command for SetCampaignTitle {
 
 impl Invoke for SetCampaignTitle {
     type Args = SetCampaignTitleArgs;
-    type Output = &'static str;
+    type Output<'c> = &'static str;
     type Error = SetTitleError;
 
-    fn invoke(&self, args: Self::Args, c: &mut Campaign) -> Result<Self::Output, Self::Error> {
+    fn invoke<'c>(
+        &self,
+        args: Self::Args,
+        c: &'c mut Campaign,
+    ) -> Result<Self::Output<'c>, Self::Error> {
         let mut issues = Issues::new();
         issues.field("title", &args.title);
         if !issues.is_empty() {

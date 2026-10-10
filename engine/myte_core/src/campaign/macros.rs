@@ -59,6 +59,23 @@ macro_rules! stored {
 }
 pub(crate) use stored;
 
+/// Implement [`Print`](crate::document::Print) for an entry as one labeled row per field.
+macro_rules! print {
+    ($entry:ty, $($field:ident),* $(,)?) => {
+        ::paste::paste! {
+            impl crate::document::Print for $entry {
+                fn print<'a>(&'a self, doc: &mut crate::document::Document<'a>) {
+                    use crate::campaign::Label;
+                    doc.fields(vec![
+                        $((stringify!([<$field:camel>]), self.$field.label()),)*
+                    ]);
+                }
+            }
+        }
+    };
+}
+pub(crate) use print;
+
 /// Generates a full campaign entry implementation.
 macro_rules! entry {
     (
@@ -95,6 +112,8 @@ macro_rules! entry {
                     self.$($label).+ .label()
                 }
             }
+
+            crate::campaign::print!($entry, $($field),*);
 
             #[doc = "Create args for [`"]
             #[doc = stringify!($entry)]
@@ -215,6 +234,8 @@ macro_rules! entry {
                     Self::SINGULAR.into()
                 }
             }
+
+            crate::campaign::print!($entry, $($field),*);
 
             #[doc = "Edit args for singleton [`"]
             #[doc = stringify!($entry)]
