@@ -249,12 +249,15 @@ impl AgentFactory {
             server = server.dynamic_tool(worker_tool(persona_builder, env.clone()));
         }
 
-        let builder = AgentBuilder::new(self.provider.model(&agent_cx.model_id))
+        let mut builder = AgentBuilder::new(self.provider.model(&agent_cx.model_id))
             .name(persona.name)
             .description(persona.description)
             .preamble(&agent_cx.preamble)
             .default_max_turns(persona.max_turns)
             .tool_server_handle(server.run());
+        if let Some(params) = self.config.provider_choice.agent_params(&agent_cx.model_id) {
+            builder = builder.additional_params(params);
+        }
         // Submit each context document by folding the builder
         Ok(agent_cx
             .docs

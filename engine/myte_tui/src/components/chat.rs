@@ -250,6 +250,12 @@ fn render_transcript<'a>(
                                             .fg(Color::Magenta)
                                             .italic(),
                                     );
+                                } else if reasoning.text.trim().is_empty() {
+                                    lines.push(
+                                        Line::from("<Empty thinking block>")
+                                            .fg(Color::DarkGray)
+                                            .italic(),
+                                    );
                                 } else {
                                     lines.extend(wrap_and_tint(
                                         markdown::render(&reasoning.text),

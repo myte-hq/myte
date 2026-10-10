@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use futures::channel::mpsc::UnboundedReceiver;
+use rig::providers::anthropic::completion::claude_spec;
 use rig::providers::chatgpt;
 use rig::providers::gemini::GeminiConfig;
 use rig::providers::ollama::OllamaConfig;
@@ -17,6 +18,7 @@ use rig::providers::openai::OpenAIConfig;
 use rig::providers::openai::wire::Dialect;
 use rig::{DynModel, operation::Completion};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use ts_rs::TS;
 
 use crate::config::Config;
@@ -137,6 +139,20 @@ impl ProviderChoice {
     /// True when the provider works without an API key.
     pub fn key_is_optional(&self) -> bool {
         matches!(self, ProviderChoice::Ollama)
+    }
+
+    /// Extra request parameters for an agent on `model_id`.
+    ///
+    /// Anthropic models with adaptive thinking get it turned on with summarized text.
+    /// Newer models omit the thinking text by default, and some keep thinking off.
+    /// Models without adaptive thinking (e.g. Haiku 4.5) reject it, so they get nothing.
+    pub fn agent_params(&self, model_id: &str) -> Option<Value> {
+        match self {
+            ProviderChoice::Anthropic => claude_spec(model_id)
+                .is_none_or(|spec| spec.compat.adaptive_thinking)
+                .then(|| json!({ "thinking": { "type": "adaptive", "display": "summarized" } })),
+            _ => None,
+        }
     }
 }
 

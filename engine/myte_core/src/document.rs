@@ -270,7 +270,7 @@ impl<'a> Document<'a> {
                         let mut first = true;
                         for (name, value) in items {
                             if !first {
-                                s.push_str("\\\n"); // Hard break between rows
+                                s.push_str("\n\n");
                             }
                             s.push('*');
                             s.push_str(name);
