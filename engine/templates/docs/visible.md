@@ -1,7 +1,8 @@
 # User visibility
 
 Assume the following campaign details are always know by the user in their interface:
-- Campaign title
+- Campaign title, always visible.
+- Campaign brief, visible in a hub view.
 
 ---
 

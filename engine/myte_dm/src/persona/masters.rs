@@ -4,6 +4,8 @@
 //! The active master is selected by [`PromptMode`](crate::prompt::PromptMode).
 
 use myte_core::campaign::SetCampaignTitle;
+use myte_core::inspect::Inspect;
+use myte_core::search::Search;
 use myte_core::{brief, meta, rule};
 
 use crate::persona::{Role, TemplateRef, workers};
@@ -26,12 +28,12 @@ pub fn lore_assistant() -> Persona {
     .with_doc(TemplateRef::from("docs/masters.md"))
     .with_doc(TemplateRef::from("docs/visible.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
-    // Allow the loremaster himself to edit the brief, rules and metadata.
+    .with_cmd(Inspect)
+    .with_cmd(Search)
     .with_cmd(SetCampaignTitle)
     .with_cmd_group(brief::commands)
     .with_cmd_group(rule::commands)
     .with_cmd_group(meta::commands)
-    // ... and evoke worldsmith(s) for creating or editing lore
     .with_worker(workers::worldsmith)
 }
 
@@ -45,8 +47,8 @@ pub fn action_assistant() -> Persona {
         TemplateRef::from("preamble/action-assistant.md"),
     )
     .with_doc(TemplateRef::from("docs/engine.md"))
-    .with_doc(TemplateRef::from("docs/campaign.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
+    .with_doc(TemplateRef::from("docs/campaign.md"))
 }
 
 /// Master persona for turn resolution: determines and commits the
@@ -59,6 +61,6 @@ pub fn dungeon_master() -> Persona {
         TemplateRef::from("preamble/dungeon-master.md"),
     )
     .with_doc(TemplateRef::from("docs/engine.md"))
-    .with_doc(TemplateRef::from("docs/campaign.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
+    .with_doc(TemplateRef::from("docs/campaign.md"))
 }

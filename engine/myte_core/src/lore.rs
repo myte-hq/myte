@@ -10,6 +10,7 @@ use ts_rs::TS;
 
 use crate::campaign::{Category, Label};
 use crate::command::Register;
+use crate::document::Print;
 use crate::id::Id;
 use crate::table::Table;
 
@@ -194,6 +195,17 @@ impl Label for LoreRef<'_> {
             LoreRef::Location(entry) => entry.label(),
             LoreRef::Character(entry) => entry.label(),
             LoreRef::Item(entry) => entry.label(),
+        }
+    }
+}
+
+impl Print for LoreRef<'_> {
+    fn print<'a>(&'a self, doc: &mut crate::document::Document<'a>) {
+        match self {
+            LoreRef::Region(entry) => entry.print(doc),
+            LoreRef::Location(entry) => entry.print(doc),
+            LoreRef::Character(entry) => entry.print(doc),
+            LoreRef::Item(entry) => entry.print(doc),
         }
     }
 }

@@ -1,7 +1,9 @@
 //! Types related to player/character actions in gameplay
 
+use myte_core::icons;
 use myte_core::id::Id;
 use myte_core::lore::character::Character;
+use myte_core::lore::location::Location;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -12,15 +14,49 @@ use ts_rs::TS;
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum PlayerAction {
-    /// A physical action attempted by the character.
-    Do(String),
-    /// Something the character says out loud.
-    Say(String),
+    /// Say something out loud.
+    Talk { dialogue: String },
+    /// Express something non-verbally.
+    Emote { emote: String },
+    /// Interact with a nearby character or item.
+    Interact { with: InteractWith },
+    /// Attack a nearby character.
+    Attack { target: Id<Character> },
+    /// Travel to a connected location.
+    Travel { to: Id<Location> },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub enum InteractWith {
+    Character(Id<Character>),
+    Item(Id<Item>),
+}
+
+impl PlayerAction {
+    pub fn name(&self) -> &'static str {
+        match self {
+            PlayerAction::Talk { .. } => "Talk",
+            PlayerAction::Emote { .. } => "Emote",
+            PlayerAction::Interact { .. } => "Interact",
+            PlayerAction::Attack { .. } => "Attack",
+            PlayerAction::Travel { .. } => "Travel",
+        }
+    }
+
+    pub fn icon(&self) -> &'static str {
+        match self {
+            PlayerAction::Talk { .. } => icons::talk(),
+            PlayerAction::Emote { .. } => icons::emote(),
+            PlayerAction::Interact { .. } => icons::interact(),
+            PlayerAction::Attack { .. } => icons::attack(),
+            PlayerAction::Travel { .. } => icons::travel(),
+        }
+    }
 }
 
 impl std::fmt::Display for PlayerAction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "player action")
+        write!(f, "{0} {1}", self.icon(), self.name())
     }
 }
 

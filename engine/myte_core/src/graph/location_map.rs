@@ -50,9 +50,9 @@ impl Command for AddLocationToRegion {
     fn icon(&self) -> std::borrow::Cow<'_, str> {
         format!(
             "{0}{1}{2}",
-            icons::region(),
+            icons::location(),
             icons::pin(),
-            icons::location()
+            icons::region()
         )
         .into()
     }

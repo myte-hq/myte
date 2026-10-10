@@ -2,6 +2,8 @@
 //!
 //! Workers are exposed to masters as tools through [`WorkerTool`](crate::tools::WorkerTool).
 
+use myte_core::inspect::Inspect;
+use myte_core::search::Search;
 use myte_core::{graph, lore};
 
 use crate::persona::{Persona, Role, TemplateRef};
@@ -18,6 +20,8 @@ pub fn worldsmith() -> Persona {
     .with_doc(TemplateRef::from("docs/engine.md"))
     .with_doc(TemplateRef::from("docs/workers.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
+    .with_cmd(Inspect)
+    .with_cmd(Search)
     .with_cmd_group(lore::commands)
     .with_cmd_group(graph::commands)
 }

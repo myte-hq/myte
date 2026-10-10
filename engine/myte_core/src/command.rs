@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::campaign::{Campaign, SetCampaignTitle};
 use crate::document::Print;
+use crate::inspect::Inspect;
+use crate::search::Search;
 use crate::{brief, graph, lore, meta, rule};
 
 mod registry;
@@ -16,6 +18,8 @@ pub use registry::{CommandEntry, CommandError, CommandOutput, CommandRegistry, R
 
 /// Register *all* commands.
 pub fn all<T: Register>(reg: &mut T) {
+    reg.register(Inspect);
+    reg.register(Search);
     reg.register(SetCampaignTitle);
     reg.register_group(brief::commands);
     reg.register_group(rule::commands);
