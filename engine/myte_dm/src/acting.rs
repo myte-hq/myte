@@ -28,9 +28,10 @@ pub enum PlayerAction {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum InteractWith {
-    Character(Id<Character>),
-    Item(Id<Item>),
+    Character { id: Id<Character> },
+    Item { id: Id<Item> },
 }
 
 impl PlayerAction {

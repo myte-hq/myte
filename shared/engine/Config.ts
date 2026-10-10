@@ -27,4 +27,9 @@ export type Config = {
    * See [`workers`](crate::persona::workers).
    */
   workerModelId: string
+  /**
+   * Model used for scout personas (the fast, cheap, read-only agents).
+   * See [`scouts`](crate::persona::scouts).
+   */
+  scoutModelId: string
 }

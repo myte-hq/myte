@@ -570,6 +570,7 @@ mod tests {
             api_key: "unused".into(),
             master_model_id: "unused".into(),
             worker_model_id: "unused".into(),
+            scout_model_id: "unused".into(),
         })
         .unwrap();
         let (event_pipe, _rx) = tokio::sync::mpsc::unbounded_channel();
@@ -635,6 +636,7 @@ mod tests {
             api_key: "unused".into(),
             master_model_id: "unused".into(),
             worker_model_id: "unused".into(),
+            scout_model_id: "unused".into(),
         })
         .unwrap();
         let (event_pipe, mut event_rx) = tokio::sync::mpsc::unbounded_channel();

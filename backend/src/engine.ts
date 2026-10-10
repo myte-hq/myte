@@ -17,6 +17,14 @@ const config: Engine.Config = {
   apiKey: env("PROVIDER_API_KEY", "API_KEY"),
   masterModelId: env("PROVIDER_MASTER_MODEL_ID", "MASTER_MODEL_ID", "PROVIDER_MODEL_ID", "MODEL_ID"),
   workerModelId: env("PROVIDER_WORKER_MODEL_ID", "WORKER_MODEL_ID", "PROVIDER_MODEL_ID", "MODEL_ID"),
+  scoutModelId: env(
+    "PROVIDER_SCOUT_MODEL_ID",
+    "SCOUT_MODEL_ID",
+    "PROVIDER_WORKER_MODEL_ID",
+    "WORKER_MODEL_ID",
+    "PROVIDER_MODEL_ID",
+    "MODEL_ID",
+  ),
 }
 
 export const engine = new MyteEngine(config)

@@ -7,7 +7,7 @@ use myte_core::metadata::SetMetaField;
 use myte_core::search::Search;
 use myte_core::{graph, lore, metadata};
 
-use crate::persona::{Persona, Role, TemplateRef};
+use crate::persona::{Persona, Role, TemplateRef, scouts};
 
 /// Worker persona for worldbuilding: creates and edits lore entries
 /// and links them together in the [`WorldGraph`](myte_core::graph::WorldGraph).
@@ -27,6 +27,7 @@ pub fn worldsmith() -> Persona {
     .with_cmd(SetMetaField)
     .with_cmd_group(lore::commands)
     .with_cmd_group(graph::commands)
+    .with_worker(scouts::insight)
 }
 
 /// Worker persona for modifying entry metadata or metadata layout schemas. Planned; not implemented yet.
@@ -52,18 +53,4 @@ pub fn porter() -> Persona {
 /// Worker persona for chapter, scene and combat log tasks. Planned; not implemented yet.
 pub fn storywriter() -> Persona {
     todo!()
-}
-
-/// Experimental worker persona: digs through lore and returns a deeper insight.
-/// Idea: usable as a tool by other workers when a deeper look is needed.
-pub fn insight() -> Persona {
-    Persona::new(
-        Role::Worker,
-        "Insight",
-        "Deep dive into lore and come up with an insight from beyond.",
-        TemplateRef::from("preamble/worldsmith.md"),
-    )
-    .with_doc(TemplateRef::from("docs/engine.md"))
-    .with_doc(TemplateRef::from("docs/rules.md"))
-    .with_doc(TemplateRef::from("docs/campaign.md"))
 }

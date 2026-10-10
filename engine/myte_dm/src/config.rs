@@ -21,4 +21,7 @@ pub struct Config {
     /// Model used for worker personas (the specialist agents).
     /// See [`workers`](crate::persona::workers).
     pub worker_model_id: String,
+    /// Model used for scout personas (the fast, cheap, read-only agents).
+    /// See [`scouts`](crate::persona::scouts).
+    pub scout_model_id: String,
 }

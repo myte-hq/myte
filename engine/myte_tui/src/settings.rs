@@ -29,6 +29,7 @@ pub struct ProviderSettings {
     pub api_key: String,
     pub master_model_id: String,
     pub worker_model_id: String,
+    pub scout_model_id: String,
 }
 
 impl ProviderSettings {
@@ -38,6 +39,7 @@ impl ProviderSettings {
             api_key: self.api_key.trim().to_string(),
             master_model_id: self.master_model_id.trim().to_string(),
             worker_model_id: self.worker_model_id.trim().to_string(),
+            scout_model_id: self.scout_model_id.trim().to_string(),
         }
     }
 }
@@ -63,7 +65,8 @@ impl Default for Settings {
 
 impl Settings {
     /// Read the settings file. Without one, start from the environment variables
-    /// (`PROVIDER`, `BASE_URL`, `API_KEY`, `MODEL_ID`, `MASTER_MODEL_ID`, `WORKER_MODEL_ID`).
+    /// (`PROVIDER`, `BASE_URL`, `API_KEY`, `MODEL_ID`, `MASTER_MODEL_ID`, `WORKER_MODEL_ID`,
+    /// `SCOUT_MODEL_ID`).
     pub fn load() -> Self {
         match read_file() {
             Ok(Some(settings)) => settings,
@@ -91,8 +94,11 @@ impl Settings {
         if let Some(value) = var("MASTER_MODEL_ID").or(model.clone()) {
             profile.master_model_id = value;
         }
-        if let Some(value) = var("WORKER_MODEL_ID").or(model) {
+        if let Some(value) = var("WORKER_MODEL_ID").or(model.clone()) {
             profile.worker_model_id = value;
+        }
+        if let Some(value) = var("SCOUT_MODEL_ID").or(model) {
+            profile.scout_model_id = value;
         }
         let mut settings = Self {
             active: active.clone(),
@@ -125,12 +131,18 @@ impl Settings {
                 && root.is_some_and(|root| auth::has_login(&self.active, root)))
     }
 
+    /// Empty model ids fall back down the chain: scout to worker, worker to master.
     pub(crate) fn config_in(&self, root: Option<&Path>) -> Config {
         let profile = self.profile(&self.active).trimmed();
         let worker = if profile.worker_model_id.is_empty() {
             profile.master_model_id.clone()
         } else {
             profile.worker_model_id
+        };
+        let scout = if profile.scout_model_id.is_empty() {
+            worker.clone()
+        } else {
+            profile.scout_model_id
         };
         Config {
             provider_choice: self.active.clone(),
@@ -142,6 +154,7 @@ impl Settings {
             },
             master_model_id: profile.master_model_id,
             worker_model_id: worker,
+            scout_model_id: scout,
         }
     }
 
@@ -225,6 +238,23 @@ mod tests {
         assert!(config.api_key.is_empty());
         assert_eq!(config.master_model_id, "m");
         assert_eq!(config.worker_model_id, "m");
+        assert_eq!(config.scout_model_id, "m");
+    }
+
+    #[test]
+    fn scout_model_falls_back_to_worker_model() {
+        let mut settings = Settings::default();
+        settings.set_profile(
+            &ProviderChoice::Copilot,
+            ProviderSettings {
+                master_model_id: "big".into(),
+                worker_model_id: "mid".into(),
+                ..ProviderSettings::default()
+            },
+        );
+        let config = settings.config_in(None);
+        assert_eq!(config.worker_model_id, "mid");
+        assert_eq!(config.scout_model_id, "mid");
     }
 
     #[test]

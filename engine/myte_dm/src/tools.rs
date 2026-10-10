@@ -14,7 +14,7 @@ use ts_rs::TS;
 
 use crate::engine::EventSink;
 use crate::message::import_rig_messages;
-use crate::persona::Persona;
+use crate::persona::{Persona, Role};
 use crate::prompt::{PromptEvent, StreamMapper};
 use crate::round::{AgentFactory, RoundLedger, RoundState};
 use crate::usage::TokenUsage;
@@ -156,13 +156,18 @@ pub struct WorkerToolArgs {
 pub fn worker_tool(persona_builder: fn() -> Persona, env: AgentToolEnv) -> DynamicTool {
     let persona = persona_builder();
     let name = persona.name.to_lowercase();
+    let intro = match persona.role {
+        Role::Scout => "Prompt a fast, read-only scout to look things up for you.",
+        _ => "Prompt a specialized worker to do tasks for you.",
+    };
     let description = format!(
         "
-        Prompt a specialized worker to do tasks for you.
+        {intro}
 
         Name: {name}
         Description: {description}
         ",
+        intro = intro,
         name = name,
         description = persona.description,
     );

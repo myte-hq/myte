@@ -16,5 +16,5 @@ export type WorldGraph = {
   /**
    * Assignment of locations to regions, carrying map marker data. See [`RegionMapTable`].
    */
-  region_map: OneToMany<MapMarker>
+  location_map: OneToMany<MapMarker>
 }

@@ -7,6 +7,7 @@ use rig::tool::RegisteredTool;
 use crate::tools::{CmdTool, CmdToolEnv};
 
 pub mod masters;
+pub mod scouts;
 pub mod workers;
 
 /// A static text slice interpreted as a template reference path.
@@ -33,7 +34,7 @@ pub type CmdSpec = Box<dyn FnOnce(&CmdToolEnv) -> RegisteredTool + Send>;
 /// ---
 /// Personas are built on-demand and consumed whenever an agent is created; prefer storing `fn() -> Persona` instead of storing Personas directly.
 pub struct Persona {
-    /// Role of this persona; master or worker. Determines the model used on prompt.
+    /// Role of this persona; master, worker or scout. Determines the model used on prompt.
     pub role: Role,
     /// Display name of the persona. Also used as the worker tool name.
     pub name: &'static str,
@@ -49,7 +50,7 @@ pub struct Persona {
     pub tools: Vec<RegisteredTool>,
     /// Command specs, builders to create command tools with access to shared state.
     pub cmd_specs: Vec<CmdSpec>,
-    /// Worker personas this persona can delegate to, exposed as tools. See
+    /// Worker and scout personas this persona can delegate to, exposed as tools. See
     /// [`WorkerTool`](crate::tools::WorkerTool).
     pub workers: Vec<fn() -> Persona>,
     /// Cap on agent loop turns per prompt.
@@ -127,7 +128,7 @@ impl Persona {
         self
     }
 
-    /// Add a worker persona this persona can delegate to, by builder function.
+    /// Add a worker or scout persona this persona can delegate to, by builder function.
     pub fn with_worker(mut self, persona_fn: fn() -> Persona) -> Self {
         self.workers.push(persona_fn);
         self

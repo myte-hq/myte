@@ -335,6 +335,7 @@ mod tests {
             api_key: String::new(),
             master_model_id: "m".into(),
             worker_model_id: "m".into(),
+            scout_model_id: "m".into(),
         };
         let client = ProviderClient::new(&config).unwrap();
         let handle = client.credentials();

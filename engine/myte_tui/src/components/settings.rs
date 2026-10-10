@@ -34,15 +34,17 @@ enum Field {
     BaseUrl,
     MasterModel,
     WorkerModel,
+    ScoutModel,
     Apply,
 }
 
-const FIELDS: [Field; 6] = [
+const FIELDS: [Field; 7] = [
     Field::Provider,
     Field::Credential,
     Field::BaseUrl,
     Field::MasterModel,
     Field::WorkerModel,
+    Field::ScoutModel,
     Field::Apply,
 ];
 
@@ -131,6 +133,7 @@ pub struct SettingsMenu {
     base_url: TextInputState,
     master_model: TextInputState,
     worker_model: TextInputState,
+    scout_model: TextInputState,
     account: Account,
     oauth_root: Option<PathBuf>,
     task_tx: UnboundedSender<TaskEvent>,
@@ -167,6 +170,7 @@ impl SettingsMenu {
             base_url: TextInputState::new(),
             master_model: TextInputState::new(),
             worker_model: TextInputState::new(),
+            scout_model: TextInputState::new(),
             account: Account::SignedOut,
             oauth_root,
             task_tx,
@@ -212,6 +216,7 @@ impl SettingsMenu {
         self.base_url.text = profile.base_url;
         self.master_model.text = profile.master_model_id;
         self.worker_model.text = profile.worker_model_id;
+        self.scout_model.text = profile.scout_model_id;
     }
 
     fn store_inputs(&mut self) {
@@ -220,6 +225,7 @@ impl SettingsMenu {
             api_key: self.api_key.text.clone(),
             master_model_id: self.master_model.text.clone(),
             worker_model_id: self.worker_model.text.clone(),
+            scout_model_id: self.scout_model.text.clone(),
         };
         self.settings.set_profile(&self.provider, profile);
     }
@@ -262,6 +268,7 @@ impl SettingsMenu {
             Field::BaseUrl => Some(&mut self.base_url),
             Field::MasterModel => Some(&mut self.master_model),
             Field::WorkerModel => Some(&mut self.worker_model),
+            Field::ScoutModel => Some(&mut self.scout_model),
             _ => None,
         }
     }
@@ -342,6 +349,7 @@ impl SettingsMenu {
                     match target {
                         Field::MasterModel => self.master_model.text = id,
                         Field::WorkerModel => self.worker_model.text = id,
+                        Field::ScoutModel => self.scout_model.text = id,
                         _ => {}
                     }
                 }
@@ -441,7 +449,7 @@ impl SettingsMenu {
                 None
             }
             Field::Apply => self.apply(),
-            field @ (Field::MasterModel | Field::WorkerModel) => {
+            field @ (Field::MasterModel | Field::WorkerModel | Field::ScoutModel) => {
                 self.open_picker(field);
                 None
             }
@@ -530,6 +538,7 @@ impl SettingsMenu {
                     };
                     let current = match picker.target {
                         Field::WorkerModel => self.worker_model.text.clone(),
+                        Field::ScoutModel => self.scout_model.text.clone(),
                         _ => self.master_model.text.clone(),
                     };
                     picker.select_id(current.trim());
@@ -572,6 +581,9 @@ impl SettingsMenu {
         }
         if profile.worker_model_id.is_empty() {
             profile.worker_model_id = profile.master_model_id.clone();
+        }
+        if profile.scout_model_id.is_empty() {
+            profile.scout_model_id = profile.worker_model_id.clone();
         }
 
         let mut settings = self.settings.clone();
@@ -659,6 +671,7 @@ impl SettingsMenu {
 
         let target = match picker.target {
             Field::WorkerModel => "worker model",
+            Field::ScoutModel => "scout model",
             _ => "master model",
         };
         let typed = picker.filter.text.as_str();
@@ -744,6 +757,7 @@ impl SettingsMenu {
             Field::BaseUrl => "Base URL",
             Field::MasterModel => "Master model",
             Field::WorkerModel => "Worker model",
+            Field::ScoutModel => "Scout model",
             Field::Apply => "",
         };
         let label_style = if focused {
@@ -841,6 +855,7 @@ impl SettingsMenu {
             Field::BaseUrl => text_field(&self.base_url, "(provider default)", false),
             Field::MasterModel => text_field(&self.master_model, "(required)", false),
             Field::WorkerModel => text_field(&self.worker_model, "(same as master)", false),
+            Field::ScoutModel => text_field(&self.scout_model, "(same as worker)", false),
             Field::Apply => (Vec::new(), None),
         }
     }
@@ -873,7 +888,10 @@ impl SettingsMenu {
         if let Some(notice) = &self.notice {
             return vec![Line::from(notice.clone().red())];
         }
-        if matches!(self.field(), Field::MasterModel | Field::WorkerModel) {
+        if matches!(
+            self.field(),
+            Field::MasterModel | Field::WorkerModel | Field::ScoutModel
+        ) {
             return vec![Line::from(
                 "Enter lists the models of this provider. You can also type an id.".gray(),
             )];
@@ -1096,6 +1114,7 @@ mod tests {
         assert_eq!(config.api_key, "sk-ant-123");
         assert_eq!(config.master_model_id, "claude-x");
         assert_eq!(config.worker_model_id, "claude-x");
+        assert_eq!(config.scout_model_id, "claude-x");
     }
 
     #[test]

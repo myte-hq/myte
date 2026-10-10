@@ -8,7 +8,7 @@ use myte_core::inspect::Inspect;
 use myte_core::search::Search;
 use myte_core::{brief, metadata, rule};
 
-use crate::persona::{Role, TemplateRef, workers};
+use crate::persona::{Role, TemplateRef, scouts, workers};
 
 use super::Persona;
 
@@ -37,6 +37,7 @@ pub fn lore_master() -> Persona {
     // Lore master
     .with_cmd_group(metadata::commands)
     .with_worker(workers::worldsmith)
+    .with_worker(scouts::insight)
 }
 
 /// Master persona for Play mode discussion: helps the player pick a legal

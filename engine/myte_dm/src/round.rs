@@ -204,14 +204,14 @@ impl AgentFactory {
     }
 
     /// Render the preamble and context documents of a persona against the current campaign.
-    /// Picks `master_model_id` or `worker_model_id` from the config based on the persona.
+    /// Picks `master_model_id`, `worker_model_id` or `scout_model_id` from the config based on the persona.
     fn render_agent_context(&self, persona: &Persona) -> Result<AgentContext, tera::Error> {
         let tera_cx = templating::create_tera_context(&self.state);
 
         let model_id = match persona.role {
             Role::Master => &self.config.master_model_id,
             Role::Worker => &self.config.worker_model_id,
-            Role::Scout => todo!(),
+            Role::Scout => &self.config.scout_model_id,
         }
         .clone();
 
