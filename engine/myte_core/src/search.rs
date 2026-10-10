@@ -104,7 +104,9 @@ impl Query for Search {
                 Some(needle) => {
                     id.mentions(needle)
                         || entry.mentions(needle)
-                        || c.meta.list_fields(id).any(|(_, value)| value.mentions(needle))
+                        || c.meta
+                            .list_fields(id)
+                            .any(|(_, value)| value.mentions(needle))
                 }
                 None => true,
             })
@@ -147,10 +149,10 @@ mod tests {
     use super::*;
     use crate::campaign::Stored;
     use crate::field::NameField;
+    use crate::lore::LoreKind;
     use crate::lore::character::Character;
     use crate::lore::item::Item;
-    use crate::lore::LoreKind;
-    use crate::meta::schema::{FieldKind, FieldValue, SchemaField};
+    use crate::metadata::schema::{FieldKind, FieldValue, SchemaField};
 
     fn campaign() -> Campaign {
         let mut c = Campaign::default();
@@ -174,7 +176,11 @@ mod tests {
         }
         .insert_new(&mut c);
         c.meta
-            .set_field(bell.clone(), "origin".into(), FieldValue::Text("Cast in Highmoor".into()))
+            .set_field(
+                bell.clone(),
+                "origin".into(),
+                FieldValue::Text("Cast in Highmoor".into()),
+            )
             .unwrap();
         c.meta
             .set_field(bell, "weight".into(), FieldValue::Integer(4217))
@@ -199,7 +205,10 @@ mod tests {
 
     #[test]
     fn text_matches_case_insensitive_across_fields() {
-        assert_eq!(search(Some("FERRY"), &[]), [LoreKind::Character, LoreKind::Item]);
+        assert_eq!(
+            search(Some("FERRY"), &[]),
+            [LoreKind::Character, LoreKind::Item]
+        );
     }
 
     #[test]

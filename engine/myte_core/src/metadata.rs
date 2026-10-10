@@ -10,12 +10,13 @@ use crate::campaign::{Campaign, Label};
 use crate::command::{Command, Invoke, Register};
 use crate::icons;
 use crate::lore::{LoreId, LoreKind};
-use crate::meta::schema::{
+use crate::metadata::schema::{
     CreateField, DropField, FieldValue, Invalid, Schema, SchemaField, Valid,
 };
 
 pub mod schema;
 
+/// Metadata command suite including the ability to create and drop schema fields.
 pub fn commands<T: Register>(reg: &mut T) {
     reg.register(SetMetaField);
     reg.register(CreateMetaSchemaField);

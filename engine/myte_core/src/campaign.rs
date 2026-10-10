@@ -41,7 +41,7 @@ use crate::graph::WorldGraph;
 use crate::icons;
 use crate::id::Id;
 use crate::lore::Lorebook;
-use crate::meta::Metadata;
+use crate::metadata::Metadata;
 use crate::rule::HouseRule;
 use crate::table::Table;
 

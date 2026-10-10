@@ -8,7 +8,7 @@ use crate::command::{Command, Query};
 use crate::document::{Document, Print};
 use crate::icons;
 use crate::lore::{LoreId, LoreRef};
-use crate::meta::schema::FieldValue;
+use crate::metadata::schema::FieldValue;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct InspectArgs {
@@ -74,9 +74,7 @@ impl Print for Inspection<'_> {
                 entry.print(doc);
                 if !metadata.is_empty() {
                     doc.section("Metadata", |doc| {
-                        doc.fields(
-                            metadata.iter().map(|(k, v)| (k.as_str(), v.to_string())),
-                        )
+                        doc.fields(metadata.iter().map(|(k, v)| (k.as_str(), v.to_string())))
                     });
                 }
             }

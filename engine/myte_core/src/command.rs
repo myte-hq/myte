@@ -10,7 +10,7 @@ use crate::campaign::{Campaign, SetCampaignTitle};
 use crate::document::Print;
 use crate::inspect::Inspect;
 use crate::search::Search;
-use crate::{brief, graph, lore, meta, rule};
+use crate::{brief, graph, lore, metadata, rule};
 
 mod registry;
 
@@ -25,7 +25,7 @@ pub fn all<T: Register>(reg: &mut T) {
     reg.register_group(rule::commands);
     reg.register_group(lore::commands);
     reg.register_group(graph::commands);
-    reg.register_group(meta::commands);
+    reg.register_group(metadata::commands);
 }
 
 /// Supertrait covering valid command arg schema types.

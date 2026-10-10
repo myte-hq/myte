@@ -6,22 +6,22 @@
 use myte_core::campaign::SetCampaignTitle;
 use myte_core::inspect::Inspect;
 use myte_core::search::Search;
-use myte_core::{brief, meta, rule};
+use myte_core::{brief, metadata, rule};
 
 use crate::persona::{Role, TemplateRef, workers};
 
 use super::Persona;
 
-/// Master persona for Edit mode: worldbuilding assistant.
+/// Master persona for Edit mode's worldbuilding assistant.
 /// Can edit the campaign [`Brief`](myte_core::brief::Brief) and
 /// [`HouseRule`](myte_core::rule::HouseRule)s itself, and delegates lore edits
 /// to the [`worldsmith`](crate::persona::workers::worldsmith) worker.
-pub fn lore_assistant() -> Persona {
+pub fn lore_master() -> Persona {
     Persona::new(
         Role::Master,
         "Lore Assistant",
         "Assists in worldbuilding and lore creation.",
-        TemplateRef::from("preamble/lore-assistant.md"),
+        TemplateRef::from("preamble/lore-master.md"),
     )
     // Often-changing templates go last, to improve caching.
     .with_doc(TemplateRef::from("docs/engine.md"))
@@ -34,18 +34,19 @@ pub fn lore_assistant() -> Persona {
     .with_cmd(SetCampaignTitle)
     .with_cmd_group(brief::commands)
     .with_cmd_group(rule::commands)
-    .with_cmd_group(meta::commands)
+    // Lore master
+    .with_cmd_group(metadata::commands)
     .with_worker(workers::worldsmith)
 }
 
 /// Master persona for Play mode discussion: helps the player pick a legal
 /// action for the current turn.
-pub fn action_assistant() -> Persona {
+pub fn action_master() -> Persona {
     Persona::new(
         Role::Master,
         "Action Assistant",
         "Assists in deciding on a player action to use for resolving a turn.",
-        TemplateRef::from("preamble/action-assistant.md"),
+        TemplateRef::from("preamble/action-master.md"),
     )
     .with_doc(TemplateRef::from("docs/engine.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))

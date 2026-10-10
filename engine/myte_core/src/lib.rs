@@ -18,7 +18,7 @@ pub mod table;
 pub mod brief;
 pub mod graph;
 pub mod lore;
-pub mod meta;
+pub mod metadata;
 pub mod rule;
 
 // Views

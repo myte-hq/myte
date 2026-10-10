@@ -35,7 +35,7 @@ impl TextInputState {
         let cut = self.text[..end]
             .char_indices()
             .rfind(|(_, c)| c.is_whitespace())
-            .map(|(i, _)| i)
+            .map(|(i, c)| i + c.len_utf8())
             .unwrap_or(0);
         self.text.truncate(cut);
     }

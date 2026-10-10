@@ -90,8 +90,8 @@ impl PromptMode {
     /// Build the master persona that orchestrates this prompt mode. See [`masters`].
     pub fn build_persona(&self) -> Persona {
         match self {
-            PromptMode::Edit { .. } => masters::lore_assistant(),
-            PromptMode::Discuss { .. } => masters::action_assistant(),
+            PromptMode::Edit { .. } => masters::lore_master(),
+            PromptMode::Discuss { .. } => masters::action_master(),
             PromptMode::Commit { .. } => masters::dungeon_master(),
         }
     }

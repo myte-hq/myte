@@ -32,3 +32,4 @@ Each schema field defines a name, summary and data type.
 The metadata schemas are unique per-campaign and can be customized.
 Each attempt to set a metadata field on a lore entry is validated against the schema of that lore kind.
 Metadata is always optional and never used by gameplay systems, it is for narrative flavor and DM/user context only.
+When defining schema fields, stick to a snake_case naming convention.
