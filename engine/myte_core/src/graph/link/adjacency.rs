@@ -53,4 +53,9 @@ impl<A: TS, E: TS + Clone> Adjacency<A, E> {
     pub fn edge_exists(&self, a: &Id<A>, b: &Id<A>) -> bool {
         self.edge(a, b).is_some()
     }
+
+    /// Number of connections. Each connection counts once, not once per direction.
+    pub fn link_count(&self) -> usize {
+        self.table.iter().count()
+    }
 }

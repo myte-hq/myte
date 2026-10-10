@@ -3,7 +3,7 @@
 use crate::campaign::{Category, entry};
 use crate::command::Register;
 use crate::crud::{Create, Edit};
-use crate::field::{LineField, NameField, TextField};
+use crate::field::{NameField, TextField};
 use crate::icons;
 
 /// House rule editing commands
@@ -14,15 +14,14 @@ pub fn commands<T: Register>(reg: &mut T) {
 
 entry! {
     /// A named, actionable house rule for DM and players to uphold.
-    /// Name + summary meant to always be visible in agent context and must be kept short.
+    /// All house rules are always visible in full in agent context.
     /// Keep each rule concrete and short to avoid overwhelming the DM.
     pub struct HouseRule {
-        /// Uniquely identifies this rule.
+        /// Short name that identifies this rule.
         pub name: NameField,
-        /// Summary used for house rule listings; hard cap at 80 characters.
-        pub summary: LineField,
-        /// Optional long text field for this rule, available only via lookup.
-        pub details: Option<TextField>,
+        /// What the DM and players must do to uphold this rule.
+        /// Use direct, imperative sentences; a few sentences at most.
+        pub instructions: TextField,
     },
     label = name,
     stored = rules,

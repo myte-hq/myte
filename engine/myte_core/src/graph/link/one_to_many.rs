@@ -48,4 +48,9 @@ impl<A: TS, B: TS, E: TS> OneToMany<A, B, E> {
         // .next() is all we need since add() enforces uniqueness.
         self.table.links_from(many).next()
     }
+
+    /// Number of `B` entries linked to any `A`.
+    pub fn link_count(&self) -> usize {
+        self.table.iter().count()
+    }
 }

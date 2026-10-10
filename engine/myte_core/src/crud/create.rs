@@ -114,22 +114,21 @@ impl Print for CreateReport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::field::{LineField, NameField};
+    use crate::field::{NameField, TextField};
     use crate::rule::{CreateHouseRuleArgs, HouseRule};
 
-    fn house_rule_args(summary: LineField) -> CreateHouseRuleArgs {
+    fn house_rule_args(name: &str) -> CreateHouseRuleArgs {
         CreateHouseRuleArgs {
-            name: NameField::new("Flanking".into()),
-            summary,
-            details: None,
+            name: NameField::new(name.into()),
+            instructions: TextField::from("Flankers get +2 to hit."),
         }
     }
 
     #[test]
-    fn create_rejects_overlong_summary() {
+    fn create_rejects_empty_name() {
         let mut campaign = Campaign::default();
         let cmd = HouseRule::build_create_command();
-        let args = house_rule_args(LineField::from("x".repeat(120)));
+        let args = house_rule_args("");
         let result = cmd.invoke(args, &mut campaign);
         assert!(matches!(result, Err(CreateError::Validation(_))));
         assert_eq!(campaign.rules.iter().count(), 0);
@@ -139,17 +138,8 @@ mod tests {
     fn create_accepts_valid_args() {
         let mut campaign = Campaign::default();
         let cmd = HouseRule::build_create_command();
-        let args = house_rule_args(LineField::from("Flankers get +2 to hit."));
+        let args = house_rule_args("Flanking");
         assert!(cmd.invoke(args, &mut campaign).is_ok());
         assert_eq!(campaign.rules.iter().count(), 1);
-    }
-
-    #[test]
-    fn create_schema_states_line_cap() {
-        let schema: serde_json::Value = HouseRule::build_create_command().parameters().into();
-        let description = schema["properties"]["summary"]["description"]
-            .as_str()
-            .expect("summary schema carries a description");
-        assert!(description.contains("80"));
     }
 }

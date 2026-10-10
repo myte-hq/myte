@@ -19,6 +19,7 @@ pub fn worldsmith() -> Persona {
     )
     .with_doc(TemplateRef::from("docs/engine.md"))
     .with_doc(TemplateRef::from("docs/workers.md"))
+    .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
     .with_cmd(Inspect)
     .with_cmd(Search)
@@ -61,5 +62,6 @@ pub fn insight() -> Persona {
         TemplateRef::from("preamble/worldsmith.md"),
     )
     .with_doc(TemplateRef::from("docs/engine.md"))
+    .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
 }

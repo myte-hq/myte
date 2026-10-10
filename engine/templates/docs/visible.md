@@ -3,6 +3,7 @@
 Assume the following campaign details are always know by the user in their interface:
 - Campaign title, always visible.
 - Campaign brief, visible in a hub view.
+- House rules of the campaign.
 
 ---
 

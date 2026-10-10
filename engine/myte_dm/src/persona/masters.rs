@@ -27,6 +27,7 @@ pub fn lore_assistant() -> Persona {
     .with_doc(TemplateRef::from("docs/engine.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
     .with_doc(TemplateRef::from("docs/visible.md"))
+    .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
     .with_cmd(Inspect)
     .with_cmd(Search)
@@ -48,6 +49,7 @@ pub fn action_assistant() -> Persona {
     )
     .with_doc(TemplateRef::from("docs/engine.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
+    .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
 }
 
@@ -62,5 +64,6 @@ pub fn dungeon_master() -> Persona {
     )
     .with_doc(TemplateRef::from("docs/engine.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
+    .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
 }

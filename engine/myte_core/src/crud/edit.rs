@@ -134,16 +134,19 @@ impl Print for EditReport {
 mod tests {
     use super::*;
     use crate::crud::Patch;
-    use crate::field::{LineField, NameField};
+    use crate::field::{NameField, TextField};
     use crate::id::Id;
     use crate::rule::{EditHouseRuleArgs, HouseRule};
 
-    fn edit_args(target: Id<HouseRule>, summary: Patch<LineField>) -> EditHouseRuleArgs {
+    fn edit_args(
+        target: Id<HouseRule>,
+        name: Patch<NameField>,
+        instructions: Patch<TextField>,
+    ) -> EditHouseRuleArgs {
         EditHouseRuleArgs {
             target,
-            name: Patch(None),
-            summary,
-            details: Patch(None),
+            name,
+            instructions,
         }
     }
 
@@ -152,7 +155,11 @@ mod tests {
         let mut campaign = Campaign::default();
         let cmd = HouseRule::build_edit_command();
         // The target does not exist, but validation still reports first.
-        let args = edit_args(Id::mint(), Patch(Some(LineField::from("x".repeat(120)))));
+        let args = edit_args(
+            Id::mint(),
+            Patch(Some(NameField::new(String::new()))),
+            Patch(None),
+        );
         let result = cmd.invoke(args, &mut campaign);
         assert!(matches!(result, Err(EditError::Validation(_))));
     }
@@ -161,7 +168,11 @@ mod tests {
     fn edit_reports_missing_entry() {
         let mut campaign = Campaign::default();
         let cmd = HouseRule::build_edit_command();
-        let args = edit_args(Id::mint(), Patch(Some(LineField::from("New text."))));
+        let args = edit_args(
+            Id::mint(),
+            Patch(None),
+            Patch(Some(TextField::from("New text."))),
+        );
         let result = cmd.invoke(args, &mut campaign);
         assert!(matches!(result, Err(EditError::MissingEntry)));
     }
@@ -171,19 +182,22 @@ mod tests {
         let mut campaign = Campaign::default();
         let id = campaign.rules.insert_new(HouseRule {
             name: NameField::new("Flanking".into()),
-            summary: LineField::from("Old summary."),
-            details: None,
+            instructions: TextField::from("Old instructions."),
         });
         let cmd = HouseRule::build_edit_command();
-        let args = edit_args(id.clone(), Patch(Some(LineField::from("New summary."))));
+        let args = edit_args(
+            id.clone(),
+            Patch(None),
+            Patch(Some(TextField::from("New instructions."))),
+        );
         let report = cmd.invoke(args, &mut campaign).unwrap();
         assert!(matches!(
-            report.fields.get("summary"),
+            report.fields.get("instructions"),
             Some(FieldReport::Changed { .. })
         ));
         assert_eq!(
-            campaign.rules.get(&id).unwrap().summary.as_str(),
-            "New summary."
+            campaign.rules.get(&id).unwrap().instructions.as_str(),
+            "New instructions."
         );
     }
 }
