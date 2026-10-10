@@ -77,7 +77,7 @@ impl<'a> HintLine<'a> {
                                 left.extend(left_keybind("Enter", "Send message"));
                             }
                         }
-                        Pane::Worker(worker_id) => {}
+                        Pane::Worker(_worker_id) => {}
                     }
                 }
             }

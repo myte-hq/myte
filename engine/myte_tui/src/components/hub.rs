@@ -14,7 +14,7 @@ use ratatui::widgets::Paragraph;
 
 use crate::action::Action;
 use crate::pane::Pane;
-use crate::session::{Checkpoint, CheckpointId, GameMode, Session};
+use crate::session::{Checkpoint, CheckpointId, GameMode};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::markdown;
 use crate::ui::wrap::bordered_lines;
@@ -32,7 +32,7 @@ impl Default for Hub {
 }
 
 impl Hub {
-    pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
+    pub fn on_action(&mut self, action: Action, _data: &AppData) -> Option<Effect> {
         match action {
             Action::Scroll(scroll) => {
                 self.scroll.process(scroll);
@@ -43,7 +43,7 @@ impl Hub {
         }
     }
 
-    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, _focused: bool) {
         let mut lines = Vec::new();
         lines.extend(render_checkpoint(
             Some(vec!["Active Checkpoint".bold()]),
@@ -98,7 +98,7 @@ fn render_checkpoint<'a>(
         },
     ]));
 
-    let num_nodes = checkpoint.nodes.len();
+    let _num_nodes = checkpoint.nodes.len();
     let num_edits = checkpoint
         .nodes
         .iter()

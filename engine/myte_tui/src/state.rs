@@ -31,7 +31,6 @@ pub mod streaming;
 
 pub use input::TextInputState;
 pub use scroll::ScrollState;
-pub use select::SelectionState;
 
 pub type EventPipe = UnboundedSender<StreamEvent>;
 pub type TaskPipe = UnboundedSender<TaskEvent>;

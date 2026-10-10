@@ -63,7 +63,7 @@ pub fn render_command_log<'a>(
     Text::from(lines)
 }
 
-pub fn build_command_log_pane<'a>(text: Text<'a>, area: Rect, focused: bool) -> impl Widget {
+pub fn build_command_log_pane<'a>(text: Text<'a>, area: Rect, _focused: bool) -> impl Widget {
     let lines = wrap_and_tint(text, area.width as usize, Style::default());
     let log_scroll = (lines.len() as u16).saturating_sub(area.height);
     Paragraph::new(lines).scroll((log_scroll, 0))

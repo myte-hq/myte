@@ -38,7 +38,7 @@ impl ConsoleState {
         self.entries.drain(..overflow);
     }
 
-    pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
+    pub fn on_action(&mut self, action: Action, _data: &AppData) -> Option<Effect> {
         match action {
             Action::Scroll(scroll) => {
                 self.scroll.process(scroll);

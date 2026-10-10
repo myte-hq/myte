@@ -1,6 +1,5 @@
 use color_eyre::eyre::{Context, Report, Result};
 use directories::ProjectDirs;
-use ratatui::style::Color;
 use std::path::PathBuf;
 
 use crate::persistence;

@@ -2,11 +2,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::campaign::Campaign;
-use crate::command::{Command, Invoke, Register};
+use crate::command::{Command, Invoke};
 use crate::crud::Issues;
-use crate::document::Print;
-use crate::field::{LineField, TextField};
-use crate::graph::link::Adjacency;
+use crate::field::LineField;
+use crate::graph::GraphError;
 use crate::graph::link::OneToMany;
 use crate::icons;
 use crate::id::Id;
