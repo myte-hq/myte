@@ -10,11 +10,11 @@ import type { OneToMany } from "./OneToMany"
  */
 export type WorldGraph = {
   /**
-   * Adjacency links between [`Location`]s, carrying travel distance. See [`LocationLinkTable`].
+   * Adjacency links between locations, carrying travel distance. Uses [`Adjacency`](link::Adjacency).
    */
   location_links: Adjacency<LocationLink>
   /**
-   * Assignment of locations to regions, carrying map marker data. See [`RegionMapTable`].
+   * Assignment of locations to regions, carrying map marker data. Uses [`OneToMany`](link::OneToMany).
    */
   location_map: OneToMany<MapMarker>
 }

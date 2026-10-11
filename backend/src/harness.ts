@@ -15,8 +15,18 @@ const config: Dm.Config = {
   provider_choice: env("PROVIDER") as Dm.ProviderChoice,
   base_url: env("PROVIDER_BASE_URL", "BASE_URL"),
   api_key: env("PROVIDER_API_KEY", "API_KEY"),
-  master_model_id: env("PROVIDER_MASTER_MODEL_ID", "MASTER_MODEL_ID", "PROVIDER_MODEL_ID", "MODEL_ID"),
-  worker_model_id: env("PROVIDER_WORKER_MODEL_ID", "WORKER_MODEL_ID", "PROVIDER_MODEL_ID", "MODEL_ID"),
+  master_model_id: env(
+    "PROVIDER_MASTER_MODEL_ID",
+    "MASTER_MODEL_ID",
+    "PROVIDER_MODEL_ID",
+    "MODEL_ID",
+  ),
+  worker_model_id: env(
+    "PROVIDER_WORKER_MODEL_ID",
+    "WORKER_MODEL_ID",
+    "PROVIDER_MODEL_ID",
+    "MODEL_ID",
+  ),
   scout_model_id: env(
     "PROVIDER_SCOUT_MODEL_ID",
     "SCOUT_MODEL_ID",
@@ -40,7 +50,7 @@ for (const path of readdirSync(templatesDir, { recursive: true })) {
   harness.addTemplate(templateName, readFileSync(join(templatesDir, path), "utf-8"))
 }
 
-function isPromptEvent(v: unknown): v is Dm.HarnessPromptEvent {
+function isPromptEvent(v: unknown): v is Dm.StreamEvent {
   return (
     typeof v === "object" &&
     v !== null &&
@@ -54,7 +64,7 @@ function isPromptEvent(v: unknown): v is Dm.HarnessPromptEvent {
 
 export async function* typedStream(
   s: import("@myte/harness").MyteStream,
-): AsyncGenerator<Dm.HarnessPromptEvent> {
+): AsyncGenerator<Dm.StreamEvent> {
   for await (const raw of s) {
     if (!isPromptEvent(raw)) continue // or throw
     yield raw

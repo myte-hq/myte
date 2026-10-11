@@ -15,15 +15,15 @@ use crate::id::Id;
 use crate::table::Table;
 use crate::text::{Label, Mentions};
 
-use character::Character;
-use item::Item;
-use location::Location;
-use region::Region;
-
 pub mod character;
 pub mod item;
 pub mod location;
 pub mod region;
+
+pub use character::Character;
+pub use item::Item;
+pub use location::Location;
+pub use region::Region;
 
 /// Full set of lorebook editing commands.
 pub fn commands<T: Register>(reg: &mut T) {

@@ -22,7 +22,8 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 
 use crate::config::Config;
-use crate::harness::{HarnessPromptEvent, HarnessPromptStream};
+use crate::event::StreamEvent;
+use crate::harness::{EventStream, HarnessResult};
 use crate::message::Message;
 use crate::persona::Persona;
 use crate::prompt::PromptOutput;
@@ -166,7 +167,7 @@ pub struct ProviderClient {
 
 impl ProviderClient {
     /// Build a provider client from a [`Config`].
-    pub fn new(config: &Config) -> crate::HarnessResult<Self> {
+    pub fn new(config: &Config) -> HarnessResult<Self> {
         let credentials = CredentialHandle::new(Credentials {
             api_key: config.api_key.clone(),
             base_url: config.base_url.clone(),
@@ -189,31 +190,6 @@ impl ProviderClient {
     pub fn model(&self, model_id: &str) -> DynModel<Completion> {
         (self.models)(model_id)
     }
-
-    /// Prompt the provider, awaiting only the final output.
-    /// Shared machinery lives in [`crate::harness::prompt_with`].
-    pub async fn prompt(
-        &self,
-        persona: Persona,
-        env: AgentToolEnv,
-        input: &str,
-        history: &[Message],
-    ) -> crate::HarnessResult<PromptOutput> {
-        crate::harness::prompt_with(persona, env, input, history).await
-    }
-
-    /// Prompt the provider, streaming events incrementally.
-    /// Shared machinery lives in [`crate::harness::stream_with`].
-    pub async fn stream_prompt(
-        &self,
-        persona: Persona,
-        env: AgentToolEnv,
-        event_rx: UnboundedReceiver<HarnessPromptEvent>,
-        input: &str,
-        history: &[Message],
-    ) -> crate::HarnessResult<HarnessPromptStream> {
-        crate::harness::stream_with(persona, env, event_rx, input, history).await
-    }
 }
 
 /// Build the model factory of one provider: a client on its default
@@ -222,7 +198,7 @@ impl ProviderClient {
 fn build_model_factory(
     choice: &ProviderChoice,
     credentials: &CredentialHandle,
-) -> crate::HarnessResult<ModelFactory> {
+) -> HarnessResult<ModelFactory> {
     // An OpenAI-dialect vendor: the dialect's own completion route
     // (Responses for ChatGPT, Chat Completions for most gateways).
     fn openai_dialect(

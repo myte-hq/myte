@@ -9,7 +9,7 @@ use futures::future::Shared;
 use futures::lock::Mutex;
 use futures::{FutureExt, StreamExt, pin_mut, select};
 use myte_core::campaign::Campaign;
-use myte_dm::harness::HarnessPromptStream;
+use myte_dm::harness::EventStream;
 use myte_dm::message::Message;
 use myte_dm::prompt::{PromptInput, PromptMode};
 use myte_dm::{config::Config, harness::Harness};
@@ -112,7 +112,7 @@ impl MyteHarness {
 #[napi(async_iterator)]
 pub struct MyteStream {
     // NOTE: The inner steam is an `Option` because the provider connection is only closed on drop.
-    stream: Arc<Mutex<Option<HarnessPromptStream>>>,
+    stream: Arc<Mutex<Option<EventStream>>>,
     cancel_tx: std::sync::Mutex<Option<oneshot::Sender<()>>>,
     cancelled: Shared<oneshot::Receiver<()>>,
 }

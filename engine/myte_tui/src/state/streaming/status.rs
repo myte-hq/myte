@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use myte_dm::prompt::PromptEvent;
+use myte_dm::event::PromptEvent;
 use myte_dm::tools::WorkerId;
 use ratatui::style::{Color, Stylize};
 use ratatui::text::Span;

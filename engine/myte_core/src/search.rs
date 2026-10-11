@@ -125,8 +125,8 @@ mod tests {
     use super::*;
     use crate::entry::Stored;
     use crate::field::NameField;
+    use crate::lore::Character;
     use crate::lore::LoreKind;
-    use crate::lore::character::Character;
     use crate::lore::item::Item;
     use crate::metadata::schema::{FieldKind, FieldValue, SchemaField};
 

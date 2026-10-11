@@ -73,7 +73,7 @@ export class PromptStreamState {
     return gen
   }
 
-  onEvent(event: Dm.HarnessPromptEvent, gen: number) {
+  onEvent(event: Dm.StreamEvent, gen: number) {
     if (gen !== this.generation || !this.isStreaming()) return
     match(event)
       .with({ type: "prompt" }, ({ ev, worker_id }) => {

@@ -31,9 +31,9 @@
 //!   rendering fails on a missing template. The reference walks a `templates/` directory; a web
 //!   backend would source templates from a database instead.
 //! - The prompt loop. The backend builds each [`PromptInput`](myte_dm::prompt::PromptInput),
-//!   harness gives back [`HarnessPromptStream`](myte_dm::harness::HarnessPromptStream). Drop the stream to cancel the
+//!   harness gives back [`EventStream`](myte_dm::harness::EventStream). Drop the stream to cancel the
 //!   prompt (and save tokens).
-//! - Session storage. Intercept [`HarnessPromptEvent::End`](myte_dm::harness::HarnessPromptEvent::End) to get
+//! - Session storage. Intercept [`StreamEvent::End`](myte_dm::event::StreamEvent::End) to get
 //!   [`PromptOutput`](myte_dm::prompt::PromptOutput), carrying everything the DM did and emitted, and use it to
 //!   update session state: append new checkpoints, or run entire workflows in reaction to certain
 //!   campaign events.
@@ -58,7 +58,7 @@
 //!
 //! Run at most one prompt per session at a time. Reject new input while a stream is live.
 //!
-//! The prompt stream ([`HarnessPromptEvent`](myte_dm::harness::HarnessPromptEvent)) mixes provider events with harness
+//! The prompt stream ([`StreamEvent`](myte_dm::event::StreamEvent)) mixes provider events with harness
 //! events. The consumption contract:
 //!
 //! 1. Run the stream detached from the UI. Pump events into the main event loop over a channel. A
@@ -66,7 +66,7 @@
 //!    TS-compatible, and `shared/types` holds the generated typings.
 //! 2. Fold delta events into scratch display state, once per agent. The master agent and each
 //!    worker agent accumulate separately, distinguished by [`WorkerId`](myte_dm::tools::WorkerId).
-//! 3. On [`HarnessPromptEvent::End`](myte_dm::harness::HarnessPromptEvent::End), drop the scratch fold. Append
+//! 3. On [`StreamEvent::End`](myte_dm::event::StreamEvent::End), drop the scratch fold. Append
 //!    the [`PromptOutput`](myte_dm::prompt::PromptOutput) messages and worker transcripts to the active
 //!    checkpoint's chat. Apply the output campaign, when present, following the session tree rules
 //!    below. The output is authoritative. The deltas exist for live display only.
@@ -74,10 +74,10 @@
 //!
 //! Harness events carry game state:
 //!
-//! - [`HarnessEvent::Command`](myte_dm::harness::HarnessEvent::Command) appends a
+//! - [`HarnessEvent::Command`](myte_dm::event::HarnessEvent::Command) appends a
 //!   [`CommandRecord`](myte_dm::round::CommandRecord) to the active checkpoint's command log.
-//! - [`HarnessEvent::WorkerStart`](myte_dm::harness::HarnessEvent::WorkerStart) and
-//!   [`HarnessEvent::WorkerEnd`](myte_dm::harness::HarnessEvent::WorkerEnd) maintain the worker tree: parent, name, title and
+//! - [`HarnessEvent::WorkerStart`](myte_dm::event::HarnessEvent::WorkerStart) and
+//!   [`HarnessEvent::WorkerEnd`](myte_dm::event::HarnessEvent::WorkerEnd) maintain the worker tree: parent, name, title and
 //!   prompt. A worker with no parent was spawned by the master. An agent pauses while a worker
 //!   it spawned streams.
 //!

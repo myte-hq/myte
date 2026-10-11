@@ -5,9 +5,9 @@ import type { PromptOutput } from "./PromptOutput"
 import type { WorkerId } from "./WorkerId"
 
 /**
- * Union of events sent by the backing LLM provider and events sent by the harness.
+ * Union of stream events sent by the backing LLM provider and events sent by the harness.
  */
-export type HarnessPromptEvent =
+export type StreamEvent =
   | {
       type: "prompt"
       /**

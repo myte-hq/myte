@@ -12,10 +12,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use ts_rs::TS;
 
-use crate::harness::EventSink;
+use crate::event::{EventSink, PromptEvent, StreamMapper};
 use crate::message::import_rig_messages;
 use crate::persona::{Persona, Role};
-use crate::prompt::{PromptEvent, StreamMapper};
 use crate::round::{AgentFactory, RoundLedger, RoundState};
 use crate::usage::TokenUsage;
 

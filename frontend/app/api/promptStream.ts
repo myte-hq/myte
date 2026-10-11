@@ -9,7 +9,7 @@ export async function runPrompt(opts: {
   sessionId: string
   message: string
   signal: AbortSignal
-  onEvent: (ev: Dm.HarnessPromptEvent) => void
+  onEvent: (ev: Dm.StreamEvent) => void
 }) {
   const res = await fetch(`${base()}/sessions/${opts.sessionId}/prompt`, {
     method: "POST",
@@ -41,7 +41,7 @@ export async function runPrompt(opts: {
         .join("\n")
       if (!data) continue
 
-      const ev = JSON.parse(data) as Dm.HarnessPromptEvent
+      const ev = JSON.parse(data) as Dm.StreamEvent
       if (ev.type == "end" || ev.type == "failed") sawEnd = true
       opts.onEvent(ev)
     }

@@ -25,22 +25,22 @@ pub const fn edit() -> &'static str {
     "✏️"
 }
 
-/// Icon for [`Region`](crate::lore::region::Region) entries.
+/// Icon for [`Region`](crate::lore::Region) entries.
 pub const fn region() -> &'static str {
     "⛰️"
 }
 
-/// Icon for [`Location`](crate::lore::location::Location) entries.
+/// Icon for [`Location`](crate::lore::Location) entries.
 pub const fn location() -> &'static str {
     "🏠"
 }
 
-/// Icon for [`Character`](crate::lore::character::Character) entries.
+/// Icon for [`Character`](crate::lore::Character) entries.
 pub const fn character() -> &'static str {
     "👤"
 }
 
-/// Icon for [`Item`](crate::lore::item::Item) entries.
+/// Icon for [`Item`](crate::lore::Item) entries.
 pub const fn item() -> &'static str {
     "🎈"
 }

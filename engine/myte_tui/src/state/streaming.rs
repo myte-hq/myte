@@ -5,12 +5,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use futures::{FutureExt, StreamExt};
-use myte_dm::harness::{Harness, HarnessEvent, HarnessPromptEvent};
+use myte_dm::event::{HarnessEvent, StreamEvent};
+use myte_dm::harness::Harness;
+
+use myte_dm::event::PromptEvent;
 use myte_dm::message::{
     AssistantContent, Message, Reasoning, ToolCall, ToolFunction, ToolResult, ToolResultContent,
     UserContent,
 };
-use myte_dm::prompt::{PromptEvent, PromptInput, PromptOutput};
+use myte_dm::prompt::{PromptInput, PromptOutput};
 use myte_dm::tools::WorkerId;
 use myte_dm::usage::TokenUsage;
 use tokio_util::sync::CancellationToken;
@@ -31,11 +34,11 @@ pub const FAILURE_MARKER: &str = "[!] ";
 
 /// Harness event tagged with the generation of the round that produced it.
 /// An event from a cancelled or superseded round is dropped on arrival.
-pub struct StreamEvent {
+pub struct TaggedStreamEvent {
     /// Generation of the round this event belongs to.
     pub generation: u64,
     /// The harness event itself.
-    pub event: HarnessPromptEvent,
+    pub event: StreamEvent,
 }
 
 pub struct Streaming {
@@ -166,7 +169,7 @@ impl Streaming {
                                 match event {
                                     Some(ev) => {
                                         result_sender
-                                            .send(StreamEvent { generation, event: ev })
+                                            .send(TaggedStreamEvent { generation, event: ev })
                                             .ok();
                                     }
                                     None => break,
@@ -179,9 +182,9 @@ impl Streaming {
                         // beyond the folded user prompt, which on_stream_failed
                         // commits like any other failed round.
                         result_sender
-                            .send(StreamEvent {
+                            .send(TaggedStreamEvent {
                                 generation,
-                                event: HarnessPromptEvent::Failed {
+                                event: StreamEvent::Failed {
                                     message: error.to_string(),
                                     partial: empty_prompt_output(),
                                 },
@@ -192,9 +195,9 @@ impl Streaming {
             };
             if let Err(panic) = AssertUnwindSafe(round).catch_unwind().await {
                 result_sender
-                    .send(StreamEvent {
+                    .send(TaggedStreamEvent {
                         generation,
-                        event: HarnessPromptEvent::Failed {
+                        event: StreamEvent::Failed {
                             message: format!("panicked: {}", panic_message(panic.as_ref())),
                             partial: empty_prompt_output(),
                         },
@@ -206,7 +209,7 @@ impl Streaming {
 
     /// Fold a streamed event into the round state. Events of a dead
     /// generation are dropped without touching state.
-    pub fn on_stream_event(&mut self, ev: StreamEvent, session: &mut Session) {
+    pub fn on_stream_event(&mut self, ev: TaggedStreamEvent, session: &mut Session) {
         if ev.generation != self.generation {
             return;
         }
@@ -217,7 +220,7 @@ impl Streaming {
 
         let event = ev.event;
         match event {
-            HarnessPromptEvent::Prompt { ev, worker_id } => {
+            StreamEvent::Prompt { ev, worker_id } => {
                 if let Some(id) = &worker_id {
                     if let Some(w) = self.worker_streams.get_mut(id) {
                         if let Some(status) = status::status_from_event(&ev) {
@@ -242,7 +245,7 @@ impl Streaming {
                 }
                 self.accumulate_prompt_event(&ev, worker_id);
             }
-            HarnessPromptEvent::Harness { ev } => {
+            StreamEvent::Harness { ev } => {
                 match &ev {
                     HarnessEvent::WorkerStart { id, parent_id, .. } => {
                         // Feed the delegation tree. The parent's Paused
@@ -262,18 +265,18 @@ impl Streaming {
                         // Keep the entry: "done" must outlive the worker.
                         // An Error status must outlive it too; a worker that
                         // died mid-stream must not read as finished.
-                        if let Some(w) = self.worker_streams.get_mut(id) {
-                            if w.status.is_running() {
-                                w.status = StreamingStatus::Done;
-                            }
+                        if let Some(w) = self.worker_streams.get_mut(id)
+                            && w.status.is_running()
+                        {
+                            w.status = StreamingStatus::Done;
                         }
                     }
                     _ => {}
                 }
                 accumulate_harness_event(self, ev);
             }
-            HarnessPromptEvent::End { output } => self.on_stream_end(output, session),
-            HarnessPromptEvent::Failed { message, partial } => {
+            StreamEvent::End { output } => self.on_stream_end(output, session),
+            StreamEvent::Failed { message, partial } => {
                 self.on_stream_failed(message, partial, session)
             }
         }
@@ -481,7 +484,7 @@ impl Streaming {
             PromptEvent::Usage { .. } | PromptEvent::FinalResponse { .. } => {}
             PromptEvent::Error { .. } => {
                 // Informational only. A master error is terminal, and the
-                // HarnessPromptEvent::Failed that follows commits the salvage
+                // StreamEvent::Failed that follows commits the salvage
                 // transcript plus an error marker. A worker error sets the
                 // worker status; its parent agent reads the failure as a
                 // failed tool result.
@@ -860,10 +863,10 @@ mod salvage_tests {
 mod generation_tests {
     use super::*;
 
-    fn failed_event(generation: u64, message: &str) -> StreamEvent {
-        StreamEvent {
+    fn failed_event(generation: u64, message: &str) -> TaggedStreamEvent {
+        TaggedStreamEvent {
             generation,
-            event: HarnessPromptEvent::Failed {
+            event: StreamEvent::Failed {
                 message: message.to_string(),
                 partial: empty_prompt_output(),
             },

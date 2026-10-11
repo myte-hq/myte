@@ -2,7 +2,8 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use color_eyre::eyre::Result;
-use myte_dm::harness::{Harness, HarnessPromptEvent};
+use myte_dm::event::StreamEvent;
+use myte_dm::harness::Harness;
 use myte_dm::prompt::{PromptInput, PromptMode};
 use myte_dm::provider::{ProviderChoice, auth};
 use tokio::sync::mpsc::UnboundedSender;
@@ -17,7 +18,7 @@ use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, GameMode, Session, SessionKey};
 use crate::settings::{self, Settings};
-use crate::state::streaming::{StreamEvent, Streaming, empty_prompt_output};
+use crate::state::streaming::{Streaming, TaggedStreamEvent, empty_prompt_output};
 use crate::tasks::{self, AbortOnDrop, TaskEvent};
 
 /// User input state
@@ -32,7 +33,7 @@ pub mod streaming;
 pub use input::TextInputState;
 pub use scroll::ScrollState;
 
-pub type EventPipe = UnboundedSender<StreamEvent>;
+pub type EventPipe = UnboundedSender<TaggedStreamEvent>;
 pub type TaskPipe = UnboundedSender<TaskEvent>;
 
 /// Full live application state bundle.
@@ -190,12 +191,12 @@ impl AppData {
         }
     }
 
-    pub fn on_stream_event(&mut self, ev: StreamEvent) {
+    pub fn on_stream_event(&mut self, ev: TaggedStreamEvent) {
         // Autosave after every round-terminal event folded into the session;
         // a failed round commits its salvage, so it must persist too.
         let is_end = matches!(
             ev.event,
-            HarnessPromptEvent::End { .. } | HarnessPromptEvent::Failed { .. }
+            StreamEvent::End { .. } | StreamEvent::Failed { .. }
         );
         self.streaming.on_stream_event(ev, &mut self.session);
         if is_end {
@@ -408,9 +409,9 @@ fn interrupt_streaming(state: &mut AppState) {
     streaming.cancel_token.cancel();
     streaming
         .pipe
-        .send(StreamEvent {
+        .send(TaggedStreamEvent {
             generation: streaming.generation,
-            event: HarnessPromptEvent::Failed {
+            event: StreamEvent::Failed {
                 message: "interrupted by user".to_string(),
                 partial: empty_prompt_output(),
             },

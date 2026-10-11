@@ -17,13 +17,13 @@
 //! The act of prompting the harness's agent once. As data, a prompt is the full
 //! agent round that one [`PromptInput`](myte_dm::prompt::PromptInput) starts:
 //! every LLM call, tool call and worker run, bounded by the
-//! [`End`](myte_dm::harness::HarnessPromptEvent::End) event, which carries the
+//! [`End`](myte_dm::event::StreamEvent::End) event, which carries the
 //! authoritative output.
 //!
 //! ## Prompt stream
 //!
 //! The live view of a prompt: a sequence of
-//! [`HarnessPromptEvent`](myte_dm::harness::HarnessPromptEvent) values mixing
+//! [`StreamEvent`](myte_dm::event::StreamEvent) values mixing
 //! agent events, tagged with the emitting agent, and harness events. Delta
 //! events exist for display only. The `End` event is authoritative.
 //!
