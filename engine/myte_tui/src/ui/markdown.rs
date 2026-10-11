@@ -19,12 +19,12 @@ impl StyleSheet for Styles {
     /// Style for a heading. `level` is one-based: 1 for `# H1`.
     fn heading(&self, level: u8) -> Style {
         match level {
-            1 => Style::new().bold().underlined(),
-            2 => Style::new().bold(),
-            3 => Style::new().bold().italic(),
-            4 => Style::new().white().italic(),
-            5 => Style::new().white().italic(),
-            _ => Style::new().white().italic(),
+            1 => Style::new().green().bold().underlined(),
+            2 => Style::new().blue().bold(),
+            3 => Style::new().yellow().bold(),
+            4 => Style::new().bold(),
+            5 => Style::new().bold(),
+            _ => Style::new().bold(),
         }
     }
 

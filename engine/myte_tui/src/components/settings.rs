@@ -9,7 +9,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Edit, Select};
-use crate::settings::{ProviderSettings, Settings, oauth_root};
+use crate::config::{ClientConfig, ProviderConfig, oauth_root};
 use crate::state::{Effect, TextInputState};
 use crate::tasks::{
     AbortOnDrop, ModelAccess, TaskEvent, next_request_id, spawn_browser_sign_in, spawn_models,
@@ -126,7 +126,7 @@ impl Picker {
 /// API-key providers take typed values. OAuth providers sign in with a device code.
 /// Anthropic takes an API key, or a browser sign-in when the key is empty.
 pub struct SettingsMenu {
-    settings: Settings,
+    settings: ClientConfig,
     provider: ProviderChoice,
     focus: usize,
     api_key: TextInputState,
@@ -148,7 +148,7 @@ pub struct SettingsMenu {
 
 impl SettingsMenu {
     pub fn new(
-        settings: Settings,
+        settings: ClientConfig,
         task_tx: UnboundedSender<TaskEvent>,
         notice: Option<String>,
     ) -> Self {
@@ -156,7 +156,7 @@ impl SettingsMenu {
     }
 
     fn with_oauth_root(
-        settings: Settings,
+        settings: ClientConfig,
         task_tx: UnboundedSender<TaskEvent>,
         notice: Option<String>,
         oauth_root: Option<PathBuf>,
@@ -220,7 +220,7 @@ impl SettingsMenu {
     }
 
     fn store_inputs(&mut self) {
-        let profile = ProviderSettings {
+        let profile = ProviderConfig {
             base_url: self.base_url.text.clone(),
             api_key: self.api_key.text.clone(),
             master_model_id: self.master_model.text.clone(),
@@ -1025,7 +1025,7 @@ mod tests {
         let root = std::env::temp_dir().join(dir);
         let _ = std::fs::remove_dir_all(&root);
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-        SettingsMenu::with_oauth_root(Settings::default(), tx, None, Some(root))
+        SettingsMenu::with_oauth_root(ClientConfig::default(), tx, None, Some(root))
     }
 
     fn type_text(popup: &mut SettingsMenu, text: &str) {

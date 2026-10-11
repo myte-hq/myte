@@ -48,25 +48,37 @@ impl Session {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.tree.values().all(|c| c.nodes.is_empty() && c.redo.is_empty())
+        self.tree
+            .values()
+            .all(|c| c.nodes.is_empty() && c.redo.is_empty())
     }
 
     pub fn active_campaign(&self) -> &Campaign {
-        self.active_checkpoint().active_campaign()
+        self.active_checkpoint().1.active_campaign()
     }
 
-    pub fn active_checkpoint(&self) -> &Checkpoint {
-        self.tree.get(&self.cursor).unwrap()
+    pub fn active_checkpoint(&self) -> (&CheckpointId, &Checkpoint) {
+        (&self.cursor, self.tree.get(&self.cursor).unwrap())
+    }
+
+    pub fn active_game_mode(&self) -> &GameMode {
+        &self.active_checkpoint().1.mode
     }
 
     pub fn active_checkpoint_mut(&mut self) -> &mut Checkpoint {
         self.tree.get_mut(&self.cursor).unwrap()
     }
 
+    /// View of the parent checkpoint of active, unless it is the root.
+    pub fn active_checkpoint_parent(&self) -> Option<(&CheckpointId, &Checkpoint)> {
+        let parent_id = self.tree.get(&self.cursor).unwrap().parent.as_ref();
+        parent_id.map(|id| (id, self.tree.get(id).unwrap()))
+    }
+
     /// Master or worker chat of the active checkpoint, accumulated over
     /// every node transcript. Owned callers clone; the chat pane iterates.
     pub fn active_chat(&self, worker_id: Option<&WorkerId>) -> Vec<&Message> {
-        self.active_checkpoint().chat(worker_id)
+        self.active_checkpoint().1.chat(worker_id)
     }
 
     /// Commit a completed or salvaged round as one node on the active checkpoint.

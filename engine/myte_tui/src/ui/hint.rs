@@ -103,11 +103,11 @@ impl<'a> HintLine<'a> {
             }
         }
 
-        if !state.data.session.active_checkpoint().nodes.is_empty() {
+        if !state.data.session.active_checkpoint().1.nodes.is_empty() {
             right.extend(right_keybind("Z", "↩️ "));
         }
 
-        if !state.data.session.active_checkpoint().redo.is_empty() {
+        if !state.data.session.active_checkpoint().1.redo.is_empty() {
             right.extend(right_keybind("Y", "↪️ "));
         }
 

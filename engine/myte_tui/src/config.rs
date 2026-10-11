@@ -12,7 +12,7 @@ fn project_dirs() -> Option<ProjectDirs> {
     ProjectDirs::from("", "myte", "myte")
 }
 
-fn settings_path() -> Option<PathBuf> {
+fn config_path() -> Option<PathBuf> {
     project_dirs().map(|dirs| dirs.config_dir().join("settings.json"))
 }
 
@@ -24,7 +24,7 @@ pub fn oauth_root() -> Option<PathBuf> {
 /// Saved settings of one provider.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct ProviderSettings {
+pub struct ProviderConfig {
     pub base_url: String,
     pub api_key: String,
     pub master_model_id: String,
@@ -32,7 +32,7 @@ pub struct ProviderSettings {
     pub scout_model_id: String,
 }
 
-impl ProviderSettings {
+impl ProviderConfig {
     pub fn trimmed(&self) -> Self {
         Self {
             base_url: self.base_url.trim().to_string(),
@@ -44,16 +44,15 @@ impl ProviderSettings {
     }
 }
 
-/// Provider choice and the saved settings of every provider the user set up.
-/// Switching provider keeps the settings of the others.
+/// Stores persistent configuration for the TUI client.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Settings {
+pub struct ClientConfig {
     pub active: ProviderChoice,
     #[serde(default)]
-    pub providers: BTreeMap<String, ProviderSettings>,
+    pub providers: BTreeMap<String, ProviderConfig>,
 }
 
-impl Default for Settings {
+impl Default for ClientConfig {
     fn default() -> Self {
         Self {
             active: ProviderChoice::Copilot,
@@ -62,7 +61,7 @@ impl Default for Settings {
     }
 }
 
-impl Settings {
+impl ClientConfig {
     /// Read the settings file. Without one, start from the environment variables
     /// (`PROVIDER`, `BASE_URL`, `API_KEY`, `MODEL_ID`, `MASTER_MODEL_ID`, `WORKER_MODEL_ID`,
     /// `SCOUT_MODEL_ID`).
@@ -82,7 +81,7 @@ impl Settings {
         let active = var("PROVIDER")
             .and_then(|name| ProviderChoice::parse(&name))
             .unwrap_or(ProviderChoice::Copilot);
-        let mut profile = ProviderSettings::default();
+        let mut profile = ProviderConfig::default();
         if let Some(value) = var("BASE_URL") {
             profile.base_url = value;
         }
@@ -108,11 +107,11 @@ impl Settings {
     }
 
     /// Saved settings of `choice`, or fresh defaults.
-    pub fn profile(&self, choice: &ProviderChoice) -> ProviderSettings {
+    pub fn profile(&self, choice: &ProviderChoice) -> ProviderConfig {
         self.providers.get(choice.id()).cloned().unwrap_or_default()
     }
 
-    pub fn set_profile(&mut self, choice: &ProviderChoice, profile: ProviderSettings) {
+    pub fn set_profile(&mut self, choice: &ProviderChoice, profile: ProviderConfig) {
         self.providers.insert(choice.id().to_string(), profile);
     }
 
@@ -172,20 +171,20 @@ impl Settings {
         has_credential && !profile.master_model_id.is_empty()
     }
 
-    /// Write the settings file. Only the owner can read it, since it holds API keys.
+    /// Write the config file. Only the owner can read it, since it holds API keys.
     pub fn save(&self) -> Result<()> {
-        let path = settings_path().ok_or_else(|| color_eyre::eyre::eyre!("no config directory"))?;
+        let path = config_path().ok_or_else(|| color_eyre::eyre::eyre!("no config directory"))?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).wrap_err("cannot create config directory")?;
         }
-        let json = serde_json::to_string_pretty(self).wrap_err("cannot serialize settings")?;
+        let json = serde_json::to_string_pretty(self).wrap_err("cannot serialize config")?;
         write_private(&path, json.as_bytes())
             .wrap_err_with(|| format!("cannot write {}", path.display()))
     }
 }
 
-fn read_file() -> Result<Option<Settings>> {
-    let Some(path) = settings_path() else {
+fn read_file() -> Result<Option<ClientConfig>> {
+    let Some(path) = config_path() else {
         return Ok(None);
     };
     match std::fs::read_to_string(&path) {
@@ -224,16 +223,16 @@ mod tests {
 
     #[test]
     fn oauth_provider_config_has_no_api_key() {
-        let mut settings = Settings::default();
-        settings.set_profile(
+        let mut config = ClientConfig::default();
+        config.set_profile(
             &ProviderChoice::Copilot,
-            ProviderSettings {
+            ProviderConfig {
                 api_key: "stale".into(),
                 master_model_id: " m ".into(),
-                ..ProviderSettings::default()
+                ..ProviderConfig::default()
             },
         );
-        let config = settings.config();
+        let config = config.config();
         assert!(config.api_key.is_empty());
         assert_eq!(config.master_model_id, "m");
         assert_eq!(config.worker_model_id, "m");
@@ -242,13 +241,13 @@ mod tests {
 
     #[test]
     fn scout_model_falls_back_to_worker_model() {
-        let mut settings = Settings::default();
+        let mut settings = ClientConfig::default();
         settings.set_profile(
             &ProviderChoice::Copilot,
-            ProviderSettings {
+            ProviderConfig {
                 master_model_id: "big".into(),
                 worker_model_id: "mid".into(),
-                ..ProviderSettings::default()
+                ..ProviderConfig::default()
             },
         );
         let config = settings.config_in(None);
@@ -260,14 +259,14 @@ mod tests {
     fn anthropic_uses_its_login_only_while_one_is_stored() {
         let root = std::env::temp_dir().join("myte_settings_anthropic");
         let _ = std::fs::remove_dir_all(&root);
-        let mut settings = Settings::default();
+        let mut settings = ClientConfig::default();
         settings.active = ProviderChoice::Anthropic;
         settings.set_profile(
             &ProviderChoice::Anthropic,
-            ProviderSettings {
+            ProviderConfig {
                 api_key: "sk-ant-api03-key".into(),
                 master_model_id: "m".into(),
-                ..ProviderSettings::default()
+                ..ProviderConfig::default()
             },
         );
         assert_eq!(settings.config_in(Some(&root)).api_key, "sk-ant-api03-key");
@@ -281,12 +280,12 @@ mod tests {
 
     #[test]
     fn profiles_stay_separate_per_provider() {
-        let mut settings = Settings::default();
+        let mut settings = ClientConfig::default();
         settings.set_profile(
             &ProviderChoice::Groq,
-            ProviderSettings {
+            ProviderConfig {
                 api_key: "groq-key".into(),
-                ..ProviderSettings::default()
+                ..ProviderConfig::default()
             },
         );
         assert_eq!(settings.profile(&ProviderChoice::Groq).api_key, "groq-key");
@@ -306,20 +305,20 @@ mod tests {
 
     #[test]
     fn settings_round_trip_through_json() {
-        let mut settings = Settings {
+        let mut settings = ClientConfig {
             active: ProviderChoice::HuggingFace,
-            ..Settings::default()
+            ..ClientConfig::default()
         };
         settings.set_profile(
             &ProviderChoice::HuggingFace,
-            ProviderSettings {
+            ProviderConfig {
                 api_key: "k".into(),
                 master_model_id: "m".into(),
-                ..ProviderSettings::default()
+                ..ProviderConfig::default()
             },
         );
         let json = serde_json::to_string(&settings).unwrap();
-        let back: Settings = serde_json::from_str(&json).unwrap();
+        let back: ClientConfig = serde_json::from_str(&json).unwrap();
         assert_eq!(back.active, ProviderChoice::HuggingFace);
         assert_eq!(back.profile(&ProviderChoice::HuggingFace).api_key, "k");
     }

@@ -11,12 +11,12 @@ use myte_dm::message::{Message, UserContent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
-use ratatui::text::{Line, Span, Text};
+use ratatui::text::{Line, Span, Text, ToSpan};
 use ratatui::widgets::Paragraph;
 
 use crate::action::Action;
 use crate::pane::Pane;
-use crate::session::{Checkpoint, CheckpointId, GameMode};
+use crate::session::{Checkpoint, GameMode};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::markdown;
 use crate::ui::wrap::bordered_lines;
@@ -47,12 +47,30 @@ impl Hub {
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, _focused: bool) {
         let mut lines = Vec::new();
+
+        if let Some((parent_id, parent)) = data.session.active_checkpoint_parent() {
+            lines.extend(render_checkpoint(
+                Some(vec![
+                    "Parent Checkpoint".bold(),
+                    " ".to_span(),
+                    parent_id.as_str().magenta(),
+                ]),
+                parent,
+                area.width.min(38),
+            ));
+        }
+
+        let (active_id, active) = data.session.active_checkpoint();
         lines.extend(render_checkpoint(
-            Some(vec!["Active Checkpoint".bold()]),
-            &data.session.cursor,
-            data.session.active_checkpoint(),
-            area.width.min(32),
+            Some(vec![
+                "Active Checkpoint".bold(),
+                " ".to_span(),
+                active_id.as_str().magenta(),
+            ]),
+            active,
+            area.width.min(38),
         ));
+
         lines.push(Line::default());
         lines.extend(render_stats(data.session.active_campaign(), area.width));
         lines.push(Line::default());
@@ -116,7 +134,7 @@ fn render_overview(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
     let mut doc = Document::new();
     view::brief(campaign, &mut doc);
     view::house_rules(campaign, &mut doc);
-    let md = doc.render_markdown(1);
+    let md = doc.render_markdown(0);
     let text = markdown::render(&md);
     bordered_lines(
         text,
@@ -129,7 +147,6 @@ fn render_overview(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
 
 fn render_checkpoint<'a>(
     label: Option<Vec<Span<'a>>>,
-    id: &CheckpointId,
     checkpoint: &'a Checkpoint,
     width: u16,
 ) -> Vec<Line<'a>> {
@@ -140,10 +157,7 @@ fn render_checkpoint<'a>(
         format_duration(Duration::from_secs(elapsed.as_secs() as u64)).to_string()
     };
 
-    lines.push(Line::from(vec![
-        format!("#{id}").blue(),
-        format!(", created {age} ago").gray(),
-    ]));
+    lines.push(Line::from(vec![format!("{age} ago").gray()]));
 
     lines.push(Line::from(vec![
         "Mode: ".gray(),
@@ -160,11 +174,16 @@ fn render_checkpoint<'a>(
         .count();
 
     lines.push(if num_edits == 0 {
-        Line::from("Fresh".green())
+        Line::from("No campaign edits".green())
     } else {
         Line::from(vec![
             num_edits.green().bold(),
-            (if num_edits == 1 { " edit" } else { " edits" }).gray(),
+            (if num_edits == 1 {
+                " campaign edit"
+            } else {
+                " campaign edits"
+            })
+            .gray(),
         ])
     });
     let num_exchanges = checkpoint

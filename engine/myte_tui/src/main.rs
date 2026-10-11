@@ -34,22 +34,22 @@ mod action;
 mod app;
 /// Interface componennts - state and behaviour bundles
 mod components;
+/// Saved provider settings
+mod config;
 /// Derive user action from terminal input
 mod input;
 /// Structured trace records and the tracing layer that produces them
 mod log;
-/// Background tasks and their events
-mod tasks;
 /// Interface panes
 mod pane;
 /// Save and load sessions
 mod persistence;
 /// Game session state
 mod session;
-/// Saved provider settings
-mod settings;
 /// App state and core ops
 mod state;
+/// Background tasks and their events
+mod tasks;
 /// Terminal ui - layout and design
 mod ui;
 

@@ -13,11 +13,11 @@ use crate::components::console::ConsoleState;
 use crate::components::help::Help;
 use crate::components::save_as::SaveAs;
 use crate::components::settings::SettingsMenu;
+use crate::config::{self, ClientConfig};
 use crate::log::LogEntry;
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, GameMode, Session, SessionKey};
-use crate::settings::{self, Settings};
 use crate::state::streaming::{Streaming, TaggedStreamEvent, empty_prompt_output};
 use crate::tasks::{self, AbortOnDrop, TaskEvent};
 
@@ -45,7 +45,7 @@ pub struct AppState {
     pub quit: bool,
     pub data: AppData,
     /// Saved provider settings; the active provider is the one the harness runs on.
-    pub settings: Settings,
+    pub settings: ClientConfig,
     task_pipe: TaskPipe,
     /// Keeps the OAuth session token of the harness fresh. Dropping it stops the refresh.
     oauth_session: Option<AbortOnDrop>,
@@ -77,7 +77,7 @@ impl AppState {
         harness: Harness,
         ev_pipe: EventPipe,
         task_pipe: TaskPipe,
-        settings: Settings,
+        settings: ClientConfig,
     ) -> Result<Self> {
         let provider = harness.provider_choice().clone();
         Ok(AppState {
@@ -117,7 +117,7 @@ impl AppState {
     pub fn restart_oauth_session(&mut self) {
         self.oauth_session = None;
         let choice = self.settings.active.clone();
-        let Some(root) = settings::oauth_root() else {
+        let Some(root) = config::oauth_root() else {
             return;
         };
         if !choice.can_sign_in() || !auth::has_login(&choice, &root) {
@@ -219,7 +219,7 @@ pub enum Effect {
     RewindTo(CheckpointId),
     ClosePopup,
     /// Save the settings and switch the harness to the active provider in them.
-    ApplyConfig(Box<Settings>),
+    ApplyConfig(Box<ClientConfig>),
 }
 
 impl Effect {
@@ -322,7 +322,7 @@ fn toggle_config(state: &mut AppState) {
 
 /// Switch to the provider in `settings`. A round already in flight keeps the old harness,
 /// since it holds its own handle. The next round uses the new one.
-fn apply_settings(state: &mut AppState, settings: Settings) {
+fn apply_settings(state: &mut AppState, settings: ClientConfig) {
     let mut harness = match Harness::new(settings.config()) {
         Ok(harness) => harness,
         Err(err) => {
@@ -442,7 +442,7 @@ fn submit_input_text(state: &mut AppState, input_text: String) {
     }
 
     let prompt = PromptInput::new(
-        match state.data.session.active_checkpoint().mode {
+        match state.data.session.active_game_mode() {
             GameMode::Edit => PromptMode::Edit {
                 message: input_text.clone(),
             },
@@ -583,7 +583,7 @@ mod tests {
         .unwrap();
         let (event_pipe, _rx) = tokio::sync::mpsc::unbounded_channel();
         let (task_pipe, _task_rx) = tokio::sync::mpsc::unbounded_channel();
-        AppState::new(harness, event_pipe, task_pipe, Settings::default()).unwrap()
+        AppState::new(harness, event_pipe, task_pipe, ClientConfig::default()).unwrap()
     }
 
     /// Redirect session storage to a fresh scratch dir. Callers must hold
@@ -649,7 +649,8 @@ mod tests {
         .unwrap();
         let (event_pipe, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
         let (task_pipe, _task_rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut state = AppState::new(harness, event_pipe, task_pipe, Settings::default()).unwrap();
+        let mut state =
+            AppState::new(harness, event_pipe, task_pipe, ClientConfig::default()).unwrap();
 
         // A round in flight with a folded partial response.
         state.data.streaming.generation = 1;
@@ -678,7 +679,7 @@ mod tests {
             state.data.streaming.status,
             StreamingStatus::Error(ref message) if message == "interrupted by user"
         ));
-        let checkpoint = state.data.session.active_checkpoint();
+        let (_, checkpoint) = state.data.session.active_checkpoint();
         let node = checkpoint.nodes.last().expect("salvage node committed");
         assert!(matches!(node.author, Author::Engine));
         let chat = node
@@ -723,12 +724,12 @@ mod tests {
 
         assert!(!state.data.streaming.is_streaming());
         assert_eq!(state.pane.chat_input(), "draft");
-        let checkpoint = state.data.session.active_checkpoint();
+        let (_, checkpoint) = state.data.session.active_checkpoint();
         assert!(checkpoint.nodes.is_empty());
         assert_eq!(checkpoint.redo.len(), 1);
 
         state.on_action(Action::Global(Global::Redo));
-        let checkpoint = state.data.session.active_checkpoint();
+        let (_, checkpoint) = state.data.session.active_checkpoint();
         assert_eq!(checkpoint.nodes.len(), 1);
         assert!(checkpoint.redo.is_empty());
     }

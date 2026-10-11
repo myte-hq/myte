@@ -9,8 +9,8 @@ use ratatui::prelude::Backend;
 use tokio::sync::mpsc::unbounded_channel;
 use walkdir::WalkDir;
 
+use crate::config::ClientConfig;
 use crate::log::LogEntry;
-use crate::settings::Settings;
 use crate::state::AppState;
 
 pub async fn run<B: Backend + Write>(
@@ -24,7 +24,7 @@ where
     let mut crossterm_events = crossterm::event::EventStream::new();
     let mut status_tick = tokio::time::interval(Duration::from_millis(100));
 
-    let settings = Settings::load();
+    let settings = ClientConfig::load();
     let mut harness = Harness::new(settings.config())?;
     load_templates(&mut harness);
 

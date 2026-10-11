@@ -47,6 +47,7 @@ impl<'a> StatusLine<'a> {
         } else {
             data.session
                 .active_checkpoint()
+                .1
                 .last_stats()
                 .map(RoundStats::total)
                 .unwrap_or_default()
