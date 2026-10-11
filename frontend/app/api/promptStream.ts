@@ -1,4 +1,4 @@
-import type { Engine } from "@myte/shared"
+import type { Dm } from "@myte/shared"
 import { API_BASE } from "~/env"
 
 export function base(): string {
@@ -9,7 +9,7 @@ export async function runPrompt(opts: {
   sessionId: string
   message: string
   signal: AbortSignal
-  onEvent: (ev: Engine.EnginePromptEvent) => void
+  onEvent: (ev: Dm.HarnessPromptEvent) => void
 }) {
   const res = await fetch(`${base()}/sessions/${opts.sessionId}/prompt`, {
     method: "POST",
@@ -41,7 +41,7 @@ export async function runPrompt(opts: {
         .join("\n")
       if (!data) continue
 
-      const ev = JSON.parse(data) as Engine.EnginePromptEvent
+      const ev = JSON.parse(data) as Dm.HarnessPromptEvent
       if (ev.type == "end" || ev.type == "failed") sawEnd = true
       opts.onEvent(ev)
     }

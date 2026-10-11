@@ -28,12 +28,13 @@ pub fn commands<T: Register>(reg: &mut T) {
 /// DM and users can set up schemas that fit the campaign style;
 /// any attempt to set meta fields will validate against the schema.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
+#[ts(export_to = "core/")]
 pub struct Metadata {
     // Metadata uses BTreeMaps for stable ordering - same key removed and inserted again gets the same position,
     // reducing campaign diff sizes, and ensuring schema-field and meta-field ordering never diverge.
     schemas: BTreeMap<LoreKind, Schema>,
     #[serde(with = "content_rows")]
-    #[ts(type = "Array<{ id: LoreId, fields: Record<string, FieldValue> }>")]
+    #[ts(as = "Vec<content_rows::MetaRow>")]
     content: BTreeMap<LoreId, BTreeMap<String, FieldValue>>,
 }
 
@@ -43,15 +44,20 @@ mod content_rows {
 
     #[derive(Serialize)]
     struct RowRef<'a> {
-        #[serde(flatten)]
-        id: &'a LoreId,
+        kind: LoreKind,
+        id: &'a str,
         fields: &'a BTreeMap<String, FieldValue>,
     }
 
-    #[derive(Deserialize)]
-    struct RowOwned {
-        #[serde(flatten)]
-        id: LoreId,
+    /// Metadata fields of one lore entry.
+    #[derive(Deserialize, TS)]
+    #[ts(export_to = "core/")]
+    pub struct MetaRow {
+        /// Which lore category the entry belongs to.
+        kind: LoreKind,
+        /// ID of the lore entry, local to the category named in `kind`.
+        id: String,
+        /// Field values, keyed by schema field key.
         fields: BTreeMap<String, FieldValue>,
     }
 
@@ -61,7 +67,11 @@ mod content_rows {
     ) -> Result<S::Ok, S::Error> {
         content
             .iter()
-            .map(|(id, fields)| RowRef { id, fields })
+            .map(|(id, fields)| RowRef {
+                kind: id.kind(),
+                id: id.as_plain_str(),
+                fields,
+            })
             .collect::<Vec<_>>()
             .serialize(s)
     }
@@ -69,10 +79,13 @@ mod content_rows {
     pub fn deserialize<'de, D: Deserializer<'de>>(
         d: D,
     ) -> Result<BTreeMap<LoreId, BTreeMap<String, FieldValue>>, D::Error> {
-        let rows = Vec::<RowOwned>::deserialize(d)?;
+        let rows = Vec::<MetaRow>::deserialize(d)?;
         // Duplicate ids in the array collapse to the last row.
         // Same behavior as Table.
-        Ok(rows.into_iter().map(|r| (r.id, r.fields)).collect())
+        Ok(rows
+            .into_iter()
+            .map(|r| (LoreId::from_parts(r.kind, r.id), r.fields))
+            .collect())
     }
 }
 

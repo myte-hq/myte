@@ -30,7 +30,7 @@ pub enum StreamingStatus {
     /// Nothing is happening
     #[default]
     Ready,
-    /// Engine is executing tools
+    /// Harness is executing tools
     Working,
     /// Provider streams reasoning
     Thinking,

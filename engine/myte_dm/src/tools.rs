@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use ts_rs::TS;
 
-use crate::engine::EventSink;
+use crate::harness::EventSink;
 use crate::message::import_rig_messages;
 use crate::persona::{Persona, Role};
 use crate::prompt::{PromptEvent, StreamMapper};
@@ -120,6 +120,7 @@ impl AgentToolEnv {
 /// Unique identifier of a single worker agent run.
 /// Serialized as a plain string in TypeScript bindings.
 #[derive(Debug, Display, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export_to = "dm/")]
 #[serde(transparent)]
 #[ts(type = "string")]
 pub struct WorkerId(String);

@@ -13,7 +13,8 @@ use ts_rs::TS;
 /// Forming a template for what players can and cannot do, and gives the
 /// action agent a guide on how to help players and block illegal actions.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum PlayerAction {
     /// Say something out loud.
     Talk { dialogue: String },
@@ -28,7 +29,8 @@ pub enum PlayerAction {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum InteractWith {
     Character { id: Id<Character> },
     Item { id: Id<Item> },
@@ -64,6 +66,7 @@ impl std::fmt::Display for PlayerAction {
 
 /// A player action tied to a character ID that is assumed to be valid.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export_to = "dm/")]
 pub struct CharacterAction {
     character: Id<Character>,
     action: PlayerAction,

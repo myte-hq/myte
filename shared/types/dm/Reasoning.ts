@@ -5,7 +5,7 @@
  */
 export type Reasoning = {
   /**
-   * Engine-generated block correlation key. Groups streaming reasoning
+   * Harness-generated block correlation key. Groups streaming reasoning
    * deltas into blocks; not provider-supplied.
    */
   id: string | null

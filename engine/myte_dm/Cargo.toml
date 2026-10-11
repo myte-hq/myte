@@ -4,11 +4,9 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-async-stream = "0.3.6"
 base64 = "0.22.1"
 bon = "3.9.3"
 bytes = "1.12.1"
-color-eyre.workspace = true
 derive_more.workspace = true
 futures = "0.3.32"
 getrandom = "0.3.4"
@@ -22,6 +20,13 @@ serde_json.workspace = true
 sha2 = "0.10.9"
 tera = { version = "2.1.0", features = ["fast"] }
 thiserror.workspace = true
-tokio = { version = "1.52.3", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio = { version = "1.52.3", features = [
+  "io-util",
+  "macros",
+  "net",
+  "rt",
+  "sync",
+  "time"
+] }
 ts-rs.workspace = true
 url = "2.5.8"

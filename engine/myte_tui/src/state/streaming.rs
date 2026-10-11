@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use futures::{FutureExt, StreamExt};
-use myte_dm::engine::{Engine, EngineEvent, EnginePromptEvent};
+use myte_dm::harness::{Harness, HarnessEvent, HarnessPromptEvent};
 use myte_dm::message::{
     AssistantContent, Message, Reasoning, ToolCall, ToolFunction, ToolResult, ToolResultContent,
     UserContent,
@@ -25,17 +25,17 @@ mod status;
 pub use status::StreamingStatus;
 
 /// Failure-marker prefix written into committed transcripts.
-/// The chat renderer tints it bold yellow; the engine reads it
+/// The chat renderer tints it bold yellow; the harness reads it
 /// back as plain text.
 pub const FAILURE_MARKER: &str = "[!] ";
 
-/// Engine event tagged with the generation of the round that produced it.
+/// Harness event tagged with the generation of the round that produced it.
 /// An event from a cancelled or superseded round is dropped on arrival.
 pub struct StreamEvent {
     /// Generation of the round this event belongs to.
     pub generation: u64,
-    /// The engine event itself.
-    pub event: EnginePromptEvent,
+    /// The harness event itself.
+    pub event: HarnessPromptEvent,
 }
 
 pub struct Streaming {
@@ -138,7 +138,7 @@ impl Streaming {
             .unwrap_or(self.last_event)
     }
 
-    pub fn begin_streaming(&mut self, prompt: PromptInput, engine: Arc<Engine>) {
+    pub fn begin_streaming(&mut self, prompt: PromptInput, harness: Arc<Harness>) {
         let input_text = prompt.mode.as_input_text();
         let result_sender = self.pipe.clone();
 
@@ -157,7 +157,7 @@ impl Streaming {
         let cancel = self.cancel_token.clone();
         tokio::spawn(async move {
             let round = async {
-                match engine.stream_prompt(prompt).await {
+                match harness.stream_prompt(prompt).await {
                     Ok(mut stream) => loop {
                         tokio::select! {
                             biased;
@@ -181,7 +181,7 @@ impl Streaming {
                         result_sender
                             .send(StreamEvent {
                                 generation,
-                                event: EnginePromptEvent::Failed {
+                                event: HarnessPromptEvent::Failed {
                                     message: error.to_string(),
                                     partial: empty_prompt_output(),
                                 },
@@ -194,7 +194,7 @@ impl Streaming {
                 result_sender
                     .send(StreamEvent {
                         generation,
-                        event: EnginePromptEvent::Failed {
+                        event: HarnessPromptEvent::Failed {
                             message: format!("panicked: {}", panic_message(panic.as_ref())),
                             partial: empty_prompt_output(),
                         },
@@ -217,7 +217,7 @@ impl Streaming {
 
         let event = ev.event;
         match event {
-            EnginePromptEvent::Prompt { ev, worker_id } => {
+            HarnessPromptEvent::Prompt { ev, worker_id } => {
                 if let Some(id) = &worker_id {
                     if let Some(w) = self.worker_streams.get_mut(id) {
                         if let Some(status) = status::status_from_event(&ev) {
@@ -242,9 +242,9 @@ impl Streaming {
                 }
                 self.accumulate_prompt_event(&ev, worker_id);
             }
-            EnginePromptEvent::Engine { ev } => {
+            HarnessPromptEvent::Harness { ev } => {
                 match &ev {
-                    EngineEvent::WorkerStart { id, parent_id, .. } => {
+                    HarnessEvent::WorkerStart { id, parent_id, .. } => {
                         // Feed the delegation tree. The parent's Paused
                         // state is derived from live_workers in
                         // status_for, never written directly.
@@ -257,7 +257,7 @@ impl Streaming {
                             },
                         );
                     }
-                    EngineEvent::WorkerEnd { id } => {
+                    HarnessEvent::WorkerEnd { id } => {
                         self.live_workers.remove(id);
                         // Keep the entry: "done" must outlive the worker.
                         // An Error status must outlive it too; a worker that
@@ -270,10 +270,10 @@ impl Streaming {
                     }
                     _ => {}
                 }
-                accumulate_engine_event(self, ev);
+                accumulate_harness_event(self, ev);
             }
-            EnginePromptEvent::End { output } => self.on_stream_end(output, session),
-            EnginePromptEvent::Failed { message, partial } => {
+            HarnessPromptEvent::End { output } => self.on_stream_end(output, session),
+            HarnessPromptEvent::Failed { message, partial } => {
                 self.on_stream_failed(message, partial, session)
             }
         }
@@ -291,7 +291,7 @@ impl Streaming {
     }
 
     /// Commit the round as one node. [`PromptOutput`] is authoritative for
-    /// the transcript content; the live fold contributes what the engine
+    /// the transcript content; the live fold contributes what the harness
     /// cannot carry: worker run metadata and transcripts of workers whose
     /// streams died mid-round.
     fn commit_round(&mut self, mut output: PromptOutput, author: Author, session: &mut Session) {
@@ -331,13 +331,13 @@ impl Streaming {
     /// The folded transcript is the only record of the partial round, so it
     /// is salvaged into the failure payload: unanswered tool calls get
     /// synthesized results, an error marker is appended for the record, and
-    /// the engine-salvaged campaign and finished worker transcripts land in
+    /// the harness-salvaged campaign and finished worker transcripts land in
     /// the session like a normal round end. The next prompt then starts with
     /// the partial context.
     ///
     /// The payload patch is a bandaid: `partial.new_messages` arrives empty
-    /// because the engine cannot reconstruct the partial master transcript,
-    /// so the fold fills it. Engine-side recovery will fill the payload
+    /// because the harness cannot reconstruct the partial master transcript,
+    /// so the fold fills it. Harness-side recovery will fill the payload
     /// itself and delete the patch.
     fn on_stream_failed(&mut self, message: String, partial: PromptOutput, session: &mut Session) {
         let mut partial = partial;
@@ -351,7 +351,7 @@ impl Streaming {
         });
         partial.new_messages = main;
 
-        // The engine cannot reconstruct the partial master usage either:
+        // The harness cannot reconstruct the partial master usage either:
         // the fold is the only record. Folded worker usage fills the gaps
         // the ledger never recorded; ledger values win on conflict.
         partial.usage = self.usage_by_agent.get(&None).copied().unwrap_or_default();
@@ -481,7 +481,7 @@ impl Streaming {
             PromptEvent::Usage { .. } | PromptEvent::FinalResponse { .. } => {}
             PromptEvent::Error { .. } => {
                 // Informational only. A master error is terminal, and the
-                // EnginePromptEvent::Failed that follows commits the salvage
+                // HarnessPromptEvent::Failed that follows commits the salvage
                 // transcript plus an error marker. A worker error sets the
                 // worker status; its parent agent reads the failure as a
                 // failed tool result.
@@ -502,13 +502,13 @@ pub struct WorkerStream {
     pub last_event: Instant,
 }
 
-/// Fold engine events into the live transcript. Display and salvage data
+/// Fold harness events into the live transcript. Display and salvage data
 /// only: nothing here commits; the committed node is built from
 /// [`PromptOutput`] at round end.
-fn accumulate_engine_event(streaming: &mut Streaming, event: EngineEvent) {
+fn accumulate_harness_event(streaming: &mut Streaming, event: HarnessEvent) {
     match event {
-        EngineEvent::Command { record } => streaming.transcript.commands.push(record),
-        EngineEvent::WorkerStart {
+        HarnessEvent::Command { record } => streaming.transcript.commands.push(record),
+        HarnessEvent::WorkerStart {
             id,
             name,
             title,
@@ -521,7 +521,7 @@ fn accumulate_engine_event(streaming: &mut Streaming, event: EngineEvent) {
             run.prompt = prompt.clone();
             run.parent = parent_id;
             // Seed the run with the worker prompt, matching the committed
-            // shape of finished workers. The engine guarantees WorkerStart
+            // shape of finished workers. The harness guarantees WorkerStart
             // before any worker stream event; the guard keeps a folded
             // prefix if that ordering ever breaks.
             if run.messages.is_empty() {
@@ -530,7 +530,7 @@ fn accumulate_engine_event(streaming: &mut Streaming, event: EngineEvent) {
                 });
             }
         }
-        EngineEvent::WorkerEnd { id: _ } => {}
+        HarnessEvent::WorkerEnd { id: _ } => {}
     }
 }
 
@@ -863,7 +863,7 @@ mod generation_tests {
     fn failed_event(generation: u64, message: &str) -> StreamEvent {
         StreamEvent {
             generation,
-            event: EnginePromptEvent::Failed {
+            event: HarnessPromptEvent::Failed {
                 message: message.to_string(),
                 partial: empty_prompt_output(),
             },

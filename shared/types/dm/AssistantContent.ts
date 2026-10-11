@@ -14,11 +14,11 @@ export type AssistantContent =
       text: string
     }
   | {
-      type: "toolCall"
+      type: "tool_call"
       /**
        * The requested tool call.
        */
-      toolCall: ToolCall
+      tool_call: ToolCall
     }
   | {
       type: "reasoning"

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use color_eyre::eyre::Result;
 use futures::StreamExt;
-use myte_dm::engine::Engine;
+use myte_dm::harness::Harness;
 use ratatui::Terminal;
 use ratatui::prelude::Backend;
 use tokio::sync::mpsc::unbounded_channel;
@@ -25,11 +25,11 @@ where
     let mut status_tick = tokio::time::interval(Duration::from_millis(100));
 
     let settings = Settings::load();
-    let mut engine = Engine::new(settings.config())?;
-    load_templates(&mut engine);
+    let mut harness = Harness::new(settings.config())?;
+    load_templates(&mut harness);
 
     let (task_pipe_tx, mut task_pipe_rx) = unbounded_channel();
-    let mut state = AppState::new(engine, streaming_pipe_tx, task_pipe_tx, settings)?;
+    let mut state = AppState::new(harness, streaming_pipe_tx, task_pipe_tx, settings)?;
     state.restart_oauth_session();
     if !state.settings.is_ready() {
         state.open_config(Some("Choose a provider to get started.".into()));
@@ -63,12 +63,12 @@ where
     Ok(())
 }
 
-pub fn load_templates(engine: &mut Engine) {
+pub fn load_templates(harness: &mut Harness) {
     // The TUI just registers all files under `templates/` in the working dir (usually `engine/`)
     // A web backend would do a similar strategy but sourced from database.
     for entry in WalkDir::new("templates").into_iter().filter_map(|e| e.ok()) {
         if entry.path().is_file() {
-            engine.add_template(
+            harness.add_template(
                 entry
                     .path()
                     .to_str()

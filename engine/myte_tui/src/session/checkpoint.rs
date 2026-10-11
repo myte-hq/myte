@@ -195,7 +195,6 @@ impl Node {
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct RoundStats {
     /// Token usage of the master agent run.
     pub master: TokenUsage,
@@ -221,7 +220,7 @@ impl RoundStats {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "snake_case")]
 pub enum Author {
     /// Node was authored by a completed agent round.
     AgentRound,
@@ -284,7 +283,7 @@ mod undo_redo_tests {
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "snake_case")]
 pub enum GameMode {
     #[default]
     Edit,

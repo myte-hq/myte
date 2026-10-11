@@ -1,11 +1,11 @@
 import Panel from "~/components/container/Panel"
-import { Engine } from "@myte/shared"
+import { Dm } from "@myte/shared"
 import Message from "~/components/chat/Message"
 
 /**
  * Display LLM message history as an interactive transcript (chat history).
  */
-export default function Transcript({ messages, isStreaming }: { messages: Engine.Message[], isStreaming?: boolean }) {
+export default function Transcript({ messages, isStreaming }: { messages: Dm.Message[], isStreaming?: boolean }) {
   return (
     <Panel
       className="flex-1"

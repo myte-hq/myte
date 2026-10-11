@@ -17,8 +17,9 @@ use crate::round::{CommandRecord, RoundLedger, RoundState};
 use crate::tools::WorkerId;
 use crate::usage::TokenUsage;
 
-/// Collects data required for LLM prompting using the engine's custom agent loop.
+/// Collects data required for LLM prompting using the harness's custom agent loop.
 #[derive(Clone, Serialize, Deserialize, TS)]
+#[ts(export_to = "dm/")]
 pub struct PromptInput {
     /// Game mode of this prompt; picks the master persona. See [`PromptMode`].
     pub mode: PromptMode,
@@ -42,7 +43,8 @@ impl PromptInput {
 /// Input message variants - used to pick an orchestrator agent persona and thus determines what
 /// workers and instructions are available to the LLM in this agent run. This is the "game mode" lever for the DM
 #[derive(Clone, Serialize, Deserialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum PromptMode {
     /// Prompt the lore assistant to inspect or edit campaign; does not advance the story.
     /// (no gameplay driving tools; worldbuilding assistant framework)
@@ -54,7 +56,6 @@ pub enum PromptMode {
     /// Open table discussion with the main intent of committing a player action for the current turn.
     /// (read-only tools + commit action; judge and helper (what *can* you do?))
     /// A `CharacterAction` can be provided to indicate to the LLM that an action has already been picked for this turn, but not yet committed.
-    #[serde(rename_all = "camelCase")]
     Discuss {
         /// Message from the user to the action assistant.
         message: String,
@@ -103,7 +104,8 @@ impl PromptMode {
 /// detail. Because of this, when the End event arrives, it's best practice to drop the
 /// accumulated stream transcript and instead append what arrives in `new_messages` to the full history.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum PromptEvent {
     /// The agent has emitted normal text tokens.
     TextDelta {
@@ -112,7 +114,7 @@ pub enum PromptEvent {
     },
     /// The agent has emitted reasoning tokens, i.e. "thinking".
     ReasoningDelta {
-        /// Engine-minted reasoning block identifier, correlating deltas of one block.
+        /// Harness-minted reasoning block identifier, correlating deltas of one block.
         id: Option<String>,
         /// The reasoning fragment.
         reasoning: String,
@@ -131,7 +133,7 @@ pub enum PromptEvent {
         id: String,
         /// Name of the tool being called.
         name: String,
-        /// Engine-internal ID for correlating tool call events.
+        /// Harness-internal ID for correlating tool call events.
         internal_call_id: String,
     },
     /// The agent is filling in tool call args.
@@ -140,35 +142,32 @@ pub enum PromptEvent {
         id: String,
         /// The arg JSON fragment.
         text: String,
-        /// Engine-internal ID for correlating tool call events.
+        /// Harness-internal ID for correlating tool call events.
         internal_call_id: String,
     },
     /// The agent is done constructing a tool call.
     ToolCall {
         /// The finished tool call.
         tool_call: ToolCall,
-        /// Engine-internal ID for correlating tool call events.
+        /// Harness-internal ID for correlating tool call events.
         internal_call_id: String,
     },
     /// The agent loop has routed a tool call of a committed model turn to execution.
-    #[serde(rename_all = "camelCase")]
     ToolExecution {
         /// The tool call being executed.
         tool_call: ToolCall,
-        /// Engine-internal ID for correlating tool call events.
+        /// Harness-internal ID for correlating tool call events.
         internal_call_id: String,
     },
     /// The agent is done running a tool call.
-    #[serde(rename_all = "camelCase")]
     ToolResult {
         /// The result of the tool call.
         tool_result: ToolResult,
-        /// Engine-internal ID for correlating tool call events.
+        /// Harness-internal ID for correlating tool call events.
         internal_call_id: String,
     },
     /// A completion request finished; the provider reported token usage for it.
     /// Fires once per provider call, so one agent run emits one per turn.
-    #[serde(rename_all = "camelCase")]
     Usage {
         /// Token usage of the completed request.
         usage: TokenUsage,
@@ -179,7 +178,6 @@ pub enum PromptEvent {
         message: String,
     },
     /// The agent is done streaming.
-    #[serde(rename_all = "camelCase")]
     FinalResponse {
         /// Transcript of all messages from this agent run.
         /// Authoritative over the folded delta events.
@@ -195,7 +193,7 @@ pub type PromptResult = std::result::Result<PromptOutput, String>;
 
 /// Final response emitted when a prompt has successfully completed.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
 pub struct PromptOutput {
     /// A transcript of all messages generated by this agent run, starting with the user prompt.
     pub new_messages: Vec<Message>,
@@ -220,12 +218,12 @@ pub struct PromptOutput {
 /// `rig` correlates streamed content by stream part, not by tool call id:
 /// a tool call part opens under a name, grows with argument fragments and
 /// only carries its provider call id once it ends. The mapper therefore
-/// mints one engine correlation key per part and stamps it onto every
+/// mints one harness correlation key per part and stamps it onto every
 /// event of that call: begin, deltas, the finished call, and its result.
 /// One mapper lives per agent stream.
 #[derive(Default)]
 pub struct StreamMapper {
-    /// Open stream parts and their engine correlation keys.
+    /// Open stream parts and their harness correlation keys.
     parts: HashMap<Part, String>,
     /// Finished tool call ids and the correlation key of their stream part.
     calls: HashMap<String, String>,
@@ -361,12 +359,12 @@ impl StreamMapper {
         }
     }
 
-    /// The engine correlation key of a tool call's stream part.
+    /// The harness correlation key of a tool call's stream part.
     fn tool_key(&mut self, part: Part) -> String {
         self.parts.get(&part).cloned().unwrap_or_default()
     }
 
-    /// The engine correlation key of a reasoning part, minted on first delta.
+    /// The harness correlation key of a reasoning part, minted on first delta.
     fn reasoning_key(&mut self, part: Part) -> String {
         self.parts
             .entry(part)
@@ -374,7 +372,7 @@ impl StreamMapper {
             .clone()
     }
 
-    /// The engine correlation key of a call by its provider id, minting a
+    /// The harness correlation key of a call by its provider id, minting a
     /// fresh key for calls that never streamed.
     fn correlate(&mut self, call_id: &str) -> String {
         self.calls

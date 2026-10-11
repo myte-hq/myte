@@ -111,6 +111,7 @@ macro_rules! entry {
     ) => {
         ::paste::paste! {
             #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+            #[ts(export_to = "core/")]
             $(#[$struct_attr])*
             $struct_vis struct $entry {
                 $(
@@ -233,6 +234,7 @@ macro_rules! entry {
     ) => {
         ::paste::paste! {
             #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+            #[ts(export_to = "core/")]
             $(#[$struct_attr])*
             $struct_vis struct $entry {
                 $(

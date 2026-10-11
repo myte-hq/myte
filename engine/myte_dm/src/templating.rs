@@ -13,7 +13,7 @@ use tera::Tera;
 use crate::round::RoundState;
 
 /// Create a new tera instance, providing view functions using [`RoundState`] as data source.
-/// The instance is fresh for the duration of the engine prompting round.
+/// The instance is fresh for the duration of the harness prompting round.
 pub fn create_tera_instance(templates: &Templates, state: &RoundState) -> tera::TeraResult<Tera> {
     let mut tera = Tera::new();
     tera.register_function("brief", render_campaign_view(views::brief, state));
@@ -42,7 +42,7 @@ pub fn create_tera_context(state: &RoundState) -> tera::Context {
     })
 }
 
-/// Holder of raw template contents loaded by the engine.
+/// Holder of raw template contents loaded by the harness.
 /// The template strings are stored as [`Arc<str>`] so that cloning the [`Templates`] object is cheap.
 #[derive(Clone)]
 pub struct Templates(HashMap<String, Arc<str>>);

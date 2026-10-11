@@ -12,7 +12,7 @@ pub mod workers;
 
 /// A static text slice interpreted as a template reference path.
 /// An external tool cal walk all TemplateRef::from(..) calls in the codebase
-/// and build a list of templates the engine expects, so one doesn't have to guess or rely on a central registy.
+/// and build a list of templates the harness expects, so one doesn't have to guess or rely on a central registy.
 pub struct TemplateRef(&'static str);
 
 impl From<&'static str> for TemplateRef {
@@ -50,8 +50,7 @@ pub struct Persona {
     pub tools: Vec<RegisteredTool>,
     /// Command specs, builders to create command tools with access to shared state.
     pub cmd_specs: Vec<CmdSpec>,
-    /// Worker and scout personas this persona can delegate to, exposed as tools. See
-    /// [`WorkerTool`](crate::tools::WorkerTool).
+    /// Worker and scout personas this persona can delegate to, exposed as tools.
     pub workers: Vec<fn() -> Persona>,
     /// Cap on agent loop turns per prompt.
     pub max_turns: usize,

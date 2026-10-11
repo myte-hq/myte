@@ -4533,7 +4533,6 @@ dependencies = [
 name = "myte_core"
 version = "0.0.1"
 dependencies = [
- "bon",
  "derive_more",
  "indexmap 2.14.0",
  "nanoid",
@@ -4550,11 +4549,9 @@ dependencies = [
 name = "myte_dm"
 version = "0.0.1"
 dependencies = [
- "async-stream",
  "base64 0.22.1",
  "bon",
  "bytes",
- "color-eyre",
  "derive_more",
  "futures",
  "getrandom 0.3.4",

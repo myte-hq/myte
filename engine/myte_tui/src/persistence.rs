@@ -2,7 +2,6 @@ use color_eyre::eyre::{Context, Report, Result};
 use directories::ProjectDirs;
 use std::path::PathBuf;
 
-use crate::persistence;
 use crate::session::Session;
 
 fn project_dirs() -> Option<ProjectDirs> {

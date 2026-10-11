@@ -1,7 +1,4 @@
 //! Utility for writing markdown documents using text borrowed from a campaign view.
-//!
-//! This is the bridge between [`view`](crate::view) and the [`persona`](crate::persona) system,
-//! wherein context consistency helps the agent stay well behaved.
 
 use std::borrow::Cow;
 
@@ -57,7 +54,7 @@ pub struct Section<'a> {
 
 /// Blocks within sections.
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "snake_case")]
 pub enum Block<'a> {
     /// Plain text paragraph, nicely formatted with word wrapping.
     Paragraph(Cow<'a, str>),
@@ -339,7 +336,7 @@ mod tests {
     fn fields_render_one_row_per_line() {
         let mut doc = Document::new();
         doc.fields(vec![("one", "two"), ("three", "four")]);
-        assert_eq!(doc.render_markdown(0), "*one*: two\\\n*three*: four\n\n");
+        assert_eq!(doc.render_markdown(0), "*one*: two\n\n*three*: four\n\n");
     }
 
     #[test]

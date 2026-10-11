@@ -18,7 +18,8 @@ use crate::rule::HouseRule;
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema, TS,
 )]
-#[serde(rename_all = "camelCase")]
+#[ts(export_to = "core/")]
+#[serde(rename_all = "snake_case")]
 pub enum Category {
     Brief,
     HouseRule,

@@ -89,6 +89,7 @@ where
 /// Use `run()` to execute against a campaign.
 /// Will reject any invalid args - see the parameters schema.
 #[derive(TS)]
+#[ts(export_to = "core/")]
 pub struct CommandEntry {
     /// Icon (emoji) shown in UI to represent this command.
     pub icon: String,

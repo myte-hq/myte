@@ -14,14 +14,14 @@ export type ToolResult = {
    */
   name: string
   /**
-   * Engine-provided internal call id for correlation with tool calls.
+   * Harness-provided internal call id for correlation with tool calls.
    */
-  internalCallId: string
+  internal_call_id: string
   /**
    * Whether the tool call this result answers failed, was refused,
    * or never ran.
    */
-  isError: boolean
+  is_error: boolean
   /**
    * One or more content items produced by the tool.
    */

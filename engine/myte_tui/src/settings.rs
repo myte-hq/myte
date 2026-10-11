@@ -23,7 +23,7 @@ pub fn oauth_root() -> Option<PathBuf> {
 
 /// Saved settings of one provider.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default)]
 pub struct ProviderSettings {
     pub base_url: String,
     pub api_key: String,
@@ -47,7 +47,6 @@ impl ProviderSettings {
 /// Provider choice and the saved settings of every provider the user set up.
 /// Switching provider keeps the settings of the others.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub active: ProviderChoice,
     #[serde(default)]
@@ -117,7 +116,7 @@ impl Settings {
         self.providers.insert(choice.id().to_string(), profile);
     }
 
-    /// Engine configuration of the active provider.
+    /// Harness configuration of the active provider.
     /// A provider that uses its login leaves the API key empty: its session token comes from the login.
     pub fn config(&self) -> Config {
         self.config_in(oauth_root().as_deref())

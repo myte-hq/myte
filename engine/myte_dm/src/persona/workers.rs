@@ -5,7 +5,7 @@
 use myte_core::inspect::Inspect;
 use myte_core::metadata::SetMetaField;
 use myte_core::search::Search;
-use myte_core::{graph, lore, metadata};
+use myte_core::{graph, lore};
 
 use crate::persona::{Persona, Role, TemplateRef, scouts};
 

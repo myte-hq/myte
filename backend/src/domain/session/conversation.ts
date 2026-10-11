@@ -1,7 +1,7 @@
-import { buildDefaultCampaign } from "@myte/engine"
-import { Engine } from "@myte/shared"
+import { buildDefaultCampaign } from "@myte/harness"
+import { Core, Dm } from "@myte/shared"
 
-let history: Engine.Message[] = []
+let history: Dm.Message[] = []
 let campaign = buildDefaultCampaign()
 let streaming = false
 
@@ -20,7 +20,7 @@ export const conversation = {
   end() {
     streaming = false
   },
-  commit(newMessages: Engine.Message[], next: Engine.Campaign | null) {
+  commit(newMessages: Dm.Message[], next: Core.Campaign | null) {
     history.push(...newMessages)
     if (next) campaign = next
   },

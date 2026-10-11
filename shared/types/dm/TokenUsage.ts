@@ -16,31 +16,31 @@ export type TokenUsage = {
    * Input ("prompt") tokens: every prompt token of the request,
    * including tokens served from a provider cache.
    */
-  inputTokens: number
+  input_tokens: number
   /**
    * Output ("completion") tokens.
    */
-  outputTokens: number
+  output_tokens: number
   /**
    * Total tokens, as reported by the provider. Not derivable:
    * providers count cache tokens differently.
    */
-  totalTokens: number
+  total_tokens: number
   /**
    * The part of `input_tokens` read from a provider-managed cache.
    */
-  cachedInputTokens: number
+  cached_input_tokens: number
   /**
    * The part of `input_tokens` written to a provider-managed cache.
    */
-  cacheCreationInputTokens: number
+  cache_creation_input_tokens: number
   /**
    * The part of `input_tokens` spent on tool-use prompt segments,
    * when reported separately.
    */
-  toolUsePromptTokens: number
+  tool_use_prompt_tokens: number
   /**
    * The part of `output_tokens` spent on internal reasoning ("thinking").
    */
-  reasoningTokens: number
+  reasoning_tokens: number
 }

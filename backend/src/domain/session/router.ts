@@ -1,9 +1,9 @@
 import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import sql from "@/db"
-import { Api, Engine } from "@myte/shared/"
-import { engine, typedStream } from "@/engine"
-import { buildDefaultCampaign } from "@myte/engine"
+import { Api, Dm } from "@myte/shared"
+import { harness, typedStream } from "@/harness"
+import { buildDefaultCampaign } from "@myte/harness"
 import { conversation } from "@/domain/session/conversation"
 
 const app = new Hono()
@@ -116,12 +116,12 @@ app.post("/:id/prompt", async (c) => {
   // block new prompts while a stream is ongoing.
   if (!conversation.begin()) return c.json(Api.failure("Prompt already streaming"), 409) // 409: Conflict
 
-  const mode: Engine.PromptMode = {
+  const mode: Dm.PromptMode = {
     type: "edit",
     message,
   }
   try {
-    const stream = await engine.streamPrompt(mode, conversation.history(), conversation.campaign())
+    const stream = await harness.streamPrompt(mode, conversation.history(), conversation.campaign())
     return streamSSE(c, async (s) => {
       const keepalive = setInterval(() => void s.writeSSE({ event: "ping", data: "" }), 5_000)
 
@@ -132,13 +132,13 @@ app.post("/:id/prompt", async (c) => {
           if (s.aborted) break // never write to a dead socket
 
           if (event.type === "end") {
-            conversation.commit(event.output.newMessages, event.output.campaign)
+            conversation.commit(event.output.new_messages, event.output.campaign)
           }
 
           if (event.type === "failed") {
             // Salvage: commit campaign mutations from commands that ran.
             // The backend folds no transcript; clients own the partial.
-            conversation.commit(event.partial.newMessages, event.partial.campaign)
+            conversation.commit(event.partial.new_messages, event.partial.campaign)
           }
 
           await s.writeSSE({

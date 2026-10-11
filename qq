@@ -1,0 +1,622 @@
+[38;5;3mModified regular file backend/tsconfig.json:[39m
+[2m[38;5;1m   1[0m [2m[38;5;2m   1[0m: {
+[2m[38;5;1m   2[0m [2m[38;5;2m   2[0m:   "compilerOptions": {
+     [38;5;2m   3[39m: [4m[38;5;2m    "lib": ["ESNext"],[24m[39m
+     [38;5;2m   4[39m: [4m[38;5;2m    "target": "ESNext",[24m[39m
+     [38;5;2m   5[39m: [4m[38;5;2m    "module": "Preserve",[24m[39m
+     [38;5;2m   6[39m: [4m[38;5;2m    "moduleDetection": "force",[24m[39m
+     [38;5;2m   7[39m: [4m[38;5;2m    "moduleResolution": "bundler",[24m[39m
+     [38;5;2m   8[39m: [4m[38;5;2m    "allowImportingTsExtensions": true,[24m[39m
+     [38;5;2m   9[39m: [4m[38;5;2m    "verbatimModuleSyntax": true,[24m[39m
+     [38;5;2m  10[39m: [4m[38;5;2m    "noEmit": true,[24m[39m
+[2m[38;5;1m   3[0m [2m[38;5;2m  11[0m:     "strict": true,
+     [38;5;2m  12[39m: [4m[38;5;2m    "skipLibCheck": true,[24m[39m
+[2m[38;5;1m   4[0m [2m[38;5;2m  13[0m:     "esModuleInterop": true,
+[38;5;1m   5[39m [38;5;2m  14[39m:     "types": [[4m[38;5;1m[24m[39m
+[38;5;1m   6[39m [38;5;2m  14[39m: [4m[38;5;1m      [24m[39m"bun"[4m[38;5;1m[24m[39m
+[38;5;1m   7[39m [38;5;2m  14[39m: [4m[38;5;1m    [24m[39m],
+[2m[38;5;1m   8[0m [2m[38;5;2m  15[0m:     "jsx": "react-jsx",
+[2m[38;5;1m   9[0m [2m[38;5;2m  16[0m:     "jsxImportSource": "hono/jsx",
+[2m[38;5;1m  10[0m [2m[38;5;2m  17[0m:     "paths": {
+[38;5;1m  11[39m [38;5;2m  18[39m:       "@/*": [[4m[38;5;1m[24m[39m
+[38;5;1m  12[39m [38;5;2m  18[39m: [4m[38;5;1m        [24m[39m"./src/*"[4m[38;5;1m[24m[39m
+[38;5;1m  13[39m [38;5;2m  18[39m: [4m[38;5;1m      [24m[39m]
+[2m[38;5;1m  14[0m [2m[38;5;2m  19[0m:     }
+[2m[38;5;1m  15[0m [2m[38;5;2m  20[0m:   }
+[2m[38;5;1m  16[0m [2m[38;5;2m  21[0m: }
+[38;5;3mModified regular file bun.lock:[39m
+    ...
+[2m[38;5;1m  22[0m [2m[38;5;2m  22[0m:       "name": "@myte/harness",
+[2m[38;5;1m  23[0m [2m[38;5;2m  23[0m:       "version": "0.1.0",
+[2m[38;5;1m  24[0m [2m[38;5;2m  24[0m:       "devDependencies": {
+[38;5;1m  25[39m     : [38;5;1m        "@myte/shared": "[4mfile[24m:[4m../../shared[24m",[39m
+     [38;5;2m  25[39m: [38;5;2m        "@myte/shared": "[4mworkspace[24m:[4m*[24m",[39m
+[2m[38;5;1m  26[0m [2m[38;5;2m  26[0m:         "@napi-rs/cli": "^3",
+[2m[38;5;1m  27[0m [2m[38;5;2m  27[0m:         "@types/node": "^26.1.2",
+[2m[38;5;1m  28[0m [2m[38;5;2m  28[0m:       },
+    ...
+[2m[38;5;1m 952[0m [2m[38;5;2m 952[0m: 
+[2m[38;5;1m 953[0m [2m[38;5;2m 953[0m:     "@babel/helper-create-class-features-plugin/semver": ["semver@6.3.1", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA=="],
+[2m[38;5;1m 954[0m [2m[38;5;2m 954[0m: 
+[38;5;1m 955[39m     : [4m[38;5;1m    "@myte/harness/@myte/shared": ["@myte/shared@file:shared", { "dependencies": { "ts-pattern": "^5.9.0" }, "peerDependencies": { "typescript": "^5" } }],[24m[39m
+[38;5;1m 956[39m     : [4m[38;5;1m[24m[39m
+[2m[38;5;1m 957[0m [2m[38;5;2m 955[0m:     "@napi-rs/cli/typescript": ["typescript@6.0.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
+[2m[38;5;1m 958[0m [2m[38;5;2m 956[0m: 
+[2m[38;5;1m 959[0m [2m[38;5;2m 957[0m:     "@napi-rs/lzma-wasm32-wasi/@emnapi/core": ["@emnapi/core@1.11.2", "", { "dependencies": { "@emnapi/wasi-threads": "1.2.2", "tslib": "^2.4.0" } }, "sha512-TC8MkTuZUtcTSiFeuC0ksCh9QIJ5+F21MvZ4Wn4ORfYaFJ/0dsiudv5tVkejgwZlwQ39jL9WWDe2lz8x0WglOA=="],
+    ...
+[2m[38;5;1m 986[0m [2m[38;5;2m 984[0m: 
+[2m[38;5;1m 987[0m [2m[38;5;2m 985[0m:     "accepts/negotiator": ["negotiator@1.0.0", "", {}, "sha512-8Ofs/AUQh8MaEcrlq5xOX0CQ9ypTF5dl78mjlMNfOK08fzpgTHQRQPBxcPlEtIw0yRpws+Zo/3r+5WRby7u3Gg=="],
+[2m[38;5;1m 988[0m [2m[38;5;2m 986[0m: 
+[38;5;1m 989[39m     : [4m[38;5;1m    "backend/@myte/shared": ["@myte/shared@file:shared", { "dependencies": { "ts-pattern": "^5.9.0" }, "peerDependencies": { "typescript": "^5" } }],[24m[39m
+[38;5;1m 990[39m     : [4m[38;5;1m[24m[39m
+[2m[38;5;1m 991[0m [2m[38;5;2m 987[0m:     "basic-auth/safe-buffer": ["safe-buffer@5.1.2", "", {}, "sha512-Gd2UZBJDkXlY7GbJxfsE8/nvKkUEU1G38c1siN6QP6a9PT9MmHB8GnpscSmMJSoF8LOIrt8ud/wPtojys4G6+g=="],
+[2m[38;5;1m 992[0m [2m[38;5;2m 988[0m: 
+[2m[38;5;1m 993[0m [2m[38;5;2m 989[0m:     "body-parser/content-type": ["content-type@2.0.0", "", {}, "sha512-j/O/d7GcZCyNl7/hwZAb606rzqkyvaDctLmckbxLzHvFBzTJHuGEdodATcP3yIRoDrLHkIATJuvzbFlp/ki2cQ=="],
+    ...
+[38;5;3mModified regular file engine/myte_core/src/lore.rs:[39m
+    ...
+[2m[38;5;1m 134[0m [2m[38;5;2m 134[0m: }
+[2m[38;5;1m 135[0m [2m[38;5;2m 135[0m: 
+[2m[38;5;1m 136[0m [2m[38;5;2m 136[0m: impl LoreId {
+     [38;5;2m 137[39m: [4m[38;5;2m    /// Build a lore ID from its kind and plain ID string.[24m[39m
+     [38;5;2m 138[39m: [4m[38;5;2m    pub fn from_parts(kind: LoreKind, id: String) -> Self {[24m[39m
+     [38;5;2m 139[39m: [4m[38;5;2m        match kind {[24m[39m
+     [38;5;2m 140[39m: [4m[38;5;2m            LoreKind::Region => LoreId::Region(Id::from(id)),[24m[39m
+     [38;5;2m 141[39m: [4m[38;5;2m            LoreKind::Location => LoreId::Location(Id::from(id)),[24m[39m
+     [38;5;2m 142[39m: [4m[38;5;2m            LoreKind::Character => LoreId::Character(Id::from(id)),[24m[39m
+     [38;5;2m 143[39m: [4m[38;5;2m            LoreKind::Item => LoreId::Item(Id::from(id)),[24m[39m
+     [38;5;2m 144[39m: [4m[38;5;2m        }[24m[39m
+     [38;5;2m 145[39m: [4m[38;5;2m    }[24m[39m
+     [38;5;2m 146[39m: [4m[38;5;2m[24m[39m
+[2m[38;5;1m 137[0m [2m[38;5;2m 147[0m:     pub fn kind(&self) -> LoreKind {
+[2m[38;5;1m 138[0m [2m[38;5;2m 148[0m:         match self {
+[2m[38;5;1m 139[0m [2m[38;5;2m 149[0m:             LoreId::Region(_) => LoreKind::Region,
+    ...
+[2m[38;5;1m 166[0m [2m[38;5;2m 176[0m: 
+[2m[38;5;1m 167[0m [2m[38;5;2m 177[0m: /// Address a lore entry by its kind and ID.
+[2m[38;5;1m 168[0m [2m[38;5;2m 178[0m: #[derive(Serialize, Deserialize, JsonSchema, TS)]
+[38;5;1m 169[39m [38;5;2m 179[39m: #[ts(export_to = "core/"[4m[38;5;2m, rename = "LoreId"[24m[39m)]
+[2m[38;5;1m 170[0m [2m[38;5;2m 180[0m: #[schemars(rename = "LoreId")]
+[2m[38;5;1m 171[0m [2m[38;5;2m 181[0m: struct LoreIdRepr {
+[2m[38;5;1m 172[0m [2m[38;5;2m 182[0m:     /// Which lore category this id addresses.
+    ...
+[2m[38;5;1m 194[0m [2m[38;5;2m 204[0m:         D: serde::Deserializer<'de>,
+[2m[38;5;1m 195[0m [2m[38;5;2m 205[0m:     {
+[2m[38;5;1m 196[0m [2m[38;5;2m 206[0m:         let repr = LoreIdRepr::deserialize(deserializer)?;
+[38;5;1m 197[39m     : [38;5;1m        Ok([4mmatch [24mrepr.kind[4m {[24m[39m
+[38;5;1m 198[39m     : [4m[38;5;1m            LoreKind::Region => LoreId::Region(Id::from(repr.id)),[24m[39m
+[38;5;1m 199[39m     : [4m[38;5;1m            LoreKind::Location => LoreId::Location(Id::from(repr.id)),[24m[39m
+[38;5;1m 200[39m     : [4m[38;5;1m            LoreKind::Character => LoreId::Character(Id::from(repr.id)),[24m[39m
+[38;5;1m 201[39m     : [4m[38;5;1m            LoreKind::Item => LoreId::Item(Id::from([24mrepr.id))[4m,[24m[39m
+[38;5;1m 202[39m     : [4m[38;5;1m        })[24m[39m
+     [38;5;2m 207[39m: [38;5;2m        Ok([4mLoreId::from_parts([24mrepr.kind[4m, [24mrepr.id))[39m
+[2m[38;5;1m 203[0m [2m[38;5;2m 208[0m:     }
+[2m[38;5;1m 204[0m [2m[38;5;2m 209[0m: }
+[2m[38;5;1m 205[0m [2m[38;5;2m 210[0m: 
+    ...
+[38;5;3mModified regular file engine/myte_core/src/metadata.rs:[39m
+    ...
+[2m[38;5;1m  34[0m [2m[38;5;2m  34[0m:     // reducing campaign diff sizes, and ensuring schema-field and meta-field ordering never diverge.
+[2m[38;5;1m  35[0m [2m[38;5;2m  35[0m:     schemas: BTreeMap<LoreKind, Schema>,
+[2m[38;5;1m  36[0m [2m[38;5;2m  36[0m:     #[serde(with = "content_rows")]
+[38;5;1m  37[39m     : [38;5;1m    #[ts([4mtype[24m = "[4mArray[24m<[4m{ id[24m:[4m LoreId, fields[24m:[4m Record<string, FieldValue> }[24m>")][39m
+     [38;5;2m  37[39m: [38;5;2m    #[ts([4mas[24m = "[4mVec[24m<[4mcontent_rows[24m::[4mMetaRow[24m>")][39m
+[2m[38;5;1m  38[0m [2m[38;5;2m  38[0m:     content: BTreeMap<LoreId, BTreeMap<String, FieldValue>>,
+[2m[38;5;1m  39[0m [2m[38;5;2m  39[0m: }
+[2m[38;5;1m  40[0m [2m[38;5;2m  40[0m: 
+    ...
+[2m[38;5;1m  44[0m [2m[38;5;2m  44[0m: 
+[2m[38;5;1m  45[0m [2m[38;5;2m  45[0m:     #[derive(Serialize)]
+[2m[38;5;1m  46[0m [2m[38;5;2m  46[0m:     struct RowRef<'a> {
+[38;5;1m  47[39m [38;5;2m  47[39m:         [4m[38;5;1m#[serde(flatten)][38;5;2mkind: LoreKind,[24m[39m
+[38;5;1m  48[39m [38;5;2m  48[39m:         id: &'a [4m[38;5;1mLoreId[38;5;2mstr[24m[39m,
+[2m[38;5;1m  49[0m [2m[38;5;2m  49[0m:         fields: &'a BTreeMap<String, FieldValue>,
+[2m[38;5;1m  50[0m [2m[38;5;2m  50[0m:     }
+[2m[38;5;1m  51[0m [2m[38;5;2m  51[0m: 
+[38;5;1m  52[39m     : [38;5;1m    #[derive(Deserialize[4m)][24m[39m
+[38;5;1m  53[39m     : [38;5;1m    struct [4mRowOwned[24m {[39m
+[38;5;1m  54[39m     : [38;5;1m        [4m#[serde(flatten)][24m[39m
+[38;5;1m  55[39m     : [38;5;1m        id: [4mLoreId[24m,[39m
+     [38;5;2m  52[39m: [38;5;2m    [4m/// Metadata fields of one lore entry.[24m[39m
+     [38;5;2m  53[39m: [4m[38;5;2m    [24m#[derive(Deserialize[4m, TS)][24m[39m
+     [38;5;2m  54[39m: [4m[38;5;2m    #[ts(export_to = "core/")][24m[39m
+     [38;5;2m  55[39m: [4m[38;5;2m [24m   [4mpub[24m struct [4mMetaRow[24m {[39m
+     [38;5;2m  56[39m: [38;5;2m        [4m/// Which lore category the entry belongs to.[24m[39m
+     [38;5;2m  57[39m: [4m[38;5;2m        kind: LoreKind,[24m[39m
+     [38;5;2m  58[39m: [4m[38;5;2m        /// ID of the lore entry, local to the category named in `kind`.[24m[39m
+     [38;5;2m  59[39m: [38;5;2m        id: [4mString[24m,[39m
+     [38;5;2m  60[39m: [4m[38;5;2m        /// Field values, keyed by schema field key.[24m[39m
+[2m[38;5;1m  56[0m [2m[38;5;2m  61[0m:         fields: BTreeMap<String, FieldValue>,
+[2m[38;5;1m  57[0m [2m[38;5;2m  62[0m:     }
+[2m[38;5;1m  58[0m [2m[38;5;2m  63[0m: 
+    ...
+[2m[38;5;1m  62[0m [2m[38;5;2m  67[0m:     ) -> Result<S::Ok, S::Error> {
+[2m[38;5;1m  63[0m [2m[38;5;2m  68[0m:         content
+[2m[38;5;1m  64[0m [2m[38;5;2m  69[0m:             .iter()
+[38;5;1m  65[39m [38;5;2m  70[39m:             .map(|(id, fields)| RowRef {[4m[38;5;1m id,[38;5;2m[24m[39m
+     [38;5;2m  71[39m: [4m[38;5;2m                kind: id.kind(),[24m[39m
+     [38;5;2m  72[39m: [4m[38;5;2m                id: id.as_plain_str(),[24m[39m
+[38;5;1m  65[39m [38;5;2m  73[39m: [4m[38;5;2m               [24m[39m fields[4m[38;5;2m,[24m[39m
+[38;5;1m  65[39m [38;5;2m  74[39m: [4m[38;5;2m           [24m[39m })
+[2m[38;5;1m  66[0m [2m[38;5;2m  75[0m:             .collect::<Vec<_>>()
+[2m[38;5;1m  67[0m [2m[38;5;2m  76[0m:             .serialize(s)
+[2m[38;5;1m  68[0m [2m[38;5;2m  77[0m:     }
+[2m[38;5;1m  69[0m [2m[38;5;2m  78[0m: 
+[2m[38;5;1m  70[0m [2m[38;5;2m  79[0m:     pub fn deserialize<'de, D: Deserializer<'de>>(
+[2m[38;5;1m  71[0m [2m[38;5;2m  80[0m:         d: D,
+[2m[38;5;1m  72[0m [2m[38;5;2m  81[0m:     ) -> Result<BTreeMap<LoreId, BTreeMap<String, FieldValue>>, D::Error> {
+[38;5;1m  73[39m [38;5;2m  82[39m:         let rows = Vec::<[4m[38;5;1mRowOwned[38;5;2mMetaRow[24m[39m>::deserialize(d)?;
+[2m[38;5;1m  74[0m [2m[38;5;2m  83[0m:         // Duplicate ids in the array collapse to the last row.
+[2m[38;5;1m  75[0m [2m[38;5;2m  84[0m:         // Same behavior as Table.
+[38;5;1m  76[39m [38;5;2m  85[39m:         Ok(rows[4m[38;5;2m[24m[39m
+[38;5;1m  76[39m [38;5;2m  86[39m: [4m[38;5;2m            [24m[39m.into_iter()[4m[38;5;2m[24m[39m
+[38;5;1m  76[39m [38;5;2m  87[39m: [4m[38;5;2m            [24m[39m.map(|r| ([4m[38;5;2mLoreId::from_parts(r.kind, [24m[39mr.id[4m[38;5;2m)[24m[39m, r.fields))[4m[38;5;2m[24m[39m
+[38;5;1m  76[39m [38;5;2m  88[39m: [4m[38;5;2m            [24m[39m.collect())
+[2m[38;5;1m  77[0m [2m[38;5;2m  89[0m:     }
+[2m[38;5;1m  78[0m [2m[38;5;2m  90[0m: }
+[2m[38;5;1m  79[0m [2m[38;5;2m  91[0m: 
+    ...
+[38;5;3mModified regular file engine/myte_node/package.json:[39m
+    ...
+[2m[38;5;1m  16[0m [2m[38;5;2m  16[0m:   "devDependencies": {
+[2m[38;5;1m  17[0m [2m[38;5;2m  17[0m:     "@napi-rs/cli": "^3",
+[2m[38;5;1m  18[0m [2m[38;5;2m  18[0m:     "@types/node": "^26.1.2",
+[38;5;1m  19[39m     : [38;5;1m    "@myte/shared": "[4mfile[24m:[4m../../shared[24m"[39m
+     [38;5;2m  19[39m: [38;5;2m    "@myte/shared": "[4mworkspace[24m:[4m*[24m"[39m
+[2m[38;5;1m  20[0m [2m[38;5;2m  20[0m:   }
+[2m[38;5;1m  21[0m [2m[38;5;2m  21[0m: }
+[38;5;3mModified regular file frontend/app/components/chat/Message.tsx:[39m
+    ...
+[2m[38;5;1m  96[0m [2m[38;5;2m  96[0m: }
+[2m[38;5;1m  97[0m [2m[38;5;2m  97[0m: 
+[2m[38;5;1m  98[0m [2m[38;5;2m  98[0m: function AssistantReasoning({ reasoning, isStreaming }: { reasoning: Dm.Reasoning, isStreaming?: boolean }) {
+[38;5;1m  99[39m     : [38;5;1m  // NOTE: [4mLLMs[24m can [4msend a variety of content types for reasoning, the most important being "text".[24m[39m
+[38;5;1m 100[39m     : [4m[38;5;1m  // Each content block should [24mbe [4mdisplayed[24m [4mtogether[24m [4mas[24m [4mpart[24m [4mof[24m [4mthe[24m reasoning[4m message[24m.[39m
+     [38;5;2m  99[39m: [38;5;2m  // NOTE: [4mReasoning[24m [4mtext [24mcan be [4mvery[24m [4mlong[24m [4mand[24m [4mboring[24m [4mto[24m [4mread;[24m[39m
+     [38;5;2m 100[39m: [4m[38;5;2m  // we want an user preference that hides full[24m reasoning[4m, and only shows "Thinking..."[24m.[39m
+[2m[38;5;1m 101[0m [2m[38;5;2m 101[0m:   return (
+[2m[38;5;1m 102[0m [2m[38;5;2m 102[0m:     <section className="text-muted-foreground italic">
+[38;5;1m 103[39m     : [38;5;1m      {reasoning.[4mcontent.map((content,[24m [4midx)[24m [4m=[24m>[4m ([24m[39m
+[38;5;1m 104[39m     : [4m[38;5;1m       [24m <[4mReasoningContent[24m[39m
+[38;5;1m 105[39m     : [4m[38;5;1m          key={idx}[24m[39m
+[38;5;1m 106[39m     : [4m[38;5;1m          content={content}[24m[39m
+[38;5;1m 107[39m     : [4m[38;5;1m          // Reasoning deltas also land in the tail sub-block; earlier sub-blocks are done.[24m[39m
+[38;5;1m 108[39m     : [4m[38;5;1m         [24m isStreaming={isStreaming[4m && idx === [24mreasoning.[4mcontent.length - 1[24m}[4m[24m[39m
+[38;5;1m 109[39m     : [4m[38;5;1m        [24m/>[4m[24m[39m
+[38;5;1m 110[39m     : [4m[38;5;1m      ))[24m}[39m
+     [38;5;2m 103[39m: [38;5;2m      {reasoning.[4mredacted[24m [4m?[24m [4m"<redacted[24m>[4m" :[24m <[4mMarkdownContent[24m isStreaming={isStreaming[4m}>{[24mreasoning.[4mtext[24m}[4m<[24m/[4mMarkdownContent[24m>}[39m
+[2m[38;5;1m 111[0m [2m[38;5;2m 104[0m:     </section>
+[2m[38;5;1m 112[0m [2m[38;5;2m 105[0m:   )
+[2m[38;5;1m 113[0m [2m[38;5;2m 106[0m: }
+[2m[38;5;1m 114[0m [2m[38;5;2m 107[0m: 
+[38;5;1m 115[39m     : [4m[38;5;1mfunction ReasoningContent({ content, isStreaming }: { content: Dm.ReasoningContent, isStreaming?: boolean }) {[24m[39m
+[38;5;1m 116[39m     : [4m[38;5;1m  return ([24m[39m
+[38;5;1m 117[39m     : [4m[38;5;1m    <>[24m[39m
+[38;5;1m 118[39m     : [4m[38;5;1m      {match(content)[24m[39m
+[38;5;1m 119[39m     : [4m[38;5;1m        // NOTE: Only some providers send "summary" blocks as part of their reasoning process.[24m[39m
+[38;5;1m 120[39m     : [4m[38;5;1m        // This is very useful, for displaying brief text about what the agent is thinking about.[24m[39m
+[38;5;1m 121[39m     : [4m[38;5;1m        .with({ type: "summary" }, (c) => <strong>{c.summary}</strong>)[24m[39m
+[38;5;1m 122[39m     : [4m[38;5;1m        // NOTE: Reasoning text can be very long and boring to read;[24m[39m
+[38;5;1m 123[39m     : [4m[38;5;1m        // we want an user preference that hides full reasoning, and only shows either "Thinking..." or the latest summary content block.[24m[39m
+[38;5;1m 124[39m     : [4m[38;5;1m        .with({ type: "text" }, (c) => <MarkdownContent isStreaming={isStreaming}>{c.text}</MarkdownContent>)[24m[39m
+[38;5;1m 125[39m     : [4m[38;5;1m        .with({ type: "encrypted" }, (_) => "<encrypted>")[24m[39m
+[38;5;1m 126[39m     : [4m[38;5;1m        .with({ type: "redacted" }, (_) => "<redacted>")[24m[39m
+[38;5;1m 127[39m     : [4m[38;5;1m        .exhaustive()}[24m[39m
+[38;5;1m 128[39m     : [4m[38;5;1m    </>[24m[39m
+[38;5;1m 129[39m     : [4m[38;5;1m  )[24m[39m
+[38;5;1m 130[39m     : [4m[38;5;1m}[24m[39m
+[38;5;1m 131[39m     : [4m[38;5;1m[24m[39m
+[2m[38;5;1m 132[0m [2m[38;5;2m 108[0m: function AssistantToolCall({ content }: { content: Dm.ToolCall }) {
+[2m[38;5;1m 133[0m [2m[38;5;2m 109[0m:   return (
+[2m[38;5;1m 134[0m [2m[38;5;2m 110[0m:     <section className="wrap-break-word bg-muted p-3 sm:p-4">
+    ...
+[38;5;3mModified regular file frontend/app/utils/test-messages.ts:[39m
+    ...
+[2m[38;5;1m  15[0m [2m[38;5;2m  15[0m:   },
+[2m[38;5;1m  16[0m [2m[38;5;2m  16[0m:   {
+[2m[38;5;1m  17[0m [2m[38;5;2m  17[0m:     type: "assistant",
+[38;5;1m  18[39m     : [4m[38;5;1m    id: null,[24m[39m
+[2m[38;5;1m  19[0m [2m[38;5;2m  18[0m:     content: [
+[2m[38;5;1m  20[0m [2m[38;5;2m  19[0m:       {
+[2m[38;5;1m  21[0m [2m[38;5;2m  20[0m:         type: "reasoning",
+[2m[38;5;1m  22[0m [2m[38;5;2m  21[0m:         reasoning: {
+[2m[38;5;1m  23[0m [2m[38;5;2m  22[0m:           id: null,
+[38;5;1m  24[39m [38;5;2m  23[39m:           [4m[38;5;1mcontent: [[24m[39m
+[38;5;1m  25[39m     : [4m[38;5;1m            {[24m[39m
+[38;5;1m  26[39m     : [4m[38;5;1m              type: "text",[24m[39m
+[38;5;1m  27[39m [38;5;2m  23[39m: [4m[38;5;1m              [24m[39mtext: 'The user wants a simple Berserk-themed campaign for testing. They want me to create lore entries only - no location links needed. Let me set up the basic campaign directives and create some lore entries.\n\nBerserk is a dark fantasy manga/anime series with themes of:\n- Dark medieval fantasy\n- Demons/Apostles\n- A lone swordsman (Guts) with a massive sword\n- The Band of the Hawk\n- The Brand of Sacrifice\n- Griffith/Femto\n- The God Hand\n\nLet me create a simple but evocative Berserk-inspired campaign. I\'ll set the directives and create some core lore entries.\n\nI need to use the Worldsmith worker to create these. Let me think about what to create:\n\n1. Campaign directives: Dark fantasy, Berserk-inspired\n2. Characters: A Guts-like protagonist, a Griffith-like antagonist, maybe a couple more\n3. Locations: A few key locations\n4. Items: A massive sword, maybe the Brand\n5. Regions: A dark fantasy region\n\nSince the user said "simple" and "for testing," I\'ll keep it lean but flavorful. Let me prompt the Worldsmith to create everything. But I should be careful about race conditions if I make parallel calls - I\'ll give each worker non-overlapping tasks.\n\nActually, I can make one comprehensive call to Worldsmith asking it to create all the entries. Or I could split into a few parallel calls touching different categories (characters, locations, items, regions, directives). Since they touch different entries, parallel should be fine.\n\nLet me do that - parallel calls for different lore categories.',
+[38;5;1m  28[39m     : [4m[38;5;1m            },[24m[39m
+[38;5;1m  29[39m     : [4m[38;5;1m          ],[24m[39m
+[2m[38;5;1m  30[0m [2m[38;5;2m  24[0m:         },
+[2m[38;5;1m  31[0m [2m[38;5;2m  25[0m:       },
+[2m[38;5;1m  32[0m [2m[38;5;2m  26[0m:       {
+    ...
+[2m[38;5;1m  37[0m [2m[38;5;2m  31[0m:         type: "tool_call",
+[2m[38;5;1m  38[0m [2m[38;5;2m  32[0m:         tool_call: {
+[2m[38;5;1m  39[0m [2m[38;5;2m  33[0m:           id: "",
+[38;5;1m  40[39m     : [38;5;1m          [4mcallId[24m: [4mnull[24m,[39m
+     [38;5;2m  34[39m: [38;5;2m          [4minternal_call_id[24m: [4m"call-1"[24m,[39m
+[2m[38;5;1m  41[0m [2m[38;5;2m  35[0m:           function: {
+[2m[38;5;1m  42[0m [2m[38;5;2m  36[0m:             name: "Worldsmith",
+[2m[38;5;1m  43[0m [2m[38;5;2m  37[0m:             arguments: {
+[2m[38;5;1m  44[0m [2m[38;5;2m  38[0m:               prompt:
+[2m[38;5;1m  45[0m [2m[38;5;2m  39[0m:                 'Set the campaign directives with these values:\n- title: "The Brand and the Blade"\n- genre: "Dark Fantasy"\n- premise: "In a world scarred by the Godhand\'s ascension, a lone branded warrior wanders the frontier between the living and the damned, hunted by apostles and haunted by a betrayal that shattered his brotherhood. He carries a sword too large for any man and a brand that bleeds when demons draw near."\n- voice: "Grim, visceral, and melancholic — narration favors terse prose, blood-soaked imagery, and fleeting moments of warmth in a world gone dark."',
+[2m[38;5;1m  46[0m [2m[38;5;2m  40[0m:             },
+[2m[38;5;1m  47[0m [2m[38;5;2m  41[0m:           },
+[38;5;1m  48[39m     : [4m[38;5;1m          signature: null,[24m[39m
+[2m[38;5;1m  49[0m [2m[38;5;2m  42[0m:         },
+[2m[38;5;1m  50[0m [2m[38;5;2m  43[0m:       },
+[2m[38;5;1m  51[0m [2m[38;5;2m  44[0m:       {
+[2m[38;5;1m  52[0m [2m[38;5;2m  45[0m:         type: "tool_call",
+[2m[38;5;1m  53[0m [2m[38;5;2m  46[0m:         tool_call: {
+[2m[38;5;1m  54[0m [2m[38;5;2m  47[0m:           id: "",
+[38;5;1m  55[39m     : [38;5;1m          [4mcallId[24m: [4mnull[24m,[39m
+     [38;5;2m  48[39m: [38;5;2m          [4minternal_call_id[24m: [4m"call-2"[24m,[39m
+[2m[38;5;1m  56[0m [2m[38;5;2m  49[0m:           function: {
+[2m[38;5;1m  57[0m [2m[38;5;2m  50[0m:             name: "Worldsmith",
+[2m[38;5;1m  58[0m [2m[38;5;2m  51[0m:             arguments: {
+[2m[38;5;1m  59[0m [2m[38;5;2m  52[0m:               prompt:
+[2m[38;5;1m  60[0m [2m[38;5;2m  53[0m:                 'Create a character lore entry named "Garn the Black" with this description: A towering, scarred warrior wielding a slab of iron masquerading as a sword. Once the raid captain of the Iron Hawks, he was branded by the Godhand during the Eclipse — a ritual sacrifice that devoured his comrades. Now he wanders the frontier, a walking magnet for apostles and restless spirits. His left eye is gone, sealed shut by a pale scar. He speaks rarely and trusts no one. His only companion is a small elf-like spirit named Puck that follows him for reasons unknown.\nSet his archetype to "Branded Swordsman" and note he is the player character.',
+[2m[38;5;1m  61[0m [2m[38;5;2m  54[0m:             },
+[2m[38;5;1m  62[0m [2m[38;5;2m  55[0m:           },
+[38;5;1m  63[39m     : [4m[38;5;1m          signature: null,[24m[39m
+[2m[38;5;1m  64[0m [2m[38;5;2m  56[0m:         },
+[2m[38;5;1m  65[0m [2m[38;5;2m  57[0m:       },
+[2m[38;5;1m  66[0m [2m[38;5;2m  58[0m:       {
+[2m[38;5;1m  67[0m [2m[38;5;2m  59[0m:         type: "tool_call",
+[2m[38;5;1m  68[0m [2m[38;5;2m  60[0m:         tool_call: {
+[2m[38;5;1m  69[0m [2m[38;5;2m  61[0m:           id: "",
+[38;5;1m  70[39m     : [38;5;1m          [4mcallId[24m: [4mnull[24m,[39m
+     [38;5;2m  62[39m: [38;5;2m          [4minternal_call_id[24m: [4m"call-3"[24m,[39m
+[2m[38;5;1m  71[0m [2m[38;5;2m  63[0m:           function: {
+[2m[38;5;1m  72[0m [2m[38;5;2m  64[0m:             name: "Worldsmith",
+[2m[38;5;1m  73[0m [2m[38;5;2m  65[0m:             arguments: {
+[2m[38;5;1m  74[0m [2m[38;5;2m  66[0m:               prompt:
+[2m[38;5;1m  75[0m [2m[38;5;2m  67[0m:                 'Create a character lore entry named "Lord Falk" with this description: Once the charismatic founder and leader of the Iron Hawks, a mercenary company that carved a kingdom from blood and ambition. Betrayed his closest companions during the Eclipse to ascend as the fifth member of the Godhand, a being of terrifying beauty and absolute cruelty. Now he rules the rebuilt capital of Midrun from a throne of pale bone, his human face a mask over something vast and hungry. He still wears the face of a friend.\nSet his archetype to "Ascended Godhand / Antagonist".',
+[2m[38;5;1m  76[0m [2m[38;5;2m  68[0m:             },
+[2m[38;5;1m  77[0m [2m[38;5;2m  69[0m:           },
+[38;5;1m  78[39m     : [4m[38;5;1m          signature: null,[24m[39m
+[2m[38;5;1m  79[0m [2m[38;5;2m  70[0m:         },
+[2m[38;5;1m  80[0m [2m[38;5;2m  71[0m:       },
+[2m[38;5;1m  81[0m [2m[38;5;2m  72[0m:       {
+[2m[38;5;1m  82[0m [2m[38;5;2m  73[0m:         type: "tool_call",
+[2m[38;5;1m  83[0m [2m[38;5;2m  74[0m:         tool_call: {
+[2m[38;5;1m  84[0m [2m[38;5;2m  75[0m:           id: "",
+[38;5;1m  85[39m     : [38;5;1m          [4mcallId[24m: [4mnull[24m,[39m
+     [38;5;2m  76[39m: [38;5;2m          [4minternal_call_id[24m: [4m"call-4"[24m,[39m
+[2m[38;5;1m  86[0m [2m[38;5;2m  77[0m:           function: {
+[2m[38;5;1m  87[0m [2m[38;5;2m  78[0m:             name: "Worldsmith",
+[2m[38;5;1m  88[0m [2m[38;5;2m  79[0m:             arguments: {
+[2m[38;5;1m  89[0m [2m[38;5;2m  80[0m:               prompt:
+[2m[38;5;1m  90[0m [2m[38;5;2m  81[0m:                 'Create a character lore entry named "Moss" with this description: A young woman from the frontier village of Thornfield, orphaned when apostles burned her home. She survived by hiding in a root cellar and emerged to find everyone she knew turned to ash. Quick with a sling and quicker with her tongue, she attaches herself to Garn the Black despite his objections. She carries a leather-bound journal that belonged to her father — a former scribe — and believes someone must record what the world has become.\nSet her archetype to "Survivor / Potential Companion".',
+[2m[38;5;1m  91[0m [2m[38;5;2m  82[0m:             },
+[2m[38;5;1m  92[0m [2m[38;5;2m  83[0m:           },
+[38;5;1m  93[39m     : [4m[38;5;1m          signature: null,[24m[39m
+[2m[38;5;1m  94[0m [2m[38;5;2m  84[0m:         },
+[2m[38;5;1m  95[0m [2m[38;5;2m  85[0m:       },
+[2m[38;5;1m  96[0m [2m[38;5;2m  86[0m:       {
+[2m[38;5;1m  97[0m [2m[38;5;2m  87[0m:         type: "tool_call",
+[2m[38;5;1m  98[0m [2m[38;5;2m  88[0m:         tool_call: {
+[2m[38;5;1m  99[0m [2m[38;5;2m  89[0m:           id: "",
+[38;5;1m 100[39m     : [38;5;1m          [4mcallId[24m: [4mnull[24m,[39m
+     [38;5;2m  90[39m: [38;5;2m          [4minternal_call_id[24m: [4m"call-5"[24m,[39m
+[2m[38;5;1m 101[0m [2m[38;5;2m  91[0m:           function: {
+[2m[38;5;1m 102[0m [2m[38;5;2m  92[0m:             name: "Worldsmith",
+[2m[38;5;1m 103[0m [2m[38;5;2m  93[0m:             arguments: {
+[2m[38;5;1m 104[0m [2m[38;5;2m  94[0m:               prompt:
+[2m[38;5;1m 105[0m [2m[38;5;2m  95[0m:                 'Create a region lore entry named "The Ashen Frontier" with this description: The eastern marches of the old kingdom, now a lawless belt of burned villages, corrupted forests, and wandering apostle bands. The soil here turns black and bitter in autumn, and travelers report hearing voices in the wind that speak in a language no one remembers. Few kingdoms claim it; fewer dare to patrol it. It is the perfect place for a branded man to hide — or to be found.',
+[2m[38;5;1m 106[0m [2m[38;5;2m  96[0m:             },
+[2m[38;5;1m 107[0m [2m[38;5;2m  97[0m:           },
+[38;5;1m 108[39m     : [4m[38;5;1m          signature: null,[24m[39m
+[2m[38;5;1m 109[0m [2m[38;5;2m  98[0m:         },
+[2m[38;5;1m 110[0m [2m[38;5;2m  99[0m:       },
+[2m[38;5;1m 111[0m [2m[38;5;2m 100[0m:       {
+[2m[38;5;1m 112[0m [2m[38;5;2m 101[0m:         type: "tool_call",
+[2m[38;5;1m 113[0m [2m[38;5;2m 102[0m:         tool_call: {
+[2m[38;5;1m 114[0m [2m[38;5;2m 103[0m:           id: "",
+[38;5;1m 115[39m     : [38;5;1m          [4mcallId[24m: [4mnull[24m,[39m
+     [38;5;2m 104[39m: [38;5;2m          [4minternal_call_id[24m: [4m"call-6"[24m,[39m
+[2m[38;5;1m 116[0m [2m[38;5;2m 105[0m:           function: {
+[2m[38;5;1m 117[0m [2m[38;5;2m 106[0m:             name: "Worldsmith",
+[2m[38;5;1m 118[0m [2m[38;5;2m 107[0m:             arguments: {
+[2m[38;5;1m 119[0m [2m[38;5;2m 108[0m:               prompt:
+[2m[38;5;1m 120[0m [2m[38;5;2m 109[0m:                 'Create a location lore entry named "Thornfield" with this description: A burned-out village on the edge of the Ashen Frontier. Charred timber frames stand like ribcages against a perpetually grey sky. A single stone well still stands at the center of the ruins, its water reported to be clean. The village was the site of a minor apostle feeding frenzy three years ago. Moss is the only known survivor. The surrounding fields are overgrown with a black-leafed weed that local folklore says feeds on grief.',
+[2m[38;5;1m 121[0m [2m[38;5;2m 110[0m:             },
+[2m[38;5;1m 122[0m [2m[38;5;2m 111[0m:           },
+[38;5;1m 123[39m     : [4m[38;5;1m          signature: null,[24m[39m
+[2m[38;5;1m 124[0m [2m[38;5;2m 112[0m:         },
+[2m[38;5;1m 125[0m [2m[38;5;2m 113[0m:       },
+[2m[38;5;1m 126[0m [2m[38;5;2m 114[0m:       {
+[2m[38;5;1m 127[0m [2m[38;5;2m 115[0m:         type: "tool_call",
+[2m[38;5;1m 128[0m [2m[38;5;2m 116[0m:         tool_call: {
+[2m[38;5;1m 129[0m [2m[38;5;2m 117[0m:           id: "",
+[38;5;1m 130[39m     : [38;5;1m          [4mcallId[24m: [4mnull[24m,[39m
+     [38;5;2m 118[39m: [38;5;2m          [4minternal_call_id[24m: [4m"call-7"[24m,[39m
+[2m[38;5;1m 131[0m [2m[38;5;2m 119[0m:           function: {
+[2m[38;5;1m 132[0m [2m[38;5;2m 120[0m:             name: "Worldsmith",
+[2m[38;5;1m 133[0m [2m[38;5;2m 121[0m:             arguments: {
+[2m[38;5;1m 134[0m [2m[38;5;2m 122[0m:               prompt:
+[2m[38;5;1m 135[0m [2m[38;5;2m 123[0m:                 'Create a location lore entry named "The Iron Keep of Midrun" with this description: The seat of power in the rebuilt capital, where Lord Falk holds court. The keep was reconstructed from pale stone said to be mined from a quarry of fossilized bone. Its halls echo with the sound of distant choirs — though no singers can be found. The inner sanctum is forbidden to all living things except Falk himself. The gates are always open. No one who enters unwelcomed leaves.',
+[2m[38;5;1m 136[0m [2m[38;5;2m 124[0m:             },
+[2m[38;5;1m 137[0m [2m[38;5;2m 125[0m:           },
+[38;5;1m 138[39m     : [4m[38;5;1m          signature: null,[24m[39m
+[2m[38;5;1m 139[0m [2m[38;5;2m 126[0m:         },
+[2m[38;5;1m 140[0m [2m[38;5;2m 127[0m:       },
+[2m[38;5;1m 141[0m [2m[38;5;2m 128[0m:       {
+[2m[38;5;1m 142[0m [2m[38;5;2m 129[0m:         type: "tool_call",
+[2m[38;5;1m 143[0m [2m[38;5;2m 130[0m:         tool_call: {
+[2m[38;5;1m 144[0m [2m[38;5;2m 131[0m:           id: "",
+[38;5;1m 145[39m     : [38;5;1m          [4mcallId[24m: [4mnull[24m,[39m
+     [38;5;2m 132[39m: [38;5;2m          [4minternal_call_id[24m: [4m"call-8"[24m,[39m
+[2m[38;5;1m 146[0m [2m[38;5;2m 133[0m:           function: {
+[2m[38;5;1m 147[0m [2m[38;5;2m 134[0m:             name: "Worldsmith",
+[2m[38;5;1m 148[0m [2m[38;5;2m 135[0m:             arguments: {
+[2m[38;5;1m 149[0m [2m[38;5;2m 136[0m:               prompt:
+[2m[38;5;1m 150[0m [2m[38;5;2m 137[0m:                 'Create an item lore entry named "The Slab" with this description: Garn\'s weapon — a sword of impossible size, roughly five feet of crude iron with no decoration, no guard, and a grip wrapped in old leather. It was forged by a mad smith in a frontier town that no longer exists, said to have quenched the blade in apostle blood. It is too heavy for most humans to lift, let alone swing. It dents armor, shatters lesser blades, and makes no sound when drawn — only a faint hum when apostles are near.',
+[2m[38;5;1m 151[0m [2m[38;5;2m 138[0m:             },
+[2m[38;5;1m 152[0m [2m[38;5;2m 139[0m:           },
+[38;5;1m 153[39m     : [4m[38;5;1m          signature: null,[24m[39m
+[2m[38;5;1m 154[0m [2m[38;5;2m 140[0m:         },
+[2m[38;5;1m 155[0m [2m[38;5;2m 141[0m:       },
+[2m[38;5;1m 156[0m [2m[38;5;2m 142[0m:       {
+[2m[38;5;1m 157[0m [2m[38;5;2m 143[0m:         type: "tool_call",
+[2m[38;5;1m 158[0m [2m[38;5;2m 144[0m:         tool_call: {
+[2m[38;5;1m 159[0m [2m[38;5;2m 145[0m:           id: "",
+[38;5;1m 160[39m     : [38;5;1m          [4mcallId[24m: [4mnull[24m,[39m
+     [38;5;2m 146[39m: [38;5;2m          [4minternal_call_id[24m: [4m"call-9"[24m,[39m
+[2m[38;5;1m 161[0m [2m[38;5;2m 147[0m:           function: {
+[2m[38;5;1m 162[0m [2m[38;5;2m 148[0m:             name: "Worldsmith",
+[2m[38;5;1m 163[0m [2m[38;5;2m 149[0m:             arguments: {
+[2m[38;5;1m 164[0m [2m[38;5;2m 150[0m:               prompt:
+[2m[38;5;1m 165[0m [2m[38;5;2m 151[0m:                 'Create an item lore entry named "The Brand of Sacrifice" with this description: A mark burned into the back of Garn\'s neck — two crescent moons and a row of teeth, like a mouth closing. It was placed upon him during the Eclipse by the Godhand as a beacon: it bleeds when apostles or spirits of the dead are near, and the closer or more powerful the entity, the more violently it bleeds. It cannot be removed by any known means. Some nights it burns so fiercely that Garn cannot sleep.',
+[2m[38;5;1m 166[0m [2m[38;5;2m 152[0m:             },
+[2m[38;5;1m 167[0m [2m[38;5;2m 153[0m:           },
+[38;5;1m 168[39m     : [4m[38;5;1m          signature: null,[24m[39m
+[2m[38;5;1m 169[0m [2m[38;5;2m 154[0m:         },
+[2m[38;5;1m 170[0m [2m[38;5;2m 155[0m:       },
+[2m[38;5;1m 171[0m [2m[38;5;2m 156[0m:     ],
+    ...
+[2m[38;5;1m 177[0m [2m[38;5;2m 162[0m:         type: "tool_result",
+[2m[38;5;1m 178[0m [2m[38;5;2m 163[0m:         result: {
+[2m[38;5;1m 179[0m [2m[38;5;2m 164[0m:           id: "",
+     [38;5;2m 165[39m: [4m[38;5;2m          name: "Worldsmith",[24m[39m
+     [38;5;2m 166[39m: [4m[38;5;2m          internal_call_id: "call-1",[24m[39m
+     [38;5;2m 167[39m: [4m[38;5;2m          is_error: false,[24m[39m
+[2m[38;5;1m 180[0m [2m[38;5;2m 168[0m:           content: [
+[2m[38;5;1m 181[0m [2m[38;5;2m 169[0m:             {
+[2m[38;5;1m 182[0m [2m[38;5;2m 170[0m:               type: "text",
+    ...
+[2m[38;5;1m 189[0m [2m[38;5;2m 177[0m:         type: "tool_result",
+[2m[38;5;1m 190[0m [2m[38;5;2m 178[0m:         result: {
+[2m[38;5;1m 191[0m [2m[38;5;2m 179[0m:           id: "",
+     [38;5;2m 180[39m: [4m[38;5;2m          name: "Worldsmith",[24m[39m
+     [38;5;2m 181[39m: [4m[38;5;2m          internal_call_id: "call-2",[24m[39m
+     [38;5;2m 182[39m: [4m[38;5;2m          is_error: false,[24m[39m
+[2m[38;5;1m 192[0m [2m[38;5;2m 183[0m:           content: [
+[2m[38;5;1m 193[0m [2m[38;5;2m 184[0m:             {
+[2m[38;5;1m 194[0m [2m[38;5;2m 185[0m:               type: "text",
+    ...
+[2m[38;5;1m 201[0m [2m[38;5;2m 192[0m:         type: "tool_result",
+[2m[38;5;1m 202[0m [2m[38;5;2m 193[0m:         result: {
+[2m[38;5;1m 203[0m [2m[38;5;2m 194[0m:           id: "",
+     [38;5;2m 195[39m: [4m[38;5;2m          name: "Worldsmith",[24m[39m
+     [38;5;2m 196[39m: [4m[38;5;2m          internal_call_id: "call-3",[24m[39m
+     [38;5;2m 197[39m: [4m[38;5;2m          is_error: false,[24m[39m
+[2m[38;5;1m 204[0m [2m[38;5;2m 198[0m:           content: [
+[2m[38;5;1m 205[0m [2m[38;5;2m 199[0m:             {
+[2m[38;5;1m 206[0m [2m[38;5;2m 200[0m:               type: "text",
+    ...
+[2m[38;5;1m 213[0m [2m[38;5;2m 207[0m:         type: "tool_result",
+[2m[38;5;1m 214[0m [2m[38;5;2m 208[0m:         result: {
+[2m[38;5;1m 215[0m [2m[38;5;2m 209[0m:           id: "",
+     [38;5;2m 210[39m: [4m[38;5;2m          name: "Worldsmith",[24m[39m
+     [38;5;2m 211[39m: [4m[38;5;2m          internal_call_id: "call-4",[24m[39m
+     [38;5;2m 212[39m: [4m[38;5;2m          is_error: false,[24m[39m
+[2m[38;5;1m 216[0m [2m[38;5;2m 213[0m:           content: [
+[2m[38;5;1m 217[0m [2m[38;5;2m 214[0m:             {
+[2m[38;5;1m 218[0m [2m[38;5;2m 215[0m:               type: "text",
+    ...
+[2m[38;5;1m 225[0m [2m[38;5;2m 222[0m:         type: "tool_result",
+[2m[38;5;1m 226[0m [2m[38;5;2m 223[0m:         result: {
+[2m[38;5;1m 227[0m [2m[38;5;2m 224[0m:           id: "",
+     [38;5;2m 225[39m: [4m[38;5;2m          name: "Worldsmith",[24m[39m
+     [38;5;2m 226[39m: [4m[38;5;2m          internal_call_id: "call-5",[24m[39m
+     [38;5;2m 227[39m: [4m[38;5;2m          is_error: false,[24m[39m
+[2m[38;5;1m 228[0m [2m[38;5;2m 228[0m:           content: [
+[2m[38;5;1m 229[0m [2m[38;5;2m 229[0m:             {
+[2m[38;5;1m 230[0m [2m[38;5;2m 230[0m:               type: "text",
+    ...
+[2m[38;5;1m 237[0m [2m[38;5;2m 237[0m:         type: "tool_result",
+[2m[38;5;1m 238[0m [2m[38;5;2m 238[0m:         result: {
+[2m[38;5;1m 239[0m [2m[38;5;2m 239[0m:           id: "",
+     [38;5;2m 240[39m: [4m[38;5;2m          name: "Worldsmith",[24m[39m
+     [38;5;2m 241[39m: [4m[38;5;2m          internal_call_id: "call-6",[24m[39m
+     [38;5;2m 242[39m: [4m[38;5;2m          is_error: false,[24m[39m
+[2m[38;5;1m 240[0m [2m[38;5;2m 243[0m:           content: [
+[2m[38;5;1m 241[0m [2m[38;5;2m 244[0m:             {
+[2m[38;5;1m 242[0m [2m[38;5;2m 245[0m:               type: "text",
+    ...
+[2m[38;5;1m 249[0m [2m[38;5;2m 252[0m:         type: "tool_result",
+[2m[38;5;1m 250[0m [2m[38;5;2m 253[0m:         result: {
+[2m[38;5;1m 251[0m [2m[38;5;2m 254[0m:           id: "",
+     [38;5;2m 255[39m: [4m[38;5;2m          name: "Worldsmith",[24m[39m
+     [38;5;2m 256[39m: [4m[38;5;2m          internal_call_id: "call-7",[24m[39m
+     [38;5;2m 257[39m: [4m[38;5;2m          is_error: false,[24m[39m
+[2m[38;5;1m 252[0m [2m[38;5;2m 258[0m:           content: [
+[2m[38;5;1m 253[0m [2m[38;5;2m 259[0m:             {
+[2m[38;5;1m 254[0m [2m[38;5;2m 260[0m:               type: "text",
+    ...
+[2m[38;5;1m 261[0m [2m[38;5;2m 267[0m:         type: "tool_result",
+[2m[38;5;1m 262[0m [2m[38;5;2m 268[0m:         result: {
+[2m[38;5;1m 263[0m [2m[38;5;2m 269[0m:           id: "",
+     [38;5;2m 270[39m: [4m[38;5;2m          name: "Worldsmith",[24m[39m
+     [38;5;2m 271[39m: [4m[38;5;2m          internal_call_id: "call-8",[24m[39m
+     [38;5;2m 272[39m: [4m[38;5;2m          is_error: false,[24m[39m
+[2m[38;5;1m 264[0m [2m[38;5;2m 273[0m:           content: [
+[2m[38;5;1m 265[0m [2m[38;5;2m 274[0m:             {
+[2m[38;5;1m 266[0m [2m[38;5;2m 275[0m:               type: "text",
+    ...
+[2m[38;5;1m 273[0m [2m[38;5;2m 282[0m:         type: "tool_result",
+[2m[38;5;1m 274[0m [2m[38;5;2m 283[0m:         result: {
+[2m[38;5;1m 275[0m [2m[38;5;2m 284[0m:           id: "",
+     [38;5;2m 285[39m: [4m[38;5;2m          name: "Worldsmith",[24m[39m
+     [38;5;2m 286[39m: [4m[38;5;2m          internal_call_id: "call-9",[24m[39m
+     [38;5;2m 287[39m: [4m[38;5;2m          is_error: false,[24m[39m
+[2m[38;5;1m 276[0m [2m[38;5;2m 288[0m:           content: [
+[2m[38;5;1m 277[0m [2m[38;5;2m 289[0m:             {
+[2m[38;5;1m 278[0m [2m[38;5;2m 290[0m:               type: "text",
+    ...
+[2m[38;5;1m 285[0m [2m[38;5;2m 297[0m:   },
+[2m[38;5;1m 286[0m [2m[38;5;2m 298[0m:   {
+[2m[38;5;1m 287[0m [2m[38;5;2m 299[0m:     type: "assistant",
+[38;5;1m 288[39m     : [4m[38;5;1m    id: null,[24m[39m
+[2m[38;5;1m 289[0m [2m[38;5;2m 300[0m:     content: [
+[2m[38;5;1m 290[0m [2m[38;5;2m 301[0m:       {
+[2m[38;5;1m 291[0m [2m[38;5;2m 302[0m:         type: "reasoning",
+[2m[38;5;1m 292[0m [2m[38;5;2m 303[0m:         reasoning: {
+[2m[38;5;1m 293[0m [2m[38;5;2m 304[0m:           id: null,
+[38;5;1m 294[39m [38;5;2m 305[39m:           [4m[38;5;1mcontent: [[24m[39m
+[38;5;1m 295[39m     : [4m[38;5;1m            {[24m[39m
+[38;5;1m 296[39m     : [4m[38;5;1m              type: "text",[24m[39m
+[38;5;1m 297[39m [38;5;2m 305[39m: [4m[38;5;1m              [24m[39mtext: "All entries created successfully. Let me summarize what was built.",
+[38;5;1m 298[39m     : [4m[38;5;1m            },[24m[39m
+[38;5;1m 299[39m     : [4m[38;5;1m          ],[24m[39m
+[2m[38;5;1m 300[0m [2m[38;5;2m 306[0m:         },
+[2m[38;5;1m 301[0m [2m[38;5;2m 307[0m:       },
+[2m[38;5;1m 302[0m [2m[38;5;2m 308[0m:       {
+    ...
+[38;5;3mModified regular file shared/api/stream.ts:[39m
+    ...
+[2m[38;5;1m  49[0m [2m[38;5;2m  49[0m:     )
+[2m[38;5;1m  50[0m [2m[38;5;2m  50[0m:     .with({ type: "reasoning_block" }, ({ reasoning }) => pushReasoningBlock(reasoning, content))
+[2m[38;5;1m  51[0m [2m[38;5;2m  51[0m:     .with({ type: "tool_call_begin" }, ({ id, name, internal_call_id }) => {
+[38;5;1m  52[39m [38;5;2m  52[39m:       pushToolCallBegin(id, name, [4m[38;5;2minternal_call_id, [24m[39mcontent)
+[2m[38;5;1m  53[0m [2m[38;5;2m  53[0m:       pending.set(internal_call_id, {
+[2m[38;5;1m  54[0m [2m[38;5;2m  54[0m:         contentIndex: content.length - 1,
+[2m[38;5;1m  55[0m [2m[38;5;2m  55[0m:         argBuffer: "",
+    ...
+[2m[38;5;1m  88[0m [2m[38;5;2m  88[0m:   if (last?.type === "assistant") return last.content
+[2m[38;5;1m  89[0m [2m[38;5;2m  89[0m:   const fresh: Extract<Message, { type: "assistant" }> = {
+[2m[38;5;1m  90[0m [2m[38;5;2m  90[0m:     type: "assistant",
+[38;5;1m  91[39m     : [4m[38;5;1m    id: null,[24m[39m
+[2m[38;5;1m  92[0m [2m[38;5;2m  91[0m:     content: [],
+[2m[38;5;1m  93[0m [2m[38;5;2m  92[0m:   }
+[2m[38;5;1m  94[0m [2m[38;5;2m  93[0m:   messages.push(fresh)
+    ...
+[2m[38;5;1m 105[0m [2m[38;5;2m 104[0m:   const last = content.at(-1)
+[2m[38;5;1m 106[0m [2m[38;5;2m 105[0m:   // NOTE: Reasoning looks for a block with matching reasoning ID, otherwise creates new block.
+[2m[38;5;1m 107[0m [2m[38;5;2m 106[0m:   if (last?.type === "reasoning" && last.reasoning.id === id) {
+[38;5;1m 108[39m     : [38;5;1m    [4mconst inner = last.reasoning.content.at(-1)[24m[39m
+[38;5;1m 109[39m     : [4m[38;5;1m    if (inner?.type === "text") inner[24m.[4mtext[24m += [4mdelta[24m[39m
+[38;5;1m 110[39m     : [4m[38;5;1m    else[24m[39m
+[38;5;1m 111[39m     : [4m[38;5;1m      last.reasoning.content.push({[24m[39m
+[38;5;1m 112[39m     : [4m[38;5;1m        type: "text",[24m[39m
+[38;5;1m 113[39m     : [4m[38;5;1m        text: delta,[24m[39m
+[38;5;1m 114[39m     : [4m[38;5;1m        signature: null,[24m[39m
+[38;5;1m 115[39m     : [4m[38;5;1m      })[24m[39m
+     [38;5;2m 107[39m: [38;5;2m    [4mlast.reasoning[24m.[4mtext[24m += [4mdelta[24m[39m
+[2m[38;5;1m 116[0m [2m[38;5;2m 108[0m:   } else {
+[38;5;1m 117[39m [38;5;2m 109[39m:     content.push({[4m[38;5;1m[24m[39m
+[38;5;1m 118[39m [38;5;2m 109[39m: [4m[38;5;1m     [24m[39m type: "reasoning",[4m[38;5;1m[24m[39m
+[38;5;1m 119[39m [38;5;2m 109[39m: [4m[38;5;1m     [24m[39m reasoning: {[4m[38;5;1m[24m[39m
+[38;5;1m 120[39m [38;5;2m 109[39m: [4m[38;5;1m       [24m[39m id,[4m[38;5;1m[24m[39m
+[38;5;1m 121[39m [38;5;2m 109[39m: [4m[38;5;1m        content: [{ type: "text",[24m[39m text: delta[4m[38;5;1m, signature: null }],[24m[39m
+[38;5;1m 122[39m     : [4m[38;5;1m      },[24m[39m
+[38;5;1m 123[39m [38;5;2m 109[39m: [4m[38;5;1m   [38;5;2m }[24m[39m })
+[2m[38;5;1m 124[0m [2m[38;5;2m 110[0m:   }
+[2m[38;5;1m 125[0m [2m[38;5;2m 111[0m: }
+[2m[38;5;1m 126[0m [2m[38;5;2m 112[0m: 
+    ...
+[2m[38;5;1m 134[0m [2m[38;5;2m 120[0m:   }
+[2m[38;5;1m 135[0m [2m[38;5;2m 121[0m: }
+[2m[38;5;1m 136[0m [2m[38;5;2m 122[0m: 
+[38;5;1m 137[39m [38;5;2m 123[39m: function pushToolCallBegin([4m[38;5;2m[24m[39m
+[38;5;1m 137[39m [38;5;2m 124[39m: [4m[38;5;2m  [24m[39mid: string,[4m[38;5;2m[24m[39m
+[38;5;1m 137[39m [38;5;2m 125[39m: [4m[38;5;2m [24m[39m name: string,[4m[38;5;2m[24m[39m
+     [38;5;2m 126[39m: [4m[38;5;2m  internal_call_id: string,[24m[39m
+[38;5;1m 137[39m [38;5;2m 127[39m: [4m[38;5;2m [24m[39m content: AssistantContent[][4m[38;5;2m,[24m[39m
+[38;5;1m 137[39m [38;5;2m 128[39m: ) {
+[2m[38;5;1m 138[0m [2m[38;5;2m 129[0m:   content.push({
+[2m[38;5;1m 139[0m [2m[38;5;2m 130[0m:     type: "tool_call",
+[2m[38;5;1m 140[0m [2m[38;5;2m 131[0m:     tool_call: {
+[2m[38;5;1m 141[0m [2m[38;5;2m 132[0m:       id,
+[38;5;1m 142[39m [38;5;2m 133[39m:       [4m[38;5;1mcallId: null[38;5;2minternal_call_id[24m[39m,
+[2m[38;5;1m 143[0m [2m[38;5;2m 134[0m:       function: { name, arguments: null },
+[38;5;1m 144[39m     : [4m[38;5;1m      signature: null,[24m[39m
+[2m[38;5;1m 145[0m [2m[38;5;2m 135[0m:     },
+[2m[38;5;1m 146[0m [2m[38;5;2m 136[0m:   })
+[2m[38;5;1m 147[0m [2m[38;5;2m 137[0m: }
+    ...
+[38;5;3mAdded regular file shared/types/core/FieldValue.ts:[39m
+     [38;5;2m   1[39m: [4m[38;5;2m// This file was generated by [ts-rs](https://github.com/Aleph-Alpha/ts-rs). Do not edit this file manually.[24m[39m
+     [38;5;2m   2[39m: [4m[38;5;2m[24m[39m
+     [38;5;2m   3[39m: [4m[38;5;2m/**[24m[39m
+     [38;5;2m   4[39m: [4m[38;5;2m * Type that can hold any kind of field value.[24m[39m
+     [38;5;2m   5[39m: [4m[38;5;2m *[24m[39m
+     [38;5;2m   6[39m: [4m[38;5;2m * Wire format is a plain json scalar: "text", 123, 123.0, true.[24m[39m
+     [38;5;2m   7[39m: [4m[38;5;2m *[24m[39m
+     [38;5;2m   8[39m: [4m[38;5;2m * Variant order matters: untagged derive tries variants top to bottom,[24m[39m
+     [38;5;2m   9[39m: [4m[38;5;2m * and f64 accepts every integral json number. Integer first keeps[24m[39m
+     [38;5;2m  10[39m: [4m[38;5;2m * integral literals integers when stored content loads from disk.[24m[39m
+     [38;5;2m  11[39m: [4m[38;5;2m *[24m[39m
+     [38;5;2m  12[39m: [4m[38;5;2m * Float literals always land in Number, even 11.0, so serialize and[24m[39m
+     [38;5;2m  13[39m: [4m[38;5;2m * deserialize are exact inverses. Leniency between number and integer[24m[39m
+     [38;5;2m  14[39m: [4m[38;5;2m * is kind-directed and lives in `FieldValue::coerce`.[24m[39m
+     [38;5;2m  15[39m: [4m[38;5;2m */[24m[39m
+     [38;5;2m  16[39m: [4m[38;5;2mexport type FieldValue = string | number | number | boolean[24m[39m
+[38;5;3mAdded regular file shared/types/core/MetaRow.ts:[39m
+     [38;5;2m   1[39m: [4m[38;5;2m// This file was generated by [ts-rs](https://github.com/Aleph-Alpha/ts-rs). Do not edit this file manually.[24m[39m
+     [38;5;2m   2[39m: [4m[38;5;2mimport type { FieldValue } from "./FieldValue"[24m[39m
+     [38;5;2m   3[39m: [4m[38;5;2mimport type { LoreKind } from "./LoreKind"[24m[39m
+     [38;5;2m   4[39m: [4m[38;5;2m[24m[39m
+     [38;5;2m   5[39m: [4m[38;5;2m/**[24m[39m
+     [38;5;2m   6[39m: [4m[38;5;2m * Metadata fields of one lore entry.[24m[39m
+     [38;5;2m   7[39m: [4m[38;5;2m */[24m[39m
+     [38;5;2m   8[39m: [4m[38;5;2mexport type MetaRow = {[24m[39m
+     [38;5;2m   9[39m: [4m[38;5;2m  /**[24m[39m
+     [38;5;2m  10[39m: [4m[38;5;2m   * Which lore category the entry belongs to.[24m[39m
+     [38;5;2m  11[39m: [4m[38;5;2m   */[24m[39m
+     [38;5;2m  12[39m: [4m[38;5;2m  kind: LoreKind[24m[39m
+     [38;5;2m  13[39m: [4m[38;5;2m  /**[24m[39m
+     [38;5;2m  14[39m: [4m[38;5;2m   * ID of the lore entry, local to the category named in `kind`.[24m[39m
+     [38;5;2m  15[39m: [4m[38;5;2m   */[24m[39m
+     [38;5;2m  16[39m: [4m[38;5;2m  id: string[24m[39m
+     [38;5;2m  17[39m: [4m[38;5;2m  /**[24m[39m
+     [38;5;2m  18[39m: [4m[38;5;2m   * Field values, keyed by schema field key.[24m[39m
+     [38;5;2m  19[39m: [4m[38;5;2m   */[24m[39m
+     [38;5;2m  20[39m: [4m[38;5;2m  fields: { [key in string]: FieldValue }[24m[39m
+     [38;5;2m  21[39m: [4m[38;5;2m}[24m[39m
+[38;5;3mModified regular file shared/types/core/Metadata.ts:[39m
+[2m[38;5;1m   1[0m [2m[38;5;2m   1[0m: // This file was generated by [ts-rs](https://github.com/Aleph-Alpha/ts-rs). Do not edit this file manually.
+[2m[38;5;1m   2[0m [2m[38;5;2m   2[0m: import type { LoreKind } from "./LoreKind"
+     [38;5;2m   3[39m: [4m[38;5;2mimport type { MetaRow } from "./MetaRow"[24m[39m
+[2m[38;5;1m   3[0m [2m[38;5;2m   4[0m: import type { Schema } from "./Schema"
+[2m[38;5;1m   4[0m [2m[38;5;2m   5[0m: 
+[2m[38;5;1m   5[0m [2m[38;5;2m   6[0m: /**
+    ...
+[2m[38;5;1m   8[0m [2m[38;5;2m   9[0m:  * DM and users can set up schemas that fit the campaign style;
+[2m[38;5;1m   9[0m [2m[38;5;2m  10[0m:  * any attempt to set meta fields will validate against the schema.
+[2m[38;5;1m  10[0m [2m[38;5;2m  11[0m:  */
+[38;5;1m  11[39m     : [38;5;1mexport type Metadata = {[4m[24m[39m
+[38;5;1m  12[39m     : [4m[38;5;1m [24m schemas: { [key in LoreKind]?: Schema }[4m[24m[39m
+[38;5;1m  13[39m     : [4m[38;5;1m [24m content: Array<[4m{ id: LoreId; fields: Record<string, FieldValue> }>[24m[39m
+[38;5;1m  14[39m     : [38;5;1m}[39m
+     [38;5;2m  12[39m: [38;5;2mexport type Metadata = { schemas: { [key in LoreKind]?: Schema }[4m;[24m content: Array<[4mMetaRow> [24m}[39m
+[38;5;3mModified regular file shared/types/core/index.ts:[39m
+    ...
+[2m[38;5;1m   5[0m [2m[38;5;2m   5[0m: export * from "./Campaign"
+[2m[38;5;1m   6[0m [2m[38;5;2m   6[0m: export * from "./Character"
+[2m[38;5;1m   7[0m [2m[38;5;2m   7[0m: export * from "./FieldKind"
+     [38;5;2m   8[39m: [4m[38;5;2mexport * from "./FieldValue"[24m[39m
+[2m[38;5;1m   8[0m [2m[38;5;2m   9[0m: export * from "./HouseRule"
+[2m[38;5;1m   9[0m [2m[38;5;2m  10[0m: export * from "./Item"
+[2m[38;5;1m  10[0m [2m[38;5;2m  11[0m: export * from "./LineField"
+    ...
+[2m[38;5;1m  15[0m [2m[38;5;2m  16[0m: export * from "./LoreKind"
+[2m[38;5;1m  16[0m [2m[38;5;2m  17[0m: export * from "./Lorebook"
+[2m[38;5;1m  17[0m [2m[38;5;2m  18[0m: export * from "./MapMarker"
+     [38;5;2m  19[39m: [4m[38;5;2mexport * from "./MetaRow"[24m[39m
+[2m[38;5;1m  18[0m [2m[38;5;2m  20[0m: export * from "./Metadata"
+[2m[38;5;1m  19[0m [2m[38;5;2m  21[0m: export * from "./NameField"
+[2m[38;5;1m  20[0m [2m[38;5;2m  22[0m: export * from "./OneToMany"
+    ...

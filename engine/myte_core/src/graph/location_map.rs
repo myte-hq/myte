@@ -18,6 +18,7 @@ pub type LocationMap = OneToMany<Region, Location, MapMarker>;
 
 /// Edge data for locations linked to regions, decorating the region with "map markers".
 #[derive(Debug, Default, Clone, Serialize, Deserialize, schemars::JsonSchema, TS)]
+#[ts(export_to = "core/")]
 pub struct MapMarker {
     /// Role of the location within the region, for example "capital".
     pub role: Option<LineField>,

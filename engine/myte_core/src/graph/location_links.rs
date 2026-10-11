@@ -16,6 +16,7 @@ pub type LocationLinks = Adjacency<Location, LocationLink>;
 
 /// Edge data for location-to-location links.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
+#[ts(export_to = "core/")]
 pub struct LocationLink {
     /// Distance narration for travel descriptions.
     pub distance: TextField,
@@ -56,7 +57,6 @@ pub struct DisconnectLocationArgs {
 }
 
 /// Command: connect two locations with a travel distance.
-/// Writes both directions of the [`LocationLinkTable`].
 pub struct ConnectLocations;
 
 impl Command for ConnectLocations {
@@ -104,7 +104,6 @@ impl Invoke for ConnectLocations {
 }
 
 /// Command: break the link between two locations, in both directions.
-/// Removes the pair from the [`LocationLinkTable`].
 pub struct DisconnectLocations;
 
 impl Command for DisconnectLocations {

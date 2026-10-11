@@ -1,4 +1,4 @@
-//! DM Engine instance
+//! DM harness instance
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -23,25 +23,25 @@ use crate::round::{AgentFactory, CommandRecord, RoundLedger, RoundState};
 use crate::templating::Templates;
 use crate::tools::{AgentToolEnv, WorkerId};
 use crate::usage::TokenUsage;
-use crate::{EngineResult, templating};
+use crate::{HarnessResult, templating};
 
 /// Set to >1 to enable tool parallelism for all prompts.
 const TOOL_CONCURRENCY: usize = 4;
 
-/// A stream of LLM and game output created by prompting the engine.
-pub type EnginePromptStream = BoxStream<'static, EnginePromptEvent>;
+/// A stream of LLM and game output created by prompting the harness.
+pub type HarnessPromptStream = BoxStream<'static, HarnessPromptEvent>;
 
-/// Persistent engine state carrying a configuration for using a LLM provider
+/// Persistent harness state carrying a configuration for using a LLM provider
 /// and a set of models for streaming Myte prompts.
 ///
-/// To use an Engine it must be populated with templates for agent context generation,
+/// To use a Harness it must be populated with templates for agent context generation,
 /// matching what the dungeon master setup expects; see [`crate::persona`];
 /// all templates are part of this collection of persona configurations.
 ///
 /// Configuring templates lets you customize how Myte reacts to user input, by tweaking the instructions
 /// of each persona and changing how campaign/session details are pulled into the context.
-pub struct Engine {
-    /// Shared engine configuration.
+pub struct Harness {
+    /// Shared harness configuration.
     config: Arc<Config>,
     /// A live connection to an LLM provider.
     client: ProviderClient,
@@ -51,12 +51,12 @@ pub struct Engine {
     templates: Templates,
 }
 
-impl Engine {
-    /// Create an engine from a [`Config`], connecting to the configured LLM provider.
-    /// Templates must be loaded with [`Engine::add_template`] before prompting.
-    pub fn new(config: Config) -> EngineResult<Self> {
+impl Harness {
+    /// Create a harness from a [`Config`], connecting to the configured LLM provider.
+    /// Templates must be loaded with [`Harness::add_template`] before prompting.
+    pub fn new(config: Config) -> HarnessResult<Self> {
         let client = ProviderClient::new(&config)?;
-        Ok(Engine {
+        Ok(Harness {
             client,
             commands: CommandRegistry::default(),
             config: Arc::new(config),
@@ -84,7 +84,7 @@ impl Engine {
         self.client.credentials()
     }
 
-    /// Which LLM provider the engine connects to. Display code uses this to
+    /// Which LLM provider the harness connects to. Display code uses this to
     /// pick provider-specific interpretations of token usage.
     pub fn provider_choice(&self) -> &ProviderChoice {
         &self.config.provider_choice
@@ -108,7 +108,7 @@ impl Engine {
 
     /// Start prompting the DM, streaming events incrementally.
     /// `PromptEvent::End` marks the end of the stream.
-    pub async fn stream_prompt(&self, input: PromptInput) -> EngineResult<EnginePromptStream> {
+    pub async fn stream_prompt(&self, input: PromptInput) -> HarnessResult<HarnessPromptStream> {
         let (event_tx, event_rx) = futures::channel::mpsc::unbounded();
         let sink = EventSink::from_sender(event_tx);
         let (persona, env) = self.prepare_round(&input, sink)?;
@@ -123,7 +123,7 @@ impl Engine {
 
     /// Start prompting the DM by just awaiting the end result without streaming.
     /// Bad UX; but useful for testing, experimentation, summaries
-    pub async fn prompt(&self, input: PromptInput) -> EngineResult<PromptOutput> {
+    pub async fn prompt(&self, input: PromptInput) -> HarnessResult<PromptOutput> {
         let (persona, prompt_cx) = self.prepare_round(&input, EventSink::mute())?;
         let input_text = input.mode.as_input_text();
         self.client
@@ -137,7 +137,7 @@ impl Engine {
         &self,
         input: &PromptInput,
         sink: EventSink,
-    ) -> EngineResult<(Persona, AgentToolEnv)> {
+    ) -> HarnessResult<(Persona, AgentToolEnv)> {
         let state = RoundState::new(input.campaign.clone());
         let ledger = RoundLedger::new();
         let factory = AgentFactory::new(
@@ -176,7 +176,7 @@ impl RoundCompletion {
 }
 
 /// Tail of [`stream_with`]: when the merged stream ends without a master
-/// `FinalResponse`, yield one [`EnginePromptEvent::Failed`] carrying the
+/// `FinalResponse`, yield one [`HarnessPromptEvent::Failed`] carrying the
 /// error description and every salvageable end-of-round asset (campaign
 /// mutations, command log, transcripts of workers that finished).
 /// Yield nothing if the round completed — the `End` event already fired.
@@ -184,7 +184,7 @@ fn failed_tail(
     completion: RoundCompletion,
     state: RoundState,
     ledger: RoundLedger,
-) -> impl futures::Stream<Item = EnginePromptEvent> {
+) -> impl futures::Stream<Item = HarnessPromptEvent> {
     stream::unfold(
         (completion, state, ledger),
         |(completion, state, ledger)| async move {
@@ -200,12 +200,12 @@ fn failed_tail(
                 .unwrap()
                 .take()
                 .unwrap_or_else(|| "agent stream ended without a final response".to_string());
-            // Master usage stays zero here: the engine cannot reconstruct
+            // Master usage stays zero here: the harness cannot reconstruct
             // the partial master transcript nor its usage. The stream
             // consumer folds both and patches the payload.
             let partial = extract_prompt_output(Vec::new(), TokenUsage::default(), &state, &ledger);
             Some((
-                EnginePromptEvent::Failed { message, partial },
+                HarnessPromptEvent::Failed { message, partial },
                 (completion, state, ledger),
             ))
         },
@@ -216,16 +216,16 @@ fn failed_tail(
 ///
 /// Shared machinery behind [`ProviderClient::stream_prompt`].
 /// Builds the master agent, merges its stream with worker events from the tool
-/// context channel, maps the master final response to [`EnginePromptEvent::End`],
-/// and appends a failure tail that emits [`EnginePromptEvent::Failed`] when the
+/// context channel, maps the master final response to [`HarnessPromptEvent::End`],
+/// and appends a failure tail that emits [`HarnessPromptEvent::Failed`] when the
 /// agent stream dies before producing a final response.
 pub async fn stream_with(
     persona: Persona,
     env: AgentToolEnv,
-    event_rx: UnboundedReceiver<EnginePromptEvent>,
+    event_rx: UnboundedReceiver<HarnessPromptEvent>,
     input: &str,
     history: &[Message],
-) -> EngineResult<EnginePromptStream> {
+) -> HarnessResult<HarnessPromptStream> {
     let agent = env.factory.build_agent(persona, &env)?;
 
     // Clone the inner env handles used to handle stream end.
@@ -260,7 +260,7 @@ pub async fn stream_with(
                     if let PromptEvent::Error { message } = &ev {
                         completion.note_error(message);
                     }
-                    EnginePromptEvent::master_prompt(ev)
+                    HarnessPromptEvent::master_prompt(ev)
                 })
             }
         });
@@ -272,8 +272,8 @@ pub async fn stream_with(
     // otherwise the stream *will* stall on end.
     // Clones for the failure tail; the map closure above owns the originals.
     let (tail_state, tail_ledger) = (state.clone(), ledger.clone());
-    let mapped_stream = merged_stream.map(move |event: EnginePromptEvent| match event {
-        EnginePromptEvent::Prompt {
+    let mapped_stream = merged_stream.map(move |event: HarnessPromptEvent| match event {
+        HarnessPromptEvent::Prompt {
             ev:
                 PromptEvent::FinalResponse {
                     new_messages,
@@ -284,7 +284,7 @@ pub async fn stream_with(
             // Map the Master Final Response (tm) to a richer type carrying full end-of-round details.
             map_completion.note_completed();
             let output = extract_prompt_output(new_messages, usage, &state, &ledger);
-            EnginePromptEvent::End { output }
+            HarnessPromptEvent::End { output }
         }
         ev => ev,
     });
@@ -304,7 +304,7 @@ pub async fn prompt_with(
     env: AgentToolEnv,
     input: &str,
     history: &[Message],
-) -> crate::EngineResult<PromptOutput> {
+) -> crate::HarnessResult<PromptOutput> {
     let agent = env.factory.build_agent(persona, &env)?;
     let response = agent
         .prompt(input)
@@ -332,12 +332,12 @@ fn outbound_history(history: &[Message]) -> Vec<RigMessage> {
         .collect()
 }
 
-/// Union of events sent by the backing LLM provider and events sent by the game engine.
+/// Union of events sent by the backing LLM provider and events sent by the harness.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")] // Collapses into a single `PromptEvent | EngineEvent` typedef in TS
-pub enum EnginePromptEvent {
+#[ts(export_to = "dm/")]
+#[serde(tag = "type", rename_all = "snake_case")] // Collapses into a single `PromptEvent | HarnessEvent` typedef in TS
+pub enum HarnessPromptEvent {
     /// An event from an LLM agent, tagged with the agent it came from.
-    #[serde(rename_all = "camelCase")]
     Prompt {
         /// The underlying provider stream event.
         ev: PromptEvent,
@@ -345,10 +345,10 @@ pub enum EnginePromptEvent {
         /// `None` marks the master agent.
         worker_id: Option<WorkerId>,
     },
-    /// An event emitted by the game engine itself. See [`EngineEvent`].
-    Engine {
-        /// The engine event payload.
-        ev: EngineEvent,
+    /// An event emitted by the harness itself. See [`HarnessEvent`].
+    Harness {
+        /// The harness event payload.
+        ev: HarnessEvent,
     },
     /// Marks the end of the stream; carries the authoritative output of the round.
     /// Consumers should drop their accumulated delta state in favor of this payload.
@@ -361,10 +361,9 @@ pub enum EnginePromptEvent {
     ///
     /// Carries every salvageable end-of-round asset: campaign mutations
     /// committed by commands that ran, the command log, and transcripts of
-    /// workers that finished. `partial.new_messages` is empty: the engine
+    /// workers that finished. `partial.new_messages` is empty: the harness
     /// cannot reconstruct the partial master transcript. Stream consumers
     /// fold it themselves; commit what you folded, plus this error marker.
-    #[serde(rename_all = "camelCase")]
     Failed {
         /// Error description.
         message: String,
@@ -373,22 +372,22 @@ pub enum EnginePromptEvent {
     },
 }
 
-impl From<EngineEvent> for EnginePromptEvent {
-    fn from(ev: EngineEvent) -> Self {
-        Self::engine(ev)
+impl From<HarnessEvent> for HarnessPromptEvent {
+    fn from(ev: HarnessEvent) -> Self {
+        Self::harness(ev)
     }
 }
 
-impl From<PromptOutput> for EnginePromptEvent {
+impl From<PromptOutput> for HarnessPromptEvent {
     fn from(output: PromptOutput) -> Self {
         Self::End { output }
     }
 }
 
-impl EnginePromptEvent {
-    /// Wrap an [`EngineEvent`] as a stream event.
-    pub fn engine(ev: EngineEvent) -> Self {
-        Self::Engine { ev }
+impl HarnessPromptEvent {
+    /// Wrap a [`HarnessEvent`] as a stream event.
+    pub fn harness(ev: HarnessEvent) -> Self {
+        Self::Harness { ev }
     }
 
     /// Wrap a [`PromptEvent`] emitted by the master agent.
@@ -408,19 +407,19 @@ impl EnginePromptEvent {
     }
 }
 
-/// Special engine events. Used to improve UX by sharing details
+/// Special harness events. Used to improve UX by sharing details
 /// that would otherwise be lost or hard to parse from the `rig` event stream.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum EngineEvent {
-    /// The engine has executed a campaign command.
+#[ts(export_to = "dm/")]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum HarnessEvent {
+    /// The harness has executed a campaign command.
     Command {
         /// A user-inspectable record of the executed command.
         record: CommandRecord,
         // internal_call_id: String,
     },
     /// A worker agent has started streaming due to a tool call by its parent agent.
-    #[serde(rename_all = "camelCase")]
     WorkerStart {
         /// Unique id of the worker agent that started.
         id: WorkerId,
@@ -443,12 +442,12 @@ pub enum EngineEvent {
 }
 
 /// Stream-lifetime event pipe. Clones of this value may only life inside
-/// the master stream's ownership tree, to avoid stalling the engine.
+/// the master stream's ownership tree, to avoid stalling the harness.
 #[derive(Clone)]
-pub struct EventSink(Option<futures::channel::mpsc::UnboundedSender<EnginePromptEvent>>);
+pub struct EventSink(Option<futures::channel::mpsc::UnboundedSender<HarnessPromptEvent>>);
 
 impl EventSink {
-    pub fn from_sender(tx: futures::channel::mpsc::UnboundedSender<EnginePromptEvent>) -> Self {
+    pub fn from_sender(tx: futures::channel::mpsc::UnboundedSender<HarnessPromptEvent>) -> Self {
         Self(Some(tx))
     }
 
@@ -464,7 +463,7 @@ impl EventSink {
         let Some(tx) = &self.0 else {
             return;
         };
-        let _ = tx.unbounded_send(EngineEvent::Command { record }.into());
+        let _ = tx.unbounded_send(HarnessEvent::Command { record }.into());
     }
 
     pub fn worker_started(
@@ -479,7 +478,7 @@ impl EventSink {
             return;
         };
         let _ = tx.unbounded_send(
-            EngineEvent::WorkerStart {
+            HarnessEvent::WorkerStart {
                 id: id.clone(),
                 parent_id: parent_id.cloned(),
                 name,
@@ -494,14 +493,14 @@ impl EventSink {
         let Some(tx) = &self.0 else {
             return;
         };
-        let _ = tx.unbounded_send(EngineEvent::WorkerEnd { id: id.clone() }.into());
+        let _ = tx.unbounded_send(HarnessEvent::WorkerEnd { id: id.clone() }.into());
     }
 
     pub fn worker_prompt_event(&self, ev: PromptEvent, worker_id: &WorkerId) {
         let Some(tx) = &self.0 else {
             return;
         };
-        let _ = tx.unbounded_send(EnginePromptEvent::Prompt {
+        let _ = tx.unbounded_send(HarnessPromptEvent::Prompt {
             ev,
             worker_id: Some(worker_id.clone()),
         });
@@ -538,7 +537,7 @@ mod failed_tail_tests {
             futures::StreamExt::collect::<Vec<_>>(tail).await
         });
 
-        let [EnginePromptEvent::Failed { message, partial }] = &items[..] else {
+        let [HarnessPromptEvent::Failed { message, partial }] = &items[..] else {
             panic!("expected exactly one Failed event, got {items:?}");
         };
         assert_eq!(message, "boom");
@@ -574,7 +573,7 @@ mod failed_tail_tests {
         let items = futures::executor::block_on(async {
             futures::StreamExt::collect::<Vec<_>>(tail).await
         });
-        let [EnginePromptEvent::Failed { message, .. }] = &items[..] else {
+        let [HarnessPromptEvent::Failed { message, .. }] = &items[..] else {
             panic!("expected exactly one Failed event");
         };
         assert_eq!(message, "agent stream ended without a final response");

@@ -166,7 +166,7 @@ impl Default for RoundLedger {
 pub struct AgentFactory {
     /// Tera instance used to generate fresh agent context on-demand.
     tera: Arc<Tera>,
-    /// Engine config used to start this prompt.
+    /// Harness config used to start this prompt.
     config: Arc<Config>,
     /// Live connection to the LLM provider.
     provider: ProviderClient,
@@ -269,6 +269,7 @@ impl AgentFactory {
 
 /// An user-facing info dump of what happened to the campaign after a command invocation.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export_to = "dm/")]
 pub struct CommandRecord {
     /// ID of the worker that executed the command
     pub worker_id: Option<WorkerId>,

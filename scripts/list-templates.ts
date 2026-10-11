@@ -1,4 +1,4 @@
-// Lists the templates the myte_dm engine expects at runtime.
+// Lists the templates the myte_dm harness expects at runtime.
 // Scans engine/myte_dm/src/persona/*.rs for TemplateRef::from("..") calls,
 // per the doc comment on TemplateRef, and attributes each call to the
 // closest persona builder fn above it: "module::fn", e.g. workers::worldsmith.

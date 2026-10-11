@@ -1,4 +1,4 @@
-import { Api, type Engine } from "@myte/shared"
+import { Api, type Dm } from "@myte/shared"
 import { match } from "ts-pattern"
 
 export type StreamStatus =
@@ -9,29 +9,29 @@ export type StreamStatus =
   | { type: "waiting" }
   | { type: "error"; message: string }
 
-function statusFromEvent(ev: Engine.PromptEvent): StreamStatus {
+function statusFromEvent(ev: Dm.PromptEvent): StreamStatus {
   return match(ev)
-    .with({ type: "textDelta" }, () => ({ type: "typing" }) as StreamStatus)
-    .with({ type: "reasoningDelta" }, () => ({ type: "thinking" }) as StreamStatus)
-    .with({ type: "toolCall" }, () => ({ type: "waiting" }) as StreamStatus)
+    .with({ type: "text_delta" }, () => ({ type: "typing" }) as StreamStatus)
+    .with({ type: "reasoning_delta" }, () => ({ type: "thinking" }) as StreamStatus)
+    .with({ type: "tool_call" }, () => ({ type: "waiting" }) as StreamStatus)
     .otherwise(() => ({ type: "working" }))
 }
 
 export type WorkerInfo = {
   name: string
   title: string
-  parentId: Engine.WorkerId | null
+  parent_id: Dm.WorkerId | null
 }
 
 export class PromptStreamState {
-  transcript: Engine.Message[] = []
-  streaming = new Map<Engine.WorkerId | null, Engine.Message[]>()
+  transcript: Dm.Message[] = []
+  streaming = new Map<Dm.WorkerId | null, Dm.Message[]>()
   status: StreamStatus = { type: "ready" }
   private pending = Api.createPendingToolState()
   private generation = 0
   private version = 0
   private listeners = new Set<() => void>()
-  private workers = new Map<Engine.WorkerId, WorkerInfo>()
+  private workers = new Map<Dm.WorkerId, WorkerInfo>()
 
   readonly subscribe = (fn: () => void) => {
     this.listeners.add(fn)
@@ -73,21 +73,21 @@ export class PromptStreamState {
     return gen
   }
 
-  onEvent(event: Engine.EnginePromptEvent, gen: number) {
+  onEvent(event: Dm.HarnessPromptEvent, gen: number) {
     if (gen !== this.generation || !this.isStreaming()) return
     match(event)
-      .with({ type: "prompt" }, ({ ev, workerId }) => {
-        if (workerId === null) this.status = statusFromEvent(ev)
-        let msgs = this.streaming.get(workerId)
-        if (!msgs) this.streaming.set(workerId, (msgs = []))
+      .with({ type: "prompt" }, ({ ev, worker_id }) => {
+        if (worker_id === null) this.status = statusFromEvent(ev)
+        let msgs = this.streaming.get(worker_id)
+        if (!msgs) this.streaming.set(worker_id, (msgs = []))
         Api.accumulatePromptEvent(ev, msgs, this.pending)
       })
-      .with({ type: "engine" }, ({ ev }) => {
+      .with({ type: "harness" }, ({ ev }) => {
         match(ev)
-          .with({ type: "workerStart" }, (w) => {
-            this.workers.set(w.id, { name: w.name, title: w.title, parentId: w.parentId })
+          .with({ type: "worker_start" }, (w) => {
+            this.workers.set(w.id, { name: w.name, title: w.title, parent_id: w.parent_id })
           })
-          .with({ type: "workerEnd" }, (w) => {
+          .with({ type: "worker_end" }, (w) => {
             this.workers.delete(w.id)
           })
           .with({ type: "command" }, ({ record }) => {
@@ -98,7 +98,7 @@ export class PromptStreamState {
       .with({ type: "end" }, ({ output }) => this.commit(output))
       .with({ type: "failed" }, ({ message }) => {
         // Keep the folded partial transcript visible; the next begin()
-        // replaces it. The engine salvaged campaign mutations and finished
+        // replaces it. The harness salvaged campaign mutations and finished
         // worker transcripts in `partial` — nothing to fold here.
         this.status = { type: "error", message }
       })
@@ -106,10 +106,10 @@ export class PromptStreamState {
     this.emit()
   }
 
-  private commit(output: Engine.PromptOutput) {
+  private commit(output: Dm.PromptOutput) {
     this.pending.clear()
     this.streaming.clear()
-    this.transcript.push(...output.newMessages)
+    this.transcript.push(...output.new_messages)
     this.status = { type: "ready" }
   }
 
@@ -132,13 +132,13 @@ export class PromptStreamState {
     this.emit()
   }
 
-  hydrate(messages: Engine.Message[]) {
+  hydrate(messages: Dm.Message[]) {
     if (this.isStreaming()) return
     this.transcript = messages
     this.emit()
   }
 
-  view(): Engine.Message[] {
+  view(): Dm.Message[] {
     return [...this.transcript, ...(this.streaming.get(null) ?? [])]
   }
 }

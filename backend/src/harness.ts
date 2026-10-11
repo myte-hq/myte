@@ -1,5 +1,5 @@
-import { MyteEngine } from "@myte/engine"
-import { Api, Engine } from "@myte/shared/"
+import { MyteHarness } from "@myte/harness"
+import { Api, Dm } from "@myte/shared"
 import { readdirSync, readFileSync } from "fs"
 import { join } from "path"
 
@@ -11,13 +11,13 @@ function env(...keys: string[]): string {
   throw new Error(`Missing env var: none of [${keys.join(", ")}] is set`)
 }
 
-const config: Engine.Config = {
-  providerChoice: env("PROVIDER") as Engine.ProviderChoice,
-  baseUrl: env("PROVIDER_BASE_URL", "BASE_URL"),
-  apiKey: env("PROVIDER_API_KEY", "API_KEY"),
-  masterModelId: env("PROVIDER_MASTER_MODEL_ID", "MASTER_MODEL_ID", "PROVIDER_MODEL_ID", "MODEL_ID"),
-  workerModelId: env("PROVIDER_WORKER_MODEL_ID", "WORKER_MODEL_ID", "PROVIDER_MODEL_ID", "MODEL_ID"),
-  scoutModelId: env(
+const config: Dm.Config = {
+  provider_choice: env("PROVIDER") as Dm.ProviderChoice,
+  base_url: env("PROVIDER_BASE_URL", "BASE_URL"),
+  api_key: env("PROVIDER_API_KEY", "API_KEY"),
+  master_model_id: env("PROVIDER_MASTER_MODEL_ID", "MASTER_MODEL_ID", "PROVIDER_MODEL_ID", "MODEL_ID"),
+  worker_model_id: env("PROVIDER_WORKER_MODEL_ID", "WORKER_MODEL_ID", "PROVIDER_MODEL_ID", "MODEL_ID"),
+  scout_model_id: env(
     "PROVIDER_SCOUT_MODEL_ID",
     "SCOUT_MODEL_ID",
     "PROVIDER_WORKER_MODEL_ID",
@@ -27,7 +27,7 @@ const config: Engine.Config = {
   ),
 }
 
-export const engine = new MyteEngine(config)
+export const harness = new MyteHarness(config)
 
 // Dumb test setup: register all template file names from the engine
 // templates directory with placeholder content so Tera does not error
@@ -37,24 +37,24 @@ for (const path of readdirSync(templatesDir, { recursive: true })) {
   if (typeof path !== "string" || !path.endsWith(".md")) continue
 
   const templateName = path.replaceAll("\\", "/")
-  engine.addTemplate(templateName, readFileSync(join(templatesDir, path), "utf-8"))
+  harness.addTemplate(templateName, readFileSync(join(templatesDir, path), "utf-8"))
 }
 
-function isPromptEvent(v: unknown): v is Engine.EnginePromptEvent {
+function isPromptEvent(v: unknown): v is Dm.HarnessPromptEvent {
   return (
     typeof v === "object" &&
     v !== null &&
     "type" in v &&
     ((v as any).type === "prompt" ||
-      (v as any).type === "engine" ||
+      (v as any).type === "harness" ||
       (v as any).type === "end" ||
       (v as any).type === "failed")
   )
 }
 
 export async function* typedStream(
-  s: import("@myte/engine").MyteStream,
-): AsyncGenerator<Engine.EnginePromptEvent> {
+  s: import("@myte/harness").MyteStream,
+): AsyncGenerator<Dm.HarnessPromptEvent> {
   for await (const raw of s) {
     if (!isPromptEvent(raw)) continue // or throw
     yield raw

@@ -12,17 +12,17 @@
     "backend": {
       "name": "backend",
       "dependencies": {
-        "@myte/engine": "workspace:*",
+        "@myte/harness": "workspace:*",
         "@myte/shared": "workspace:*",
         "hono": "^4.13.0",
         "postgres": "^3.4.9",
       },
     },
     "engine/myte_node": {
-      "name": "@myte/engine",
+      "name": "@myte/harness",
       "version": "0.1.0",
       "devDependencies": {
-        "@myte/shared": "file:../../shared",
+        "@myte/shared": "workspace:*",
         "@napi-rs/cli": "^3",
         "@types/node": "^26.1.2",
       },
@@ -168,7 +168,7 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@myte/engine": ["@myte/engine@workspace:engine/myte_node"],
+    "@myte/harness": ["@myte/harness@workspace:engine/myte_node"],
 
     "@myte/shared": ["@myte/shared@workspace:shared"],
 
@@ -951,8 +951,6 @@
     "@babel/helper-compilation-targets/semver": ["semver@6.3.1", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA=="],
 
     "@babel/helper-create-class-features-plugin/semver": ["semver@6.3.1", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA=="],
-
-    "@myte/engine/@myte/shared": ["@myte/shared@file:shared", { "dependencies": { "ts-pattern": "^5.9.0" }, "peerDependencies": { "typescript": "^5" } }],
 
     "@napi-rs/cli/typescript": ["typescript@6.0.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 

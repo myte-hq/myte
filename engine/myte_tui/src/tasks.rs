@@ -22,7 +22,7 @@ pub enum TaskEvent {
     SignedIn { login: u64 },
     /// A sign-in failed or timed out.
     SignInFailed { login: u64, message: String },
-    /// The refresh task stored a fresh session token in the engine.
+    /// The refresh task stored a fresh session token in the harness.
     SessionReady,
     /// The refresh task could not get a session token.
     SessionFailed(String),
@@ -116,7 +116,7 @@ pub fn spawn_browser_sign_in(
     (task, manual_tx)
 }
 
-/// Keep the engine credentials fresh for an OAuth provider.
+/// Keep the harness credentials fresh for an OAuth provider.
 /// The task loads the stored login, then refreshes the session token before it expires.
 /// A non-empty `base_url` overrides the endpoint the provider names.
 pub fn spawn_session(

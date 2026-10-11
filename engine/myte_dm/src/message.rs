@@ -68,7 +68,8 @@ pub fn stamp_correlation_keys(messages: &mut [Message]) {
 
 /// A provider-agnostic chat message.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum Message {
     /// System message containing instruction text.
     System {
@@ -89,7 +90,8 @@ pub enum Message {
 
 /// Describes the content of a message sent by "the user" (= our application)
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum UserContent {
     /// Plain text user content.
     Text {
@@ -105,7 +107,8 @@ pub enum UserContent {
 
 /// Describes the content of a message sent by the assistant (= the model).
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum AssistantContent {
     /// Plain assistant text.
     Text {
@@ -113,7 +116,6 @@ pub enum AssistantContent {
         text: String,
     },
     /// Tool call requested by the assistant.
-    #[serde(rename_all = "camelCase")]
     ToolCall {
         /// The requested tool call.
         tool_call: ToolCall,
@@ -127,9 +129,9 @@ pub enum AssistantContent {
 
 /// Structured reasoning ("thinking") emitted by a model, as a single text block.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
 pub struct Reasoning {
-    /// Engine-generated block correlation key. Groups streaming reasoning
+    /// Harness-generated block correlation key. Groups streaming reasoning
     /// deltas into blocks; not provider-supplied.
     pub id: Option<String>,
     /// The reasoning text, summaries included.
@@ -145,12 +147,12 @@ fn is_false(value: &bool) -> bool {
 
 /// Describes a tool call with an id and function to call, generally produced by a provider.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
 pub struct ToolCall {
     /// The call's one identity: the provider's id, or one `rig` issued
     /// when the provider sent none. Not guaranteed to be unique per tool call.
     pub id: String,
-    /// Engine-generated correlation key, guaranteed to be unique
+    /// Harness-generated correlation key, guaranteed to be unique
     /// per tool call and may match one ToolResult.
     pub internal_call_id: String,
     /// Function name and JSON arguments requested by the model.
@@ -159,6 +161,7 @@ pub struct ToolCall {
 
 /// Describes a tool function to call with a name and arguments, generally produced by a provider.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
+#[ts(export_to = "dm/")]
 pub struct ToolFunction {
     /// Tool/function name to invoke.
     pub name: String,
@@ -169,13 +172,13 @@ pub struct ToolFunction {
 
 /// Tool result content containing information about a tool call and it's resulting content.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
 pub struct ToolResult {
     /// ID of the tool call this result answers.
     pub id: String,
     /// Name of the executed tool, required by providers to replay the result.
     pub name: String,
-    /// Engine-provided internal call id for correlation with tool calls.
+    /// Harness-provided internal call id for correlation with tool calls.
     pub internal_call_id: String,
     /// Whether the tool call this result answers failed, was refused,
     /// or never ran.
@@ -187,7 +190,8 @@ pub struct ToolResult {
 
 /// Describes the content of a tool result.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToolResultContent {
     /// Plain text tool output.
     Text {

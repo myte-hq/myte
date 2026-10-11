@@ -9,6 +9,7 @@ use crate::id::Id;
 /// Stores an ordered set of entries of type `T` each element with an unique identifier `id`.
 /// In the engine this is an ordered hash map, but it (de)serializes as an array of "table rows" with ID columns.
 #[derive(Debug, Clone, ts_rs::TS)]
+#[ts(export_to = "core/")]
 #[ts(type = "Array<{ id: string } & T>")]
 pub struct Table<T: TS> {
     content: IndexMap<Id<T>, T>,

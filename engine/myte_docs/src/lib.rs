@@ -70,14 +70,14 @@
 //! Two entry points for exploring the project:
 //!
 //! - Start at the [`campaign_model`] chapter for the core data shapes.
-//! - Read the generated TypeScript types in `shared/engine`. They are what
+//! - Read the generated TypeScript types in `shared/types`. They are what
 //!   the node bindings and the frontend see.
 //!
 //! ## Crates
 //! - [`myte_core`] - Campaign state, commands and game logic
 //! - [`myte_dm`] - Conversation and campaign edits via LLM agents
-//! - [`myte_node`](../myte_node/index.html) - DM Engine as a node plugin
-//! - [`myte_tui`](../myte_tui/index.html) - DM Engine as a simple local TUI app
+//! - [`myte_node`](../myte_node/index.html) - DM harness as a node plugin
+//! - [`myte_tui`](../myte_tui/index.html) - Simple local TUI app on top of the DM harness
 
 #![deny(rustdoc::broken_intra_doc_links)]
 

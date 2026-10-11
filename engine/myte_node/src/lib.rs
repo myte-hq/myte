@@ -1,4 +1,4 @@
-//! This crate uses [`mod@napi`] to provide the DM engine as a node plugin for use in backend.
+//! This crate uses [`mod@napi`] to provide the DM harness as a node plugin for use in backend.
 //! TS types exported to `@myte/shared` are used at boundaries whenever possible, so most
 //! of the generated typescript functions have in fully typed objects in args and return types.
 use std::future::Future;
@@ -9,24 +9,24 @@ use futures::future::Shared;
 use futures::lock::Mutex;
 use futures::{FutureExt, StreamExt, pin_mut, select};
 use myte_core::campaign::Campaign;
-use myte_dm::engine::EnginePromptStream;
+use myte_dm::harness::HarnessPromptStream;
 use myte_dm::message::Message;
 use myte_dm::prompt::{PromptInput, PromptMode};
-use myte_dm::{config::Config, engine::Engine};
+use myte_dm::{config::Config, harness::Harness};
 use napi::Error;
 use napi::bindgen_prelude::AsyncGenerator;
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 
-/// Game engine instance; holds a connection to an LLM provider and various engine configuration.
+/// Harness instance; holds a connection to an LLM provider and various harness configuration.
 ///
 /// **Use cases**:
 /// - For a single provider setup, just setup a singleton instance once and re-use it.
 /// - For multi provider or users supplying their own provider, use multiple instances, e.g. one per session.
 /// - Unique instances can also be used to have unique context templates loaded per-session.
 #[napi]
-pub struct MyteEngine {
-    inner: Engine,
+pub struct MyteHarness {
+    inner: Harness,
 }
 
 fn from_value<T: for<'de> Deserialize<'de>>(value: serde_json::Value) -> napi::Result<T> {
@@ -38,12 +38,12 @@ fn to_value<T: Serialize>(value: T) -> napi::Result<serde_json::Value> {
 }
 
 #[napi]
-impl MyteEngine {
-    /// Create the engine from a JS `Config` object (see the `@myte/shared` types).
+impl MyteHarness {
+    /// Create the harness from a JS `Config` object (see the `@myte/shared` types).
     #[napi(constructor)]
     pub fn new(#[napi(ts_arg_type = "Config")] config: serde_json::Value) -> napi::Result<Self> {
         let config: Config = from_value(config)?;
-        let inner = Engine::new(config).map_err(|e| Error::from_reason(e.to_string()))?;
+        let inner = Harness::new(config).map_err(|e| Error::from_reason(e.to_string()))?;
         Ok(Self { inner })
     }
 
@@ -108,11 +108,11 @@ impl MyteEngine {
     // TODO: Call, list and describe commands using the registry
 }
 
-/// A stream of LLM and game engine output created by prompting the engine.
+/// A stream of LLM and harness output created by prompting the harness.
 #[napi(async_iterator)]
 pub struct MyteStream {
     // NOTE: The inner steam is an `Option` because the provider connection is only closed on drop.
-    stream: Arc<Mutex<Option<EnginePromptStream>>>,
+    stream: Arc<Mutex<Option<HarnessPromptStream>>>,
     cancel_tx: std::sync::Mutex<Option<oneshot::Sender<()>>>,
     cancelled: Shared<oneshot::Receiver<()>>,
 }
@@ -137,13 +137,13 @@ impl AsyncGenerator for MyteStream {
             }
 
             let mut guard = stream.lock().await;
-            let Some(engine_stream) = guard.as_mut() else {
+            let Some(harness_stream) = guard.as_mut() else {
                 return Ok(None);
             };
 
             let out = {
-                // Race the engine stream against the cancel signal
-                let next_poll = engine_stream.next().fuse();
+                // Race the harness stream against the cancel signal
+                let next_poll = harness_stream.next().fuse();
                 let cancel_wait = cancelled.clone().fuse();
                 pin_mut!(next_poll, cancel_wait);
                 select! {

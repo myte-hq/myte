@@ -11,6 +11,7 @@ use crate::document::{Document, Print};
 use crate::search::Mentions;
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
+#[ts(export_to = "core/")]
 pub struct Schema {
     fields: BTreeMap<String, SchemaField>,
 }
@@ -96,6 +97,7 @@ impl Print for DropField {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]
+#[ts(export_to = "core/")]
 pub struct SchemaField {
     /// The kind of value allowed to be stored in this field.
     pub kind: FieldKind,
@@ -105,7 +107,8 @@ pub struct SchemaField {
 
 /// Type that selects a field kind without specifying value.
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
+#[ts(export_to = "core/")]
+#[serde(rename_all = "snake_case")]
 pub enum FieldKind {
     #[display("text")]
     Text,
@@ -129,6 +132,7 @@ pub enum FieldKind {
 /// deserialize are exact inverses. Leniency between number and integer
 /// is kind-directed and lives in `FieldValue::coerce`.
 #[derive(Debug, Display, Clone, Serialize, Deserialize, JsonSchema, TS)]
+#[ts(export_to = "core/")]
 #[serde(untagged)]
 #[display("{_0}")]
 pub enum FieldValue {

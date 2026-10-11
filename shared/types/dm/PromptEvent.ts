@@ -14,16 +14,16 @@ import type { ToolResult } from "./ToolResult"
  */
 export type PromptEvent =
   | {
-      type: "textDelta"
+      type: "text_delta"
       /**
        * The emitted text fragment.
        */
       text: string
     }
   | {
-      type: "reasoningDelta"
+      type: "reasoning_delta"
       /**
-       * Engine-minted reasoning block identifier, correlating deltas of one block.
+       * Harness-minted reasoning block identifier, correlating deltas of one block.
        */
       id: string | null
       /**
@@ -32,14 +32,14 @@ export type PromptEvent =
       reasoning: string
     }
   | {
-      type: "reasoningBlock"
+      type: "reasoning_block"
       /**
        * The full reasoning block.
        */
       reasoning: Reasoning
     }
   | {
-      type: "toolCallBegin"
+      type: "tool_call_begin"
       /**
        * Stream correlation key of the call. A provider call ID arrives
        * only once the call completes, on the following
@@ -51,12 +51,12 @@ export type PromptEvent =
        */
       name: string
       /**
-       * Engine-internal ID for correlating tool call events.
+       * Harness-internal ID for correlating tool call events.
        */
       internal_call_id: string
     }
   | {
-      type: "toolCallDelta"
+      type: "tool_call_delta"
       /**
        * Stream correlation key of the call.
        */
@@ -66,42 +66,42 @@ export type PromptEvent =
        */
       text: string
       /**
-       * Engine-internal ID for correlating tool call events.
+       * Harness-internal ID for correlating tool call events.
        */
       internal_call_id: string
     }
   | {
-      type: "toolCall"
+      type: "tool_call"
       /**
        * The finished tool call.
        */
       tool_call: ToolCall
       /**
-       * Engine-internal ID for correlating tool call events.
+       * Harness-internal ID for correlating tool call events.
        */
       internal_call_id: string
     }
   | {
-      type: "toolExecution"
+      type: "tool_execution"
       /**
        * The tool call being executed.
        */
-      toolCall: ToolCall
+      tool_call: ToolCall
       /**
-       * Engine-internal ID for correlating tool call events.
+       * Harness-internal ID for correlating tool call events.
        */
-      internalCallId: string
+      internal_call_id: string
     }
   | {
-      type: "toolResult"
+      type: "tool_result"
       /**
        * The result of the tool call.
        */
-      toolResult: ToolResult
+      tool_result: ToolResult
       /**
-       * Engine-internal ID for correlating tool call events.
+       * Harness-internal ID for correlating tool call events.
        */
-      internalCallId: string
+      internal_call_id: string
     }
   | {
       type: "usage"
@@ -118,12 +118,12 @@ export type PromptEvent =
       message: string
     }
   | {
-      type: "finalResponse"
+      type: "final_response"
       /**
        * Transcript of all messages from this agent run.
        * Authoritative over the folded delta events.
        */
-      newMessages: Array<Message>
+      new_messages: Array<Message>
       /**
        * Token usage aggregated over this agent run.
        * Authoritative over the summed `Usage` events.

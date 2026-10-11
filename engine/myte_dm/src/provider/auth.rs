@@ -1,4 +1,4 @@
-//! OAuth sign-in for subscription providers, and the live credentials an engine sends with.
+//! OAuth sign-in for subscription providers, and the live credentials a harness sends with.
 //!
 //! Copilot and ChatGPT sign in with the device-code flow of `rig`. The user opens a URL and types
 //! a short code. Anthropic signs in through the browser, see [`sign_in_browser`].
@@ -84,7 +84,7 @@ impl std::fmt::Debug for Credentials {
 }
 
 /// Shared, replaceable [`Credentials`]. A provider client reads the handle on every
-/// request, so a refresh task can swap the token while an engine stays in use.
+/// request, so a refresh task can swap the token while a harness stays in use.
 #[derive(Clone, Debug, Default)]
 pub struct CredentialHandle(Arc<RwLock<Credentials>>);
 

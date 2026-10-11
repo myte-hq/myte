@@ -1,10 +1,10 @@
 import { match } from "ts-pattern"
-import type { Engine } from ".."
-import type { AssistantContent, Message, Reasoning, ToolCall, ToolResult } from "../engine"
+import type { Dm } from ".."
+import type { AssistantContent, Message, Reasoning, ToolCall, ToolResult } from "../types/dm"
 
 /**
  * Scratch state for one in-flight streamed tool call.
- * Correlates the toolCallBegin / toolCallDelta / toolCall event triple.
+ * Correlates the tool_call_begin / tool_call_delta / tool_call event triple.
  */
 type PendingToolCall = {
   /** Index into the assistant message's content array. */
@@ -33,7 +33,7 @@ export function createPendingToolState(): PendingToolState {
  * Helper function that appends streaming content from a PromptEvent to a chat message history.
  */
 export function accumulatePromptEvent(
-  event: Engine.PromptEvent,
+  event: Dm.PromptEvent,
   target: Message[],
   pending: PendingToolState,
 ) {
@@ -43,36 +43,36 @@ export function accumulatePromptEvent(
   const content = lastAssistantMessageContent(target)
 
   match(event)
-    .with({ type: "textDelta" }, ({ text }) => pushTextDelta(text, content))
-    .with({ type: "reasoningDelta" }, ({ id, reasoning }) =>
+    .with({ type: "text_delta" }, ({ text }) => pushTextDelta(text, content))
+    .with({ type: "reasoning_delta" }, ({ id, reasoning }) =>
       pushReasoningDelta(id, reasoning, content),
     )
-    .with({ type: "reasoningBlock" }, ({ reasoning }) => pushReasoningBlock(reasoning, content))
-    .with({ type: "toolCallBegin" }, ({ id, name, internal_call_id }) => {
-      pushToolCallBegin(id, name, content)
+    .with({ type: "reasoning_block" }, ({ reasoning }) => pushReasoningBlock(reasoning, content))
+    .with({ type: "tool_call_begin" }, ({ id, name, internal_call_id }) => {
+      pushToolCallBegin(id, name, internal_call_id, content)
       pending.set(internal_call_id, {
         contentIndex: content.length - 1,
         argBuffer: "",
       })
     })
-    .with({ type: "toolCallDelta" }, ({ text, internal_call_id }) => {
+    .with({ type: "tool_call_delta" }, ({ text, internal_call_id }) => {
       const call = pending.get(internal_call_id)
       if (call) updatePendingToolCall(text, call, content)
     })
-    .with({ type: "toolCall" }, ({ tool_call, internal_call_id }) => {
+    .with({ type: "tool_call" }, ({ tool_call, internal_call_id }) => {
       // Map has no `take`; get + delete mirrors Option::remove.
       const call = pending.get(internal_call_id)
       pending.delete(internal_call_id)
       pushToolCall(call, tool_call, content)
     })
-    .with({ type: "toolExecution" }, () => {})
-    .with({ type: "toolResult" }, ({ toolResult }) => pushToolResult(toolResult, target))
+    .with({ type: "tool_execution" }, () => {})
+    .with({ type: "tool_result" }, ({ tool_result }) => pushToolResult(tool_result, target))
     .with({ type: "usage" }, () => {})
-    .with({ type: "finalResponse" }, () => {
+    .with({ type: "final_response" }, () => {
       // TODO: Are final responses useful while streaming?
     })
     .with({ type: "error" }, () => {
-      // Informational only. A master error is terminal; the engine-level
+      // Informational only. A master error is terminal; the harness-level
       // "failed" event that follows tells the stream consumer to salvage.
       // Worker errors surface to their parent agent as failed tool results.
     })
@@ -88,7 +88,6 @@ function lastAssistantMessageContent(messages: Message[]): AssistantContent[] {
   if (last?.type === "assistant") return last.content
   const fresh: Extract<Message, { type: "assistant" }> = {
     type: "assistant",
-    id: null,
     content: [],
   }
   messages.push(fresh)
@@ -105,22 +104,9 @@ function pushReasoningDelta(id: string | null, delta: string, content: Assistant
   const last = content.at(-1)
   // NOTE: Reasoning looks for a block with matching reasoning ID, otherwise creates new block.
   if (last?.type === "reasoning" && last.reasoning.id === id) {
-    const inner = last.reasoning.content.at(-1)
-    if (inner?.type === "text") inner.text += delta
-    else
-      last.reasoning.content.push({
-        type: "text",
-        text: delta,
-        signature: null,
-      })
+    last.reasoning.text += delta
   } else {
-    content.push({
-      type: "reasoning",
-      reasoning: {
-        id,
-        content: [{ type: "text", text: delta, signature: null }],
-      },
-    })
+    content.push({ type: "reasoning", reasoning: { id, text: delta } })
   }
 }
 
@@ -134,14 +120,18 @@ function pushReasoningBlock(block: Reasoning, content: AssistantContent[]) {
   }
 }
 
-function pushToolCallBegin(id: string, name: string, content: AssistantContent[]) {
+function pushToolCallBegin(
+  id: string,
+  name: string,
+  internal_call_id: string,
+  content: AssistantContent[],
+) {
   content.push({
-    type: "toolCall",
-    toolCall: {
+    type: "tool_call",
+    tool_call: {
       id,
-      callId: null,
+      internal_call_id,
       function: { name, arguments: null },
-      signature: null,
     },
   })
 }
@@ -153,13 +143,13 @@ function updatePendingToolCall(
 ) {
   pending.argBuffer += text
   const item = content[pending.contentIndex]
-  if (item?.type !== "toolCall") return
+  if (item?.type !== "tool_call") return
   // Mid-stream argument text is usually not valid JSON yet;
   // keep the raw text until it parses.
   try {
-    item.toolCall.function.arguments = JSON.parse(pending.argBuffer)
+    item.tool_call.function.arguments = JSON.parse(pending.argBuffer)
   } catch {
-    item.toolCall.function.arguments = pending.argBuffer
+    item.tool_call.function.arguments = pending.argBuffer
   }
 }
 
@@ -170,16 +160,16 @@ function pushToolCall(
 ) {
   if (pendingCall) {
     const item = content[pendingCall.contentIndex]
-    if (item?.type === "toolCall") item.toolCall = finalToolCall
+    if (item?.type === "tool_call") item.tool_call = finalToolCall
   } else {
     // No pending tool call, we can safely assume tool streaming is unsupported.
-    content.push({ type: "toolCall", toolCall: finalToolCall })
+    content.push({ type: "tool_call", tool_call: finalToolCall })
   }
 }
 
 function pushToolResult(toolResult: ToolResult, messages: Message[]) {
   messages.push({
     type: "user",
-    content: [{ type: "toolResult", result: toolResult }],
+    content: [{ type: "tool_result", result: toolResult }],
   })
 }

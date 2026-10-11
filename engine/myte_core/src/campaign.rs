@@ -54,6 +54,7 @@ pub(crate) use macros::{address, categorize, entry, print, searchable, stored};
 
 /// Represents the world, lore and story of an ongoing myte campaign.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
+#[ts(export_to = "core/")]
 pub struct Campaign {
     /// The title of this campaign.
     pub title: LineField,

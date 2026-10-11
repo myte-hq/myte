@@ -2,34 +2,34 @@
 import type { ProviderChoice } from "./ProviderChoice"
 
 /**
- * Configuration for an engine instance.
+ * Configuration for a harness instance.
  */
 export type Config = {
   /**
    * Which LLM provider backend to use. See [`ProviderChoice`].
    */
-  providerChoice: ProviderChoice
+  provider_choice: ProviderChoice
   /**
    * Base URL of the provider API.
    */
-  baseUrl: string
+  base_url: string
   /**
    * API key for the provider.
    */
-  apiKey: string
+  api_key: string
   /**
    * Model used for master personas (the orchestrator agents).
    * See [`masters`](crate::persona::masters).
    */
-  masterModelId: string
+  master_model_id: string
   /**
    * Model used for worker personas (the specialist agents).
    * See [`workers`](crate::persona::workers).
    */
-  workerModelId: string
+  worker_model_id: string
   /**
    * Model used for scout personas (the fast, cheap, read-only agents).
    * See [`scouts`](crate::persona::scouts).
    */
-  scoutModelId: string
+  scout_model_id: string
 }

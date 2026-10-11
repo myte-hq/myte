@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use color_eyre::eyre::Result;
-use myte_dm::engine::{Engine, EnginePromptEvent};
+use myte_dm::harness::{Harness, HarnessPromptEvent};
 use myte_dm::prompt::{PromptInput, PromptMode};
 use myte_dm::provider::{ProviderChoice, auth};
 use tokio::sync::mpsc::UnboundedSender;
@@ -37,16 +37,16 @@ pub type TaskPipe = UnboundedSender<TaskEvent>;
 
 /// Full live application state bundle.
 pub struct AppState {
-    pub engine: Arc<Engine>,
+    pub harness: Arc<Harness>,
     pub pane: PaneState,
     pub popup: Option<Popup>,
     pub console: ConsoleState,
     pub quit: bool,
     pub data: AppData,
-    /// Saved provider settings; the active provider is the one the engine runs on.
+    /// Saved provider settings; the active provider is the one the harness runs on.
     pub settings: Settings,
     task_pipe: TaskPipe,
-    /// Keeps the OAuth session token of the engine fresh. Dropping it stops the refresh.
+    /// Keeps the OAuth session token of the harness fresh. Dropping it stops the refresh.
     oauth_session: Option<AbortOnDrop>,
 }
 
@@ -56,7 +56,7 @@ pub struct AppData {
     pub session_key: Option<SessionKey>,
     pub session: Session,
     pub streaming: Streaming,
-    /// Provider the engine runs on; picks the token usage display formula.
+    /// Provider the harness runs on; picks the token usage display formula.
     pub provider: ProviderChoice,
     pub show_tool_calls: bool,
     pub show_reasoning: bool,
@@ -73,14 +73,14 @@ pub enum Popup {
 
 impl AppState {
     pub fn new(
-        engine: Engine,
+        harness: Harness,
         ev_pipe: EventPipe,
         task_pipe: TaskPipe,
         settings: Settings,
     ) -> Result<Self> {
-        let provider = engine.provider_choice().clone();
+        let provider = harness.provider_choice().clone();
         Ok(AppState {
-            engine: Arc::new(engine),
+            harness: Arc::new(harness),
             pane: PaneState::new(Pane::SessionHub),
             popup: None,
             console: ConsoleState::new(),
@@ -111,7 +111,7 @@ impl AppState {
         ))));
     }
 
-    /// Start the task that keeps the OAuth session token of the engine fresh.
+    /// Start the task that keeps the OAuth session token of the harness fresh.
     /// Does nothing when the active provider has no stored login.
     pub fn restart_oauth_session(&mut self) {
         self.oauth_session = None;
@@ -126,7 +126,7 @@ impl AppState {
         self.oauth_session = Some(tasks::spawn_session(
             choice,
             root,
-            self.engine.credentials(),
+            self.harness.credentials(),
             base_url,
             self.task_pipe.clone(),
         ));
@@ -195,7 +195,7 @@ impl AppData {
         // a failed round commits its salvage, so it must persist too.
         let is_end = matches!(
             ev.event,
-            EnginePromptEvent::End { .. } | EnginePromptEvent::Failed { .. }
+            HarnessPromptEvent::End { .. } | HarnessPromptEvent::Failed { .. }
         );
         self.streaming.on_stream_event(ev, &mut self.session);
         if is_end {
@@ -217,7 +217,7 @@ pub enum Effect {
     ContinueActiveSession,
     RewindTo(CheckpointId),
     ClosePopup,
-    /// Save the settings and switch the engine to the active provider in them.
+    /// Save the settings and switch the harness to the active provider in them.
     ApplyConfig(Box<Settings>),
 }
 
@@ -312,11 +312,11 @@ fn toggle_config(state: &mut AppState) {
     }
 }
 
-/// Switch to the provider in `settings`. A round already in flight keeps the old engine,
+/// Switch to the provider in `settings`. A round already in flight keeps the old harness,
 /// since it holds its own handle. The next round uses the new one.
 fn apply_settings(state: &mut AppState, settings: Settings) {
-    let mut engine = match Engine::new(settings.config()) {
-        Ok(engine) => engine,
+    let mut harness = match Harness::new(settings.config()) {
+        Ok(harness) => harness,
         Err(err) => {
             tracing::error!("cannot start engine: {err}");
             if let Some(Popup::Config(popup)) = &mut state.popup {
@@ -325,14 +325,14 @@ fn apply_settings(state: &mut AppState, settings: Settings) {
             return;
         }
     };
-    crate::app::load_templates(&mut engine);
+    crate::app::load_templates(&mut harness);
 
     if let Err(err) = settings.save() {
         tracing::warn!("cannot save settings: {err:#}");
     }
     state.data.provider = settings.active.clone();
     state.data.auth_error = None;
-    state.engine = Arc::new(engine);
+    state.harness = Arc::new(harness);
     state.settings = settings;
     state.restart_oauth_session();
     state.popup = None;
@@ -403,7 +403,7 @@ fn interrupt_streaming(state: &mut AppState) {
         .pipe
         .send(StreamEvent {
             generation: streaming.generation,
-            event: EnginePromptEvent::Failed {
+            event: HarnessPromptEvent::Failed {
                 message: "interrupted by user".to_string(),
                 partial: empty_prompt_output(),
             },
@@ -451,7 +451,7 @@ fn submit_input_text(state: &mut AppState, input_text: String) {
     state
         .data
         .streaming
-        .begin_streaming(prompt, state.engine.clone());
+        .begin_streaming(prompt, state.harness.clone());
     state.pane.clear_chat_input();
 }
 
@@ -528,7 +528,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
 //     };
 //
 //     // Streaming writes into the cursor checkpoint, so rewinding
-//     // mid-stream would reroute engine output into the wrong tree node.
+//     // mid-stream would reroute harness output into the wrong tree node.
 //     // Entering the cursor checkpoint itself moves nothing: safe.
 //     if streaming.is_streaming() && checkpoint_id != session.cursor {
 //         return;
@@ -542,7 +542,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
 // fn on_submit_chat(&mut self) {
 //     let input_text = self.pane.focused_state_mut().input.text.trim().to_string();
 //
-//     if self.loaded.submit_input_text(input_text, &self.engine) {
+//     if self.loaded.submit_input_text(input_text, &self.harness) {
 //         self.pane.focused_state_mut().input.clear();
 //     }
 // }
@@ -562,9 +562,9 @@ mod tests {
     /// `set_var` must never race an environment reader in another test.
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    /// Build the app with a dummy offline engine.
+    /// Build the app with a dummy offline harness.
     fn app() -> AppState {
-        let engine = Engine::new(Config {
+        let harness = Harness::new(Config {
             provider_choice: ProviderChoice::Ollama,
             base_url: "http://127.0.0.1:11434".into(),
             api_key: "unused".into(),
@@ -575,7 +575,7 @@ mod tests {
         .unwrap();
         let (event_pipe, _rx) = tokio::sync::mpsc::unbounded_channel();
         let (task_pipe, _task_rx) = tokio::sync::mpsc::unbounded_channel();
-        AppState::new(engine, event_pipe, task_pipe, Settings::default()).unwrap()
+        AppState::new(harness, event_pipe, task_pipe, Settings::default()).unwrap()
     }
 
     /// Redirect session storage to a fresh scratch dir. Callers must hold
@@ -630,7 +630,7 @@ mod tests {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_interrupt_test");
 
-        let engine = Engine::new(Config {
+        let harness = Harness::new(Config {
             provider_choice: ProviderChoice::Ollama,
             base_url: "http://127.0.0.1:11434".into(),
             api_key: "unused".into(),
@@ -641,7 +641,7 @@ mod tests {
         .unwrap();
         let (event_pipe, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
         let (task_pipe, _task_rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut state = AppState::new(engine, event_pipe, task_pipe, Settings::default()).unwrap();
+        let mut state = AppState::new(harness, event_pipe, task_pipe, Settings::default()).unwrap();
 
         // A round in flight with a folded partial response.
         state.data.streaming.generation = 1;
@@ -708,7 +708,7 @@ mod tests {
         state
             .data
             .streaming
-            .begin_streaming(prompt, state.engine.clone());
+            .begin_streaming(prompt, state.harness.clone());
         assert!(state.data.streaming.is_streaming());
 
         state.on_action(Action::Global(Global::Undo));

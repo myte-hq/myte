@@ -2,7 +2,7 @@
 //!
 //! Every provider client is erased down to a model factory:
 //! a function mapping a model id to a [`DynModel`], the one type the
-//! [`Engine`](crate::engine::Engine) builds agents from. Provider clients
+//! [`Harness`](crate::harness::Harness) builds agents from. Provider clients
 //! are concrete per-vendor types, so the enum only remains for
 //! [`Config`](crate::config::Config) serialization and display.
 
@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 
 use crate::config::Config;
-use crate::engine::{EnginePromptEvent, EnginePromptStream};
+use crate::harness::{HarnessPromptEvent, HarnessPromptStream};
 use crate::message::Message;
 use crate::persona::Persona;
 use crate::prompt::PromptOutput;
@@ -36,10 +36,11 @@ pub mod copilot;
 /// Builds the model of `model_id` for the configured provider.
 type ModelFactory = Arc<dyn Fn(&str) -> DynModel<Completion> + Send + Sync>;
 
-/// Selects which supported LLM provider an [`Engine`](crate::engine::Engine) connects to.
+/// Selects which supported LLM provider a [`Harness`](crate::harness::Harness) connects to.
 /// Set inside [`Config`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
+#[serde(rename_all = "snake_case")]
 pub enum ProviderChoice {
     /// Anthropic API.
     Anthropic,
@@ -120,7 +121,7 @@ impl ProviderChoice {
         Self::ALL.into_iter().find(|choice| choice.id() == key)
     }
 
-    /// True when the provider signs in through [`auth`](crate::auth) instead of an API key.
+    /// True when the provider signs in through [`auth`](crate::provider::auth) instead of an API key.
     pub fn uses_oauth(&self) -> bool {
         matches!(self, ProviderChoice::Chatgpt | ProviderChoice::Copilot)
     }
@@ -165,7 +166,7 @@ pub struct ProviderClient {
 
 impl ProviderClient {
     /// Build a provider client from a [`Config`].
-    pub fn new(config: &Config) -> crate::EngineResult<Self> {
+    pub fn new(config: &Config) -> crate::HarnessResult<Self> {
         let credentials = CredentialHandle::new(Credentials {
             api_key: config.api_key.clone(),
             base_url: config.base_url.clone(),
@@ -190,28 +191,28 @@ impl ProviderClient {
     }
 
     /// Prompt the provider, awaiting only the final output.
-    /// Shared machinery lives in [`crate::engine::prompt_with`].
+    /// Shared machinery lives in [`crate::harness::prompt_with`].
     pub async fn prompt(
         &self,
         persona: Persona,
         env: AgentToolEnv,
         input: &str,
         history: &[Message],
-    ) -> crate::EngineResult<PromptOutput> {
-        crate::engine::prompt_with(persona, env, input, history).await
+    ) -> crate::HarnessResult<PromptOutput> {
+        crate::harness::prompt_with(persona, env, input, history).await
     }
 
     /// Prompt the provider, streaming events incrementally.
-    /// Shared machinery lives in [`crate::engine::stream_with`].
+    /// Shared machinery lives in [`crate::harness::stream_with`].
     pub async fn stream_prompt(
         &self,
         persona: Persona,
         env: AgentToolEnv,
-        event_rx: UnboundedReceiver<EnginePromptEvent>,
+        event_rx: UnboundedReceiver<HarnessPromptEvent>,
         input: &str,
         history: &[Message],
-    ) -> crate::EngineResult<EnginePromptStream> {
-        crate::engine::stream_with(persona, env, event_rx, input, history).await
+    ) -> crate::HarnessResult<HarnessPromptStream> {
+        crate::harness::stream_with(persona, env, event_rx, input, history).await
     }
 }
 
@@ -221,7 +222,7 @@ impl ProviderClient {
 fn build_model_factory(
     choice: &ProviderChoice,
     credentials: &CredentialHandle,
-) -> crate::EngineResult<ModelFactory> {
+) -> crate::HarnessResult<ModelFactory> {
     // An OpenAI-dialect vendor: the dialect's own completion route
     // (Responses for ChatGPT, Chat Completions for most gateways).
     fn openai_dialect(

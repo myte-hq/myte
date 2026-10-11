@@ -3,10 +3,10 @@ import type { CommandRecord } from "./CommandRecord"
 import type { WorkerId } from "./WorkerId"
 
 /**
- * Special engine events. Used to improve UX by sharing details
+ * Special harness events. Used to improve UX by sharing details
  * that would otherwise be lost or hard to parse from the `rig` event stream.
  */
-export type EngineEvent =
+export type HarnessEvent =
   | {
       type: "command"
       /**
@@ -15,7 +15,7 @@ export type EngineEvent =
       record: CommandRecord
     }
   | {
-      type: "workerStart"
+      type: "worker_start"
       /**
        * Unique id of the worker agent that started.
        */
@@ -24,7 +24,7 @@ export type EngineEvent =
        * Id of the worker that spawned this worker, if any.
        * `None` marks a worker spawned by the master agent.
        */
-      parentId: WorkerId | null
+      parent_id: WorkerId | null
       /**
        * Name of the worker persona.
        */
@@ -39,7 +39,7 @@ export type EngineEvent =
       prompt: string
     }
   | {
-      type: "workerEnd"
+      type: "worker_end"
       /**
        * Unique id of the worker agent that finished.
        */

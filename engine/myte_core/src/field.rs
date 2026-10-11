@@ -17,6 +17,7 @@ pub(crate) const LINE_WIDTH: usize = 80;
 
 /// Standard text field for prose.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[ts(export_to = "core/")]
 #[serde(transparent)]
 #[ts(type = "string")]
 pub struct TextField {
@@ -59,6 +60,7 @@ impl Label for TextField {
 /// One-line text field for names, etc.
 /// Input wider than the line width is rejected by validation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export_to = "core/")]
 #[serde(transparent)]
 #[ts(type = "string")]
 pub struct LineField {
@@ -158,6 +160,7 @@ impl Mentions for LineField {
 
 /// Naming structure for a lore entry. Allows for alternative names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[ts(export_to = "core/")]
 pub struct NameField {
     /// Primary name, used as label.
     base: String,

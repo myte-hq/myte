@@ -3,7 +3,7 @@
 //!
 //! ## Features
 //!
-//! - Prompt streaming from the engine
+//! - Prompt streaming from the harness
 //! - Markdown rendering of the message history
 //! - See streaming messages from worker agents
 //! - Simple session structure to hold game sessions, auto-saves on exit.

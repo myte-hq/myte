@@ -1,13 +1,13 @@
-//! Configuration for DM engine instance
+//! Configuration for DM harness instance
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::provider::ProviderChoice;
 
-/// Configuration for an engine instance.
+/// Configuration for a harness instance.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
 pub struct Config {
     /// Which LLM provider backend to use. See [`ProviderChoice`].
     pub provider_choice: ProviderChoice,

@@ -13,7 +13,7 @@ use ts_rs::TS;
 /// `cache_creation_input_tokens` are the parts of it served from a
 /// provider-managed cache.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[ts(export_to = "dm/")]
 pub struct TokenUsage {
     /// Input ("prompt") tokens: every prompt token of the request,
     /// including tokens served from a provider cache.

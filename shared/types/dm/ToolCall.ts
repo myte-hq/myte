@@ -11,10 +11,10 @@ export type ToolCall = {
    */
   id: string
   /**
-   * Engine-generated correlation key, guaranteed to be unique
+   * Harness-generated correlation key, guaranteed to be unique
    * per tool call and may match one ToolResult.
    */
-  internalCallId: string
+  internal_call_id: string
   /**
    * Function name and JSON arguments requested by the model.
    */

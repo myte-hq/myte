@@ -4,7 +4,7 @@ use myte_dm::round::CommandRecord;
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
 
-/// Container storing everyhing gathered from a single engine prompt run.
+/// Container storing everyhing gathered from a single harness prompt run.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Transcript {
     /// Main chat with the master agent.

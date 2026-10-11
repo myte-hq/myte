@@ -1,7 +1,7 @@
-import type { Engine } from "@myte/shared"
+import type { Dm } from "@myte/shared"
 
 // Test messages extracted from a myte_tui session save file.
-// Matches 1:1 real Message output format of the engine.
+// Matches 1:1 real Message output format of the harness.
 
 export default [
   {
@@ -15,18 +15,12 @@ export default [
   },
   {
     type: "assistant",
-    id: null,
     content: [
       {
         type: "reasoning",
         reasoning: {
           id: null,
-          content: [
-            {
-              type: "text",
-              text: 'The user wants a simple Berserk-themed campaign for testing. They want me to create lore entries only - no location links needed. Let me set up the basic campaign directives and create some lore entries.\n\nBerserk is a dark fantasy manga/anime series with themes of:\n- Dark medieval fantasy\n- Demons/Apostles\n- A lone swordsman (Guts) with a massive sword\n- The Band of the Hawk\n- The Brand of Sacrifice\n- Griffith/Femto\n- The God Hand\n\nLet me create a simple but evocative Berserk-inspired campaign. I\'ll set the directives and create some core lore entries.\n\nI need to use the Worldsmith worker to create these. Let me think about what to create:\n\n1. Campaign directives: Dark fantasy, Berserk-inspired\n2. Characters: A Guts-like protagonist, a Griffith-like antagonist, maybe a couple more\n3. Locations: A few key locations\n4. Items: A massive sword, maybe the Brand\n5. Regions: A dark fantasy region\n\nSince the user said "simple" and "for testing," I\'ll keep it lean but flavorful. Let me prompt the Worldsmith to create everything. But I should be careful about race conditions if I make parallel calls - I\'ll give each worker non-overlapping tasks.\n\nActually, I can make one comprehensive call to Worldsmith asking it to create all the entries. Or I could split into a few parallel calls touching different categories (characters, locations, items, regions, directives). Since they touch different entries, parallel should be fine.\n\nLet me do that - parallel calls for different lore categories.',
-            },
-          ],
+          text: 'The user wants a simple Berserk-themed campaign for testing. They want me to create lore entries only - no location links needed. Let me set up the basic campaign directives and create some lore entries.\n\nBerserk is a dark fantasy manga/anime series with themes of:\n- Dark medieval fantasy\n- Demons/Apostles\n- A lone swordsman (Guts) with a massive sword\n- The Band of the Hawk\n- The Brand of Sacrifice\n- Griffith/Femto\n- The God Hand\n\nLet me create a simple but evocative Berserk-inspired campaign. I\'ll set the directives and create some core lore entries.\n\nI need to use the Worldsmith worker to create these. Let me think about what to create:\n\n1. Campaign directives: Dark fantasy, Berserk-inspired\n2. Characters: A Guts-like protagonist, a Griffith-like antagonist, maybe a couple more\n3. Locations: A few key locations\n4. Items: A massive sword, maybe the Brand\n5. Regions: A dark fantasy region\n\nSince the user said "simple" and "for testing," I\'ll keep it lean but flavorful. Let me prompt the Worldsmith to create everything. But I should be careful about race conditions if I make parallel calls - I\'ll give each worker non-overlapping tasks.\n\nActually, I can make one comprehensive call to Worldsmith asking it to create all the entries. Or I could split into a few parallel calls touching different categories (characters, locations, items, regions, directives). Since they touch different entries, parallel should be fine.\n\nLet me do that - parallel calls for different lore categories.',
         },
       },
       {
@@ -34,10 +28,10 @@ export default [
         text: "Right then! A dark fantasy *Berserk*-inspired campaign, nice and lean for testing. Let me forge the bones of this world — directives, a few characters, locations, items, and regions — all at once since they don't overlap.",
       },
       {
-        type: "toolCall",
-        toolCall: {
+        type: "tool_call",
+        tool_call: {
           id: "",
-          callId: null,
+          internal_call_id: "call-1",
           function: {
             name: "Worldsmith",
             arguments: {
@@ -45,14 +39,13 @@ export default [
                 'Set the campaign directives with these values:\n- title: "The Brand and the Blade"\n- genre: "Dark Fantasy"\n- premise: "In a world scarred by the Godhand\'s ascension, a lone branded warrior wanders the frontier between the living and the damned, hunted by apostles and haunted by a betrayal that shattered his brotherhood. He carries a sword too large for any man and a brand that bleeds when demons draw near."\n- voice: "Grim, visceral, and melancholic — narration favors terse prose, blood-soaked imagery, and fleeting moments of warmth in a world gone dark."',
             },
           },
-          signature: null,
         },
       },
       {
-        type: "toolCall",
-        toolCall: {
+        type: "tool_call",
+        tool_call: {
           id: "",
-          callId: null,
+          internal_call_id: "call-2",
           function: {
             name: "Worldsmith",
             arguments: {
@@ -60,14 +53,13 @@ export default [
                 'Create a character lore entry named "Garn the Black" with this description: A towering, scarred warrior wielding a slab of iron masquerading as a sword. Once the raid captain of the Iron Hawks, he was branded by the Godhand during the Eclipse — a ritual sacrifice that devoured his comrades. Now he wanders the frontier, a walking magnet for apostles and restless spirits. His left eye is gone, sealed shut by a pale scar. He speaks rarely and trusts no one. His only companion is a small elf-like spirit named Puck that follows him for reasons unknown.\nSet his archetype to "Branded Swordsman" and note he is the player character.',
             },
           },
-          signature: null,
         },
       },
       {
-        type: "toolCall",
-        toolCall: {
+        type: "tool_call",
+        tool_call: {
           id: "",
-          callId: null,
+          internal_call_id: "call-3",
           function: {
             name: "Worldsmith",
             arguments: {
@@ -75,14 +67,13 @@ export default [
                 'Create a character lore entry named "Lord Falk" with this description: Once the charismatic founder and leader of the Iron Hawks, a mercenary company that carved a kingdom from blood and ambition. Betrayed his closest companions during the Eclipse to ascend as the fifth member of the Godhand, a being of terrifying beauty and absolute cruelty. Now he rules the rebuilt capital of Midrun from a throne of pale bone, his human face a mask over something vast and hungry. He still wears the face of a friend.\nSet his archetype to "Ascended Godhand / Antagonist".',
             },
           },
-          signature: null,
         },
       },
       {
-        type: "toolCall",
-        toolCall: {
+        type: "tool_call",
+        tool_call: {
           id: "",
-          callId: null,
+          internal_call_id: "call-4",
           function: {
             name: "Worldsmith",
             arguments: {
@@ -90,14 +81,13 @@ export default [
                 'Create a character lore entry named "Moss" with this description: A young woman from the frontier village of Thornfield, orphaned when apostles burned her home. She survived by hiding in a root cellar and emerged to find everyone she knew turned to ash. Quick with a sling and quicker with her tongue, she attaches herself to Garn the Black despite his objections. She carries a leather-bound journal that belonged to her father — a former scribe — and believes someone must record what the world has become.\nSet her archetype to "Survivor / Potential Companion".',
             },
           },
-          signature: null,
         },
       },
       {
-        type: "toolCall",
-        toolCall: {
+        type: "tool_call",
+        tool_call: {
           id: "",
-          callId: null,
+          internal_call_id: "call-5",
           function: {
             name: "Worldsmith",
             arguments: {
@@ -105,14 +95,13 @@ export default [
                 'Create a region lore entry named "The Ashen Frontier" with this description: The eastern marches of the old kingdom, now a lawless belt of burned villages, corrupted forests, and wandering apostle bands. The soil here turns black and bitter in autumn, and travelers report hearing voices in the wind that speak in a language no one remembers. Few kingdoms claim it; fewer dare to patrol it. It is the perfect place for a branded man to hide — or to be found.',
             },
           },
-          signature: null,
         },
       },
       {
-        type: "toolCall",
-        toolCall: {
+        type: "tool_call",
+        tool_call: {
           id: "",
-          callId: null,
+          internal_call_id: "call-6",
           function: {
             name: "Worldsmith",
             arguments: {
@@ -120,14 +109,13 @@ export default [
                 'Create a location lore entry named "Thornfield" with this description: A burned-out village on the edge of the Ashen Frontier. Charred timber frames stand like ribcages against a perpetually grey sky. A single stone well still stands at the center of the ruins, its water reported to be clean. The village was the site of a minor apostle feeding frenzy three years ago. Moss is the only known survivor. The surrounding fields are overgrown with a black-leafed weed that local folklore says feeds on grief.',
             },
           },
-          signature: null,
         },
       },
       {
-        type: "toolCall",
-        toolCall: {
+        type: "tool_call",
+        tool_call: {
           id: "",
-          callId: null,
+          internal_call_id: "call-7",
           function: {
             name: "Worldsmith",
             arguments: {
@@ -135,14 +123,13 @@ export default [
                 'Create a location lore entry named "The Iron Keep of Midrun" with this description: The seat of power in the rebuilt capital, where Lord Falk holds court. The keep was reconstructed from pale stone said to be mined from a quarry of fossilized bone. Its halls echo with the sound of distant choirs — though no singers can be found. The inner sanctum is forbidden to all living things except Falk himself. The gates are always open. No one who enters unwelcomed leaves.',
             },
           },
-          signature: null,
         },
       },
       {
-        type: "toolCall",
-        toolCall: {
+        type: "tool_call",
+        tool_call: {
           id: "",
-          callId: null,
+          internal_call_id: "call-8",
           function: {
             name: "Worldsmith",
             arguments: {
@@ -150,14 +137,13 @@ export default [
                 'Create an item lore entry named "The Slab" with this description: Garn\'s weapon — a sword of impossible size, roughly five feet of crude iron with no decoration, no guard, and a grip wrapped in old leather. It was forged by a mad smith in a frontier town that no longer exists, said to have quenched the blade in apostle blood. It is too heavy for most humans to lift, let alone swing. It dents armor, shatters lesser blades, and makes no sound when drawn — only a faint hum when apostles are near.',
             },
           },
-          signature: null,
         },
       },
       {
-        type: "toolCall",
-        toolCall: {
+        type: "tool_call",
+        tool_call: {
           id: "",
-          callId: null,
+          internal_call_id: "call-9",
           function: {
             name: "Worldsmith",
             arguments: {
@@ -165,7 +151,6 @@ export default [
                 'Create an item lore entry named "The Brand of Sacrifice" with this description: A mark burned into the back of Garn\'s neck — two crescent moons and a row of teeth, like a mouth closing. It was placed upon him during the Eclipse by the Godhand as a beacon: it bleeds when apostles or spirits of the dead are near, and the closer or more powerful the entity, the more violently it bleeds. It cannot be removed by any known means. Some nights it burns so fiercely that Garn cannot sleep.',
             },
           },
-          signature: null,
         },
       },
     ],
@@ -174,9 +159,12 @@ export default [
     type: "user",
     content: [
       {
-        type: "toolResult",
+        type: "tool_result",
         result: {
           id: "",
+          name: "Worldsmith",
+          internal_call_id: "call-1",
+          is_error: false,
           content: [
             {
               type: "text",
@@ -186,9 +174,12 @@ export default [
         },
       },
       {
-        type: "toolResult",
+        type: "tool_result",
         result: {
           id: "",
+          name: "Worldsmith",
+          internal_call_id: "call-2",
+          is_error: false,
           content: [
             {
               type: "text",
@@ -198,9 +189,12 @@ export default [
         },
       },
       {
-        type: "toolResult",
+        type: "tool_result",
         result: {
           id: "",
+          name: "Worldsmith",
+          internal_call_id: "call-3",
+          is_error: false,
           content: [
             {
               type: "text",
@@ -210,9 +204,12 @@ export default [
         },
       },
       {
-        type: "toolResult",
+        type: "tool_result",
         result: {
           id: "",
+          name: "Worldsmith",
+          internal_call_id: "call-4",
+          is_error: false,
           content: [
             {
               type: "text",
@@ -222,9 +219,12 @@ export default [
         },
       },
       {
-        type: "toolResult",
+        type: "tool_result",
         result: {
           id: "",
+          name: "Worldsmith",
+          internal_call_id: "call-5",
+          is_error: false,
           content: [
             {
               type: "text",
@@ -234,9 +234,12 @@ export default [
         },
       },
       {
-        type: "toolResult",
+        type: "tool_result",
         result: {
           id: "",
+          name: "Worldsmith",
+          internal_call_id: "call-6",
+          is_error: false,
           content: [
             {
               type: "text",
@@ -246,9 +249,12 @@ export default [
         },
       },
       {
-        type: "toolResult",
+        type: "tool_result",
         result: {
           id: "",
+          name: "Worldsmith",
+          internal_call_id: "call-7",
+          is_error: false,
           content: [
             {
               type: "text",
@@ -258,9 +264,12 @@ export default [
         },
       },
       {
-        type: "toolResult",
+        type: "tool_result",
         result: {
           id: "",
+          name: "Worldsmith",
+          internal_call_id: "call-8",
+          is_error: false,
           content: [
             {
               type: "text",
@@ -270,9 +279,12 @@ export default [
         },
       },
       {
-        type: "toolResult",
+        type: "tool_result",
         result: {
           id: "",
+          name: "Worldsmith",
+          internal_call_id: "call-9",
+          is_error: false,
           content: [
             {
               type: "text",
@@ -285,18 +297,12 @@ export default [
   },
   {
     type: "assistant",
-    id: null,
     content: [
       {
         type: "reasoning",
         reasoning: {
           id: null,
-          content: [
-            {
-              type: "text",
-              text: "All entries created successfully. Let me summarize what was built.",
-            },
-          ],
+          text: "All entries created successfully. Let me summarize what was built.",
         },
       },
       {
@@ -305,4 +311,4 @@ export default [
       },
     ],
   },
-] satisfies Engine.Message[]
+] satisfies Dm.Message[]

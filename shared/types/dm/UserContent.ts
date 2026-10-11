@@ -13,7 +13,7 @@ export type UserContent =
       text: string
     }
   | {
-      type: "toolResult"
+      type: "tool_result"
       /**
        * The tool result.
        */

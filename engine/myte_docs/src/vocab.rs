@@ -1,30 +1,30 @@
 //! **Engine vocabulary** - what each word means, definitively
 //!
-//! Engine words name types in [`myte_dm`]. Campaign words name parts of one
+//! Harness words name types in [`myte_dm`]. Campaign words name parts of one
 //! clone-able state blob. Session words name the backend contract: the engine
 //! defines no types for them, and the [`backend`](crate::backend) chapter owns
 //! their rules. Terms for planned but unbuilt machinery say so.
 //!
-//! # Engine
+//! # Harness
 //!
-//! The [`Engine`](myte_dm::engine::Engine) holds persistent state:
+//! The [`Harness`](myte_dm::harness::Harness) holds persistent state:
 //! configuration, a connection to an LLM provider, a command registry and a
-//! template cache. One engine may serve many sessions. It does not care which
+//! template cache. One harness may serve many sessions. It does not care which
 //! session a prompt belongs to.
 //!
 //! ## Prompt
 //!
-//! The act of prompting the engine's agent once. As data, a prompt is the full
+//! The act of prompting the harness's agent once. As data, a prompt is the full
 //! agent round that one [`PromptInput`](myte_dm::prompt::PromptInput) starts:
 //! every LLM call, tool call and worker run, bounded by the
-//! [`End`](myte_dm::engine::EnginePromptEvent::End) event, which carries the
+//! [`End`](myte_dm::harness::HarnessPromptEvent::End) event, which carries the
 //! authoritative output.
 //!
 //! ## Prompt stream
 //!
 //! The live view of a prompt: a sequence of
-//! [`EnginePromptEvent`](myte_dm::engine::EnginePromptEvent) values mixing
-//! agent events, tagged with the emitting agent, and engine events. Delta
+//! [`HarnessPromptEvent`](myte_dm::harness::HarnessPromptEvent) values mixing
+//! agent events, tagged with the emitting agent, and harness events. Delta
 //! events exist for display only. The `End` event is authoritative.
 //!
 //! ## Table view
@@ -44,7 +44,7 @@
 //! prompt: preamble, context documents, tools, the worker personas it may
 //! delegate to, and a cap on agent loop turns. Personas are built per prompt
 //! and rendered against the campaign. A delegating persona renders on the
-//! engine's master model.
+//! harness's master model.
 //!
 //! ## Master
 //!
@@ -92,7 +92,7 @@
 //!
 //! ## Metadata
 //!
-//! [`Metadata`](myte_core::meta::Metadata) holds structured fields attached to
+//! [`Metadata`](myte_core::metadata::Metadata) holds structured fields attached to
 //! lore entries, validated against a per-lore-kind schema.
 //!
 //! ## Story
@@ -108,7 +108,7 @@
 //!
 //! No engine type yet. The story's ordered record of in-world events, formerly
 //! called "action log". Contrast with the command log: the chronicle says what
-//! happened in the fiction, the command log says what the engine did.
+//! happened in the fiction, the command log says what the harness did.
 //!
 //! # Session
 //!
@@ -144,7 +144,7 @@
 //!
 //! ## Command log
 //!
-//! A checkpoint's user-inspectable record of every campaign command the engine
+//! A checkpoint's user-inspectable record of every campaign command the harness
 //! ran, stored as [`CommandRecord`](myte_dm::round::CommandRecord) values.
 //!
 //! ## Seat

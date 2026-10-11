@@ -36,6 +36,7 @@ pub fn commands<T: Register>(reg: &mut T) {
 /// A collection of registries making up the backing lore of a campaign.
 /// May be built in edit mode and modified during play.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
+#[ts(export_to = "core/")]
 pub struct Lorebook {
     regions: Table<Region>,
     locations: Table<Location>,
@@ -95,8 +96,9 @@ impl Lorebook {
     JsonSchema,
     TS,
 )]
-#[serde(rename_all = "camelCase")]
-#[display(rename_all = "camelCase")]
+#[ts(export_to = "core/")]
+#[serde(rename_all = "snake_case")]
+#[display(rename_all = "snake_case")]
 pub enum LoreKind {
     Region,
     Location,
@@ -113,6 +115,7 @@ impl LoreKind {
 
 /// Enumerates all address identifiers for lore.
 #[derive(Debug, Clone, From, PartialEq, Eq, Hash, PartialOrd, Ord, JsonSchema, TS)]
+#[ts(export_to = "core/")]
 #[ts(as = "LoreIdRepr")]
 #[schemars(with = "LoreIdRepr")]
 pub enum LoreId {
@@ -131,6 +134,16 @@ impl Display for LoreId {
 }
 
 impl LoreId {
+    /// Build a lore ID from its kind and plain ID string.
+    pub fn from_parts(kind: LoreKind, id: String) -> Self {
+        match kind {
+            LoreKind::Region => LoreId::Region(Id::from(id)),
+            LoreKind::Location => LoreId::Location(Id::from(id)),
+            LoreKind::Character => LoreId::Character(Id::from(id)),
+            LoreKind::Item => LoreId::Item(Id::from(id)),
+        }
+    }
+
     pub fn kind(&self) -> LoreKind {
         match self {
             LoreId::Region(_) => LoreKind::Region,
@@ -163,6 +176,7 @@ impl Mentions for LoreId {
 
 /// Address a lore entry by its kind and ID.
 #[derive(Serialize, Deserialize, JsonSchema, TS)]
+#[ts(export_to = "core/", rename = "LoreId")]
 #[schemars(rename = "LoreId")]
 struct LoreIdRepr {
     /// Which lore category this id addresses.
@@ -190,12 +204,7 @@ impl<'de> Deserialize<'de> for LoreId {
         D: serde::Deserializer<'de>,
     {
         let repr = LoreIdRepr::deserialize(deserializer)?;
-        Ok(match repr.kind {
-            LoreKind::Region => LoreId::Region(Id::from(repr.id)),
-            LoreKind::Location => LoreId::Location(Id::from(repr.id)),
-            LoreKind::Character => LoreId::Character(Id::from(repr.id)),
-            LoreKind::Item => LoreId::Item(Id::from(repr.id)),
-        })
+        Ok(LoreId::from_parts(repr.kind, repr.id))
     }
 }
 

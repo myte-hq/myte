@@ -1,6 +1,4 @@
 //! Symmetric links between entries of the same type: [`Adjacency`].
-//!
-//! Example within the engine: [`LocationLinkTable`](crate::graph::LocationLinkTable).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -12,6 +10,7 @@ use crate::id::Id;
 /// All connections are bidirectional; all lookups check both directions.
 /// Example use: Connected locations
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export_to = "core/")]
 #[ts(concrete(A = String))]
 pub struct Adjacency<A: TS, E: TS> {
     table: LinkTable<Id<A>, Id<A>, E>,

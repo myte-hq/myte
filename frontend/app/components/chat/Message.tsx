@@ -1,4 +1,4 @@
-import type { Engine } from "@myte/shared"
+import type { Dm } from "@myte/shared"
 import { match } from "ts-pattern"
 import JsonContent from "~/components/chat/JsonContent"
 import MarkdownContent from "~/components/chat/MarkdownContent"
@@ -6,7 +6,7 @@ import MarkdownContent from "~/components/chat/MarkdownContent"
 /**
  * Display a single chat history message. The rendered component(s) depends on message type.
  */
-export default function Message({ message, isStreaming }: { message: Engine.Message, isStreaming?: boolean }) {
+export default function Message({ message, isStreaming }: { message: Dm.Message, isStreaming?: boolean }) {
   // NOTE: This component is invisible to the user, it's just a "router" for the different kinds of messages in the chat history.
   return (
     <>
@@ -16,7 +16,7 @@ export default function Message({ message, isStreaming }: { message: Engine.Mess
           m.content.map((content, idx) =>
             match(content)
               .with({ type: "text" }, (m) => <UserText key={idx} content={m.text} />)
-              .with({ type: "toolResult" }, (m) => <ToolResult key={idx} toolResult={m.result} />)
+              .with({ type: "tool_result" }, (m) => <ToolResult key={idx} toolResult={m.result} />)
               .exhaustive(),
           ),
         )
@@ -29,8 +29,8 @@ export default function Message({ message, isStreaming }: { message: Engine.Mess
               .with({ type: "reasoning" }, (c) => (
                 <AssistantReasoning key={idx} reasoning={c.reasoning} isStreaming={blockStreaming} />
               ))
-              .with({ type: "toolCall" }, (c) => (
-                <AssistantToolCall key={idx} content={c.toolCall} />
+              .with({ type: "tool_call" }, (c) => (
+                <AssistantToolCall key={idx} content={c.tool_call} />
               ))
               .exhaustive()
           }),
@@ -61,7 +61,7 @@ function UserText({ content }: { content: string }) {
   )
 }
 
-function ToolResult({ toolResult }: { toolResult: Engine.ToolResult }) {
+function ToolResult({ toolResult }: { toolResult: Dm.ToolResult }) {
   // NOTE: This is for showing the results of agent tool calls. For example: invoking workers, running campaign commands.
   // Tool call results become part of the message history because the agent needs to "see" them in the next completion request.
   // In the case of worker agent results, the text may contain markdown.
@@ -75,7 +75,7 @@ function ToolResult({ toolResult }: { toolResult: Engine.ToolResult }) {
   )
 }
 
-function ToolResultContent({ content }: { content: Engine.ToolResultContent }) {
+function ToolResultContent({ content }: { content: Dm.ToolResultContent }) {
   return (
     <>
       {" "}
@@ -95,41 +95,17 @@ function AssistantText({ content, isStreaming }: { content: string, isStreaming?
   )
 }
 
-function AssistantReasoning({ reasoning, isStreaming }: { reasoning: Engine.Reasoning, isStreaming?: boolean }) {
-  // NOTE: LLMs can send a variety of content types for reasoning, the most important being "text".
-  // Each content block should be displayed together as part of the reasoning message.
+function AssistantReasoning({ reasoning, isStreaming }: { reasoning: Dm.Reasoning, isStreaming?: boolean }) {
+  // NOTE: Reasoning text can be very long and boring to read;
+  // we want an user preference that hides full reasoning, and only shows "Thinking...".
   return (
     <section className="text-muted-foreground italic">
-      {reasoning.content.map((content, idx) => (
-        <ReasoningContent
-          key={idx}
-          content={content}
-          // Reasoning deltas also land in the tail sub-block; earlier sub-blocks are done.
-          isStreaming={isStreaming && idx === reasoning.content.length - 1}
-        />
-      ))}
+      {reasoning.redacted ? "<redacted>" : <MarkdownContent isStreaming={isStreaming}>{reasoning.text}</MarkdownContent>}
     </section>
   )
 }
 
-function ReasoningContent({ content, isStreaming }: { content: Engine.ReasoningContent, isStreaming?: boolean }) {
-  return (
-    <>
-      {match(content)
-        // NOTE: Only some providers send "summary" blocks as part of their reasoning process.
-        // This is very useful, for displaying brief text about what the agent is thinking about.
-        .with({ type: "summary" }, (c) => <strong>{c.summary}</strong>)
-        // NOTE: Reasoning text can be very long and boring to read;
-        // we want an user preference that hides full reasoning, and only shows either "Thinking..." or the latest summary content block.
-        .with({ type: "text" }, (c) => <MarkdownContent isStreaming={isStreaming}>{c.text}</MarkdownContent>)
-        .with({ type: "encrypted" }, (_) => "<encrypted>")
-        .with({ type: "redacted" }, (_) => "<redacted>")
-        .exhaustive()}
-    </>
-  )
-}
-
-function AssistantToolCall({ content }: { content: Engine.ToolCall }) {
+function AssistantToolCall({ content }: { content: Dm.ToolCall }) {
   return (
     <section className="wrap-break-word bg-muted p-3 sm:p-4">
       <div className="text-center">

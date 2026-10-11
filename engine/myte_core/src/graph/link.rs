@@ -38,6 +38,7 @@ pub use {adjacency::Adjacency, one_to_many::OneToMany, one_to_one::OneToOne, rel
 /// Note: In the generated TS bindings, `Src` and `Dst` are fixed as strings, since
 /// the `Id` type is always represented as a plain string outside of Rust.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export_to = "core/")]
 #[ts(concrete(Src = String, Dst = String))]
 pub struct LinkTable<Src: TS, Dst: TS, Edge: TS> {
     links: Table<Link<Src, Dst, Edge>>,
@@ -54,6 +55,7 @@ impl<A: TS, B: TS, C: TS> Default for LinkTable<A, B, C> {
 /// A single directed link from `src` to `dst` with associated `edge` data.
 /// Stored as a row inside a `LinkTable`.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
+#[ts(export_to = "core/")]
 #[ts(concrete(Src = String, Dst = String))]
 pub struct Link<Src, Dst, Edge> {
     /// Source key of this directed link.

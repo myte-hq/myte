@@ -23,10 +23,11 @@ pub fn commands<T: Register>(reg: &mut T) {
 /// Holds all relationship data between lore entries that lives outside the
 /// lore tables themselves. This is the graph layer on top of the lore nodes.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
+#[ts(export_to = "core/")]
 pub struct WorldGraph {
-    /// Adjacency links between [`Location`]s, carrying travel distance. See [`LocationLinkTable`].
+    /// Adjacency links between locations, carrying travel distance. Uses [`Adjacency`](link::Adjacency).
     pub location_links: LocationLinks,
-    /// Assignment of locations to regions, carrying map marker data. See [`RegionMapTable`].
+    /// Assignment of locations to regions, carrying map marker data. Uses [`OneToMany`](link::OneToMany).
     pub location_map: LocationMap,
 }
 
