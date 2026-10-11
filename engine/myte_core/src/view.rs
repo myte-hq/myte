@@ -68,11 +68,7 @@ pub fn stats<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
     });
     let rest = [
         (
-            HouseRule::category()
-                .name()
-                .title_case()
-                .plural()
-                .to_string(),
+            HouseRule::CATEGORY.name().title_case().plural().to_string(),
             stats.house_rules,
         ),
         ("Location links".to_string(), stats.location_links),

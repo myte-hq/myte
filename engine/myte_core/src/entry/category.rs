@@ -5,14 +5,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::brief::Brief;
 use crate::icons;
 use crate::lore::LoreKind;
-use crate::lore::character::Character;
-use crate::lore::item::Item;
-use crate::lore::location::Location;
-use crate::lore::region::Region;
-use crate::rule::HouseRule;
 
 /// Enumerates over all categories of campaign entries.
 #[derive(
@@ -27,27 +21,62 @@ pub enum Category {
 }
 
 impl Category {
+    /// Formatter for the category name; starts as lowercase and singular.
     pub fn name(&self) -> CategoryName<Lowercase, Singular> {
         CategoryName::new(*self)
     }
+
+    /// Singular form of the category name, in lowercase.
+    pub const fn singular(&self) -> &'static str {
+        match self {
+            Category::Brief => "brief",
+            Category::HouseRule => "house rule",
+            Category::Lore(LoreKind::Region) => "region",
+            Category::Lore(LoreKind::Location) => "location",
+            Category::Lore(LoreKind::Character) => "character",
+            Category::Lore(LoreKind::Item) => "item",
+        }
+    }
+
+    /// Plural form of the category name, in lowercase.
+    pub const fn plural(&self) -> &'static str {
+        match self {
+            Category::Brief => "brief",
+            Category::HouseRule => "house rules",
+            Category::Lore(LoreKind::Region) => "regions",
+            Category::Lore(LoreKind::Location) => "locations",
+            Category::Lore(LoreKind::Character) => "characters",
+            Category::Lore(LoreKind::Item) => "items",
+        }
+    }
+
+    /// Leading article for the singular category name: "a" / "an".
+    /// The brief is a singleton and reads as "the campaign brief".
+    pub const fn article(&self) -> &'static str {
+        match self {
+            Category::Brief => "the campaign",
+            Category::Lore(LoreKind::Item) => "an",
+            Category::HouseRule | Category::Lore(_) => "a",
+        }
+    }
+
+    /// Emoji to display for this category.
+    pub const fn icon(&self) -> &'static str {
+        match self {
+            Category::Brief => icons::brief(),
+            Category::HouseRule => icons::rules(),
+            Category::Lore(LoreKind::Region) => icons::region(),
+            Category::Lore(LoreKind::Location) => icons::location(),
+            Category::Lore(LoreKind::Character) => icons::character(),
+            Category::Lore(LoreKind::Item) => icons::item(),
+        }
+    }
 }
 
-/// Static associated features to for categorizing campaign entries.
+/// Ties a campaign entry type to its [`Category`].
 pub trait Categorize {
-    /// Singular form of the category name of this entry.
-    const SINGULAR: &str;
-    /// Plural form of the category name of this entry.
-    const PLURAL: &str;
-    /// Leading article for the category name of this entry. "a" / "an".
-    const ARTICLE: &str = "a";
-
-    /// Returns the category of this entry type as an enum value.
-    fn category() -> Category;
-
-    /// Returns an emoji to display for this entry category.
-    fn icon() -> &'static str {
-        icons::unknown()
-    }
+    /// The category of this entry type.
+    const CATEGORY: Category;
 }
 
 /// Zero size helper for picking casing and form of a category name.
@@ -112,35 +141,19 @@ impl Form for Plural {
 
 impl<C: Casing, F: Form> Display for CategoryName<C, F> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        fn fmt_category<T: Categorize>(
-            f: &mut std::fmt::Formatter<'_>,
-            title: bool,
-            plural: bool,
-        ) -> std::fmt::Result {
-            let base = if plural { T::PLURAL } else { T::SINGULAR };
-            if title {
-                let mut s = base.to_string();
-                if let Some(c) = s.get_mut(0..1) {
-                    c.make_ascii_uppercase();
-                }
-                write!(f, "{s}")
-            } else {
-                write!(f, "{base}")
+        let base = if F::PLURAL {
+            self.category.plural()
+        } else {
+            self.category.singular()
+        };
+        if C::TITLE {
+            let mut s = base.to_string();
+            if let Some(c) = s.get_mut(0..1) {
+                c.make_ascii_uppercase();
             }
-        }
-
-        let title = C::TITLE;
-        let plural = F::PLURAL;
-
-        match self.category {
-            Category::Brief => fmt_category::<Brief>(f, title, plural),
-            Category::HouseRule => fmt_category::<HouseRule>(f, title, plural),
-            Category::Lore(lore_kind) => match lore_kind {
-                LoreKind::Region => fmt_category::<Region>(f, title, plural),
-                LoreKind::Location => fmt_category::<Location>(f, title, plural),
-                LoreKind::Character => fmt_category::<Character>(f, title, plural),
-                LoreKind::Item => fmt_category::<Item>(f, title, plural),
-            },
+            write!(f, "{s}")
+        } else {
+            write!(f, "{base}")
         }
     }
 }

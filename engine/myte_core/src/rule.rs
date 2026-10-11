@@ -4,7 +4,6 @@ use crate::command::Register;
 use crate::crud::{Create, Edit};
 use crate::entry::{Category, entry};
 use crate::field::{NameField, TextField};
-use crate::icons;
 
 /// House rule editing commands
 pub fn commands<T: Register>(reg: &mut T) {
@@ -25,11 +24,5 @@ entry! {
     },
     label = name,
     stored = rules,
-    categorize = {
-        Category::HouseRule,
-        icons::rules(),
-        "a",
-        "house rule",
-        "house rules",
-    }
+    categorize = Category::HouseRule,
 }

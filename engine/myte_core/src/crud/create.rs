@@ -53,7 +53,7 @@ impl<T: Create + Label + Categorize> Invoke for CreateCommand<T> {
             return Err(CreateError::Validation(issues));
         }
         let entry = T::create(args);
-        let category = T::category().name().to_string();
+        let category = T::CATEGORY.name().to_string();
         let label = entry.short_label().to_string(); // Produce label while we still own `entry`.
         let address = entry.insert_new(campaign).to_string();
         Ok(CreateReport {
@@ -76,17 +76,17 @@ impl<T: Create + Label + Categorize> Command for CreateCommand<T> {
     const CMD_NAME: &'static str = T::CREATE_CMD_NAME;
 
     fn description(&self) -> String {
-        let category = T::category().name().to_string();
-        let article = T::ARTICLE;
+        let category = T::CATEGORY.name().to_string();
+        let article = T::CATEGORY.article();
         format!("Create {article} new {category}")
     }
 
     fn icon(&self) -> Cow<'_, str> {
-        format!("{}{}", icons::create(), T::icon()).into()
+        format!("{}{}", icons::create(), T::CATEGORY.icon()).into()
     }
 
     fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
-        let category = T::category().name().to_string();
+        let category = T::CATEGORY.name().to_string();
         let label = args.short_label();
         format!("Create {category}: {label}")
     }

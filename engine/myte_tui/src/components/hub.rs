@@ -84,7 +84,7 @@ fn render_stats(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
         let name = kind.category().name();
         (count, name.to_string(), name.plural().to_string())
     });
-    let rules_name = HouseRule::category().name();
+    let rules_name = HouseRule::CATEGORY.name();
     let rest = [
         (
             stats.house_rules,

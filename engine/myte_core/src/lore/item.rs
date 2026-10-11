@@ -4,7 +4,6 @@ use crate::command::Register;
 use crate::crud::{Create, Edit};
 use crate::entry::{Category, entry};
 use crate::field::{NameField, TextField};
-use crate::icons;
 use crate::lore::LoreKind;
 
 /// Item editing commands
@@ -23,11 +22,5 @@ entry! {
     },
     label = name,
     stored = lore.items,
-    categorize = {
-        Category::Lore(LoreKind::Item),
-        icons::item(),
-        "an",
-        "item",
-        "items",
-    }
+    categorize = Category::Lore(LoreKind::Item),
 }

@@ -4,7 +4,6 @@ use crate::command::Register;
 use crate::crud::Edit;
 use crate::entry::{Category, entry};
 use crate::field::{LineField, TextField};
-use crate::icons;
 
 /// Brief editing commands
 pub fn commands<T: Register>(reg: &mut T) {
@@ -29,12 +28,5 @@ entry! {
     },
     singleton,
     stored = brief,
-    categorize = {
-        Category::Brief,
-        icons::brief(),
-        // Reads as "modified the campaign brief", etc.
-        "the campaign",
-        "brief",
-        "brief",
-    }
+    categorize = Category::Brief,
 }

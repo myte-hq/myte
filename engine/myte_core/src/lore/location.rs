@@ -8,7 +8,6 @@ use crate::command::Register;
 use crate::crud::{Create, Edit};
 use crate::entry::{Category, entry};
 use crate::field::{NameField, TextField};
-use crate::icons;
 use crate::lore::LoreKind;
 
 /// Location editing commands
@@ -27,11 +26,5 @@ entry! {
     },
     label = name,
     stored = lore.locations,
-    categorize = {
-        Category::Lore(LoreKind::Location),
-        icons::location(),
-        "a",
-        "location",
-        "locations",
-    }
+    categorize = Category::Lore(LoreKind::Location),
 }

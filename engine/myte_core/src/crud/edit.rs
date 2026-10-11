@@ -75,18 +75,18 @@ impl<T: Edit + Label + Categorize> Command for EditCommand<T> {
     const CMD_NAME: &'static str = T::EDIT_CMD_NAME;
 
     fn description(&self) -> String {
-        let article = T::ARTICLE;
-        let category = T::category().name().to_string();
+        let article = T::CATEGORY.article();
+        let category = T::CATEGORY.name().to_string();
         format!("Edit {article} {category}")
     }
 
     fn icon(&self) -> Cow<'_, str> {
-        format!("{}{}", icons::edit(), T::icon()).into()
+        format!("{}{}", icons::edit(), T::CATEGORY.icon()).into()
     }
 
     fn summary(&self, args: &Self::Args, campaign: &Campaign) -> String {
-        let article = T::ARTICLE;
-        let category = T::category().name().to_string();
+        let article = T::CATEGORY.article();
+        let category = T::CATEGORY.name().to_string();
         let addr = args.address();
 
         if addr.to_string().is_empty() {

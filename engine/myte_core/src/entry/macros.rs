@@ -19,19 +19,9 @@ pub(crate) use address;
 
 /// Implement [`Categorize`] for a lore entry.
 macro_rules! categorize {
-    ($entry:ty, $category:expr, $icon:expr, $article:literal, $singular:literal, $plural:literal $(,)?) => {
+    ($entry:ty, $category:expr) => {
         impl $crate::entry::Categorize for $entry {
-            const SINGULAR: &str = $singular;
-            const PLURAL: &str = $plural;
-            const ARTICLE: &str = $article;
-
-            fn category() -> $crate::entry::Category {
-                $category
-            }
-
-            fn icon() -> &'static str {
-                $icon
-            }
+            const CATEGORY: $crate::entry::Category = $category;
         }
     };
 }
@@ -100,14 +90,7 @@ macro_rules! entry {
         },
         label = $($label:ident).+,
         stored = $($stored:ident).+,
-        categorize = {
-            $category:expr,
-            $icon:expr,
-            $article:literal,
-            $singular:literal,
-            $plural:literal
-            $(,)?
-        }
+        categorize = $category:expr $(,)?
     ) => {
         ::paste::paste! {
             #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
@@ -201,14 +184,7 @@ macro_rules! entry {
                 $($stored).+
             );
 
-            crate::entry::categorize!(
-                $entry,
-                $category,
-                $icon,
-                $article,
-                $singular,
-                $plural
-            );
+            crate::entry::categorize!($entry, $category);
         }
 
     };
@@ -223,14 +199,7 @@ macro_rules! entry {
         },
         singleton,
         stored = $($stored:ident).+,
-        categorize = {
-            $category:expr,
-            $icon:expr,
-            $article:literal,
-            $singular:literal,
-            $plural:literal
-            $(,)?
-        }
+        categorize = $category:expr $(,)?
     ) => {
         ::paste::paste! {
             #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
@@ -246,7 +215,7 @@ macro_rules! entry {
             impl crate::text::Label for $entry {
                 fn label(&self) -> std::borrow::Cow<'_, str> {
                     use $crate::entry::Categorize;
-                    Self::SINGULAR.into()
+                    Self::CATEGORY.singular().into()
                 }
             }
 
@@ -313,14 +282,7 @@ macro_rules! entry {
                 $($stored).+
             );
 
-            crate::entry::categorize!(
-                $entry,
-                $category,
-                $icon,
-                $article,
-                $singular,
-                $plural
-            );
+            crate::entry::categorize!($entry, $category);
         }
 
     };
