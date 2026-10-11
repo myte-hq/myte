@@ -51,7 +51,7 @@ pub fn session_exists(key: &str) -> bool {
 
 pub const ANON_KEY: &str = ".anonymous-session";
 pub fn load_anon_session() -> Session {
-    persistence::load_session(ANON_KEY).unwrap_or_default()
+    load_session(ANON_KEY).unwrap_or_default()
 }
 
 /// Characters a session key may contain besides letters and numbers.
@@ -74,8 +74,13 @@ pub struct SessionListItem {
 }
 
 pub enum SessionListItemKind {
-    Valid { title: String, kind: SessionKind },
-    Invalid { error: String },
+    Valid {
+        title: Option<String>,
+        kind: SessionKind,
+    },
+    Invalid {
+        error: String,
+    },
     OtherFileExtension,
 }
 
@@ -110,7 +115,12 @@ pub fn find_sessions() -> Result<Vec<SessionListItem>> {
             let kind = if is_json {
                 match load_session(key) {
                     Ok(s) => {
-                        let title = s.active_campaign().title.to_string();
+                        let title = s
+                            .active_campaign()
+                            .brief
+                            .title
+                            .as_ref()
+                            .map(ToString::to_string);
 
                         SessionListItemKind::Valid {
                             title,

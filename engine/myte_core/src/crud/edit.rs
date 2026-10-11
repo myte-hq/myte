@@ -4,11 +4,14 @@
 use std::borrow::Cow;
 use std::marker::PhantomData;
 
-use crate::campaign::{Address, Campaign, Categorize, Label, Stored};
+use crate::campaign::Campaign;
 use crate::command::{ArgsSchema, Command, Invoke};
-use crate::crud::{FieldReport, Issues};
+use crate::crud::FieldReport;
 use crate::document::Print;
+use crate::entry::{Address, Categorize, Stored};
 use crate::icons;
+use crate::text::Label;
+use crate::validate::Issues;
 use indexmap::IndexMap;
 
 /// Abstracts over the operation of editing an entry in the campaign.

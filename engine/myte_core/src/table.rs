@@ -4,6 +4,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::document::{Document, Print};
 use crate::id::Id;
 
 /// Stores an ordered set of entries of type `T` each element with an unique identifier `id`.
@@ -20,6 +21,16 @@ impl<T: TS> Default for Table<T> {
     fn default() -> Self {
         Self {
             content: IndexMap::new(),
+        }
+    }
+}
+
+impl<T: TS + Print> Print for Table<T> {
+    fn print<'a>(&'a self, doc: &mut Document<'a>) {
+        for (id, entry) in self.iter() {
+            doc.section(id.as_str(), |doc| {
+                doc.print(entry);
+            });
         }
     }
 }

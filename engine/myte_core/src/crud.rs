@@ -8,13 +8,11 @@ use serde::{Deserialize, Serialize};
 
 mod create;
 mod edit;
-mod validate;
 
 pub use create::{Create, CreateCommand, CreateError, CreateReport};
 pub use edit::{Edit, EditCommand, EditError, EditReport};
-pub use validate::{Issues, Validate};
 
-use crate::campaign::Label;
+use crate::text::Label;
 
 /// Patch for optional fields (`Option<T>`).
 /// Omit to keep. null to clear. Set to replace.

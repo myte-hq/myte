@@ -4,38 +4,13 @@ use std::convert::Infallible;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::campaign::{Campaign, Category, Label};
+use crate::campaign::Campaign;
 use crate::command::{Command, Query};
 use crate::document::{Document, Print};
+use crate::entry::Category;
 use crate::icons;
 use crate::lore::{LoreId, LoreRef};
-
-/// Capacity to match a case-insensitive substring search.
-///
-/// The `needle` argument must already be lowercase.
-/// [`Search`] lowercases the needle once, so implementors only lowercase their own text.
-pub trait Mentions {
-    /// Returns `true` if `needle` is a substring of any text in `self`.
-    fn mentions(&self, needle: &str) -> bool;
-}
-
-impl Mentions for str {
-    fn mentions(&self, needle: &str) -> bool {
-        self.to_lowercase().contains(needle)
-    }
-}
-
-impl Mentions for String {
-    fn mentions(&self, needle: &str) -> bool {
-        self.as_str().mentions(needle)
-    }
-}
-
-impl<T: Mentions> Mentions for Option<T> {
-    fn mentions(&self, needle: &str) -> bool {
-        self.as_ref().is_some_and(|t| t.mentions(needle))
-    }
-}
+use crate::text::{Label, Mentions};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchArgs {
@@ -53,6 +28,7 @@ impl SearchArgs {
     }
 }
 
+/// Command: Search the campaign for entries by matching text or using filters
 pub struct Search;
 impl Command for Search {
     const CMD_NAME: &str = "search";
@@ -147,7 +123,7 @@ impl Print for SearchResults<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::campaign::Stored;
+    use crate::entry::Stored;
     use crate::field::NameField;
     use crate::lore::LoreKind;
     use crate::lore::character::Character;

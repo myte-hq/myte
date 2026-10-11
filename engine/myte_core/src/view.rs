@@ -1,16 +1,14 @@
 //! Views into campaign data, used as agent context.
 
-use ts_rs::TS;
-
-use crate::campaign::{Campaign, Categorize};
-use crate::document::{Document, Print};
+use crate::campaign::Campaign;
+use crate::document::Document;
+use crate::entry::Categorize;
 use crate::lore::LoreKind;
 use crate::rule::HouseRule;
-use crate::table::Table;
 
 /// Trait implemented for "views" of the campaign used for creating markdown text for agent context and tool results.
 pub trait CampaignView {
-    /// Create a [`Document`] using data borrowed from the campaign.
+    /// Fill a [`Document`] using data borrowed from the campaign.
     fn campaign_view<'a>(&'a self, campaign: &'a Campaign, doc: &mut Document<'a>);
 }
 
@@ -105,14 +103,4 @@ pub fn house_rules<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
             });
         }
     });
-}
-
-impl<T: TS + Print> Print for Table<T> {
-    fn print<'a>(&'a self, doc: &mut Document<'a>) {
-        for (id, entry) in self.iter() {
-            doc.section(id.as_str(), |doc| {
-                doc.print(entry);
-            });
-        }
-    }
 }

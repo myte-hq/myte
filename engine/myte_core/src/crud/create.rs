@@ -3,11 +3,13 @@
 use std::borrow::Cow;
 use std::marker::PhantomData;
 
-use crate::campaign::{Campaign, Categorize, Label, Stored};
+use crate::campaign::Campaign;
 use crate::command::{ArgsSchema, Command, Invoke};
-use crate::crud::Issues;
 use crate::document::Print;
+use crate::entry::{Categorize, Stored};
 use crate::icons;
+use crate::text::Label;
+use crate::validate::Issues;
 
 /// Abstracts over the operation of creating an entry in the campaign.
 /// Any impl can be converted to a [`Command`].

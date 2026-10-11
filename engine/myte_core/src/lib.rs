@@ -4,25 +4,43 @@
 //! The key modules are [`campaign`] and [`command`]; [`Campaign`](campaign::Campaign) is a clone-able game state blob
 //! and [`Command`](command::Command) implementors query or modify campaigns and can be called by DM or user.
 
-pub mod campaign;
-
-// Infrastructure
-pub mod command;
-pub mod crud;
+// Primitives
+pub mod document;
 pub mod field;
 pub mod icons;
 pub mod id;
+pub mod link;
 pub mod table;
+pub mod text;
+pub mod validate;
 
-// Components
+// Framework
+pub mod command;
+pub mod crud;
+pub mod entry;
+
+// Content
 pub mod brief;
 pub mod graph;
 pub mod lore;
 pub mod metadata;
 pub mod rule;
 
-// Views
-pub mod document;
+// Campaign
+pub mod campaign;
+
+// Reading
 pub mod inspect;
 pub mod search;
-pub mod views;
+pub mod view;
+
+/// Register all available commands; for populating a dynamic registry.
+pub fn all_commands<T: command::Register>(reg: &mut T) {
+    reg.register(inspect::Inspect);
+    reg.register(search::Search);
+    reg.register_group(brief::commands);
+    reg.register_group(rule::commands);
+    reg.register_group(lore::commands);
+    reg.register_group(graph::commands);
+    reg.register_group(metadata::commands);
+}

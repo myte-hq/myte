@@ -2,10 +2,11 @@ use std::time::Duration;
 
 use humantime::format_duration;
 use jiff::Timestamp;
-use myte_core::campaign::{Campaign, Categorize};
+use myte_core::campaign::Campaign;
 use myte_core::document::Document;
+use myte_core::entry::Categorize;
 use myte_core::rule::HouseRule;
-use myte_core::views::{self, Stats};
+use myte_core::view::{self, Stats};
 use myte_dm::message::{Message, UserContent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -113,8 +114,8 @@ fn render_stats(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
 
 fn render_overview(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
     let mut doc = Document::new();
-    doc.campaign_view(&views::brief, campaign);
-    doc.campaign_view(&views::house_rules, campaign);
+    view::brief(campaign, &mut doc);
+    view::house_rules(campaign, &mut doc);
     let md = doc.render_markdown(1);
     let text = markdown::render(&md);
     bordered_lines(

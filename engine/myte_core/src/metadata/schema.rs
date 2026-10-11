@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::document::{Document, Print};
-use crate::search::Mentions;
+use crate::text::Mentions;
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
 #[ts(export_to = "core/")]

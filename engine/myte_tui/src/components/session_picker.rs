@@ -166,7 +166,9 @@ fn render_list_item<'a>(item: &'a SessionListItem) -> ListItem<'a> {
         ),
         Some(Span::from(" ")),
         match &item.kind {
-            SessionListItemKind::Valid { title, .. } => Some(Span::from(title).gray()),
+            SessionListItemKind::Valid { title, .. } => {
+                Some(Span::from(title.as_deref().unwrap_or("<Untitled campaign>")).gray())
+            }
             SessionListItemKind::Invalid { error } => Some(Span::from(error).red()),
             SessionListItemKind::OtherFileExtension => Some(Span::from("<other file ext>").gray()),
         },
@@ -186,7 +188,7 @@ mod tests {
         SessionListItem {
             key: key.to_string(),
             kind: SessionListItemKind::Valid {
-                title: String::new(),
+                title: None,
                 kind: SessionKind::Standard,
             },
         }

@@ -3,7 +3,6 @@
 //!
 //! The active master is selected by [`PromptMode`](crate::prompt::PromptMode).
 
-use myte_core::campaign::SetCampaignTitle;
 use myte_core::inspect::Inspect;
 use myte_core::search::Search;
 use myte_core::{brief, metadata, rule};
@@ -31,7 +30,6 @@ pub fn lore_master() -> Persona {
     .with_doc(TemplateRef::from("docs/campaign.md"))
     .with_cmd(Inspect)
     .with_cmd(Search)
-    .with_cmd(SetCampaignTitle)
     .with_cmd_group(brief::commands)
     .with_cmd_group(rule::commands)
     // Lore master

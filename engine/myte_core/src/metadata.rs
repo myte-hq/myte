@@ -6,13 +6,14 @@ use std::convert::Infallible;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::{Campaign, Label};
+use crate::campaign::Campaign;
 use crate::command::{Command, Invoke, Register};
 use crate::icons;
 use crate::lore::{LoreId, LoreKind};
 use crate::metadata::schema::{
     CreateField, DropField, FieldValue, Invalid, Schema, SchemaField, Valid,
 };
+use crate::text::Label;
 
 pub mod schema;
 

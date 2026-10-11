@@ -1,16 +1,16 @@
 /// Implements `Address` for an addressable type.
 macro_rules! address {
     ($target:ty, $($path:ident).+, $type:ty) => {
-        impl crate::campaign::Address<$type> for $target {
+        impl crate::entry::Address<$type> for $target {
             fn address(&self) -> &$type {
                 &self.$($path).+
             }
         }
     };
     ($target:ty, singleton) => {
-        impl crate::campaign::Address<crate::campaign::Singleton> for $target {
-            fn address(&self) -> &crate::campaign::Singleton {
-                &crate::campaign::Singleton
+        impl crate::entry::Address<crate::entry::Singleton> for $target {
+            fn address(&self) -> &crate::entry::Singleton {
+                &crate::entry::Singleton
             }
         }
     };
@@ -20,12 +20,12 @@ pub(crate) use address;
 /// Implement [`Categorize`] for a lore entry.
 macro_rules! categorize {
     ($entry:ty, $category:expr, $icon:expr, $article:literal, $singular:literal, $plural:literal $(,)?) => {
-        impl $crate::campaign::Categorize for $entry {
+        impl $crate::entry::Categorize for $entry {
             const SINGULAR: &str = $singular;
             const PLURAL: &str = $plural;
             const ARTICLE: &str = $article;
 
-            fn category() -> $crate::campaign::Category {
+            fn category() -> $crate::entry::Category {
                 $category
             }
 
@@ -40,18 +40,18 @@ pub(crate) use categorize;
 /// Implement [`Stored`] for a lore entry.
 macro_rules! stored {
     ($entry:ty, $addr:ty, $($field:ident).+) => {
-        impl $crate::campaign::Stored for $entry {
+        impl $crate::entry::Stored for $entry {
             type Address = $addr;
 
             fn store(
                 campaign: &crate::campaign::Campaign
-            ) -> &impl $crate::campaign::Store<Self::Address, Self> {
+            ) -> &impl $crate::entry::Store<Self::Address, Self> {
                 &campaign.$($field).+
             }
 
             fn store_mut(
                 campaign: &mut crate::campaign::Campaign,
-            ) -> &mut impl $crate::campaign::Store<Self::Address, Self> {
+            ) -> &mut impl $crate::entry::Store<Self::Address, Self> {
                 &mut campaign.$($field).+
             }
         }
@@ -65,7 +65,7 @@ macro_rules! print {
         ::paste::paste! {
             impl crate::document::Print for $entry {
                 fn print<'a>(&'a self, doc: &mut crate::document::Document<'a>) {
-                    use crate::campaign::Label;
+                    use crate::text::Label;
                     doc.fields(vec![
                         $((stringify!([<$field:camel>]), self.$field.label()),)*
                     ]);
@@ -79,7 +79,7 @@ pub(crate) use print;
 /// Implement [`Mentions`](crate::search::Mentions) for an entry; true if any field mentions the needle.
 macro_rules! searchable {
     ($entry:ty, $($field:ident),* $(,)?) => {
-        impl crate::search::Mentions for $entry {
+        impl crate::text::Mentions for $entry {
             fn mentions(&self, needle: &str) -> bool {
                 false $(|| self.$field.mentions(needle))*
             }
@@ -120,14 +120,14 @@ macro_rules! entry {
                 )*
             }
 
-            impl crate::campaign::Label for $entry {
+            impl crate::text::Label for $entry {
                 fn label(&self) -> std::borrow::Cow<'_, str> {
                     self.$($label).+ .label()
                 }
             }
 
-            crate::campaign::print!($entry, $($field),*);
-            crate::campaign::searchable!($entry, $($field),*);
+            crate::entry::print!($entry, $($field),*);
+            crate::entry::searchable!($entry, $($field),*);
 
             #[doc = "Create args for [`"]
             #[doc = stringify!($entry)]
@@ -140,7 +140,7 @@ macro_rules! entry {
                 )*
             }
 
-            impl crate::campaign::Label for [<Create $entry Args>] {
+            impl crate::text::Label for [<Create $entry Args>] {
                 fn label(&self) -> std::borrow::Cow<'_, str> {
                     self.$($label).+ .label()
                 }
@@ -158,7 +158,7 @@ macro_rules! entry {
                     }
                 }
 
-                fn validate_create(args: &Self::CreateArgs, issues: &mut crate::crud::Issues) {
+                fn validate_create(args: &Self::CreateArgs, issues: &mut crate::validate::Issues) {
                     $(issues.field(stringify!($field), &args.$field);)*
                 }
             }
@@ -177,7 +177,7 @@ macro_rules! entry {
                 )*
             }
 
-            crate::campaign::address!(
+            crate::entry::address!(
                 [<Edit $entry Args>], target, crate::id::Id<$entry>
             );
 
@@ -190,18 +190,18 @@ macro_rules! entry {
                     $(report.add_field(stringify!($field), args.$field.apply(&mut self.$field));)*
                 }
 
-                fn validate_edit(args: &Self::EditArgs, issues: &mut crate::crud::Issues) {
+                fn validate_edit(args: &Self::EditArgs, issues: &mut crate::validate::Issues) {
                     $(issues.field(stringify!($field), &args.$field);)*
                 }
             }
 
-            crate::campaign::stored!(
+            crate::entry::stored!(
                 $entry,
                 crate::id::Id<$entry>,
                 $($stored).+
             );
 
-            crate::campaign::categorize!(
+            crate::entry::categorize!(
                 $entry,
                 $category,
                 $icon,
@@ -243,15 +243,15 @@ macro_rules! entry {
                 )*
             }
 
-            impl crate::campaign::Label for $entry {
+            impl crate::text::Label for $entry {
                 fn label(&self) -> std::borrow::Cow<'_, str> {
-                    use $crate::campaign::Categorize;
+                    use $crate::entry::Categorize;
                     Self::SINGULAR.into()
                 }
             }
 
-            crate::campaign::print!($entry, $($field),*);
-            crate::campaign::searchable!($entry, $($field),*);
+            crate::entry::print!($entry, $($field),*);
+            crate::entry::searchable!($entry, $($field),*);
 
             #[doc = "Edit args for singleton [`"]
             #[doc = stringify!($entry)]
@@ -265,7 +265,7 @@ macro_rules! entry {
                 )*
             }
 
-            crate::campaign::address!(
+            crate::entry::address!(
                 [<Edit $entry Args>], singleton
             );
 
@@ -278,42 +278,42 @@ macro_rules! entry {
                     $(report.add_field(stringify!($field), args.$field.apply(&mut self.$field));)*
                 }
 
-                fn validate_edit(args: &Self::EditArgs, issues: &mut crate::crud::Issues) {
+                fn validate_edit(args: &Self::EditArgs, issues: &mut crate::validate::Issues) {
                     $(issues.field(stringify!($field), &args.$field);)*
                 }
             }
 
             // Singleton types are their own "store" and so implement store for `Self`.
-            impl crate::campaign::Store<crate::campaign::Singleton, $entry> for $entry {
-                fn get(&self, _: &crate::campaign::Singleton) -> Option<&$entry> {
+            impl crate::entry::Store<crate::entry::Singleton, $entry> for $entry {
+                fn get(&self, _: &crate::entry::Singleton) -> Option<&$entry> {
                     Some(self)
                 }
 
-                fn get_mut(&mut self, _: &crate::campaign::Singleton) -> Option<&mut $entry> {
+                fn get_mut(&mut self, _: &crate::entry::Singleton) -> Option<&mut $entry> {
                     Some(self)
                 }
 
-                fn insert_new(&mut self, t: $entry) -> crate::campaign::Singleton {
+                fn insert_new(&mut self, t: $entry) -> crate::entry::Singleton {
                     *self = t;
-                    crate::campaign::Singleton
+                    crate::entry::Singleton
                 }
 
-                fn insert_at(&mut self, _: crate::campaign::Singleton, t: $entry) -> Option<$entry> {
+                fn insert_at(&mut self, _: crate::entry::Singleton, t: $entry) -> Option<$entry> {
                     Some(std::mem::replace(self, t))
                 }
 
-                fn remove(&mut self, _: &crate::campaign::Singleton) -> Option<$entry> {
+                fn remove(&mut self, _: &crate::entry::Singleton) -> Option<$entry> {
                     None
                 }
         }
 
-            crate::campaign::stored!(
+            crate::entry::stored!(
                 $entry,
-                crate::campaign::Singleton,
+                crate::entry::Singleton,
                 $($stored).+
             );
 
-            crate::campaign::categorize!(
+            crate::entry::categorize!(
                 $entry,
                 $category,
                 $icon,

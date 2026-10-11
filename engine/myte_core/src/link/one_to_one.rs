@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::graph::link::LinkTable;
 use crate::id::Id;
+use crate::link::LinkTable;
 
 /// One-to-one links; each A links to at most one B, and vice versa.
 /// Example use: Assuming items are unique: items linked to locations (present in scene) or characters (present in inventory)

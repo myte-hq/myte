@@ -9,7 +9,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::search::Mentions;
+use crate::text::Mentions;
 
 /// A string used as an identifier of type `M`. Used to address campaign entries stored in [`Table`](crate::table::Table)s.
 #[derive(Debug)]

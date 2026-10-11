@@ -6,14 +6,8 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::Label;
-use crate::crud::Validate;
-use crate::search::Mentions;
-
-/// Target line width for in-engine formatting.
-/// Mostly improves legibility in agent context (and thus output), and command messages etc.
-/// Also the hard cap for [`LineField`] input, enforced by validation.
-pub(crate) const LINE_WIDTH: usize = 80;
+use crate::text::{LINE_WIDTH, Label, Mentions};
+use crate::validate::Validate;
 
 /// Standard text field for prose.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

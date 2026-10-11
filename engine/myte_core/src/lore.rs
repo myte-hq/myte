@@ -8,12 +8,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::{Category, Label};
 use crate::command::Register;
 use crate::document::Print;
+use crate::entry::Category;
 use crate::id::Id;
-use crate::search::Mentions;
 use crate::table::Table;
+use crate::text::{Label, Mentions};
 
 use character::Character;
 use item::Item;

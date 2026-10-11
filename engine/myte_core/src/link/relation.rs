@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::graph::link::LinkTable;
 use crate::id::Id;
+use crate::link::LinkTable;
 
 /// Directed many-to-many, supporting two independent edges between the same ID pair.
 /// Example use: "Subjective" character relationships (like Tomodachi Life)

@@ -9,6 +9,8 @@
 //! It does not track sessions, turns or anything of that kind, and instead
 //! takes in all nessecary state as arguments in `prompt` and `stream_prompt.
 
+use myte_core::command::Register;
+
 pub mod acting;
 pub mod config;
 pub mod harness;

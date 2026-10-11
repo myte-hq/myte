@@ -16,6 +16,7 @@ pub struct InspectArgs {
     pub id: LoreId,
 }
 
+/// Command: Inspect a single campaign entry by its exact ID.
 pub struct Inspect;
 impl Command for Inspect {
     const CMD_NAME: &str = "inspect";

@@ -3,14 +3,14 @@ use ts_rs::TS;
 
 use crate::campaign::Campaign;
 use crate::command::{Command, Invoke};
-use crate::crud::Issues;
 use crate::field::LineField;
 use crate::graph::GraphError;
-use crate::graph::link::OneToMany;
 use crate::icons;
 use crate::id::Id;
+use crate::link::OneToMany;
 use crate::lore::location::Location;
 use crate::lore::region::Region;
+use crate::validate::Issues;
 
 /// Tie locations to regions to group them and create kingdoms.
 /// Each location may only map to one region.

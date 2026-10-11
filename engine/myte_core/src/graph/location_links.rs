@@ -6,9 +6,9 @@ use crate::command::{Command, Invoke};
 use crate::document::Print;
 use crate::field::TextField;
 use crate::graph::GraphError;
-use crate::graph::link::Adjacency;
 use crate::icons;
 use crate::id::Id;
+use crate::link::Adjacency;
 use crate::lore::location::Location;
 
 /// Adjacency links between locations.

@@ -1,8 +1,8 @@
 //! Campaign house rules - customize how the DM drives gameplay
 
-use crate::campaign::{Category, entry};
 use crate::command::Register;
 use crate::crud::{Create, Edit};
+use crate::entry::{Category, entry};
 use crate::field::{NameField, TextField};
 use crate::icons;
 

@@ -270,7 +270,14 @@ fn save_session_as(state: &mut AppState, new_key: SessionKey) {
         state.data.session_dir.push(SessionListItem {
             key: new_key.to_string(),
             kind: SessionListItemKind::Valid {
-                title: state.data.session.active_campaign().title.to_string(),
+                title: state
+                    .data
+                    .session
+                    .active_campaign()
+                    .brief
+                    .title
+                    .as_ref()
+                    .map(|title| title.to_string()),
                 kind: SessionKind::default(),
             },
         });
@@ -487,7 +494,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
             state.data.session_dir.push(SessionListItem {
                 key: key.clone(),
                 kind: SessionListItemKind::Valid {
-                    title: "".to_string(),
+                    title: None,
                     kind: if is_anon {
                         SessionKind::Anon
                     } else {

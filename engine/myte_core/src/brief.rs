@@ -1,9 +1,9 @@
 //! Campaign brief - guidelines for the DM
 
-use crate::campaign::{Category, entry};
 use crate::command::Register;
 use crate::crud::Edit;
-use crate::field::TextField;
+use crate::entry::{Category, entry};
+use crate::field::{LineField, TextField};
 use crate::icons;
 
 /// Brief editing commands
@@ -16,6 +16,8 @@ entry! {
     /// A singleton entry of the campaign, edited through the `edit_brief` command.
     #[derive(Default)]
     pub struct Brief {
+        /// The title of this campaign.
+        pub title: Option<LineField>,
         /// A short premise for the campaign; what's the hook?
         pub premise: Option<TextField>,
         /// A genre of list of genres to lean towards within the campaign world.

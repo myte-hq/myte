@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use myte_core::document::Document;
-use myte_core::views::{self, CampaignView};
+use myte_core::view::{self, CampaignView};
 use tera::Tera;
 
 use crate::round::RoundState;
@@ -16,11 +16,11 @@ use crate::round::RoundState;
 /// The instance is fresh for the duration of the harness prompting round.
 pub fn create_tera_instance(templates: &Templates, state: &RoundState) -> tera::TeraResult<Tera> {
     let mut tera = Tera::new();
-    tera.register_function("brief", render_campaign_view(views::brief, state));
-    tera.register_function("stats", render_campaign_view(views::stats, state));
+    tera.register_function("brief", render_campaign_view(view::brief, state));
+    tera.register_function("stats", render_campaign_view(view::stats, state));
     tera.register_function(
         "house_rules",
-        render_campaign_view(views::house_rules, state),
+        render_campaign_view(view::house_rules, state),
     );
 
     // Templates need function references etc to exist in the tera instance first.
@@ -84,7 +84,7 @@ where
         // View rendered as markdown with depth 1: Root sections become ## headers.
         state.with_campaign(|campaign| {
             let mut doc = Document::new();
-            doc.campaign_view(&view, campaign);
+            view.campaign_view(campaign, &mut doc);
             doc.render_markdown(1)
         })
     }

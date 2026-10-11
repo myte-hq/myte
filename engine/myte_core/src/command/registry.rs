@@ -4,7 +4,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::campaign::Campaign;
-use crate::command::{Command, all};
+use crate::command::Command;
 use crate::document::Print;
 
 /// Errors that can be caused when running a campaign command via registry.
@@ -125,16 +125,16 @@ pub struct CommandRegistry {
 
 impl Default for CommandRegistry {
     fn default() -> Self {
-        Self::new_default()
+        Self::new_with_all_commands()
     }
 }
 
 impl CommandRegistry {
     /// New registry pre-populated with all relevant in-house commands.
     /// Use `register()` to extend the registry with custom commands
-    pub fn new_default() -> Self {
+    pub fn new_with_all_commands() -> Self {
         let mut lib = Self::new_empty();
-        lib.register_group(all);
+        lib.register_group(crate::all_commands);
         lib
     }
 

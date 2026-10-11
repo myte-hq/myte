@@ -4,9 +4,6 @@ use std::borrow::Cow;
 
 use serde::Serialize;
 
-use crate::campaign::Campaign;
-use crate::views::CampaignView;
-
 /// Print a document-representation of this type. Printed docs borrow data from their source.
 /// Documents can be combined to form longer documents, and rendered as Markdown-ready strings.
 pub trait Print {
@@ -125,11 +122,6 @@ impl<'a> Document<'a> {
     /// Print a printable type into the document.
     pub fn print<P: Print>(&mut self, p: &'a P) {
         p.print(self)
-    }
-
-    /// Print a campaign view into the document.
-    pub fn campaign_view<V: CampaignView>(&mut self, v: &'a V, c: &'a Campaign) {
-        v.campaign_view(c, self)
     }
 
     /// Begin a new section with a header.

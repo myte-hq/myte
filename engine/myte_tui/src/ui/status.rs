@@ -25,14 +25,15 @@ impl<'a> StatusLine<'a> {
         let mut left = Vec::new();
 
         let campaign = data.session.active_campaign();
-        let title = campaign.title.to_string();
+        let title = campaign
+            .title()
+            .map(|title| title.blue().bold())
+            .unwrap_or("<Untitled Campaign>".gray().italic());
 
         if let Some(key) = &data.session_key {
             left.push(Span::from(key).fg(Color::Cyan).italic());
         }
-        if !title.is_empty() {
-            left.push(Span::from(title).fg(Color::Blue).bold());
-        }
+        left.push(title);
 
         let mut right = Vec::new();
 

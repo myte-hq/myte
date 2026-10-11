@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::graph::link::LinkTable;
 use crate::id::Id;
+use crate::link::LinkTable;
 
 /// Symmetric many-to-many connections between entries of the same type.
 /// All connections are bidirectional; all lookups check both directions.

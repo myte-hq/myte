@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::{Campaign, Store, Stored};
+use crate::entry::{Store, Stored};
 use crate::id::Id;
 use crate::table::Table;
 
@@ -258,10 +258,9 @@ where
     /// ```
     pub fn outgoing<'a>(
         &'a self,
-        campaign: &'a Campaign,
+        store: &'a impl Store<<B as Stored>::Address, B>,
         src: &Id<A>,
     ) -> impl Iterator<Item = (&'a B, &'a E)> {
-        let store = B::store(campaign);
         self.links_from(src)
             .filter_map(move |(dst_id, edge)| store.get(dst_id).map(|b| (b, edge)))
     }
@@ -273,10 +272,9 @@ where
     /// Skips links whose source has been removed from the lorebook.
     pub fn incoming<'a>(
         &'a self,
-        campaign: &'a Campaign,
+        store: &'a impl Store<<A as Stored>::Address, A>,
         dst: &Id<B>,
     ) -> impl Iterator<Item = (&'a A, &'a E)> {
-        let store = A::store(campaign);
         self.links_to(dst)
             .filter_map(move |(src_id, edge)| store.get(src_id).map(|a| (a, edge)))
     }

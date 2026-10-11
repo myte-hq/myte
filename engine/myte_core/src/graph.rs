@@ -4,11 +4,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::command::Register;
-use crate::crud::Issues;
 use crate::graph::location_links::{ConnectLocations, DisconnectLocations, LocationLinks};
 use crate::graph::location_map::{AddLocationToRegion, LocationMap, RemoveLocationFromRegion};
+use crate::validate::Issues;
 
-pub mod link;
 pub mod location_links;
 pub mod location_map;
 
