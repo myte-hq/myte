@@ -94,7 +94,8 @@
 //! Every prompt stream that is not cancelled ends with one
 //! [`StreamEvent::End`](myte_dm::event::StreamEvent::End). Failed and interrupted rounds end the
 //! same way. The engine folds each agent stream, so the output of a failed round holds the
-//! transcript up to the failure. The output carries a [`RoundEnd`](myte_dm::session::RoundEnd)
+//! transcript up to the failure. A tool call that resolved before the failure keeps its real
+//! result, also when the stream never showed it. The output carries a [`RoundEnd`](myte_dm::session::RoundEnd)
 //! and the next `Awaiting`.
 //!
 //! A round can also stop before its stream starts: `stream_prompt` returns an error. Then the

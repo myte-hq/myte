@@ -9,9 +9,14 @@ use std::sync::{Arc, Mutex};
 use myte_core::campaign::Campaign;
 use myte_core::command::Command;
 use myte_core::document::Print;
+use rig::ErrorReport;
+use rig::agent::{AgentHook, HookContext, OutcomeAction, OutcomeEvent};
+use rig::effect::{EffectKind, Outcome};
+use rig::message::{CallId, ToolName, UserContent as RigUserContent};
 use rig::prelude::{Agent, AgentBuilder};
 use rig::tool::RegisteredTool;
 use rig::tool::server::ToolServer;
+use rig::transcript::tool_result_output;
 use serde::{Deserialize, Serialize};
 use tera::Tera;
 use ts_rs::TS;
@@ -19,7 +24,7 @@ use ts_rs::TS;
 use crate::config::Config;
 use crate::event::PromptEvent;
 use crate::fold::TranscriptFold;
-use crate::message::{Message, stamp_correlation_keys};
+use crate::message::{Message, ToolResult, stamp_correlation_keys};
 use crate::persona::{Persona, Role};
 use crate::provider::ProviderClient;
 use crate::session::SessionOp;
@@ -109,6 +114,8 @@ impl RoundState {
 /// A worker that streams has an open fold here. The fold lives in the ledger, not on the stack
 /// of the worker future, so it survives when the future is dropped. When the worker ends, its
 /// final response is the transcript. A worker that ends with no final response leaves its fold.
+///
+/// The ledger also keeps the settled tool results of each agent, see [`SettledResults`].
 #[derive(Debug, Clone)]
 pub struct RoundLedger {
     /// Command log accumulator for final prompt output.
@@ -119,6 +126,9 @@ pub struct RoundLedger {
     worker_usage: Arc<Mutex<HashMap<WorkerId, TokenUsage>>>,
     /// Folds of workers that started and did not end yet.
     open: Arc<Mutex<HashMap<WorkerId, TranscriptFold>>>,
+    /// Results of the tool calls that resolved, per agent (master keyed `None`),
+    /// in the order they resolved.
+    settled: Arc<Mutex<HashMap<Option<WorkerId>, Vec<ToolResult>>>>,
 }
 
 impl RoundLedger {
@@ -128,7 +138,27 @@ impl RoundLedger {
             workers: Arc::new(Mutex::new(HashMap::new())),
             worker_usage: Arc::new(Mutex::new(HashMap::new())),
             open: Arc::new(Mutex::new(HashMap::new())),
+            settled: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    /// Keep the result of a tool call of an agent the moment the call resolves.
+    pub fn settle_call(&self, worker_id: Option<&WorkerId>, result: ToolResult) {
+        self.settled
+            .lock()
+            .unwrap()
+            .entry(worker_id.cloned())
+            .or_default()
+            .push(result);
+    }
+
+    /// Take the settled tool results of an agent. See [`TranscriptFold::finish`].
+    pub fn take_settled(&self, worker_id: Option<&WorkerId>) -> Vec<ToolResult> {
+        self.settled
+            .lock()
+            .unwrap()
+            .remove(&worker_id.cloned())
+            .unwrap_or_default()
     }
 
     /// Open a fold for a worker that starts to stream. `prompt` is its first message.
@@ -152,10 +182,11 @@ impl RoundLedger {
         let Some(fold) = self.open.lock().unwrap().remove(worker_id) else {
             return;
         };
+        let settled = self.take_settled(Some(worker_id));
         if self.workers.lock().unwrap().contains_key(worker_id) {
             return;
         }
-        let (messages, usage) = fold.finish();
+        let (messages, usage) = fold.finish(settled);
         self.record_worker_transcript(worker_id, messages);
         self.record_worker_usage(worker_id, usage);
     }
@@ -211,6 +242,45 @@ impl RoundLedger {
 impl Default for RoundLedger {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Agent hook that keeps the result of each tool call in the ledger the moment the call resolves.
+///
+/// `rig` yields the tool results of a turn only after every call of the turn resolves. When the
+/// run dies before that, the results of the calls that did resolve never reach the stream, but
+/// their effects (campaign commands, worker runs) already apply. The settled results let the
+/// fold answer these calls with what really happened, see [`TranscriptFold::finish`].
+pub struct SettledResults {
+    worker_id: Option<WorkerId>,
+    ledger: RoundLedger,
+}
+
+impl AgentHook for SettledResults {
+    async fn on_outcome(&self, _ctx: &HookContext, event: OutcomeEvent<'_>) -> OutcomeAction {
+        if let Some(result) = settled_result(event.kind, event.call_id, event.outcome) {
+            self.ledger.settle_call(self.worker_id.as_ref(), result);
+        }
+        OutcomeAction::Proceed
+    }
+}
+
+/// The tool result that the model will read for a resolved tool call. `rig` builds the
+/// content with the same function when the batch of the call resolves.
+fn settled_result(
+    kind: &EffectKind,
+    call_id: Option<&CallId>,
+    outcome: &Result<Outcome, ErrorReport>,
+) -> Option<ToolResult> {
+    let (EffectKind::ToolCall { name, .. }, Some(call_id), Ok(Outcome::ToolResult { result })) =
+        (kind, call_id, outcome)
+    else {
+        return None;
+    };
+    let name = ToolName::new(name.clone()).ok()?;
+    match tool_result_output(call_id.clone(), name, result) {
+        RigUserContent::ToolResult(result) => Some(ToolResult::from(result)),
+        _ => None,
     }
 }
 
@@ -307,6 +377,10 @@ impl AgentFactory {
             .description(persona.description)
             .preamble(&agent_cx.preamble)
             .default_max_turns(persona.max_turns)
+            .add_hook(SettledResults {
+                worker_id: env.worker_id.clone(),
+                ledger: env.ledger.clone(),
+            })
             .tool_server_handle(server.run());
         if let Some(params) = self.config.provider_choice.agent_params(&agent_cx.model_id) {
             builder = builder.additional_params(params);
@@ -371,5 +445,125 @@ impl CommandRecord {
                 Err(error) => error.to_string(),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod settled_tests {
+    use rig::tool::{ToolExecutionError, ToolOutput, ToolResult as RigToolResult};
+
+    use super::*;
+    use crate::message::{
+        AssistantContent, ToolCall, ToolFunction, ToolResultContent, UserContent,
+    };
+
+    fn tool_call(name: &str) -> EffectKind {
+        EffectKind::ToolCall {
+            name: name.to_string(),
+            args: "{}".to_string(),
+        }
+    }
+
+    fn text_of(result: &ToolResult) -> &str {
+        match &result.content[..] {
+            [ToolResultContent::Text { text }] => text,
+            other => panic!("expected one text item, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_tool_outcome_settles_as_the_result_the_model_reads() {
+        let call_id = CallId::from_wire("call_1");
+        let outcome = Ok(Outcome::ToolResult {
+            result: RigToolResult::success(ToolOutput::text("title set")),
+        });
+
+        let result = settled_result(&tool_call("set_campaign_title"), Some(&call_id), &outcome)
+            .expect("a tool outcome settles");
+        assert_eq!(result.id, "call_1");
+        assert_eq!(result.name, "set_campaign_title");
+        assert!(!result.is_error);
+        assert_eq!(text_of(&result), "title set");
+    }
+
+    #[test]
+    fn a_failed_tool_settles_as_an_error_result() {
+        let call_id = CallId::from_wire("call_1");
+        let outcome = Ok(Outcome::ToolResult {
+            result: RigToolResult::failed(ToolExecutionError::other("no such campaign")),
+        });
+
+        let result = settled_result(&tool_call("set_campaign_title"), Some(&call_id), &outcome)
+            .expect("a failed tool settles");
+        assert!(result.is_error);
+    }
+
+    #[test]
+    fn an_outcome_with_no_call_settles_nothing() {
+        let outcome = Ok(Outcome::ToolResult {
+            result: RigToolResult::success(ToolOutput::text("ok")),
+        });
+        assert!(settled_result(&tool_call("scout"), None, &outcome).is_none());
+    }
+
+    #[test]
+    fn settled_results_stay_per_agent() {
+        let ledger = RoundLedger::new();
+        let worker = WorkerId::new();
+        let call_id = CallId::from_wire("call_1");
+        let outcome = Ok(Outcome::ToolResult {
+            result: RigToolResult::success(ToolOutput::text("ok")),
+        });
+        let result = settled_result(&tool_call("scout"), Some(&call_id), &outcome).unwrap();
+        ledger.settle_call(Some(&worker), result);
+
+        assert!(ledger.take_settled(None).is_empty());
+        assert_eq!(ledger.take_settled(Some(&worker)).len(), 1);
+        assert!(ledger.take_settled(Some(&worker)).is_empty());
+    }
+
+    #[test]
+    fn a_dead_worker_keeps_its_settled_results() {
+        let ledger = RoundLedger::new();
+        let worker = WorkerId::new();
+        ledger.open_worker(&worker, "look up the gate");
+        ledger.feed_worker(
+            &worker,
+            &PromptEvent::ToolCall {
+                tool_call: ToolCall {
+                    id: "call_1".to_string(),
+                    internal_call_id: "k1".to_string(),
+                    function: ToolFunction {
+                        name: "read_location".to_string(),
+                        arguments: serde_json::json!({}),
+                    },
+                },
+                internal_call_id: "k1".to_string(),
+            },
+        );
+        let call_id = CallId::from_wire("call_1");
+        let outcome = Ok(Outcome::ToolResult {
+            result: RigToolResult::success(ToolOutput::text("the gate is open")),
+        });
+        let result = settled_result(&tool_call("read_location"), Some(&call_id), &outcome).unwrap();
+        ledger.settle_call(Some(&worker), result);
+
+        ledger.close_worker(&worker);
+
+        let transcript = &ledger.get_worker_transcripts()[&worker];
+        let [
+            _,
+            Message::Assistant { content: calls },
+            Message::User { content: answers },
+        ] = &transcript[..]
+        else {
+            panic!("expected input, call and answer: {transcript:?}");
+        };
+        assert!(matches!(&calls[0], AssistantContent::ToolCall { .. }));
+        let UserContent::ToolResult { result } = &answers[0] else {
+            panic!("expected a tool result");
+        };
+        assert_eq!(text_of(result), "the gate is open");
+        assert!(!result.is_error);
     }
 }

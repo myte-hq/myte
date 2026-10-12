@@ -259,7 +259,8 @@ fn failed_events(
         .map(|id| HarnessEvent::WorkerEnd { id }.into())
         .collect();
 
-    let (messages, usage) = std::mem::take(&mut *completion.fold.lock().unwrap()).finish();
+    let fold = std::mem::take(&mut *completion.fold.lock().unwrap());
+    let (messages, usage) = fold.finish(ledger.take_settled(None));
     let output = extract_prompt_output(
         messages,
         usage,
@@ -404,7 +405,9 @@ fn outbound_history(history: &[Message]) -> Vec<RigMessage> {
 #[cfg(test)]
 mod failed_tail_tests {
     use super::*;
-    use crate::message::{AssistantContent, ToolCall, ToolFunction, UserContent};
+    use crate::message::{
+        AssistantContent, ToolCall, ToolFunction, ToolResult, ToolResultContent, UserContent,
+    };
     use crate::round::{CommandRecord, RoundLedger, RoundState};
     use crate::tools::WorkerId;
 
@@ -500,6 +503,49 @@ mod failed_tail_tests {
             if matches!(&content[0], AssistantContent::Text { text } if text == "partial")));
         assert!(matches!(answer, Message::User { content }
             if matches!(&content[0], UserContent::ToolResult { result } if result.is_error)));
+    }
+
+    #[test]
+    fn a_failed_round_answers_a_resolved_call_with_its_settled_result() {
+        let completion = RoundCompletion::new("go");
+        completion.feed(&PromptEvent::ToolCall {
+            tool_call: ToolCall {
+                id: "p1".to_string(),
+                internal_call_id: "k1".to_string(),
+                function: ToolFunction {
+                    name: "set_campaign_title".to_string(),
+                    arguments: serde_json::json!({}),
+                },
+            },
+            internal_call_id: "k1".to_string(),
+        });
+        let ledger = RoundLedger::new();
+        ledger.settle_call(
+            None,
+            ToolResult {
+                id: "p1".to_string(),
+                name: "set_campaign_title".to_string(),
+                internal_call_id: String::new(),
+                is_error: false,
+                content: vec![ToolResultContent::Text {
+                    text: "title set".to_string(),
+                }],
+            },
+        );
+
+        let events = collect(completion, ledger, Awaiting::Message);
+        let (_, output) = failed_output(&events);
+
+        let Some(Message::User { content }) = output.new_messages.last() else {
+            panic!("expected the answers last: {:?}", output.new_messages);
+        };
+        let [UserContent::ToolResult { result }] = &content[..] else {
+            panic!("expected one tool result: {content:?}");
+        };
+        assert_eq!(result.internal_call_id, "k1");
+        assert!(!result.is_error);
+        assert!(matches!(&result.content[..],
+            [ToolResultContent::Text { text }] if text == "title set"));
     }
 
     #[test]

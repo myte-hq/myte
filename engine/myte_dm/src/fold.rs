@@ -5,6 +5,12 @@
 //! dies first, the fold is the only record of its work. [`TranscriptFold::finish`] turns
 //! it into a transcript that a provider accepts as history.
 //!
+//! `rig` yields the tool results of a turn only after the whole batch of calls resolves.
+//! A run that dies mid-batch never yields the results of the calls that did resolve, but
+//! their effects already apply. The engine gets these results earlier, from an agent hook,
+//! as settled results (see [`RoundLedger::settle_call`](crate::round::RoundLedger::settle_call)).
+//! `finish` uses them to answer the calls that have no result in the fold.
+//!
 //! Clients can also use a fold for live display, through [`TranscriptFold::messages`].
 
 use std::collections::{HashMap, HashSet};
@@ -118,10 +124,15 @@ impl TranscriptFold {
     ///
     /// 1. Drop the tool calls that never finished streaming. They have no valid arguments.
     /// 2. Drop assistant messages that are empty after step 1.
-    /// 3. Answer each remaining call that has no result with an error result.
-    pub fn finish(mut self) -> (Vec<Message>, TokenUsage) {
+    /// 3. Answer each remaining call that has no result: with its result from `settled`
+    ///    when there is one, otherwise with an error result.
+    ///
+    /// `settled` holds the results of the calls of this run that resolved, in any order.
+    /// A settled result matches a call by the provider id. Results of calls that already
+    /// have a result are ignored.
+    pub fn finish(mut self, settled: Vec<ToolResult>) -> (Vec<Message>, TokenUsage) {
         self.drop_unfinished_calls();
-        answer_open_calls(&mut self.messages);
+        answer_open_calls(&mut self.messages, settled);
         (self.messages, self.usage)
     }
 
@@ -233,8 +244,9 @@ fn push_reasoning_block(block: &Reasoning, content: &mut Vec<AssistantContent>) 
     }
 }
 
-/// Append one user message with an error result for each tool call that has no result.
-fn answer_open_calls(messages: &mut Vec<Message>) {
+/// Append one user message with a result for each tool call that has no result, in call
+/// order. A call takes the first settled result with its provider id, or else an error result.
+fn answer_open_calls(messages: &mut Vec<Message>, mut settled: Vec<ToolResult>) {
     let answered: HashSet<&str> = messages
         .iter()
         .filter_map(|message| match message {
@@ -259,17 +271,14 @@ fn answer_open_calls(messages: &mut Vec<Message>) {
             AssistantContent::ToolCall { tool_call }
                 if !answered.contains(tool_call.internal_call_id.as_str()) =>
             {
-                Some(UserContent::ToolResult {
-                    result: ToolResult {
-                        id: tool_call.id.clone(),
-                        name: tool_call.function.name.clone(),
+                let result = match settled.iter().position(|result| result.id == tool_call.id) {
+                    Some(index) => ToolResult {
                         internal_call_id: tool_call.internal_call_id.clone(),
-                        is_error: true,
-                        content: vec![ToolResultContent::Text {
-                            text: UNANSWERED_CALL.to_string(),
-                        }],
+                        ..settled.remove(index)
                     },
-                })
+                    None => unanswered(tool_call),
+                };
+                Some(UserContent::ToolResult { result })
             }
             _ => None,
         })
@@ -277,6 +286,18 @@ fn answer_open_calls(messages: &mut Vec<Message>) {
 
     if !content.is_empty() {
         messages.push(Message::User { content });
+    }
+}
+
+fn unanswered(tool_call: &ToolCall) -> ToolResult {
+    ToolResult {
+        id: tool_call.id.clone(),
+        name: tool_call.function.name.clone(),
+        internal_call_id: tool_call.internal_call_id.clone(),
+        is_error: true,
+        content: vec![ToolResultContent::Text {
+            text: UNANSWERED_CALL.to_string(),
+        }],
     }
 }
 
@@ -310,18 +331,32 @@ mod tests {
         }
     }
 
+    fn settled(key: &str, text: &str) -> ToolResult {
+        ToolResult {
+            id: format!("provider-{key}"),
+            name: "worldsmith".to_string(),
+            internal_call_id: String::new(),
+            is_error: false,
+            content: vec![ToolResultContent::Text {
+                text: text.to_string(),
+            }],
+        }
+    }
+
     fn result(key: &str) -> PromptEvent {
         PromptEvent::ToolResult {
             tool_result: ToolResult {
-                id: format!("provider-{key}"),
-                name: "worldsmith".to_string(),
                 internal_call_id: key.to_string(),
-                is_error: false,
-                content: vec![ToolResultContent::Text {
-                    text: "ok".to_string(),
-                }],
+                ..settled(key, "ok")
             },
             internal_call_id: key.to_string(),
+        }
+    }
+
+    fn result_text(result: &ToolResult) -> &str {
+        match &result.content[..] {
+            [ToolResultContent::Text { text }] => text,
+            other => panic!("expected one text item, got {other:?}"),
         }
     }
 
@@ -376,7 +411,7 @@ mod tests {
 
     #[test]
     fn the_input_is_the_first_message() {
-        let (messages, _) = fold(&[text("hello")]).finish();
+        let (messages, _) = fold(&[text("hello")]).finish(Vec::new());
         assert!(matches!(&messages[0], Message::User { content }
             if matches!(&content[0], UserContent::Text { text } if text == "in")));
         assert!(matches!(&messages[1], Message::Assistant { .. }));
@@ -435,7 +470,7 @@ mod tests {
     #[test]
     fn finish_answers_calls_with_no_result() {
         let (messages, _) =
-            fold(&[finished("k1"), result("k1"), text("again"), finished("k2")]).finish();
+            fold(&[finished("k1"), result("k1"), text("again"), finished("k2")]).finish(Vec::new());
 
         let last = results(messages.last().unwrap());
         assert_eq!(last.len(), 1);
@@ -446,16 +481,51 @@ mod tests {
     }
 
     #[test]
+    fn finish_answers_a_call_with_its_settled_result() {
+        let (messages, _) =
+            fold(&[finished("k1"), finished("k2")]).finish(vec![settled("k1", "the gate is open")]);
+
+        let last = results(messages.last().unwrap());
+        assert_eq!(last.len(), 2);
+        assert_eq!(last[0].internal_call_id, "k1");
+        assert!(!last[0].is_error);
+        assert_eq!(result_text(last[0]), "the gate is open");
+        assert_eq!(last[1].internal_call_id, "k2");
+        assert_eq!(result_text(last[1]), UNANSWERED_CALL);
+    }
+
+    #[test]
+    fn settled_results_follow_the_call_order() {
+        let (messages, _) = fold(&[finished("k1"), finished("k2")])
+            .finish(vec![settled("k2", "second"), settled("k1", "first")]);
+
+        let last = results(messages.last().unwrap());
+        assert_eq!(result_text(last[0]), "first");
+        assert_eq!(result_text(last[1]), "second");
+    }
+
+    #[test]
+    fn a_settled_result_does_not_replace_a_folded_result() {
+        let (messages, _) =
+            fold(&[finished("k1"), result("k1")]).finish(vec![settled("k1", "stale")]);
+
+        assert_eq!(messages.len(), 3);
+        let answered = results(&messages[2]);
+        assert_eq!(answered.len(), 1);
+        assert_eq!(result_text(answered[0]), "ok");
+    }
+
+    #[test]
     fn finish_changes_nothing_when_every_call_has_a_result() {
         let before = fold(&[finished("k1"), result("k1")]);
         let count = before.messages().len();
-        let (messages, _) = before.finish();
+        let (messages, _) = before.finish(Vec::new());
         assert_eq!(messages.len(), count);
     }
 
     #[test]
     fn finish_drops_calls_that_never_finished_streaming() {
-        let (messages, _) = fold(&[text("let me"), finished("k1"), begin("k2")]).finish();
+        let (messages, _) = fold(&[text("let me"), finished("k1"), begin("k2")]).finish(Vec::new());
 
         let calls = calls(&messages);
         assert_eq!(calls.len(), 1);
@@ -467,7 +537,7 @@ mod tests {
 
     #[test]
     fn finish_drops_an_assistant_message_left_empty() {
-        let (messages, _) = fold(&[finished("k1"), result("k1"), begin("k2")]).finish();
+        let (messages, _) = fold(&[finished("k1"), result("k1"), begin("k2")]).finish(Vec::new());
         assert_eq!(messages.len(), 3);
         assert!(matches!(messages.last(), Some(Message::User { .. })));
     }
