@@ -49,7 +49,7 @@
 //! | Completed, `Checkpoint`         | `Kickoff`, in the child checkpoint                  |
 //! | Completed, proposed action      | `Commit` (play mode)                                |
 //! | Failed                          | `Recover`, which holds the `Awaiting` that failed   |
-//! | Interrupted                     | `Message`                                           |
+//! | Interrupted                     | `FollowUp`                                          |
 //!
 //! Each `Awaiting` accepts a fixed set of replies. [`Awaiting::accepts`] checks the pair.
 //! `Reply::Message` is the manual override: the engine accepts it for every `Awaiting`
@@ -58,6 +58,7 @@
 //! | `Awaiting` | Valid replies                             | Backend may start it without the user |
 //! |------------|-------------------------------------------|---------------------------------------|
 //! | `Message`  | `Message`                                 | no                                    |
+//! | `FollowUp` | `Message`                                 | no                                    |
 //! | `Choice`   | `Choice`, `Message` (if text allowed)     | no                                    |
 //! | `Commit`   | `Confirm`, `Message` (back to discussion) | no                                    |
 //! | `Kickoff`  | `Continue`                                | yes, or wait. A backend choice.       |
@@ -72,6 +73,13 @@
 //! | Play      | any other        | action master   |
 //!
 //! `Recover` uses the persona of the `Awaiting` it holds.
+//!
+//! # Follow-up
+//!
+//! After an interrupt, the user writes the next message. The input message of that round
+//! holds two items: an engine note that tells the model about the interrupt, then the text
+//! of the user. So the model knows why its work stopped, and reads the new message as the
+//! answer to the interrupt.
 //!
 //! # Recovery
 //!
@@ -130,12 +138,12 @@
 //! |------------------------|------------------------------------------|
 //! | `Kickoff`              | empty                                    |
 //! | `Choice`, `Commit`     | ends with an assistant message           |
-//! | `Message`, `Recover`   | anything                                 |
+//! | `Message`, `FollowUp`, `Recover` | anything                       |
 //!
 //! `Choice` and `Commit` come only from a completed round, which ends with the final
 //! answer of the master. Any other history means that the client stored the wrong
 //! `Awaiting` or changed the chat, so the engine rejects the input.
-//! `Message` and `Recover` also follow interrupted and failed rounds. These can end
+//! `Message`, `FollowUp` and `Recover` also follow interrupted and failed rounds. These can end
 //! with a user message, so the history can hold two user messages in a row.
 //! rig joins adjacent user messages before it sends a request, so this needs no fix here.
 //!
@@ -271,6 +279,9 @@ pub enum SessionOp {
 pub enum Awaiting {
     /// A free text message from the user.
     Message,
+    /// A free text message from the user after an interrupted round.
+    /// See [follow-up](self#follow-up).
+    FollowUp,
     /// A pick from a list of choices, set by [`SessionOp::Choices`].
     Choice {
         /// The choice strings to show.
@@ -312,6 +323,7 @@ impl Awaiting {
             Reply::Message { .. } => matches!(
                 self,
                 Awaiting::Message
+                    | Awaiting::FollowUp
                     | Awaiting::Choice {
                         allow_text_input: true,
                         ..
@@ -370,7 +382,7 @@ impl Awaiting {
                     after,
                 }
             }
-            RoundEnd::Interrupted => Awaiting::Message,
+            RoundEnd::Interrupted => Awaiting::FollowUp,
         }
     }
 }
@@ -417,6 +429,9 @@ pub fn input_message(
     let text = |text: String| UserContent::Text { text };
     let note = |text: String| UserContent::Note { text };
     let content = match (awaiting, reply) {
+        (Awaiting::FollowUp, Reply::Message { text: message }) => {
+            vec![note(INTERRUPT_NOTE.to_string()), text(message.clone())]
+        }
         (_, Reply::Message { text: message }) => vec![text(message.clone())],
         (Awaiting::Choice { choices, .. }, Reply::Choice { picked }) => {
             vec![text(picked_text(choices, picked))]
@@ -462,6 +477,10 @@ fn picked_text(choices: &[String], picked: &[usize]) -> String {
     }
 }
 
+const INTERRUPT_NOTE: &str = "The user interrupted the previous round. \
+     The history above holds the work done before the interrupt. Tool calls with no result did not finish. \
+     Read the message of the user below before you continue.";
+
 fn recovery_note(failure: &str) -> String {
     format!(
         "The previous round failed with this error: {failure}\n\
@@ -485,6 +504,7 @@ impl Awaiting {
     fn name(&self) -> &'static str {
         match self {
             Awaiting::Message => "message",
+            Awaiting::FollowUp => "follow_up",
             Awaiting::Choice { .. } => "choice",
             Awaiting::Commit { .. } => "commit",
             Awaiting::Kickoff { .. } => "kickoff",
@@ -793,9 +813,32 @@ mod tests {
     }
 
     #[test]
-    fn interrupted_awaits_message() {
+    fn interrupted_awaits_a_follow_up() {
         let next = talk().next(&RoundEnd::Interrupted);
-        assert!(matches!(next, Awaiting::Message));
+        assert!(matches!(next, Awaiting::FollowUp));
+    }
+
+    #[test]
+    fn follow_up_accepts_only_message() {
+        assert_accepts_exactly(&Awaiting::FollowUp, &["message"]);
+    }
+
+    #[test]
+    fn follow_up_input_is_the_interrupt_note_and_the_message() {
+        let history = [user_text("go")];
+        let message = input_message(
+            &Awaiting::FollowUp,
+            &message("take the north gate"),
+            &history,
+        )
+        .unwrap();
+        let Message::User { content } = &message else {
+            panic!("expected a user message, got {message:?}");
+        };
+        assert!(matches!(&content[..], [
+            UserContent::Note { text: note },
+            UserContent::Text { text },
+        ] if note == INTERRUPT_NOTE && text == "take the north gate"));
     }
 
     #[test]

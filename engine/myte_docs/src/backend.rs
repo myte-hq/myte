@@ -127,6 +127,8 @@
 //! Show the input for each `Awaiting` as follows:
 //!
 //! - **Message.** A text input.
+//! - **FollowUp.** A text input, after an interrupt. Show that the round was interrupted. The
+//!   engine adds a note about the interrupt to the message.
 //! - **Choice.** The choices. Show the text input only when `allow_text_input` is set. When it
 //!   is not set, the engine rejects a message reply. The user can still undo.
 //! - **Commit.** The proposed action with a confirm button. A message takes the turn back to
@@ -141,9 +143,11 @@
 //!   always undo or rewind.
 //!
 //! Never write user messages into the chat. The engine writes the one user message of each round.
-//! See [the chat shape](myte_dm::session#the-chat-shape).
+//! See [the chat shape](myte_dm::session#the-chat-shape). That message can hold engine notes
+//! ([`UserContent::Note`](myte_dm::message::UserContent::Note)) next to the text of the user.
+//! Show a note apart from the user text: the user did not write it.
 //!
-//! An interrupted round gives `Message`. Never start a recovery round after an interrupt.
+//! An interrupted round gives `FollowUp`. Never start a recovery round after an interrupt.
 //!
 //! ### The current Awaiting
 //!

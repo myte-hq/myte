@@ -31,6 +31,12 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
       reply: typed ? message : null,
       label: "Send",
     }))
+    .with({ type: "follow_up" }, () => ({
+      header: <Notice title="Interrupted">Your next message reaches the agent with a note about the interrupt.</Notice>,
+      takesText: true,
+      reply: typed ? message : null,
+      label: "Send",
+    }))
     .with({ type: "choice" }, (choice) => ({
       header: (
         <ChoiceList
@@ -101,7 +107,7 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
               value={value}
               onChange={(e) => onChange(e.target.value)}
               className="scrollbar-hidden h-[clamp(5rem,14vh,7.5rem)] w-full resize-none p-2 pb-14 focus:outline-none sm:p-3 sm:pb-14"
-              placeholder={awaiting.type === "message" ? "Type a message" : "Or type a message"}
+              placeholder={awaiting.type === "message" || awaiting.type === "follow_up" ? "Type a message" : "Or type a message"}
             />
           ) : null}
           <ActionButton

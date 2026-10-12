@@ -743,7 +743,7 @@ mod unfinished_tail_tests {
             panic!("expected an End event last, got {events:?}");
         };
         assert!(matches!(output.end, RoundEnd::Interrupted));
-        assert!(matches!(output.next, Awaiting::Message));
+        assert!(matches!(output.next, Awaiting::FollowUp));
     }
 
     #[test]
@@ -940,7 +940,7 @@ mod interrupt_tests {
             "{:?}",
             output.end
         );
-        assert!(matches!(output.next, Awaiting::Message));
+        assert!(matches!(output.next, Awaiting::FollowUp));
         output
     }
 

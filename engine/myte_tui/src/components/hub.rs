@@ -131,6 +131,7 @@ fn render_keys() -> Vec<Line<'static>> {
 fn awaiting_label(awaiting: &Awaiting) -> Span<'static> {
     match awaiting {
         Awaiting::Message => "a message".gray(),
+        Awaiting::FollowUp => "a follow-up".yellow(),
         Awaiting::Choice { .. } => "a choice".cyan(),
         Awaiting::Commit { .. } => "a confirm".green(),
         Awaiting::Kickoff { .. } => "the kickoff".magenta(),

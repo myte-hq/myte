@@ -143,7 +143,7 @@ impl<'a> HintLine<'a> {
 fn chat_keybinds(state: &AppState) -> Vec<(&'static str, &'static str)> {
     let typed = !state.pane.chat_input().trim().is_empty();
     match state.data.session.awaiting() {
-        Awaiting::Message => vec![("Enter", "Send message")],
+        Awaiting::Message | Awaiting::FollowUp => vec![("Enter", "Send message")],
         Awaiting::Choice {
             allow_text_input: true,
             ..

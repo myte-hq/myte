@@ -121,7 +121,7 @@ impl MainChat {
             });
         }
         match awaiting {
-            Awaiting::Message => None,
+            Awaiting::Message | Awaiting::FollowUp => None,
             Awaiting::Choice {
                 choices,
                 multiple_choice,
@@ -242,6 +242,10 @@ fn awaiting_lines(
             Text::from(action.to_string()),
         ),
         Awaiting::Kickoff { stamp } => (vec!["Kickoff".magenta().bold()], markdown::render(stamp)),
+        Awaiting::FollowUp => (
+            vec!["Interrupted".yellow().bold()],
+            Text::from("Your next message reaches the agent with a note about the interrupt."),
+        ),
         Awaiting::Recover {
             failure,
             cause,
@@ -748,6 +752,7 @@ mod reply_tests {
     fn every_reply_is_accepted_by_its_awaiting() {
         let awaitings = [
             Awaiting::Message,
+            Awaiting::FollowUp,
             choice(false, false),
             choice(true, true),
             Awaiting::Kickoff { stamp: "s".into() },

@@ -8,6 +8,7 @@ import type { FailureCause } from "./FailureCause"
  */
 export type Awaiting =
   | { type: "message" }
+  | { type: "follow_up" }
   | {
       type: "choice"
       /**
