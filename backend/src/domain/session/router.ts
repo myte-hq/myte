@@ -116,12 +116,15 @@ app.post("/:id/prompt", async (c) => {
   // block new prompts while a stream is ongoing.
   if (!conversation.begin()) return c.json(Api.failure("Prompt already streaming"), 409) // 409: Conflict
 
-  const mode: Dm.PromptMode = {
-    type: "edit",
-    message,
+  const input: Dm.PromptInput = {
+    mode: "edit",
+    awaiting: { type: "message" },
+    reply: { type: "message", text: message },
+    history: conversation.history(),
+    campaign: conversation.campaign(),
   }
   try {
-    const stream = await harness.streamPrompt(mode, conversation.history(), conversation.campaign())
+    const stream = await harness.streamPrompt(input)
     return streamSSE(c, async (s) => {
       const keepalive = setInterval(() => void s.writeSSE({ event: "ping", data: "" }), 5_000)
 

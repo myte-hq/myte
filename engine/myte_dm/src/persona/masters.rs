@@ -1,7 +1,8 @@
 //! Master personas: orchestrator agents that talk to the player and delegate
 //! work to [`workers`].
 //!
-//! The active master is selected by [`PromptMode`](crate::prompt::PromptMode).
+//! The game mode and the [`Awaiting`](crate::session::Awaiting) select the active master.
+//! See [`master_persona`](crate::session::master_persona).
 
 use myte_core::inspect::Inspect;
 use myte_core::search::Search;

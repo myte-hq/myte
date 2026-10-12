@@ -35,7 +35,7 @@ pub struct Checkpoint {
     pub nodes: Vec<Node>,
     /// Nodes removed by undo, in restore order: the last element comes back first.
     pub redo: Vec<Node>,
-    /// Player action decision for this turn if any, used for [`myte_dm::prompt::PromptMode::Commit`]
+    /// Player action decision for this turn if any, used for [`myte_dm::session::Awaiting::Commit`]
     pub action: Option<PlayerAction>,
 }
 

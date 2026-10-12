@@ -7,11 +7,13 @@
 //! - The *real* HTTP backend, using frontend as its user interface.
 //! - [`myte_tui`](../myte_tui/index.html) - a terminal-based minimalist session + game loop.
 //!
-//! The harness itself can only prompt. Prompting has a few different modes that change the master persona used:
+//! The harness itself can only prompt. The engine picks the master persona from the game mode of
+//! the active checkpoint and the stored `Awaiting` (see [`myte_dm::session`]):
 //!
-//! - [`PromptMode::Edit`](myte_dm::prompt::PromptMode::Edit): Lore Assistant (Edit mode)
-//! - [`PromptMode::Discuss`](myte_dm::prompt::PromptMode::Discuss): Turn discussion / deciding player action (Play mode)
-//! - [`PromptMode::Commit`](myte_dm::prompt::PromptMode::Commit): Turn resolution. DM rolls dice, commits consequence, narrates
+//! - Edit mode: Lore Assistant.
+//! - Play mode, discussion: Action Assistant. Turn discussion, deciding the player action.
+//! - Play mode, `Awaiting::Commit`: Dungeon Master. Turn resolution. The DM rolls dice, commits
+//!   consequences and narrates.
 //!
 //! The engine expects the backend to host sessions of play centered around a campaign. Sessions
 //! have one or more players. Each player occupies a seat, and a seat may act through any amount of
@@ -51,10 +53,17 @@
 //!
 //! ## Running a prompt
 //!
-//! Build a [`PromptInput`](myte_dm::prompt::PromptInput) from the prompt mode derived from the
-//! active checkpoint's mode, the active checkpoint's completed chat history, the active campaign
-//! snapshot, and a fresh table view for play mode prompts. Pass only finished messages. The harness
-//! never receives a partial stream transcript.
+//! Build a [`PromptInput`](myte_dm::prompt::PromptInput) from:
+//!
+//! - The game mode of the active checkpoint.
+//! - The current `Awaiting` (see [The current Awaiting](#the-current-awaiting)).
+//! - A `Reply` to that `Awaiting`: the user input, or `Continue` for a round the backend starts.
+//! - The active checkpoint's completed chat history.
+//! - The active campaign snapshot.
+//! - A fresh table view, for play mode prompts.
+//!
+//! Pass only finished messages. The harness never receives a partial stream transcript.
+//! The engine rejects a reply that the `Awaiting` does not accept.
 //!
 //! Run at most one prompt per session at a time. Reject new input while a stream is live.
 //!
@@ -84,30 +93,53 @@
 //!
 //! Every prompt stream that is not cancelled ends with one
 //! [`StreamEvent::End`](myte_dm::event::StreamEvent::End). Failed and interrupted rounds end the
-//! same way. The output carries a [`RoundEnd`](myte_dm::session::RoundEnd), and a completed
-//! round carries at most one [`SessionOp`](myte_dm::session::SessionOp). The
-//! [`myte_dm::session`] module defines both. This section defines how the backend applies them
-//! to the session tree.
+//! same way. The output carries a [`RoundEnd`](myte_dm::session::RoundEnd) and the next
+//! `Awaiting`. A completed round carries at most one [`SessionOp`](myte_dm::session::SessionOp).
+//! The [`myte_dm::session`] module defines all of them. This section defines how the backend
+//! applies them to the session tree.
 //!
 //! Apply the output in this order:
 //!
-//! 1. Append the new messages and worker transcripts to the active checkpoint's chat.
-//! 2. Apply the output campaign, when present, to the active checkpoint's overlay.
-//! 3. Apply the round end.
+//! 1. Store the round as a node on the active checkpoint, with its `RoundEnd` and next `Awaiting`.
+//! 2. Append the new messages and worker transcripts to the active checkpoint's chat.
+//! 3. Apply the output campaign, when present, to the active checkpoint's overlay.
+//! 4. Apply the session op, when present.
+//! 5. Show the input that the next `Awaiting` asks for.
 //!
-//! Apply each round end as follows:
+//! Apply each session op as follows:
 //!
-//! - **Completed, no op.** Keep the cursor. The user prompts again in the same checkpoint and mode.
-//! - **Completed, Checkpoint.** Store the stamp on the active checkpoint. Append a child checkpoint
-//!   in the same mode, seeded from the active campaign, with the stamp as its first chat message.
-//!   Move the cursor to the child.
-//! - **Completed, Choices.** Show the choices in place of the text input. Keep the text input only
-//!   when `allow_text_input` is set. The selected choices become the next prompt message.
-//! - **Failed.** Start a recovery round at once, with `PromptMode::Recover`, in the same
-//!   checkpoint. Do not wait for the user. This is the only round the user does not confirm. Show
+//! - **Checkpoint.** Store the stamp on the active checkpoint. Append a child checkpoint seeded
+//!   from the active campaign, with the stamp as its first chat message. Use the `game_mode` of
+//!   the op, or the parent mode when it is `None`. Move the cursor to the child.
+//! - **Choices.** Nothing to apply on the tree. The next `Awaiting` carries the choices.
+//!
+//! Show the input for each `Awaiting` as follows:
+//!
+//! - **Message.** A text input.
+//! - **Choice.** The choices. Show the text input only when `allow_text_input` is set. When it
+//!   is not set, the engine rejects a message reply. The user can still undo.
+//! - **Commit.** The proposed action with a confirm button. A message takes the turn back to
+//!   discussion.
+//! - **Kickoff.** Start the round with `Continue`, or wait for the user to start it. This is a
+//!   backend choice.
+//! - **Recover.** Start a recovery round at once with `Continue`. Do not wait for the user. Show
 //!   the failure message in the chat. The backend decides when to stop retrying and wait for the
-//!   user.
-//! - **Interrupted.** Keep the cursor. The user prompts again. Never start a recovery round.
+//!   user. The user can always undo or rewind.
+//!
+//! An interrupted round gives `Message`. Never start a recovery round after an interrupt.
+//!
+//! ### The current Awaiting
+//!
+//! Do not store the `Awaiting` as a separate checkpoint field. Derive it: the current `Awaiting`
+//! is the next `Awaiting` of the last round node in the active checkpoint. Undo removes a node, so
+//! the previous `Awaiting` comes back with no extra state.
+//!
+//! A checkpoint with no round nodes uses its initial `Awaiting`. The engine sets it for a
+//! checkpoint that a session op opened. The backend sets it for manual actions:
+//!
+//! - Root checkpoint: `Message`, or `Kickoff` if the DM greets first.
+//! - Manual checkpoint with a stamp: `Kickoff`.
+//! - Manual mode switch: `Message`.
 //!
 //! A cancel drops the stream. The engine emits no `End`, and the backend commits nothing.
 //! To stop a round and keep its results, interrupt it instead.
@@ -123,10 +155,10 @@
 //! inside a live checkpoint. A mode flip appends a child checkpoint. Edit mode checkpoints modify
 //! the campaign without simulating gameplay. Play mode checkpoints record turns, exactly one seat
 //! per checkpoint, following a DnD like pattern of:
-//! 1. Declaration ([`PromptMode::Discuss`](myte_dm::prompt::PromptMode::Discuss)): "here's the scene,
+//! 1. Declaration (discussion with the action master): "here's the scene,
 //!    here's your character, now what do you do?"
-//! 2. Resolution ([`PromptMode::Commit`](myte_dm::prompt::PromptMode::Commit)): "OK, so you want to
-//!    punch the guard, let me just roll a d20..."
+//! 2. Resolution (`Awaiting::Commit`, confirmed by the user, run by the dungeon master): "OK, so
+//!    you want to punch the guard, let me just roll a d20..."
 //!
 //! A checkpoint holds:
 //!
@@ -136,8 +168,9 @@
 //!   A new checkpoint starts with the stamp as its first chat message. Everything else
 //!   that changed between checkpoints travels through the campaign.
 //! - A stamp, once a child checkpoint exists: the message that closed this checkpoint.
-//! - In play mode: the seat attribution and an optional player action decision, used for turn
-//!   resolution.
+//! - In play mode: the seat attribution.
+//! - Round nodes: one per finished round, each with its `RoundEnd` and next `Awaiting`.
+//! - An initial `Awaiting`, used while the checkpoint has no round nodes.
 //! - A command log: a user-inspectable record of every campaign command the DM ran in this
 //!   checkpoint.
 //!
@@ -159,10 +192,13 @@
 //! ## Open questions
 //!
 //! - NPC turns. The DM seat acts for NPCs and takes part in the initiative like any other seat.
-//!   NPC turns need no new machinery. A [`CharacterAction`](myte_dm::acting::CharacterAction) accepts
+//!   NPC turns need no new machinery. A [`CharacterAction`](myte_core::acting::CharacterAction) accepts
 //!   any character, so the backend asks the DM to pick NPC actions and commits them through
-//!   [`PromptMode::Commit`](myte_dm::prompt::PromptMode::Commit). No reference backend drives this
-//!   flow yet.
-//! - The Play mode loop. [`PromptMode::Discuss`](myte_dm::prompt::PromptMode::Discuss) is meant to hand an agreed
-//!   action back in [`PromptOutput`](myte_dm::prompt::PromptOutput), after which Commit resolves the turn. The
-//!   engine does not populate that field yet, and no reference backend drives the flow.
+//!   `Awaiting::Commit`. No reference backend drives this flow yet.
+//! - The Play mode loop. The action master proposes an action through a session op, which gives
+//!   `Awaiting::Commit`. The name and shape of that op are not decided.
+//! - Turn advancement. After the dungeon master resolves a turn, it may call `Checkpoint` to open
+//!   the next turn. Seat rotation belongs to the backend. It is not decided how the two meet.
+//! - Round naming. A *round* in [`myte_dm::session`] is one prompt run. A *round* in the
+//!   [`vocab`](crate::vocab) chapter is one pass through the initiative. One of the two needs a new
+//!   name.

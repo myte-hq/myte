@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use futures::{FutureExt, StreamExt};
 use myte_dm::event::{HarnessEvent, StreamEvent};
-use myte_dm::harness::Harness;
+use myte_dm::harness::{Harness, HarnessResult};
 
 use myte_dm::event::PromptEvent;
 use myte_dm::message::{
@@ -14,6 +14,7 @@ use myte_dm::message::{
     UserContent,
 };
 use myte_dm::prompt::{PromptInput, PromptOutput};
+use myte_dm::session::{self, Awaiting, Reply, RoundEnd};
 use myte_dm::tools::WorkerId;
 use myte_dm::usage::TokenUsage;
 use tokio_util::sync::CancellationToken;
@@ -141,14 +142,24 @@ impl Streaming {
             .unwrap_or(self.last_event)
     }
 
-    pub fn begin_streaming(&mut self, prompt: PromptInput, harness: Arc<Harness>) {
-        let input_text = prompt.mode.as_input_text();
+    /// Start a round. Fails before any state changes when the `Awaiting` of
+    /// the prompt does not accept its `Reply`.
+    pub fn begin_streaming(
+        &mut self,
+        prompt: PromptInput,
+        harness: Arc<Harness>,
+    ) -> HarnessResult<()> {
+        let (input_text, _) =
+            session::input_text(&prompt.awaiting, &prompt.reply, &prompt.history)?;
         let result_sender = self.pipe.clone();
 
         self.reset();
         self.generation += 1;
         let generation = self.generation;
-        self.last_input = Some(input_text.clone());
+        self.last_input = match &prompt.reply {
+            Reply::Message { text } => Some(text.clone()),
+            _ => None,
+        };
         self.transcript.chat.push(Message::User {
             content: vec![UserContent::Text { text: input_text }],
         });
@@ -205,6 +216,7 @@ impl Streaming {
                     .ok();
             }
         });
+        Ok(())
     }
 
     /// Fold a streamed event into the round state. Events of a dead
@@ -638,9 +650,10 @@ pub(crate) fn empty_prompt_output() -> PromptOutput {
         worker_messages: HashMap::new(),
         campaign: None,
         command_log: Vec::new(),
-        action: None,
         usage: TokenUsage::default(),
         worker_usage: HashMap::new(),
+        next: Awaiting::Message,
+        end: RoundEnd::Completed { op: None },
     }
 }
 

@@ -1,16 +1,24 @@
-//! Round ends and session ops: how a round tells the session owner what to do next.
+//! Round protocol: how a round tells the session owner what happens next.
 //!
 //! The harness does not store sessions. The session owner (a backend) stores
-//! checkpoints, history and campaign snapshots. Each round reports how it ended
-//! with a [`RoundEnd`] in its [`PromptOutput`](crate::prompt::PromptOutput).
-//! The [backend chapter](../myte_docs/backend/index.html) describes how to apply it.
+//! checkpoints, history and campaign snapshots. The engine is stateless, so each
+//! round hands the backend a small piece of state to store and send back:
+//! what the next round accepts.
+//! The [backend chapter](../myte_docs/backend/index.html) describes how to store and apply it.
 //!
-//! # Two layers
+//! **Naming flag.** In this module, a *round* is one prompt run: one input, one `End`.
+//! The [vocab chapter](../myte_docs/vocab/index.html) also uses *round* for one pass through
+//! the initiative, which is a game term. One of the two needs a new name. Not decided.
+//!
+//! # Layers
 //!
 //! - [`RoundEnd`] says how the round ended: completed, failed or interrupted.
 //!   The engine sets it once, at the end of the stream.
-//! - [`SessionOp`] says what happens next. The master agent sets it through a session tool.
-//!   Only a completed round carries a session op.
+//! - [`SessionOp`] says what the master agent wants next. The master sets it through a
+//!   session tool. Only a completed round carries a session op.
+//! - [`Awaiting`] says what the next round accepts. The engine computes it from the round end.
+//!   The backend stores it and sends it back with the next input.
+//! - [`Reply`] is the answer of the user (or the backend) to an `Awaiting`.
 //!
 //! # Goals
 //!
@@ -22,9 +30,48 @@
 //!   command log and campaign mutations.
 //! - **The agent can steer the session.** Master personas get session tools.
 //!   Workers get no session tools.
-//! - **The engine owns the rules.** The types hold the rules. Consumers match on
-//!   [`RoundEnd`] and need no rules of their own.
-//! - **The user confirms each round.** The sole exception is recovery after a failure.
+//! - **The engine owns the rules.** The engine computes `Awaiting` and checks each reply.
+//!   The backend reads the stored `Awaiting` to know which input to show. It needs no rules of its own.
+//! - **The user confirms each round.** The exceptions are `Recover`, and `Kickoff` if the
+//!   backend chooses to start it on its own.
+//!
+//! # Round protocol
+//!
+//! A prompt input carries the stored `Awaiting` and a `Reply`. The game mode comes from
+//! the active checkpoint. The user never sends it.
+//!
+//! The engine computes the next `Awaiting` from the round end:
+//!
+//! | Round end                       | Next `Awaiting`                                     |
+//! |---------------------------------|-----------------------------------------------------|
+//! | Completed, no op                | `Message`                                           |
+//! | Completed, `Choices`            | `Choice`                                            |
+//! | Completed, `Checkpoint`         | `Kickoff`, in the child checkpoint                  |
+//! | Completed, proposed action      | `Commit` (play mode)                                |
+//! | Failed                          | `Recover`, which holds the `Awaiting` that failed   |
+//! | Interrupted                     | `Message`                                           |
+//!
+//! Each `Awaiting` accepts a fixed set of replies. [`Awaiting::accepts`] checks the pair.
+//! `Reply::Message` is the manual override: the engine accepts it for every `Awaiting`
+//! that the user answers, except a `Choice` with `allow_text_input` set to false.
+//!
+//! | `Awaiting` | Valid replies                             | Backend may start it without the user |
+//! |------------|-------------------------------------------|---------------------------------------|
+//! | `Message`  | `Message`                                 | no                                    |
+//! | `Choice`   | `Choice`, `Message` (if text allowed)     | no                                    |
+//! | `Commit`   | `Confirm`, `Message` (back to discussion) | no                                    |
+//! | `Kickoff`  | `Continue`                                | yes, or wait. A backend choice.       |
+//! | `Recover`  | `Continue`                                | yes                                   |
+//!
+//! The engine picks the master persona from the game mode and the `Awaiting`:
+//!
+//! | Game mode | `Awaiting`       | Master          |
+//! |-----------|------------------|-----------------|
+//! | Edit      | any              | lore master     |
+//! | Play      | `Commit`         | dungeon master  |
+//! | Play      | any other        | action master   |
+//!
+//! `Recover` uses the persona of the `Awaiting` it holds.
 //!
 //! # One op per round
 //!
@@ -35,14 +82,18 @@
 //! The recovery round can set it again.
 //!
 //! A checkpoint carries no choices. To offer choices in a new checkpoint, the agent
-//! of the opening round in that checkpoint sets [`SessionOp::Choices`].
+//! of the kickoff round in that checkpoint sets [`SessionOp::Choices`].
+//!
+//! A game mode switch always opens a new checkpoint, through the `game_mode` field
+//! of [`SessionOp::Checkpoint`]. No other op switches the mode.
 //!
 //! # Ops per game mode
 //!
-//! | Op                        | Edit  | Discuss | Commit |
-//! |---------------------------|-------|---------|--------|
-//! | [`SessionOp::Checkpoint`] | agent | agent   | agent  |
-//! | [`SessionOp::Choices`]    | agent | agent   | agent  |
+//! | Op                        | Edit  | Play               |
+//! |---------------------------|-------|--------------------|
+//! | [`SessionOp::Checkpoint`] | agent | agent              |
+//! | [`SessionOp::Choices`]    | agent | agent              |
+//! | Propose action            | -     | action master only |
 //!
 //! # Cancel and interrupt
 //!
@@ -52,18 +103,27 @@
 //!
 //! # Status
 //!
+//! Built: [`Awaiting`], [`Reply`], [`GameMode::Play`], the flat
+//! [`PromptInput`](crate::prompt::PromptInput), and the `end` and `next` fields of
+//! [`PromptOutput`](crate::prompt::PromptOutput). No master sets a session op yet, so a
+//! completed round always ends with no op.
+//!
 //! Not built yet:
 //!
+//! - A session op that proposes an action, for `Awaiting::Commit`.
 //! - Session tools for master personas.
 //! - The master and worker stream folds, kept in round-shared state.
-//! - `PromptOutput::end`.
-//! - `PromptMode::Recover { failed, message }`, which takes its persona from the failed mode.
 //! - An interrupt handle returned by `stream_prompt`.
 //!
 //! [`StreamEvent::Failed`](crate::event::StreamEvent::Failed) goes away when the fold is in place.
 
+use myte_core::acting::CharacterAction;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+use crate::harness::{HarnessError, HarnessResult};
+use crate::message::{Message, UserContent};
+use crate::persona::{Persona, masters};
 
 /// How a round ended. Set by the engine. See the [module docs](self).
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -77,7 +137,7 @@ pub enum RoundEnd {
         op: Option<SessionOp>,
     },
     /// The stream failed. Instead of letting the user respond,
-    /// the backend starts a recovery round with `PromptMode::Recover`.
+    /// the backend starts a recovery round on `Awaiting::Recover`.
     /// The user can also use undo, or do something else to remedy the failure manually.
     Failed {
         /// Error description.
@@ -89,14 +149,15 @@ pub enum RoundEnd {
     Interrupted,
 }
 
-/// Enumerates game modes known by the engine. Using this the agent
-/// is able to pick new gamemodes on `checkpoint`.
+/// Enumerates game modes known by the engine. A checkpoint locks its game mode at creation.
+/// The agent picks the mode of a new checkpoint through [`SessionOp::Checkpoint`].
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
 #[ts(export_to = "dm/")]
 #[serde(rename_all = "snake_case")]
 pub enum GameMode {
     #[default]
     Edit,
+    Play,
 }
 
 /// A request from the master agent to change the session. See the [module docs](self).
@@ -119,7 +180,556 @@ pub enum SessionOp {
         choices: Vec<String>,
         /// If true, allow multiple choice selections.
         multiple_choice: bool,
-        /// If true, allow the user to circumvent choices and send a standard text prompt.
+        /// If false, the UI hides the text input, and the engine rejects a message reply.
         allow_text_input: bool,
     },
+}
+
+/// What the next round accepts. The engine computes it with [`Awaiting::next`].
+/// The backend stores it and sends it back with the next [`Reply`]. See the [module docs](self).
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export_to = "dm/")]
+pub enum Awaiting {
+    /// A free text message from the user.
+    Message,
+    /// A pick from a list of choices, set by [`SessionOp::Choices`].
+    Choice {
+        /// The choice strings to show.
+        choices: Vec<String>,
+        /// If true, the user can pick more than one choice.
+        multiple_choice: bool,
+        /// If true, the user can also answer with a free text message.
+        allow_text_input: bool,
+    },
+    /// A confirmation of a proposed character action (play mode).
+    Commit {
+        /// The proposed action.
+        action: CharacterAction,
+    },
+    /// The first round of a new checkpoint. The stamp is the last message of the history.
+    Kickoff,
+    /// A recovery round after a failed round.
+    Recover {
+        /// The error of the failed round.
+        failure: String,
+        /// The `Awaiting` of the round that failed. Never a `Recover`.
+        after: Box<Awaiting>,
+    },
+}
+
+impl Awaiting {
+    /// `true` if this `Awaiting` accepts the given [`Reply`].
+    pub fn accepts(&self, reply: &Reply) -> bool {
+        match reply {
+            Reply::Message { .. } => matches!(
+                self,
+                Awaiting::Message
+                    | Awaiting::Choice {
+                        allow_text_input: true,
+                        ..
+                    }
+                    // A message about a proposed action does not confirm it. `Reply::Confirm` does.
+                    | Awaiting::Commit { .. }
+            ),
+            Reply::Choice { picked } => match self {
+                Awaiting::Choice {
+                    choices,
+                    multiple_choice,
+                    ..
+                } => {
+                    let picked_count_fits_expected = *multiple_choice || (picked.len() == 1);
+                    let all_picks_are_within_bounds = picked.iter().all(|idx| *idx < choices.len());
+                    picked_count_fits_expected && all_picks_are_within_bounds
+                }
+                _ => false,
+            },
+            Reply::Confirm => matches!(self, Awaiting::Commit { .. }),
+            Reply::Continue => matches!(self, Awaiting::Kickoff | Awaiting::Recover { .. }),
+        }
+    }
+
+    /// The `Awaiting` of the next round, from the end of the round that answered `self`.
+    /// See the round end table in the [module docs](self).
+    pub fn next(&self, end: &RoundEnd) -> Awaiting {
+        match end {
+            RoundEnd::Completed { op } => match op {
+                None => Awaiting::Message,
+                Some(SessionOp::Choices {
+                    choices,
+                    multiple_choice,
+                    allow_text_input,
+                }) => Awaiting::Choice {
+                    choices: choices.clone(),
+                    multiple_choice: *multiple_choice,
+                    allow_text_input: *allow_text_input,
+                },
+                Some(SessionOp::Checkpoint { .. }) => Awaiting::Kickoff,
+            },
+            RoundEnd::Failed { message } => {
+                let after = match self {
+                    Awaiting::Recover { after, .. } => after.clone(),
+                    other => Box::new(other.clone()),
+                };
+                Awaiting::Recover {
+                    failure: message.clone(),
+                    after,
+                }
+            }
+            RoundEnd::Interrupted => Awaiting::Message,
+        }
+    }
+}
+
+/// The answer of the user (or the backend) to an [`Awaiting`].
+/// [`Awaiting::accepts`] tells which replies are valid.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export_to = "dm/")]
+pub enum Reply {
+    /// A free text message. The manual override, see [`Awaiting::accepts`].
+    Message { text: String },
+    /// Indices into the choices of [`Awaiting::Choice`].
+    Choice { picked: Vec<usize> },
+    /// Confirm the action of [`Awaiting::Commit`].
+    Confirm,
+    /// Start a round that needs no user input: [`Awaiting::Kickoff`] or [`Awaiting::Recover`].
+    Continue,
+}
+
+/// The master persona for a round. See the persona table in the [module docs](self).
+pub fn master_persona(awaiting: &Awaiting, mode: &GameMode) -> Persona {
+    match awaiting {
+        Awaiting::Recover { after, .. } => master_persona(after, mode),
+        _ if matches!(mode, GameMode::Edit) => masters::lore_master(),
+        Awaiting::Commit { .. } => masters::dungeon_master(),
+        _ => masters::action_master(),
+    }
+}
+
+/// The input text of a round, and the history to send with it.
+///
+/// Fails with [`HarnessError::Input`] when `awaiting` does not accept `reply`.
+/// On a kickoff, the stamp is the last message of `history`: the stamp becomes
+/// the input text, and the returned history leaves it out.
+pub fn input_text<'h>(
+    awaiting: &Awaiting,
+    reply: &Reply,
+    history: &'h [Message],
+) -> HarnessResult<(String, &'h [Message])> {
+    if !awaiting.accepts(reply) {
+        return Err(HarnessError::Input(rejection(awaiting, reply)));
+    }
+    let text = match (awaiting, reply) {
+        (_, Reply::Message { text }) => text.clone(),
+        (Awaiting::Choice { choices, .. }, Reply::Choice { picked }) => {
+            picked_text(choices, picked)
+        }
+        (Awaiting::Commit { action }, Reply::Confirm) => action.to_string(),
+        (Awaiting::Kickoff, Reply::Continue) => return pop_stamp(history),
+        (Awaiting::Recover { failure, .. }, Reply::Continue) => recovery_text(failure),
+        _ => unreachable!("accepts() admits only the pairs above"),
+    };
+    Ok((text, history))
+}
+
+fn picked_text(choices: &[String], picked: &[usize]) -> String {
+    match picked {
+        [] => "I pick none of the choices.".to_string(),
+        [one] => choices[*one].clone(),
+        many => many
+            .iter()
+            .map(|idx| format!("- {}", choices[*idx]))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
+fn pop_stamp(history: &[Message]) -> HarnessResult<(String, &[Message])> {
+    let Some((
+        Message::User {
+            content: last_content,
+        },
+        rest,
+    )) = history.split_last()
+    else {
+        return Err(HarnessError::Input(
+            "kickoff needs a history that ends with the stamp".to_string(),
+        ));
+    };
+    let text = match last_content.as_slice() {
+        [UserContent::Text { text }] => text.clone(),
+        _ => {
+            return Err(HarnessError::Input(
+                "the kickoff stamp must be one text message".to_string(),
+            ));
+        }
+    };
+    Ok((text, rest))
+}
+
+fn recovery_text(failure: &str) -> String {
+    format!(
+        "[engine] The previous round failed with this error: {failure}\n\
+         The history above holds the work done before the failure. \
+         Continue the task from where it stopped."
+    )
+}
+
+fn rejection(awaiting: &Awaiting, reply: &Reply) -> String {
+    if let (Awaiting::Choice { .. }, Reply::Choice { .. }) = (awaiting, reply) {
+        return "the picks do not fit the choices".to_string();
+    }
+    format!(
+        "awaiting `{}` does not accept reply `{}`",
+        awaiting.name(),
+        reply.name()
+    )
+}
+
+impl Awaiting {
+    fn name(&self) -> &'static str {
+        match self {
+            Awaiting::Message => "message",
+            Awaiting::Choice { .. } => "choice",
+            Awaiting::Commit { .. } => "commit",
+            Awaiting::Kickoff => "kickoff",
+            Awaiting::Recover { .. } => "recover",
+        }
+    }
+}
+
+impl Reply {
+    fn name(&self) -> &'static str {
+        match self {
+            Reply::Message { .. } => "message",
+            Reply::Choice { .. } => "choice",
+            Reply::Confirm => "confirm",
+            Reply::Continue => "continue",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use myte_core::acting::PlayerAction;
+    use myte_core::id::Id;
+
+    use super::*;
+
+    const CHOICE_COUNT: usize = 3;
+
+    fn choice(multiple_choice: bool, allow_text_input: bool) -> Awaiting {
+        Awaiting::Choice {
+            choices: (0..CHOICE_COUNT).map(|i| format!("Option {i}")).collect(),
+            multiple_choice,
+            allow_text_input,
+        }
+    }
+
+    fn pick(picked: &[usize]) -> Reply {
+        Reply::Choice {
+            picked: picked.to_vec(),
+        }
+    }
+
+    fn all_replies() -> Vec<(&'static str, Reply)> {
+        vec![
+            ("pick_first", pick(&[0])),
+            ("pick_last", pick(&[CHOICE_COUNT - 1])),
+            ("pick_out_of_bounds", pick(&[CHOICE_COUNT])),
+            ("pick_none", pick(&[])),
+            ("pick_many", pick(&[0, 1, 2])),
+            ("pick_many_out_of_bounds", pick(&[0, CHOICE_COUNT])),
+            (
+                "message",
+                Reply::Message {
+                    text: "No way".to_string(),
+                },
+            ),
+            ("confirm", Reply::Confirm),
+            ("continue", Reply::Continue),
+        ]
+    }
+
+    #[track_caller]
+    fn assert_accepts_exactly(awaiting: &Awaiting, expected: &[&str]) {
+        let replies = all_replies();
+        for name in expected {
+            assert!(
+                replies.iter().any(|(n, _)| n == name),
+                "unknown reply name: {name}"
+            );
+        }
+        for (name, reply) in &replies {
+            assert_eq!(
+                awaiting.accepts(reply),
+                expected.contains(name),
+                "{awaiting:?} with reply `{name}`",
+            );
+        }
+    }
+
+    #[test]
+    fn message_accepts_only_message() {
+        assert_accepts_exactly(&Awaiting::Message, &["message"]);
+    }
+
+    #[test]
+    fn single_choice_accepts_only_single_pick() {
+        assert_accepts_exactly(&choice(false, false), &["pick_first", "pick_last"]);
+    }
+
+    #[test]
+    fn single_choice_with_text_accepts_message() {
+        assert_accepts_exactly(
+            &choice(false, true),
+            &["pick_first", "pick_last", "message"],
+        );
+    }
+
+    #[test]
+    fn multiple_choice_accepts_any_in_bounds_picks() {
+        assert_accepts_exactly(
+            &choice(true, false),
+            &["pick_first", "pick_last", "pick_none", "pick_many"],
+        );
+    }
+
+    #[test]
+    fn kickoff_accepts_only_continue() {
+        assert_accepts_exactly(&Awaiting::Kickoff, &["continue"]);
+    }
+
+    #[test]
+    fn recover_accepts_only_continue() {
+        let recover = Awaiting::Recover {
+            failure: "Backend timed out".to_string(),
+            after: Box::new(Awaiting::Message),
+        };
+        assert_accepts_exactly(&recover, &["continue"]);
+    }
+
+    fn talk() -> Awaiting {
+        Awaiting::Commit {
+            action: CharacterAction {
+                character: Id::mint(),
+                action: PlayerAction::Talk {
+                    dialogue: "Hello".to_string(),
+                },
+            },
+        }
+    }
+
+    fn recover(after: Awaiting) -> Awaiting {
+        Awaiting::Recover {
+            failure: "Backend timed out".to_string(),
+            after: Box::new(after),
+        }
+    }
+
+    fn failed(message: &str) -> RoundEnd {
+        RoundEnd::Failed {
+            message: message.to_string(),
+        }
+    }
+
+    fn user_text(text: &str) -> Message {
+        Message::User {
+            content: vec![UserContent::Text {
+                text: text.to_string(),
+            }],
+        }
+    }
+
+    fn message(text: &str) -> Reply {
+        Reply::Message {
+            text: text.to_string(),
+        }
+    }
+
+    #[test]
+    fn commit_accepts_confirm_and_message() {
+        assert_accepts_exactly(&talk(), &["confirm", "message"]);
+    }
+
+    #[test]
+    fn completed_without_op_awaits_message() {
+        let next = choice(false, false).next(&RoundEnd::Completed { op: None });
+        assert!(matches!(next, Awaiting::Message));
+    }
+
+    #[test]
+    fn completed_with_choices_awaits_choice() {
+        let op = SessionOp::Choices {
+            choices: vec!["A".to_string(), "B".to_string()],
+            multiple_choice: true,
+            allow_text_input: false,
+        };
+        let next = Awaiting::Message.next(&RoundEnd::Completed { op: Some(op) });
+        let Awaiting::Choice {
+            choices,
+            multiple_choice,
+            allow_text_input,
+        } = next
+        else {
+            panic!("expected a choice, got {next:?}");
+        };
+        assert_eq!(choices, ["A", "B"]);
+        assert!(multiple_choice);
+        assert!(!allow_text_input);
+    }
+
+    #[test]
+    fn completed_with_checkpoint_awaits_kickoff() {
+        let op = SessionOp::Checkpoint {
+            stamp: "The party reaches the gate.".to_string(),
+            game_mode: Some(GameMode::Play),
+        };
+        let next = Awaiting::Message.next(&RoundEnd::Completed { op: Some(op) });
+        assert!(matches!(next, Awaiting::Kickoff));
+    }
+
+    #[test]
+    fn failed_awaits_recover_of_the_failed_awaiting() {
+        let next = talk().next(&failed("boom"));
+        let Awaiting::Recover { failure, after } = next else {
+            panic!("expected a recover, got {next:?}");
+        };
+        assert_eq!(failure, "boom");
+        assert!(matches!(*after, Awaiting::Commit { .. }));
+    }
+
+    #[test]
+    fn failed_recover_does_not_nest() {
+        let next = recover(Awaiting::Kickoff).next(&failed("boom again"));
+        let Awaiting::Recover { failure, after } = next else {
+            panic!("expected a recover, got {next:?}");
+        };
+        assert_eq!(failure, "boom again");
+        assert!(matches!(*after, Awaiting::Kickoff));
+    }
+
+    #[test]
+    fn interrupted_awaits_message() {
+        let next = talk().next(&RoundEnd::Interrupted);
+        assert!(matches!(next, Awaiting::Message));
+    }
+
+    #[test]
+    fn edit_mode_always_uses_lore_master() {
+        let lore = masters::lore_master().name;
+        for awaiting in [
+            Awaiting::Message,
+            talk(),
+            Awaiting::Kickoff,
+            recover(talk()),
+        ] {
+            assert_eq!(
+                master_persona(&awaiting, &GameMode::Edit).name,
+                lore,
+                "{awaiting:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn play_mode_commit_uses_dungeon_master() {
+        let persona = master_persona(&talk(), &GameMode::Play);
+        assert_eq!(persona.name, masters::dungeon_master().name);
+    }
+
+    #[test]
+    fn play_mode_other_uses_action_master() {
+        let action = masters::action_master().name;
+        for awaiting in [Awaiting::Message, choice(false, true), Awaiting::Kickoff] {
+            assert_eq!(
+                master_persona(&awaiting, &GameMode::Play).name,
+                action,
+                "{awaiting:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn recover_uses_the_persona_of_after() {
+        let persona = master_persona(&recover(talk()), &GameMode::Play);
+        assert_eq!(persona.name, masters::dungeon_master().name);
+    }
+
+    #[test]
+    fn message_text_is_the_message() {
+        let history = [user_text("earlier")];
+        let (text, rest) = input_text(&Awaiting::Message, &message("hi"), &history).unwrap();
+        assert_eq!(text, "hi");
+        assert_eq!(rest.len(), 1);
+    }
+
+    #[test]
+    fn single_pick_text_is_the_choice() {
+        let (text, _) = input_text(&choice(false, false), &pick(&[1]), &[]).unwrap();
+        assert_eq!(text, "Option 1");
+    }
+
+    #[test]
+    fn many_picks_text_lists_the_choices() {
+        let (text, _) = input_text(&choice(true, false), &pick(&[0, 2]), &[]).unwrap();
+        assert_eq!(text, "- Option 0\n- Option 2");
+    }
+
+    #[test]
+    fn confirm_text_is_the_action() {
+        let awaiting = talk();
+        let Awaiting::Commit { action } = &awaiting else {
+            unreachable!()
+        };
+        let (text, _) = input_text(&awaiting, &Reply::Confirm, &[]).unwrap();
+        assert_eq!(text, action.to_string());
+    }
+
+    #[test]
+    fn kickoff_pops_the_stamp() {
+        let history = [user_text("earlier"), user_text("The stamp")];
+        let (text, rest) = input_text(&Awaiting::Kickoff, &Reply::Continue, &history).unwrap();
+        assert_eq!(text, "The stamp");
+        assert_eq!(rest.len(), 1);
+    }
+
+    #[test]
+    fn kickoff_without_stamp_is_an_input_error() {
+        let result = input_text(&Awaiting::Kickoff, &Reply::Continue, &[]);
+        assert!(matches!(result, Err(HarnessError::Input(_))));
+
+        let history = [Message::System {
+            content: "not a stamp".to_string(),
+        }];
+        let result = input_text(&Awaiting::Kickoff, &Reply::Continue, &history);
+        assert!(matches!(result, Err(HarnessError::Input(_))));
+    }
+
+    #[test]
+    fn recover_text_holds_the_failure() {
+        let history = [user_text("earlier")];
+        let (text, rest) =
+            input_text(&recover(Awaiting::Message), &Reply::Continue, &history).unwrap();
+        assert!(text.contains("Backend timed out"));
+        assert_eq!(rest.len(), 1);
+    }
+
+    #[test]
+    fn rejected_reply_is_an_input_error() {
+        let cases = [
+            (Awaiting::Message, Reply::Continue),
+            (Awaiting::Kickoff, message("hi")),
+            (choice(false, false), pick(&[0, 1])),
+            (choice(false, false), message("hi")),
+        ];
+        for (awaiting, reply) in cases {
+            let result = input_text(&awaiting, &reply, &[]);
+            assert!(
+                matches!(result, Err(HarnessError::Input(_))),
+                "{awaiting:?} with {reply:?}"
+            );
+        }
+    }
 }

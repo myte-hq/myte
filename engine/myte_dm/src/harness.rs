@@ -19,6 +19,7 @@ use crate::prompt::{PromptInput, PromptOutput, extract_prompt_output};
 use crate::provider::auth::CredentialHandle;
 use crate::provider::{ProviderChoice, ProviderClient};
 use crate::round::{AgentFactory, RoundLedger, RoundState};
+use crate::session::{self, Awaiting, RoundEnd};
 use crate::templating::{self, Templates};
 use crate::tools::AgentToolEnv;
 use crate::usage::TokenUsage;
@@ -38,6 +39,9 @@ pub enum HarnessError {
     /// Template rendering failure.
     #[error("template engine error: {0}")]
     Template(#[from] tera::Error),
+    /// The input of a prompt is not valid, for example a `Reply` that the `Awaiting` does not accept.
+    #[error("input error: {0}")]
+    Input(String),
     /// Prompt failure from the agent loop.
     /// Boxed: the agent error carries the run's whole chat history.
     #[error("prompt error: {0}")]
@@ -130,22 +134,31 @@ impl Harness {
 
     /// Start prompting the DM, streaming events incrementally.
     /// `PromptEvent::End` marks the end of the stream.
+    /// Fails with [`HarnessError::Input`] when the `Awaiting` of the input does not accept its `Reply`.
     pub async fn stream_prompt(&self, input: PromptInput) -> HarnessResult<EventStream> {
+        let (input_text, history) =
+            session::input_text(&input.awaiting, &input.reply, &input.history)?;
         let (event_tx, event_rx) = futures::channel::mpsc::unbounded();
         let sink = EventSink::from_sender(event_tx);
         let (persona, env) = self.prepare_round(&input, sink)?;
-        let input_text = input.mode.as_input_text();
-        let stream = stream_with(persona, env, event_rx, &input_text, &input.history).await?;
-
-        Ok(stream)
+        stream_with(
+            persona,
+            env,
+            event_rx,
+            &input_text,
+            history,
+            input.awaiting.clone(),
+        )
+        .await
     }
 
     /// Start prompting the DM by just awaiting the end result without streaming.
     /// Bad UX; but useful for testing, experimentation, summaries
     pub async fn prompt(&self, input: PromptInput) -> HarnessResult<PromptOutput> {
-        let (persona, prompt_cx) = self.prepare_round(&input, EventSink::mute())?;
-        let input_text = input.mode.as_input_text();
-        prompt_with(persona, prompt_cx, &input_text, &input.history).await
+        let (input_text, history) =
+            session::input_text(&input.awaiting, &input.reply, &input.history)?;
+        let (persona, env) = self.prepare_round(&input, EventSink::mute())?;
+        prompt_with(persona, env, &input_text, history, &input.awaiting).await
     }
 
     /// Prepare a persona and environment for running the agent loop.
@@ -169,7 +182,7 @@ impl Harness {
             sink,
             factory,
         };
-        Ok((input.mode.build_persona(), env))
+        Ok((session::master_persona(&input.awaiting, &input.mode), env))
     }
 }
 
@@ -201,10 +214,11 @@ fn failed_tail(
     completion: RoundCompletion,
     state: RoundState,
     ledger: RoundLedger,
+    awaiting: Awaiting,
 ) -> impl futures::Stream<Item = StreamEvent> {
     stream::unfold(
-        (completion, state, ledger),
-        |(completion, state, ledger)| async move {
+        (completion, state, ledger, awaiting),
+        |(completion, state, ledger, awaiting)| async move {
             // Yield exactly one Failed event: `swap` reads and consumes in one
             // step, so a completed round yields nothing and the tail ends
             // after its first (and only) event.
@@ -220,10 +234,19 @@ fn failed_tail(
             // Master usage stays zero here: the harness cannot reconstruct
             // the partial master transcript nor its usage. The stream
             // consumer folds both and patches the payload.
-            let partial = extract_prompt_output(Vec::new(), TokenUsage::default(), &state, &ledger);
+            let partial = extract_prompt_output(
+                Vec::new(),
+                TokenUsage::default(),
+                &state,
+                &ledger,
+                &awaiting,
+                RoundEnd::Failed {
+                    message: message.clone(),
+                },
+            );
             Some((
                 StreamEvent::Failed { message, partial },
-                (completion, state, ledger),
+                (completion, state, ledger, awaiting),
             ))
         },
     )
@@ -242,6 +265,7 @@ async fn stream_with(
     event_rx: UnboundedReceiver<StreamEvent>,
     input: &str,
     history: &[Message],
+    awaiting: Awaiting,
 ) -> HarnessResult<EventStream> {
     let agent = env.factory.build_agent(persona, &env)?;
 
@@ -289,6 +313,7 @@ async fn stream_with(
     // otherwise the stream *will* stall on end.
     // Clones for the failure tail; the map closure above owns the originals.
     let (tail_state, tail_ledger) = (state.clone(), ledger.clone());
+    let value = awaiting.clone();
     let mapped_stream = merged_stream.map(move |event: StreamEvent| match event {
         StreamEvent::Prompt {
             ev:
@@ -300,7 +325,14 @@ async fn stream_with(
         } => {
             // Map the Master Final Response (tm) to a richer type carrying full end-of-round details.
             map_completion.note_completed();
-            let output = extract_prompt_output(new_messages, usage, &state, &ledger);
+            let output = extract_prompt_output(
+                new_messages,
+                usage,
+                &state,
+                &ledger,
+                &value,
+                RoundEnd::Completed { op: None },
+            );
             StreamEvent::End { output }
         }
         ev => ev,
@@ -310,6 +342,7 @@ async fn stream_with(
         completion,
         tail_state,
         tail_ledger,
+        awaiting,
     ))))
 }
 
@@ -321,6 +354,7 @@ async fn prompt_with(
     env: AgentToolEnv,
     input: &str,
     history: &[Message],
+    awaiting: &Awaiting,
 ) -> HarnessResult<PromptOutput> {
     let agent = env.factory.build_agent(persona, &env)?;
     let response = agent
@@ -336,6 +370,8 @@ async fn prompt_with(
         TokenUsage::from(response.usage),
         env.factory.state(),
         &env.ledger,
+        awaiting,
+        RoundEnd::Completed { op: None },
     ))
 }
 
@@ -373,8 +409,14 @@ mod failed_tail_tests {
         completion.note_error("boom");
         let ledger = RoundLedger::new();
         ledger.record_command(record("set_campaign_title"));
+        let awaiting = Awaiting::Message;
 
-        let tail = failed_tail(completion, RoundState::new(Campaign::default()), ledger);
+        let tail = failed_tail(
+            completion,
+            RoundState::new(Campaign::default()),
+            ledger,
+            awaiting,
+        );
         let items = futures::executor::block_on(async {
             futures::StreamExt::collect::<Vec<_>>(tail).await
         });
@@ -387,17 +429,20 @@ mod failed_tail_tests {
         assert_eq!(partial.command_log[0].name, "set_campaign_title");
         assert!(partial.new_messages.is_empty());
         assert!(partial.campaign.is_none());
+        assert!(matches!(partial.next, Awaiting::Recover { .. }));
     }
 
     #[test]
     fn yields_nothing_when_completed() {
         let completion = RoundCompletion::default();
         completion.note_completed();
+        let awaiting = Awaiting::Message;
 
         let tail = failed_tail(
             completion,
             RoundState::new(Campaign::default()),
             RoundLedger::new(),
+            awaiting,
         );
         let items = futures::executor::block_on(async {
             futures::StreamExt::collect::<Vec<_>>(tail).await
@@ -411,6 +456,7 @@ mod failed_tail_tests {
             RoundCompletion::default(),
             RoundState::new(Campaign::default()),
             RoundLedger::new(),
+            Awaiting::Message,
         );
         let items = futures::executor::block_on(async {
             futures::StreamExt::collect::<Vec<_>>(tail).await

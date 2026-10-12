@@ -4,8 +4,9 @@ use std::sync::mpsc;
 use color_eyre::eyre::Result;
 use myte_dm::event::StreamEvent;
 use myte_dm::harness::Harness;
-use myte_dm::prompt::{PromptInput, PromptMode};
+use myte_dm::prompt::PromptInput;
 use myte_dm::provider::{ProviderChoice, auth};
+use myte_dm::session::{Awaiting, Reply};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
@@ -17,7 +18,7 @@ use crate::config::{self, ClientConfig};
 use crate::log::LogEntry;
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
-use crate::session::{CheckpointId, GameMode, Session, SessionKey};
+use crate::session::{CheckpointId, Session, SessionKey};
 use crate::state::streaming::{Streaming, TaggedStreamEvent, empty_prompt_output};
 use crate::tasks::{self, AbortOnDrop, TaskEvent};
 
@@ -442,11 +443,9 @@ fn submit_input_text(state: &mut AppState, input_text: String) {
     }
 
     let prompt = PromptInput::new(
-        match state.data.session.active_game_mode() {
-            GameMode::Edit => PromptMode::Edit {
-                message: input_text.clone(),
-            },
-        },
+        state.data.session.active_game_mode().clone(),
+        Awaiting::Message,
+        Reply::Message { text: input_text },
         state
             .data
             .session
@@ -456,11 +455,14 @@ fn submit_input_text(state: &mut AppState, input_text: String) {
             .collect(),
         state.data.session.active_campaign().clone(),
     );
-    state
+    match state
         .data
         .streaming
-        .begin_streaming(prompt, state.harness.clone());
-    state.pane.clear_chat_input();
+        .begin_streaming(prompt, state.harness.clone())
+    {
+        Ok(()) => state.pane.clear_chat_input(),
+        Err(err) => tracing::warn!("cannot start round: {err}"),
+    }
 }
 
 fn enter_session(state: &mut AppState, key: SessionKey) {
@@ -565,6 +567,7 @@ mod tests {
     use myte_dm::config::Config;
     use myte_dm::message::{AssistantContent, Message, UserContent};
     use myte_dm::provider::ProviderChoice;
+    use myte_dm::session::{Awaiting, GameMode, Reply};
 
     /// Tests that touch the environment serialize through this lock:
     /// `set_var` must never race an environment reader in another test.
@@ -708,16 +711,19 @@ mod tests {
             .append_node(Author::User, Transcript::new(), None, None);
 
         let prompt = PromptInput::new(
-            PromptMode::Edit {
-                message: "draft".into(),
+            GameMode::Edit,
+            Awaiting::Message,
+            Reply::Message {
+                text: "draft".to_string(),
             },
-            Vec::new(),
+            vec![],
             Campaign::default(),
         );
         state
             .data
             .streaming
-            .begin_streaming(prompt, state.harness.clone());
+            .begin_streaming(prompt, state.harness.clone())
+            .unwrap();
         assert!(state.data.streaming.is_streaming());
 
         state.on_action(Action::Global(Global::Undo));

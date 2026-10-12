@@ -2,100 +2,51 @@
 
 use std::collections::HashMap;
 
-use myte_core::acting::CharacterAction;
 use myte_core::campaign::Campaign;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::message::Message;
-use crate::persona::{Persona, masters};
 use crate::round::{CommandRecord, RoundLedger, RoundState};
+use crate::session::{Awaiting, GameMode, Reply, RoundEnd};
 use crate::tools::WorkerId;
 use crate::usage::TokenUsage;
 
 /// Collects data required for LLM prompting using the harness's custom agent loop.
-#[derive(Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export_to = "dm/")]
 pub struct PromptInput {
-    /// Game mode of this prompt; picks the master persona. See [`PromptMode`].
-    pub mode: PromptMode,
-    /// Completed chat history. Pass only finished messages, never a partial stream transcript.
+    /// Game mode to use for this prompt.
+    pub mode: GameMode,
+    /// The [`Awaiting`] this prompt is a response to.
+    pub awaiting: Awaiting,
+    /// The reply of the prompt.
+    pub reply: Reply,
+    /// The message list this prompt should use as its history.
     pub history: Vec<Message>,
-    /// Campaign snapshot the prompt operates on.
+    /// Campaign snapshot for all the prompt tools to operate on.
     pub campaign: Campaign,
 }
 
 impl PromptInput {
-    /// New prompt input from a mode, a chat history and a campaign snapshot.
-    pub fn new(mode: PromptMode, history: Vec<Message>, campaign: Campaign) -> Self {
+    /// New prompt input from a mode, an [`Awaiting`]-[`Reply`] pair, a chat history and a
+    /// campaign snapshot.
+    pub fn new(
+        mode: GameMode,
+        awaiting: Awaiting,
+        reply: Reply,
+        history: Vec<Message>,
+        campaign: Campaign,
+    ) -> Self {
         Self {
             mode,
+            awaiting,
+            reply,
             history,
             campaign,
         }
     }
 }
-
-/// Input message variants - used to pick an orchestrator agent persona and thus determines what
-/// workers and instructions are available to the LLM in this agent run. This is the "game mode" lever for the DM
-#[derive(Clone, Serialize, Deserialize, TS)]
-#[ts(export_to = "dm/")]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum PromptMode {
-    /// Prompt the lore assistant to inspect or edit campaign; does not advance the story.
-    /// (no gameplay driving tools; worldbuilding assistant framework)
-    Edit {
-        /// Message from the user to the lore assistant.
-        message: String,
-    },
-
-    /// Open table discussion with the main intent of committing a player action for the current turn.
-    /// (read-only tools + commit action; judge and helper (what *can* you do?))
-    /// A `CharacterAction` can be provided to indicate to the LLM that an action has already been picked for this turn, but not yet committed.
-    Discuss {
-        /// Message from the user to the action assistant.
-        message: String,
-        /// A player action already picked for this turn, but not yet committed.
-        action: Option<CharacterAction>,
-        // TODO: A decent (if not a bit vebose) place to store
-        // session-known relevant details like player-character links and turn order.
-    },
-
-    /// Resolves a player turn with the dungeon master (full DM toolkit; allowed to edit campaign and story; extensive game engine knowledge)
-    Commit {
-        /// The player action to resolve this turn with.
-        action: CharacterAction,
-    },
-}
-
-impl PromptMode {
-    /// Plain text form of this prompt input, as sent to the master agent.
-    pub fn as_input_text(&self) -> String {
-        match self {
-            PromptMode::Edit { message } => message.to_string(),
-            PromptMode::Discuss { message, action } => {
-                if let Some(action) = action {
-                    format!("{} {}", message, action)
-                } else {
-                    message.to_string()
-                }
-            }
-            PromptMode::Commit { action } => action.to_string(),
-        }
-    }
-
-    /// Build the master persona that orchestrates this prompt mode. See [`masters`].
-    pub fn build_persona(&self) -> Persona {
-        match self {
-            PromptMode::Edit { .. } => masters::lore_master(),
-            PromptMode::Discuss { .. } => masters::action_master(),
-            PromptMode::Commit { .. } => masters::dungeon_master(),
-        }
-    }
-}
-
-/// Result of a prompt round. Errors are plain text for now.
-pub type PromptResult = std::result::Result<PromptOutput, String>;
 
 /// Final response emitted when a prompt has successfully completed.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -109,14 +60,15 @@ pub struct PromptOutput {
     pub campaign: Option<Box<Campaign>>,
     /// List of commands executed during the agent round.
     pub command_log: Vec<CommandRecord>,
-    /// Used only by the Action Assistant persona when the DM and
-    /// player agree on a character action for a turn.
-    pub action: Option<CharacterAction>,
     /// Token usage of the master agent run.
     /// Zero-valued when the provider reports no usage metrics.
     pub usage: TokenUsage,
     /// Token usage per worker run, keyed by worker ID.
     pub worker_usage: HashMap<WorkerId, TokenUsage>,
+    /// What the next round accepts. The session owner stores it and sends it back.
+    pub next: Awaiting,
+    /// How the round ended.
+    pub end: RoundEnd,
 }
 
 /// Collect the authoritative end-of-round output: the message transcript,
@@ -127,14 +79,17 @@ pub fn extract_prompt_output(
     usage: TokenUsage,
     state: &RoundState,
     ledger: &RoundLedger,
+    awaiting: &Awaiting,
+    end: RoundEnd,
 ) -> PromptOutput {
     PromptOutput {
         new_messages,
         worker_messages: ledger.get_worker_transcripts(),
         campaign: state.take_campaign_if_modified().map(Box::new),
         command_log: ledger.get_command_log(),
-        action: None, // TODO
         usage,
         worker_usage: ledger.get_worker_usage(),
+        next: awaiting.next(&end),
+        end,
     }
 }

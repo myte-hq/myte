@@ -49,7 +49,7 @@
 //! ## Master
 //!
 //! The root agent of a prompt, built from the persona the
-//! [`PromptMode`](myte_dm::prompt::PromptMode) picks. The master answers the
+//! game mode and the `Awaiting` pick (see [`myte_dm::session`]). The master answers the
 //! user directly and may delegate work to workers.
 //!
 //! ## Worker
@@ -69,6 +69,24 @@
 //! A request from the master agent to change the session, set through a
 //! session tool. A completed round carries at most one. The last op set wins.
 //! The backend applies it. See [`myte_dm::session`].
+//!
+//! ## Awaiting
+//!
+//! What the next prompt accepts: a message, a choice, a commit
+//! confirmation, a kickoff or a recovery. The engine computes it at the end of
+//! each round. The backend stores it on the round node and sends it back with
+//! the next prompt input. See [`myte_dm::session::Awaiting`].
+//!
+//! ## Reply
+//!
+//! The answer to an awaiting, sent in the prompt input. A message reply is the
+//! manual override: every awaiting that the user answers accepts it, except a
+//! choice that does not allow text input. See [`myte_dm::session::Reply`].
+//!
+//! ## Kickoff
+//!
+//! The first round of a checkpoint that a stamp opened. The agent answers the
+//! stamp with no new user message. The backend may start it on its own.
 //!
 //! # Campaign
 //!
@@ -111,7 +129,7 @@
 //! No engine type yet. The DM-written narrative memory of the campaign:
 //! chapters group scenes, and a scene records in-world events as prose plus
 //! references into the lorebook. The DM persona writes story entries during
-//! [`Commit`](myte_dm::prompt::PromptMode::Commit) through commands. The story
+//! turn resolution (`Awaiting::Commit`) through commands. The story
 //! lives in the campaign: templates render world knowledge from it. Session
 //! facts reach agents separately, through the table view.
 //!
@@ -172,8 +190,8 @@
 //! ## Turn
 //!
 //! The play-mode role of a checkpoint: one seat's declaration
-//! ([`Discuss`](myte_dm::prompt::PromptMode::Discuss)) followed by resolution
-//! ([`Commit`](myte_dm::prompt::PromptMode::Commit)), recorded on that
+//! (discussion with the action master) followed by resolution (a confirmed
+//! `Awaiting::Commit`, run by the dungeon master), recorded on that
 //! checkpoint. Strictly one checkpoint per turn.
 //!
 //! ## Initiative
@@ -188,6 +206,10 @@
 //! against the current initiative, never stored. Edit-mode checkpoints are
 //! skipped: they act as a pause in the turn order. Freeform sessions have no
 //! rounds.
+//!
+//! **Naming flag.** The harness also says *round* for one prompt run
+//! (`RoundState`, `RoundLedger`, `RoundEnd`). This clashes with the game term
+//! above. One of the two needs a new name. Not decided.
 //!
 //! ## Rotation policy
 //!

@@ -66,9 +66,12 @@ impl std::fmt::Display for PlayerAction {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export_to = "dm/")]
 pub struct CharacterAction {
-    character: Id<Character>,
-    action: PlayerAction,
+    pub character: Id<Character>,
+    pub action: PlayerAction,
 }
+
+// TODO: Each Player Action should be able to validate against a campaign, allowing
+// a sane subset of actions for each state. (Talk and Emote are care-free; the rest *need* validation)
 
 impl std::fmt::Display for CharacterAction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

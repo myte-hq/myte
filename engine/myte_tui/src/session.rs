@@ -2,10 +2,11 @@ use std::collections::HashMap;
 
 use myte_core::campaign::Campaign;
 use myte_dm::message::Message;
+use myte_dm::session::GameMode;
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
 
-pub use crate::session::checkpoint::{Author, Checkpoint, CheckpointId, GameMode, RoundStats};
+pub use crate::session::checkpoint::{Author, Checkpoint, CheckpointId, RoundStats};
 pub use crate::session::transcript::Transcript;
 
 pub mod checkpoint;

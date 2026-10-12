@@ -10,8 +10,7 @@ use futures::lock::Mutex;
 use futures::{FutureExt, StreamExt, pin_mut, select};
 use myte_core::campaign::Campaign;
 use myte_dm::harness::EventStream;
-use myte_dm::message::Message;
-use myte_dm::prompt::{PromptInput, PromptMode};
+use myte_dm::prompt::PromptInput;
 use myte_dm::{config::Config, harness::Harness};
 use napi::Error;
 use napi::bindgen_prelude::AsyncGenerator;
@@ -52,21 +51,15 @@ impl MyteHarness {
     #[napi(ts_return_type = "Promise<PromptOutput>")]
     pub async fn prompt(
         &self,
-        #[napi(ts_arg_type = "PromptMode")] mode: serde_json::Value,
-        #[napi(ts_arg_type = "Message[]")] history: serde_json::Value,
-        #[napi(ts_arg_type = "Campaign")] campaign: serde_json::Value,
+        #[napi(ts_arg_type = "PromptInput")] input: serde_json::Value,
     ) -> napi::Result<serde_json::Value> {
-        let mode: PromptMode = from_value(mode)?;
-        let history: Vec<Message> = from_value(history)?;
-        let campaign: Campaign = from_value(campaign)?;
-        let prompt = PromptInput::new(mode, history, campaign);
-
+        let input: PromptInput = from_value(input)?;
         let output = self
             .inner
-            .prompt(prompt)
+            .prompt(input)
             .await
             .map_err(|e| napi::Error::from_reason(e.to_string()))?;
-        serde_json::to_value(output).map_err(|err| napi::Error::from_reason(err.to_string()))
+        to_value(output)
     }
 
     /// Start prompting the DM, streaming events incrementally.
@@ -74,18 +67,12 @@ impl MyteHarness {
     #[napi]
     pub async fn stream_prompt(
         &self,
-        #[napi(ts_arg_type = "PromptMode")] mode: serde_json::Value,
-        #[napi(ts_arg_type = "Message[]")] history: serde_json::Value,
-        #[napi(ts_arg_type = "Campaign")] campaign: serde_json::Value,
+        #[napi(ts_arg_type = "PromptInput")] input: serde_json::Value,
     ) -> napi::Result<MyteStream> {
-        let mode: PromptMode = from_value(mode)?;
-        let history: Vec<Message> = from_value(history)?;
-        let campaign: Campaign = from_value(campaign)?;
-
-        let prompt = PromptInput::new(mode, history, campaign);
+        let input: PromptInput = from_value(input)?;
         let stream = self
             .inner
-            .stream_prompt(prompt)
+            .stream_prompt(input)
             .await
             .map_err(|e| napi::Error::from_reason(e.to_string()))?;
 

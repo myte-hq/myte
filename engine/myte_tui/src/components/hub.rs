@@ -8,6 +8,7 @@ use myte_core::entry::Categorize;
 use myte_core::rule::HouseRule;
 use myte_core::view::{self, Stats};
 use myte_dm::message::{Message, UserContent};
+use myte_dm::session::GameMode;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
@@ -16,7 +17,7 @@ use ratatui::widgets::Paragraph;
 
 use crate::action::Action;
 use crate::pane::Pane;
-use crate::session::{Checkpoint, GameMode};
+use crate::session::Checkpoint;
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::markdown;
 use crate::ui::wrap::bordered_lines;
@@ -163,6 +164,7 @@ fn render_checkpoint<'a>(
         "Mode: ".gray(),
         match &checkpoint.mode {
             GameMode::Edit => "Editing Campaign".cyan(),
+            GameMode::Play => "In Play".green(),
         },
     ]));
 
