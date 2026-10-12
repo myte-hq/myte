@@ -34,7 +34,7 @@ mod action;
 mod app;
 /// Interface componennts - state and behaviour bundles
 mod components;
-/// Saved provider settings
+/// Persistent client config: provider settings and the last opened session
 mod config;
 /// Derive user action from terminal input
 mod input;

@@ -46,7 +46,7 @@ pub struct AppState {
     pub console: ConsoleState,
     pub quit: bool,
     pub data: AppData,
-    /// Saved provider settings; the active provider is the one the harness runs on.
+    /// Persistent client config. The harness runs on its active provider.
     pub settings: ClientConfig,
     task_pipe: TaskPipe,
     /// Keeps the OAuth session token of the harness fresh. Dropping it stops the refresh.
@@ -83,6 +83,7 @@ impl AppState {
         settings: ClientConfig,
     ) -> Result<Self> {
         let provider = harness.provider_choice().clone();
+        let (session_key, session) = restore_session(settings.last_session.clone());
         Ok(AppState {
             harness: Arc::new(harness),
             pane: PaneState::new(Pane::SessionHub),
@@ -91,8 +92,8 @@ impl AppState {
             quit: false,
             data: AppData {
                 session_dir: persistence::find_sessions()?,
-                session_key: None,
-                session: persistence::load_anon_session(),
+                session_key,
+                session,
                 streaming: Streaming::new(ev_pipe),
                 provider,
                 show_tool_calls: false,
@@ -119,14 +120,20 @@ impl AppState {
     /// Does nothing when the active provider has no stored login.
     pub fn restart_oauth_session(&mut self) {
         self.oauth_session = None;
-        let choice = self.settings.active.clone();
+        let choice = self.settings.provider.active.clone();
         let Some(root) = config::oauth_root() else {
             return;
         };
         if !choice.can_sign_in() || !auth::has_login(&choice, &root) {
             return;
         }
-        let base_url = self.settings.profile(&choice).base_url.trim().to_string();
+        let base_url = self
+            .settings
+            .provider
+            .profile(&choice)
+            .base_url
+            .trim()
+            .to_string();
         self.oauth_session = Some(tasks::spawn_session(
             choice,
             root,
@@ -193,6 +200,35 @@ impl AppState {
     /// Pull pending trace records into the console log.
     pub fn drain_logs(&mut self, log_rx: &mpsc::Receiver<LogEntry>) {
         self.console.push(log_rx.try_iter());
+    }
+
+    /// Store the current session as the one to open at the next start.
+    fn remember_session(&mut self) {
+        if self.settings.last_session == self.data.session_key {
+            return;
+        }
+        self.settings.last_session = self.data.session_key.clone();
+        if let Err(err) = self.settings.save() {
+            tracing::warn!("cannot save settings: {err:#}");
+        }
+    }
+}
+
+/// Open the last opened session. Without a valid key, or without a file that loads,
+/// open the anonymous session. Empty sessions have no file, so they do not come back.
+fn restore_session(key: Option<SessionKey>) -> (Option<SessionKey>, Session) {
+    let Some(key) = key.filter(|key| key != ANON_KEY && persistence::is_valid_key(key)) else {
+        return (None, persistence::load_anon_session());
+    };
+    if !persistence::session_exists(&key) {
+        return (None, persistence::load_anon_session());
+    }
+    match persistence::load_session(&key) {
+        Ok(session) => (Some(key), session),
+        Err(err) => {
+            tracing::warn!("cannot restore {key}: {err}");
+            (None, persistence::load_anon_session())
+        }
     }
 }
 
@@ -288,6 +324,7 @@ fn save_session_as(state: &mut AppState, new_key: SessionKey) {
         tracing::warn!("cannot save {new_key}: {err}");
     }
     state.data.session_key = Some(new_key.clone());
+    state.remember_session();
     if !state
         .data
         .session_dir
@@ -348,8 +385,10 @@ fn toggle_config(state: &mut AppState) {
 
 /// Switch to the provider in `settings`. A round already in flight keeps the old harness,
 /// since it holds its own handle. The next round uses the new one.
-fn apply_settings(state: &mut AppState, settings: ClientConfig) {
-    let mut harness = match Harness::new(settings.config()) {
+/// The automatic part of the config stays as the state has it, not as the popup copied it.
+fn apply_settings(state: &mut AppState, mut settings: ClientConfig) {
+    settings.last_session = state.settings.last_session.clone();
+    let mut harness = match Harness::new(settings.provider.config()) {
         Ok(harness) => harness,
         Err(err) => {
             tracing::error!("cannot start engine: {err}");
@@ -364,7 +403,7 @@ fn apply_settings(state: &mut AppState, settings: ClientConfig) {
     if let Err(err) = settings.save() {
         tracing::warn!("cannot save settings: {err:#}");
     }
-    state.data.provider = settings.active.clone();
+    state.data.provider = settings.provider.active.clone();
     state.data.auth_error = None;
     state.harness = Arc::new(harness);
     state.settings = settings;
@@ -594,6 +633,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
     state.data.session_key = if is_anon { None } else { Some(key) };
     state.data.session = session;
     state.data.streaming.reset();
+    state.remember_session();
     state.pane.show(Pane::SessionHub);
     tracing::info!(
         "Session entered: {}",

@@ -25,13 +25,13 @@ where
     let mut status_tick = tokio::time::interval(Duration::from_millis(100));
 
     let settings = ClientConfig::load();
-    let mut harness = Harness::new(settings.config())?;
+    let mut harness = Harness::new(settings.provider.config())?;
     load_templates(&mut harness);
 
     let (task_pipe_tx, mut task_pipe_rx) = unbounded_channel();
     let mut state = AppState::new(harness, streaming_pipe_tx, task_pipe_tx, settings)?;
     state.restart_oauth_session();
-    if !state.settings.is_ready() {
+    if !state.settings.provider.is_ready() {
         state.open_config(Some("Choose a provider to get started.".into()));
     }
 

@@ -9,7 +9,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Edit, Select};
-use crate::config::{ClientConfig, ProviderConfig, oauth_root};
+use crate::config::{ClientConfig, ProviderProfile, oauth_root};
 use crate::state::{Effect, TextInputState};
 use crate::tasks::{
     AbortOnDrop, ModelAccess, TaskEvent, next_request_id, spawn_browser_sign_in, spawn_models,
@@ -161,7 +161,7 @@ impl SettingsMenu {
         notice: Option<String>,
         oauth_root: Option<PathBuf>,
     ) -> Self {
-        let provider = settings.active.clone();
+        let provider = settings.provider.active.clone();
         let mut popup = Self {
             settings,
             provider,
@@ -211,7 +211,7 @@ impl SettingsMenu {
     }
 
     fn load_inputs(&mut self) {
-        let profile = self.settings.profile(&self.provider);
+        let profile = self.settings.provider.profile(&self.provider);
         self.api_key.text = profile.api_key;
         self.base_url.text = profile.base_url;
         self.master_model.text = profile.master_model_id;
@@ -220,14 +220,14 @@ impl SettingsMenu {
     }
 
     fn store_inputs(&mut self) {
-        let profile = ProviderConfig {
+        let profile = ProviderProfile {
             base_url: self.base_url.text.clone(),
             api_key: self.api_key.text.clone(),
             master_model_id: self.master_model.text.clone(),
             worker_model_id: self.worker_model.text.clone(),
             scout_model_id: self.scout_model.text.clone(),
         };
-        self.settings.set_profile(&self.provider, profile);
+        self.settings.provider.set_profile(&self.provider, profile);
     }
 
     fn switch_provider(&mut self, step: isize) {
@@ -555,7 +555,7 @@ impl SettingsMenu {
 
     fn apply(&mut self) -> Option<Effect> {
         self.store_inputs();
-        let mut profile = self.settings.profile(&self.provider).trimmed();
+        let mut profile = self.settings.provider.profile(&self.provider).trimmed();
 
         let signing_in = matches!(
             self.account,
@@ -587,8 +587,8 @@ impl SettingsMenu {
         }
 
         let mut settings = self.settings.clone();
-        settings.set_profile(&self.provider, profile);
-        settings.active = self.provider.clone();
+        settings.provider.set_profile(&self.provider, profile);
+        settings.provider.active = self.provider.clone();
         Some(Effect::ApplyConfig(Box::new(settings)))
     }
 
@@ -1109,8 +1109,8 @@ mod tests {
         let Some(Effect::ApplyConfig(settings)) = popup.on_action(Action::SubmitNew) else {
             panic!("expected ApplyConfig");
         };
-        let config = settings.config_in(None);
-        assert_eq!(settings.active, ProviderChoice::Anthropic);
+        let config = settings.provider.config_in(None);
+        assert_eq!(settings.provider.active, ProviderChoice::Anthropic);
         assert_eq!(config.api_key, "sk-ant-123");
         assert_eq!(config.master_model_id, "claude-x");
         assert_eq!(config.worker_model_id, "claude-x");
@@ -1150,7 +1150,7 @@ mod tests {
         let Some(Effect::ApplyConfig(settings)) = popup.on_action(Action::SubmitNew) else {
             panic!("expected ApplyConfig");
         };
-        let config = settings.config();
+        let config = settings.provider.config();
         assert_eq!(config.provider_choice, ProviderChoice::Copilot);
         assert!(config.api_key.is_empty());
         assert_eq!(config.master_model_id, "gpt-4.1");

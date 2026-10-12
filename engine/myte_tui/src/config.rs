@@ -1,12 +1,14 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use color_eyre::eyre::{Context, Result};
 use directories::ProjectDirs;
-use myte_dm::config::Config;
-use myte_dm::provider::ProviderChoice;
-use myte_dm::provider::auth;
 use serde::{Deserialize, Serialize};
+
+pub use crate::config::provider::{ProviderConfig, ProviderProfile};
+use crate::session::SessionKey;
+
+/// LLM provider settings
+pub mod provider;
 
 fn project_dirs() -> Option<ProjectDirs> {
     ProjectDirs::from("", "myte", "myte")
@@ -21,53 +23,24 @@ pub fn oauth_root() -> Option<PathBuf> {
     project_dirs().map(|dirs| dirs.config_dir().join("oauth"))
 }
 
-/// Saved settings of one provider.
+/// Persistent state of the TUI client, kept in one `settings.json`.
+///
+/// Holds user settings, such as the provider, and automatic state,
+/// such as the last opened session.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ProviderConfig {
-    pub base_url: String,
-    pub api_key: String,
-    pub master_model_id: String,
-    pub worker_model_id: String,
-    pub scout_model_id: String,
-}
-
-impl ProviderConfig {
-    pub fn trimmed(&self) -> Self {
-        Self {
-            base_url: self.base_url.trim().to_string(),
-            api_key: self.api_key.trim().to_string(),
-            master_model_id: self.master_model_id.trim().to_string(),
-            worker_model_id: self.worker_model_id.trim().to_string(),
-            scout_model_id: self.scout_model_id.trim().to_string(),
-        }
-    }
-}
-
-/// Stores persistent configuration for the TUI client.
-#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ClientConfig {
-    pub active: ProviderChoice,
+    pub provider: ProviderConfig,
+    /// Key of the session to open at start. `None` is the anonymous session.
     #[serde(default)]
-    pub providers: BTreeMap<String, ProviderConfig>,
-}
-
-impl Default for ClientConfig {
-    fn default() -> Self {
-        Self {
-            active: ProviderChoice::Copilot,
-            providers: BTreeMap::new(),
-        }
-    }
+    pub last_session: Option<SessionKey>,
 }
 
 impl ClientConfig {
-    /// Read the settings file. Without one, start from the environment variables
-    /// (`PROVIDER`, `BASE_URL`, `API_KEY`, `MODEL_ID`, `MASTER_MODEL_ID`, `WORKER_MODEL_ID`,
-    /// `SCOUT_MODEL_ID`).
+    /// Read the settings file. Without one, take the provider from the environment variables,
+    /// see [`ProviderConfig::from_env`].
     pub fn load() -> Self {
         match read_file() {
-            Ok(Some(settings)) => settings,
+            Ok(Some(config)) => config,
             Ok(None) => Self::from_env(),
             Err(err) => {
                 tracing::warn!("ignoring unreadable settings file: {err:#}");
@@ -77,98 +50,10 @@ impl ClientConfig {
     }
 
     fn from_env() -> Self {
-        let var = |name: &str| std::env::var(name).ok();
-        let active = var("PROVIDER")
-            .and_then(|name| ProviderChoice::parse(&name))
-            .unwrap_or(ProviderChoice::Copilot);
-        let mut profile = ProviderConfig::default();
-        if let Some(value) = var("BASE_URL") {
-            profile.base_url = value;
+        Self {
+            provider: ProviderConfig::from_env(),
+            last_session: None,
         }
-        if let Some(value) = var("API_KEY") {
-            profile.api_key = value;
-        }
-        let model = var("MODEL_ID");
-        if let Some(value) = var("MASTER_MODEL_ID").or(model.clone()) {
-            profile.master_model_id = value;
-        }
-        if let Some(value) = var("WORKER_MODEL_ID").or(model.clone()) {
-            profile.worker_model_id = value;
-        }
-        if let Some(value) = var("SCOUT_MODEL_ID").or(model) {
-            profile.scout_model_id = value;
-        }
-        let mut settings = Self {
-            active: active.clone(),
-            providers: BTreeMap::new(),
-        };
-        settings.set_profile(&active, profile);
-        settings
-    }
-
-    /// Saved settings of `choice`, or fresh defaults.
-    pub fn profile(&self, choice: &ProviderChoice) -> ProviderConfig {
-        self.providers.get(choice.id()).cloned().unwrap_or_default()
-    }
-
-    pub fn set_profile(&mut self, choice: &ProviderChoice, profile: ProviderConfig) {
-        self.providers.insert(choice.id().to_string(), profile);
-    }
-
-    /// Harness configuration of the active provider.
-    /// A provider that uses its login leaves the API key empty: its session token comes from the login.
-    pub fn config(&self) -> Config {
-        self.config_in(oauth_root().as_deref())
-    }
-
-    /// True when the active provider sends the stored login instead of an API key.
-    /// Anthropic uses its login only while one is stored.
-    fn uses_login_in(&self, root: Option<&Path>) -> bool {
-        self.active.uses_oauth()
-            || (self.active.can_sign_in()
-                && root.is_some_and(|root| auth::has_login(&self.active, root)))
-    }
-
-    /// Empty model ids fall back down the chain: scout to worker, worker to master.
-    pub(crate) fn config_in(&self, root: Option<&Path>) -> Config {
-        let profile = self.profile(&self.active).trimmed();
-        let worker = if profile.worker_model_id.is_empty() {
-            profile.master_model_id.clone()
-        } else {
-            profile.worker_model_id
-        };
-        let scout = if profile.scout_model_id.is_empty() {
-            worker.clone()
-        } else {
-            profile.scout_model_id
-        };
-        Config {
-            provider_choice: self.active.clone(),
-            base_url: profile.base_url,
-            api_key: if self.uses_login_in(root) {
-                String::new()
-            } else {
-                profile.api_key
-            },
-            master_model_id: profile.master_model_id,
-            worker_model_id: worker,
-            scout_model_id: scout,
-        }
-    }
-
-    /// True when the active provider has everything a prompt needs.
-    pub fn is_ready(&self) -> bool {
-        let profile = self.profile(&self.active).trimmed();
-        let root = oauth_root();
-        let has_credential = if self.active.uses_oauth() {
-            root.as_deref()
-                .is_some_and(|root| auth::has_login(&self.active, root))
-        } else {
-            !profile.api_key.is_empty()
-                || self.active.key_is_optional()
-                || self.uses_login_in(root.as_deref())
-        };
-        has_credential && !profile.master_model_id.is_empty()
     }
 
     /// Write the config file. Only the owner can read it, since it holds API keys.
@@ -219,107 +104,34 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use myte_dm::provider::ProviderChoice;
+
     use super::*;
 
     #[test]
-    fn oauth_provider_config_has_no_api_key() {
-        let mut config = ClientConfig::default();
-        config.set_profile(
-            &ProviderChoice::Copilot,
-            ProviderConfig {
-                api_key: "stale".into(),
-                master_model_id: " m ".into(),
+    fn config_round_trips_through_json() {
+        let mut config = ClientConfig {
+            provider: ProviderConfig {
+                active: ProviderChoice::HuggingFace,
                 ..ProviderConfig::default()
             },
-        );
-        let config = config.config();
-        assert!(config.api_key.is_empty());
-        assert_eq!(config.master_model_id, "m");
-        assert_eq!(config.worker_model_id, "m");
-        assert_eq!(config.scout_model_id, "m");
-    }
-
-    #[test]
-    fn scout_model_falls_back_to_worker_model() {
-        let mut settings = ClientConfig::default();
-        settings.set_profile(
-            &ProviderChoice::Copilot,
-            ProviderConfig {
-                master_model_id: "big".into(),
-                worker_model_id: "mid".into(),
-                ..ProviderConfig::default()
-            },
-        );
-        let config = settings.config_in(None);
-        assert_eq!(config.worker_model_id, "mid");
-        assert_eq!(config.scout_model_id, "mid");
-    }
-
-    #[test]
-    fn anthropic_uses_its_login_only_while_one_is_stored() {
-        let root = std::env::temp_dir().join("myte_settings_anthropic");
-        let _ = std::fs::remove_dir_all(&root);
-        let mut settings = ClientConfig::default();
-        settings.active = ProviderChoice::Anthropic;
-        settings.set_profile(
-            &ProviderChoice::Anthropic,
-            ProviderConfig {
-                api_key: "sk-ant-api03-key".into(),
-                master_model_id: "m".into(),
-                ..ProviderConfig::default()
-            },
-        );
-        assert_eq!(settings.config_in(Some(&root)).api_key, "sk-ant-api03-key");
-
-        let dir = root.join("anthropic");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("auth.json"), "{}").unwrap();
-        assert!(settings.config_in(Some(&root)).api_key.is_empty());
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn profiles_stay_separate_per_provider() {
-        let mut settings = ClientConfig::default();
-        settings.set_profile(
-            &ProviderChoice::Groq,
-            ProviderConfig {
-                api_key: "groq-key".into(),
-                ..ProviderConfig::default()
-            },
-        );
-        assert_eq!(settings.profile(&ProviderChoice::Groq).api_key, "groq-key");
-        assert!(
-            settings
-                .profile(&ProviderChoice::Mistral)
-                .api_key
-                .is_empty()
-        );
-        assert!(
-            settings
-                .profile(&ProviderChoice::Chatgpt)
-                .master_model_id
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn settings_round_trip_through_json() {
-        let mut settings = ClientConfig {
-            active: ProviderChoice::HuggingFace,
-            ..ClientConfig::default()
+            last_session: Some("dragon keep".into()),
         };
-        settings.set_profile(
+        config.provider.set_profile(
             &ProviderChoice::HuggingFace,
-            ProviderConfig {
+            ProviderProfile {
                 api_key: "k".into(),
                 master_model_id: "m".into(),
-                ..ProviderConfig::default()
+                ..ProviderProfile::default()
             },
         );
-        let json = serde_json::to_string(&settings).unwrap();
+        let json = serde_json::to_string(&config).unwrap();
         let back: ClientConfig = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.active, ProviderChoice::HuggingFace);
-        assert_eq!(back.profile(&ProviderChoice::HuggingFace).api_key, "k");
+        assert_eq!(back.provider.active, ProviderChoice::HuggingFace);
+        assert_eq!(
+            back.provider.profile(&ProviderChoice::HuggingFace).api_key,
+            "k"
+        );
+        assert_eq!(back.last_session.as_deref(), Some("dragon keep"));
     }
 }
