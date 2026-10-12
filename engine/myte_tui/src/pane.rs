@@ -95,8 +95,15 @@ impl PaneState {
         self.shown = pane;
     }
 
+    /// Clear the text input and the choice selection of the main chat.
     pub fn clear_chat_input(&mut self) {
         self.main_chat.input.clear();
+        self.main_chat.choice.reset();
+    }
+
+    /// Clear the choice selection of the main chat. The text input stays.
+    pub fn reset_choice(&mut self) {
+        self.main_chat.choice.reset();
     }
 
     pub fn set_chat_input(&mut self, text: String) {
@@ -119,7 +126,7 @@ impl PaneState {
             Pane::SessionHub => self.session_hub.on_action(action, data),
             Pane::Campaign => None,
             Pane::Timeline => None,
-            Pane::Chat => self.main_chat.on_action(action),
+            Pane::Chat => self.main_chat.on_action(action, data),
             Pane::Worker(worker_id) => self
                 .worker_chat
                 .entry(worker_id.clone())

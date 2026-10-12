@@ -105,21 +105,30 @@ app.patch("/:id", async (c) => {
 })
 
 // NOTE: Not tied to sessions yet, uses global singleton.
-app.get("/:id/history", async (c) => c.json(Api.success({ messages: conversation.history() })))
+app.get("/:id/history", async (c) =>
+  c.json(Api.success({ messages: conversation.history(), awaiting: conversation.awaiting() })),
+)
 
+const REPLY_TYPES = ["message", "choice", "confirm", "continue"]
+
+function isReply(v: unknown): v is Dm.Reply {
+  return typeof v === "object" && v !== null && REPLY_TYPES.includes((v as any).type)
+}
+
+// The body is a `Reply`. The route reads the stored `Awaiting` itself, and the engine
+// checks the pair: a reply that the `Awaiting` does not accept is a 400.
 app.post("/:id/prompt", async (c) => {
-  const body = await c.req.json<{ message?: string }>()
-  const message = body.message?.trim()
-  if (!message) return c.json(Api.failure("Missing message"), 400)
+  const reply = await c.req.json<unknown>()
+  if (!isReply(reply)) return c.json(Api.failure("Body is not a reply"), 400)
 
   // Safety guard: in case of e.g. two browser tabs on the same session,
   // block new prompts while a stream is ongoing.
   if (!conversation.begin()) return c.json(Api.failure("Prompt already streaming"), 409) // 409: Conflict
 
   const input: Dm.PromptInput = {
-    mode: "edit",
-    awaiting: { type: "message" },
-    reply: { type: "message", text: message },
+    mode: conversation.mode(),
+    awaiting: conversation.awaiting(),
+    reply,
     history: conversation.history(),
     campaign: conversation.campaign(),
   }
@@ -135,13 +144,13 @@ app.post("/:id/prompt", async (c) => {
           if (s.aborted) break // never write to a dead socket
 
           if (event.type === "end") {
-            conversation.commit(event.output.new_messages, event.output.campaign)
+            conversation.commit(event.output)
           }
 
           if (event.type === "failed") {
-            // Salvage: commit campaign mutations from commands that ran.
-            // The backend folds no transcript; clients own the partial.
-            conversation.commit(event.partial.new_messages, event.partial.campaign)
+            // Salvage: commit campaign mutations from commands that ran, and the
+            // `Recover` in `partial.next`. The backend folds no transcript.
+            conversation.commit(event.partial)
           }
 
           await s.writeSSE({
@@ -157,6 +166,9 @@ app.post("/:id/prompt", async (c) => {
   } catch (err) {
     // In case `streamPrompt` fails, convo will still be marked as ended.
     conversation.end()
+    if (err instanceof Error && err.message.startsWith("input error")) {
+      return c.json(Api.failure(err.message), 400)
+    }
     throw err
   }
 })

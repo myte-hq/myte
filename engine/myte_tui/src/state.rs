@@ -6,12 +6,13 @@ use myte_dm::event::StreamEvent;
 use myte_dm::harness::Harness;
 use myte_dm::prompt::PromptInput;
 use myte_dm::provider::{ProviderChoice, auth};
-use myte_dm::session::{Awaiting, Reply};
+use myte_dm::session::{Awaiting, GameMode, Reply};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
 use crate::components::console::ConsoleState;
 use crate::components::help::Help;
+use crate::components::new_checkpoint::NewCheckpoint;
 use crate::components::save_as::SaveAs;
 use crate::components::settings::SettingsMenu;
 use crate::config::{self, ClientConfig};
@@ -19,7 +20,7 @@ use crate::log::LogEntry;
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, Session, SessionKey};
-use crate::state::streaming::{Streaming, TaggedStreamEvent, empty_prompt_output};
+use crate::state::streaming::{MAX_RECOVERIES, Streaming, TaggedStreamEvent, empty_prompt_output};
 use crate::tasks::{self, AbortOnDrop, TaskEvent};
 
 /// User input state
@@ -69,6 +70,7 @@ pub struct AppData {
 
 pub enum Popup {
     SaveAs(SaveAs),
+    NewCheckpoint(NewCheckpoint),
     Help(Help),
     Config(Box<SettingsMenu>),
 }
@@ -158,6 +160,7 @@ impl AppState {
             _ => {
                 let effect = match &mut self.popup {
                     Some(Popup::SaveAs(popup)) => popup.on_action(action),
+                    Some(Popup::NewCheckpoint(popup)) => popup.on_action(action),
                     Some(Popup::Help(popup)) => popup.on_action(action),
                     Some(Popup::Config(popup)) => popup.on_action(action),
                     None if self.data.show_console => self.console.on_action(action, &self.data),
@@ -168,6 +171,14 @@ impl AppState {
                     effect.apply(self);
                 }
             }
+        }
+    }
+
+    /// Fold a stream event into the session. When the event ends the round,
+    /// a recovery round may start at once.
+    pub fn on_stream_event(&mut self, ev: TaggedStreamEvent) {
+        if self.data.on_stream_event(ev) {
+            after_round(self);
         }
     }
 
@@ -192,19 +203,23 @@ impl AppData {
         }
     }
 
-    pub fn on_stream_event(&mut self, ev: TaggedStreamEvent) {
+    /// Fold a stream event into the session. Returns true when the event
+    /// ended the round in flight and committed it.
+    pub fn on_stream_event(&mut self, ev: TaggedStreamEvent) -> bool {
         // Autosave after every round-terminal event folded into the session;
         // a failed round commits its salvage, so it must persist too.
         let is_end = matches!(
             ev.event,
             StreamEvent::End { .. } | StreamEvent::Failed { .. }
         );
+        let was_streaming = self.streaming.is_streaming();
         self.streaming.on_stream_event(ev, &mut self.session);
         if is_end {
             // Autosave once *after* every End event folded into the session,
             // ensures a finished prompt is never accidentally forgotten
             self.autosave_session();
         }
+        is_end && was_streaming && !self.streaming.is_streaming()
     }
 }
 
@@ -212,7 +227,13 @@ impl AppData {
 /// This allows components to run code that affect other parts of app state, without closures or pointer aliasing.
 pub enum Effect {
     Quit,
-    SendMessage(String),
+    /// Start a round that answers the current `Awaiting` of the session.
+    SendReply(Reply),
+    OpenNewCheckpoint,
+    CreateCheckpoint {
+        mode: GameMode,
+        stamp: Option<String>,
+    },
     Show(Pane),
     EnterSession(SessionKey),
     SaveSessionAs(SessionKey),
@@ -227,7 +248,9 @@ impl Effect {
     pub fn apply(self, state: &mut AppState) {
         match self {
             Effect::Quit => save_and_quit(state),
-            Effect::SendMessage(text) => submit_input_text(state, text),
+            Effect::SendReply(reply) => submit_reply(state, reply),
+            Effect::OpenNewCheckpoint => open_new_checkpoint(state),
+            Effect::CreateCheckpoint { mode, stamp } => create_checkpoint(state, mode, stamp),
             Effect::Show(pane) => init_and_show(state, pane),
             Effect::EnterSession(key) => enter_session(state, key),
             Effect::ContinueActiveSession => state.pane.show(Pane::SessionHub),
@@ -348,6 +371,32 @@ fn apply_settings(state: &mut AppState, settings: ClientConfig) {
     tracing::info!("switched to {}", state.data.provider.label());
 }
 
+fn open_new_checkpoint(state: &mut AppState) {
+    if state.popup.is_some() {
+        return;
+    }
+    if state.data.streaming.is_streaming() {
+        tracing::warn!("cannot create a checkpoint while streaming");
+        return;
+    }
+    state.popup = Some(Popup::NewCheckpoint(NewCheckpoint::new(
+        state.data.session.active_game_mode().clone(),
+    )));
+}
+
+fn create_checkpoint(state: &mut AppState, mode: GameMode, stamp: Option<String>) {
+    state.popup = None;
+    if state.data.streaming.is_streaming() {
+        tracing::warn!("cannot create a checkpoint while streaming");
+        return;
+    }
+    state.data.session.create_checkpoint(mode, stamp);
+    state.data.streaming.reset();
+    state.data.streaming.recoveries = 0;
+    state.pane.clear_chat_input();
+    state.data.autosave_session();
+}
+
 fn open_save_as(state: &mut AppState) {
     if state.popup.is_some() {
         return;
@@ -425,6 +474,8 @@ fn interrupt_streaming(state: &mut AppState) {
 /// the rewound state.
 fn undo_node(state: &mut AppState) {
     cancel_streaming(state);
+    state.data.streaming.recoveries = 0;
+    state.pane.reset_choice();
     state.data.session.undo();
     state.data.autosave_session();
 }
@@ -433,36 +484,63 @@ fn undo_node(state: &mut AppState) {
 /// first, for the same reason as undo.
 fn redo_node(state: &mut AppState) {
     cancel_streaming(state);
+    state.data.streaming.recoveries = 0;
+    state.pane.reset_choice();
     state.data.session.redo();
     state.data.autosave_session();
 }
 
-fn submit_input_text(state: &mut AppState, input_text: String) {
-    if state.data.streaming.is_streaming() || input_text.is_empty() {
+fn submit_reply(state: &mut AppState, reply: Reply) {
+    if state.data.streaming.is_streaming() {
         return;
     }
+    if let Reply::Message { text } = &reply
+        && text.trim().is_empty()
+    {
+        return;
+    }
+    if start_round(state, reply) {
+        state.pane.clear_chat_input();
+    }
+}
 
+/// Start a round that answers the current `Awaiting` of the session.
+/// Returns false when the engine rejects the reply.
+fn start_round(state: &mut AppState, reply: Reply) -> bool {
+    let session = &state.data.session;
     let prompt = PromptInput::new(
-        state.data.session.active_game_mode().clone(),
-        state.data.streaming.awaiting.clone(),
-        Reply::Message { text: input_text },
-        state
-            .data
-            .session
-            .active_chat(None)
-            .into_iter()
-            .cloned()
-            .collect(),
-        state.data.session.active_campaign().clone(),
+        session.active_game_mode().clone(),
+        session.awaiting().clone(),
+        reply,
+        session.active_chat(None).into_iter().cloned().collect(),
+        session.active_campaign().clone(),
     );
     match state
         .data
         .streaming
         .begin_streaming(prompt, state.harness.clone())
     {
-        Ok(()) => state.pane.clear_chat_input(),
-        Err(err) => tracing::warn!("cannot start round: {err}"),
+        Ok(()) => true,
+        Err(err) => {
+            tracing::warn!("cannot start round: {err}");
+            false
+        }
     }
+}
+
+/// After a committed round: a failed round starts a recovery round at once,
+/// up to [`MAX_RECOVERIES`] in a row. Then the user decides: retry or undo.
+fn after_round(state: &mut AppState) {
+    if !matches!(state.data.session.awaiting(), Awaiting::Recover { .. }) {
+        state.data.streaming.recoveries = 0;
+        return;
+    }
+    if state.data.streaming.recoveries >= MAX_RECOVERIES {
+        tracing::warn!("recovery stopped after {MAX_RECOVERIES} tries");
+        return;
+    }
+    state.data.streaming.recoveries += 1;
+    start_round(state, Reply::Continue);
 }
 
 fn enter_session(state: &mut AppState, key: SessionKey) {
@@ -512,6 +590,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
     state.data.session_key = if is_anon { None } else { Some(key) };
     state.data.session = session;
     state.data.streaming.reset();
+    state.data.streaming.recoveries = 0;
     state.pane.show(Pane::SessionHub);
     tracing::info!(
         "Session entered: {}",
@@ -696,6 +775,86 @@ mod tests {
         );
         assert!(matches!(chat.last(), Some(Message::Assistant { content })
                 if matches!(&content[0], AssistantContent::Text { text } if text == "partial")));
+    }
+
+    fn commit_failed_round(state: &mut AppState) {
+        let failure = "boom".to_string();
+        state.data.session.append_node(
+            Author::Engine,
+            Transcript::new(),
+            None,
+            None,
+            Some((
+                myte_dm::session::RoundEnd::Failed {
+                    message: failure.clone(),
+                },
+                Awaiting::Recover {
+                    failure,
+                    after: Box::new(Awaiting::Message),
+                },
+            )),
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_round_starts_recovery_until_the_cap() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_recovery_test");
+
+        let mut state = app();
+        commit_failed_round(&mut state);
+
+        for attempt in 1..=MAX_RECOVERIES {
+            after_round(&mut state);
+            assert!(state.data.streaming.is_streaming());
+            assert_eq!(state.data.streaming.recoveries, attempt);
+            state.data.streaming.reset();
+        }
+
+        after_round(&mut state);
+        assert!(!state.data.streaming.is_streaming());
+        assert_eq!(state.data.streaming.recoveries, MAX_RECOVERIES);
+    }
+
+    #[tokio::test]
+    async fn a_round_that_does_not_fail_clears_the_recovery_count() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_recovery_clear_test");
+
+        let mut state = app();
+        state.data.streaming.recoveries = 2;
+        after_round(&mut state);
+
+        assert!(!state.data.streaming.is_streaming());
+        assert_eq!(state.data.streaming.recoveries, 0);
+    }
+
+    #[test]
+    fn hub_key_opens_a_stamped_checkpoint() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_checkpoint_test");
+
+        let mut state = app();
+        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        let root = state.data.session.cursor.clone();
+
+        state.on_action(Action::Edit(Edit::Type('c')));
+        assert!(matches!(state.popup, Some(Popup::NewCheckpoint(..))));
+
+        state.on_action(Action::Select(crate::action::Select::Right));
+        for ch in "The party reaches the gate.".chars() {
+            state.on_action(Action::Edit(Edit::Type(ch)));
+        }
+        state.on_action(Action::Submit);
+
+        assert!(state.popup.is_none());
+        let (_, child) = state.data.session.active_checkpoint();
+        assert_eq!(child.parent.as_ref(), Some(&root));
+        assert!(matches!(child.mode, GameMode::Play));
+        assert!(matches!(
+            state.data.session.awaiting(),
+            Awaiting::Kickoff { stamp } if stamp == "The party reaches the gate."
+        ));
     }
 
     #[tokio::test]

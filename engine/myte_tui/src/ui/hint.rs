@@ -4,7 +4,10 @@ use ratatui::style::Stylize;
 use ratatui::text::{Line, Span, ToSpan};
 use ratatui::widgets::Widget;
 
+use myte_dm::session::Awaiting;
+
 use crate::pane::Pane;
+use crate::state::streaming::MAX_RECOVERIES;
 use crate::state::{AppState, Popup};
 use crate::ui::MID_DOT;
 
@@ -33,6 +36,12 @@ impl<'a> HintLine<'a> {
                     Popup::SaveAs(..) => {
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind("Enter", "Confirm"));
+                    }
+                    Popup::NewCheckpoint(..) => {
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("←/→", "Mode"));
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("Enter", "Create"));
                     }
                     Popup::Help(..) => {}
                     Popup::Config(config) if config.picker_open() => {
@@ -65,16 +74,16 @@ impl<'a> HintLine<'a> {
                         }
                         Pane::SessionHub => {
                             left.extend(left_keybind("Esc", "Session Select"));
-                            left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("Enter", "Chat"));
                         }
                         Pane::Campaign => {}
                         Pane::Timeline => {}
                         Pane::Chat => {
                             left.extend(left_keybind("Esc", "Session Hub"));
                             if !state.data.streaming.is_streaming() {
-                                left.push(Span::from(MID_DOT));
-                                left.extend(left_keybind("Enter", "Send message"));
+                                for (key, action) in chat_keybinds(state) {
+                                    left.push(Span::from(MID_DOT));
+                                    left.extend(left_keybind(key, action));
+                                }
                             }
                         }
                         Pane::Worker(_worker_id) => {}
@@ -128,6 +137,30 @@ impl<'a> HintLine<'a> {
             left: Line::from(left),
             right: Line::from(right),
         }
+    }
+}
+
+/// Chat keys for the current `Awaiting`, when no round is in flight.
+fn chat_keybinds(state: &AppState) -> Vec<(&'static str, &'static str)> {
+    let typed = !state.pane.chat_input().trim().is_empty();
+    match state.data.session.awaiting() {
+        Awaiting::Message => vec![("Enter", "Send message")],
+        Awaiting::Choice {
+            allow_text_input: true,
+            ..
+        } if typed => vec![("Enter", "Send message")],
+        Awaiting::Choice {
+            multiple_choice: true,
+            ..
+        } => vec![("↑/↓", "Move"), ("←/→", "Mark"), ("Enter", "Pick marked")],
+        Awaiting::Choice { .. } => vec![("↑/↓", "Move"), ("Enter", "Pick")],
+        Awaiting::Commit { .. } if typed => vec![("Enter", "Discuss")],
+        Awaiting::Commit { .. } => vec![("Enter", "Confirm")],
+        Awaiting::Kickoff { .. } => vec![("Enter", "Start round")],
+        Awaiting::Recover { .. } if state.data.streaming.recoveries >= MAX_RECOVERIES => {
+            vec![("Enter", "Retry"), ("Ctrl+Z", "Undo")]
+        }
+        Awaiting::Recover { .. } => vec![("Enter", "Retry")],
     }
 }
 

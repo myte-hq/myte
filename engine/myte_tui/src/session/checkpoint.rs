@@ -30,7 +30,7 @@ pub struct Checkpoint {
     pub mode: GameMode,
     /// The campaign snapshot this checkpoint was constructed from.
     pub seed: Box<Campaign>,
-    /// What the intial round accepts.
+    /// What the first round of this checkpoint accepts.
     pub initial: Awaiting,
     /// A list of nodes, the latest node being active.
     /// Each node is created as a self contained event applied to the checkpoint.
@@ -171,12 +171,19 @@ impl Checkpoint {
 }
 
 /// Spawn a child of this checkpoint, using the active campaign as a seed
-/// but with a fresh transcript and new game mode.
-pub fn spawn_child(parent_id: CheckpointId, mode: GameMode, seed: Box<Campaign>) -> Checkpoint {
+/// but with a fresh transcript and new game mode. The first round of the
+/// child answers `initial`.
+pub fn spawn_child(
+    parent_id: CheckpointId,
+    mode: GameMode,
+    seed: Box<Campaign>,
+    initial: Awaiting,
+) -> Checkpoint {
     Checkpoint {
         parent: Some(parent_id),
         mode,
         seed,
+        initial,
         ..Default::default()
     }
 }
@@ -288,6 +295,47 @@ mod undo_redo_tests {
         assert_eq!(checkpoint.nodes.len(), 1);
         assert!(matches!(checkpoint.nodes[0].author, Author::Engine));
         assert!(!checkpoint.redo());
+    }
+
+    #[test]
+    fn undo_brings_back_the_earlier_awaiting() {
+        let mut checkpoint = Checkpoint {
+            initial: Awaiting::Kickoff {
+                stamp: "The gate.".to_string(),
+            },
+            ..Default::default()
+        };
+        checkpoint.append_node(
+            Author::AgentRound,
+            None,
+            None,
+            None,
+            Some((RoundEnd::Completed { op: None }, Awaiting::Message)),
+        );
+        checkpoint.append_node(Author::User, None, None, None, None);
+        checkpoint.append_node(
+            Author::Engine,
+            None,
+            None,
+            None,
+            Some((
+                RoundEnd::Failed {
+                    message: "boom".to_string(),
+                },
+                Awaiting::Recover {
+                    failure: "boom".to_string(),
+                    after: Box::new(Awaiting::Message),
+                },
+            )),
+        );
+        assert!(matches!(checkpoint.awaiting(), Awaiting::Recover { .. }));
+
+        checkpoint.undo();
+        assert!(matches!(checkpoint.awaiting(), Awaiting::Message));
+
+        checkpoint.undo();
+        checkpoint.undo();
+        assert!(matches!(checkpoint.awaiting(), Awaiting::Kickoff { .. }));
     }
 
     #[test]

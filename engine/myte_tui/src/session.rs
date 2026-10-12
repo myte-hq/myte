@@ -66,6 +66,11 @@ impl Session {
         &self.active_checkpoint().1.mode
     }
 
+    /// What the next round on the active checkpoint accepts.
+    pub fn awaiting(&self) -> &Awaiting {
+        self.active_checkpoint().1.awaiting()
+    }
+
     pub fn active_checkpoint_mut(&mut self) -> &mut Checkpoint {
         self.tree.get_mut(&self.cursor).unwrap()
     }
@@ -107,14 +112,55 @@ impl Session {
 
     /// Spawns a child checkpoint seeded from the current checkpoint and using the given game mode.
     /// The fresh checkpoint becomes the new active checkpoint for this session.
-    pub fn create_checkpoint(&mut self, mode: GameMode) {
+    ///
+    /// With a stamp, the chat of the child stays empty and its first round is
+    /// `Awaiting::Kickoff`: the stamp becomes the input text of that round.
+    pub fn create_checkpoint(&mut self, mode: GameMode, stamp: Option<String>) {
+        let initial = match stamp {
+            Some(stamp) => Awaiting::Kickoff { stamp },
+            None => Awaiting::Message,
+        };
         let new_checkpoint = checkpoint::spawn_child(
             self.cursor.clone(),
             mode,
             Box::new(self.active_campaign().clone()),
+            initial,
         );
         let new_id = CheckpointId::mint();
         self.tree.insert(new_id.clone(), new_checkpoint);
         self.cursor = new_id;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stamped_checkpoint_awaits_its_kickoff() {
+        let mut session = Session::default();
+        let root = session.cursor.clone();
+        session.append_node(Author::User, Transcript::new(), None, None, None);
+
+        session.create_checkpoint(
+            GameMode::Play,
+            Some("The party reaches the gate.".to_string()),
+        );
+
+        let (_, child) = session.active_checkpoint();
+        assert_eq!(child.parent.as_ref(), Some(&root));
+        assert!(matches!(child.mode, GameMode::Play));
+        assert!(child.nodes.is_empty());
+        assert!(matches!(
+            session.awaiting(),
+            Awaiting::Kickoff { stamp } if stamp == "The party reaches the gate."
+        ));
+    }
+
+    #[test]
+    fn an_unstamped_checkpoint_awaits_a_message() {
+        let mut session = Session::default();
+        session.create_checkpoint(GameMode::Edit, None);
+        assert!(matches!(session.awaiting(), Awaiting::Message));
     }
 }

@@ -7,17 +7,20 @@ export function base(): string {
 
 export async function runPrompt(opts: {
   sessionId: string
-  message: string
+  reply: Dm.Reply
   signal: AbortSignal
   onEvent: (ev: Dm.StreamEvent) => void
 }) {
   const res = await fetch(`${base()}/sessions/${opts.sessionId}/prompt`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message: opts.message }),
+    body: JSON.stringify(opts.reply),
     signal: opts.signal,
   })
-  if (!res.ok || !res.body) throw new Error(`prompt failed: HTTP ${res.status}`)
+  if (!res.ok || !res.body) {
+    const body = await res.json().catch(() => null)
+    throw new Error(body?.error ?? `prompt failed: HTTP ${res.status}`)
+  }
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()

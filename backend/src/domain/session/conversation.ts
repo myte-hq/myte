@@ -1,8 +1,10 @@
 import { buildDefaultCampaign } from "@myte/harness"
-import { Core, Dm } from "@myte/shared"
+import { Dm } from "@myte/shared"
 
 let history: Dm.Message[] = []
 let campaign = buildDefaultCampaign()
+let mode: Dm.GameMode = "edit"
+let awaiting: Dm.Awaiting = { type: "message" }
 let streaming = false
 
 // Conversation as a static singleton.
@@ -12,6 +14,8 @@ let streaming = false
 export const conversation = {
   history: () => history,
   campaign: () => campaign,
+  mode: () => mode,
+  awaiting: () => awaiting,
   begin(): boolean {
     if (streaming) return false
     streaming = true
@@ -20,8 +24,9 @@ export const conversation = {
   end() {
     streaming = false
   },
-  commit(newMessages: Dm.Message[], next: Core.Campaign | null) {
-    history.push(...newMessages)
-    if (next) campaign = next
+  commit(output: Dm.PromptOutput) {
+    history.push(...output.new_messages)
+    if (output.campaign) campaign = output.campaign
+    awaiting = output.next
   },
 }

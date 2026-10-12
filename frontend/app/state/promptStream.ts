@@ -25,6 +25,8 @@ export type WorkerInfo = {
 
 export class PromptStreamState {
   transcript: Dm.Message[] = []
+  /** What the next round accepts. The backend stores it; each round end replaces it. */
+  awaiting: Dm.Awaiting = { type: "message" }
   streaming = new Map<Dm.WorkerId | null, Dm.Message[]>()
   status: StreamStatus = { type: "ready" }
   private pending = Api.createPendingToolState()
@@ -59,14 +61,19 @@ export class PromptStreamState {
     return this.status.type !== "ready" && this.status.type !== "error"
   }
 
-  begin(text: string): number | null {
-    if (this.isStreaming() || !text.trim()) return null
+  begin(reply: Dm.Reply): number | null {
+    if (this.isStreaming()) return null
+    if (reply.type === "message" && !reply.text.trim()) return null
     const gen = ++this.generation
 
     this.pending.clear()
     this.streaming.clear()
-    // Local echo of the newest user message - replaced with the backend's authorative copy on end.
-    this.streaming.set(null, [{ type: "user", content: [{ type: "text", text }] }])
+    // Local echo of a typed message - replaced with the backend's authorative copy on end.
+    // Other replies get no echo: the engine writes their input text.
+    this.streaming.set(
+      null,
+      reply.type === "message" ? [{ type: "user", content: [{ type: "text", text: reply.text }] }] : [],
+    )
     this.status = { type: "working" }
     this.emit()
 
@@ -96,10 +103,11 @@ export class PromptStreamState {
           .exhaustive()
       })
       .with({ type: "end" }, ({ output }) => this.commit(output))
-      .with({ type: "failed" }, ({ message }) => {
+      .with({ type: "failed" }, ({ message, partial }) => {
         // Keep the folded partial transcript visible; the next begin()
         // replaces it. The harness salvaged campaign mutations and finished
         // worker transcripts in `partial` — nothing to fold here.
+        this.awaiting = partial.next
         this.status = { type: "error", message }
       })
       .exhaustive()
@@ -110,6 +118,7 @@ export class PromptStreamState {
     this.pending.clear()
     this.streaming.clear()
     this.transcript.push(...output.new_messages)
+    this.awaiting = output.next
     this.status = { type: "ready" }
   }
 
@@ -132,9 +141,10 @@ export class PromptStreamState {
     this.emit()
   }
 
-  hydrate(messages: Dm.Message[]) {
+  hydrate(messages: Dm.Message[], awaiting: Dm.Awaiting) {
     if (this.isStreaming()) return
     this.transcript = messages
+    this.awaiting = awaiting
     this.emit()
   }
 

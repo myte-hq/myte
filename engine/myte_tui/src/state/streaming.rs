@@ -33,6 +33,10 @@ pub use status::StreamingStatus;
 /// back as plain text.
 pub const FAILURE_MARKER: &str = "[!] ";
 
+/// Recovery rounds the client starts on its own, in a row, before it stops
+/// and waits for the user.
+pub const MAX_RECOVERIES: u32 = 3;
+
 /// Harness event tagged with the generation of the round that produced it.
 /// An event from a cancelled or superseded round is dropped on arrival.
 pub struct TaggedStreamEvent {
@@ -61,7 +65,12 @@ pub struct Streaming {
     /// Folded token usage per agent, master keyed `None`. Feeds the live
     /// tick; on success the committed stats come from [`PromptOutput`] instead.
     pub usage_by_agent: HashMap<Option<WorkerId>, TokenUsage>,
+    /// The `Awaiting` that the round in flight answers.
     pub awaiting: Awaiting,
+    /// Recovery rounds started in a row without the user. A round that does
+    /// not end in `Awaiting::Recover` sets it back to zero. [`Streaming::reset`]
+    /// keeps it, since each recovery round starts with a reset.
+    pub recoveries: u32,
 }
 
 impl Streaming {
@@ -80,6 +89,7 @@ impl Streaming {
             last_input: None,
             usage_by_agent: HashMap::new(),
             awaiting: Awaiting::Message,
+            recoveries: 0,
         }
     }
 

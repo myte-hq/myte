@@ -70,6 +70,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
     if let Some(popup) = &mut state.popup {
         match popup {
             Popup::SaveAs(p) => p.render(frame),
+            Popup::NewCheckpoint(p) => p.render(frame),
             Popup::Help(p) => p.render(frame),
             Popup::Config(p) => p.render(frame),
         }

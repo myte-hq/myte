@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react"
 import { base, runPrompt } from "~/api/promptStream"
+import type { Dm } from "@myte/shared"
 import { PromptStreamState } from "~/state/promptStream"
 
 export function usePromptStream(sessionId: string) {
@@ -15,7 +16,7 @@ export function usePromptStream(sessionId: string) {
     fetch(`${base()}/sessions/${sessionId}/history`)
       .then((r) => (r.ok ? r.json() : null))
       .then((b) => {
-        if (alive && b?.ok) store.hydrate(b.messages)
+        if (alive && b?.ok) store.hydrate(b.messages, b.awaiting)
       })
     return () => {
       alive = false
@@ -23,8 +24,8 @@ export function usePromptStream(sessionId: string) {
   }, [sessionId])
 
   const send = useCallback(
-    (text: string): boolean => {
-      const gen = store.begin(text)
+    (reply: Dm.Reply): boolean => {
+      const gen = store.begin(reply)
       if (gen === null) return false
 
       void (async () => {
@@ -33,7 +34,7 @@ export function usePromptStream(sessionId: string) {
         try {
           await runPrompt({
             sessionId,
-            message: text,
+            reply,
             signal: ac.signal,
             onEvent: (ev) => store.onEvent(ev, gen),
           })

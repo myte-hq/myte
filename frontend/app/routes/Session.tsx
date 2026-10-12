@@ -14,6 +14,7 @@ import { API_BASE } from "~/env"
 import { useState } from "react"
 import { usePromptStream } from "~/hooks/usePromptStream"
 import { match } from "ts-pattern"
+import type { Dm } from "@myte/shared"
 import CharacterTitle from "~/components/panel/CharacterTitle"
 import SkillsAbilities from "~/components/panel/SkillsAbilities"
 import QuirksTraits from "~/components/panel/QuirksPersonality"
@@ -71,10 +72,9 @@ export default function Session() {
     isStreaming,
   } = usePromptStream("d107a096-3697-49d1-9387-a107937990fa")
 
-  function send() {
-    const text = prompt.trim()
-    if (!text || isStreaming) return
-    if (sendPrompt(text)) setPrompt("")
+  function send(reply: Dm.Reply) {
+    if (isStreaming) return
+    if (sendPrompt(reply)) setPrompt("")
   }
 
   function cancel() {
@@ -105,7 +105,14 @@ export default function Session() {
         </div>
 
         <Transcript messages={store.view()} isStreaming={isStreaming} />
-        <PromptInput value={prompt} onChange={setPrompt} onSend={send} onCancel={cancel} isStreaming={isStreaming} />
+        <PromptInput
+          awaiting={store.awaiting}
+          value={prompt}
+          onChange={setPrompt}
+          onSend={send}
+          onCancel={cancel}
+          isStreaming={isStreaming}
+        />
 
         {match(store.status)
           .with({ type: "error" }, ({ message }) => <>{message}</>)

@@ -1,3 +1,10 @@
+//! Session files on disk, one JSON file per session key.
+//!
+//! **Backward compatibility is not a concern.** The session format, and the campaign
+//! snapshots inside it, are v0: unstable, and free to change in any commit. No code
+//! migrates or tolerates files from an earlier shape. A file that no longer fits
+//! fails to load. This holds until an explicit campaign versioning system exists.
+
 use color_eyre::eyre::{Context, Report, Result};
 use directories::ProjectDirs;
 use std::path::PathBuf;

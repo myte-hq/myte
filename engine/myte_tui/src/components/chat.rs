@@ -1,13 +1,14 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use myte_dm::message::{AssistantContent, Message, ToolResult, ToolResultContent, UserContent};
+use myte_dm::session::{Awaiting, Reply};
 use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
 use ratatui::text::ToSpan;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
-use crate::action::Action;
-use crate::state::streaming::FAILURE_MARKER;
+use crate::action::{Action, Select};
+use crate::state::streaming::{FAILURE_MARKER, MAX_RECOVERIES};
 use crate::state::{AppData, Effect, ScrollState, TextInputState};
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 use crate::ui::{MID_DOT, markdown};
@@ -18,7 +19,58 @@ const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
 #[derive(Default)]
 pub struct MainChat {
     pub input: TextInputState,
+    pub choice: ChoiceState,
     pub scroll: ScrollState,
+}
+
+/// Selection state for [`Awaiting::Choice`].
+#[derive(Debug, Default)]
+pub struct ChoiceState {
+    /// The highlighted choice.
+    cursor: usize,
+    /// The marked choices of a multiple choice.
+    marked: BTreeSet<usize>,
+}
+
+impl ChoiceState {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    fn cursor(&self, count: usize) -> usize {
+        self.cursor.min(count.saturating_sub(1))
+    }
+
+    fn step(&mut self, count: usize, down: bool) {
+        let cursor = self.cursor(count);
+        self.cursor = if down {
+            (cursor + 1).min(count.saturating_sub(1))
+        } else {
+            cursor.saturating_sub(1)
+        };
+    }
+
+    fn toggle(&mut self, count: usize) {
+        let cursor = self.cursor(count);
+        if !self.marked.remove(&cursor) && cursor < count {
+            self.marked.insert(cursor);
+        }
+    }
+
+    fn picked(&self, count: usize, multiple_choice: bool) -> Vec<usize> {
+        if multiple_choice {
+            self.marked.iter().copied().filter(|i| *i < count).collect()
+        } else {
+            vec![self.cursor(count)]
+        }
+    }
+}
+
+/// `true` if the user can type a message: the `Awaiting` accepts `Reply::Message`.
+fn takes_text(awaiting: &Awaiting) -> bool {
+    awaiting.accepts(&Reply::Message {
+        text: String::new(),
+    })
 }
 
 impl MainChat {
@@ -26,11 +78,30 @@ impl MainChat {
         Self::default()
     }
 
-    pub fn on_action(&mut self, action: Action) -> Option<Effect> {
+    pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
+        let awaiting = data.session.awaiting();
         match action {
-            Action::Submit => Some(Effect::SendMessage(self.input.text.to_string())),
-            Action::Edit(edit) => {
+            Action::Submit => self.reply(awaiting).map(Effect::SendReply),
+            Action::Edit(edit) if takes_text(awaiting) => {
                 self.input.process(edit);
+                None
+            }
+            Action::Select(select) => {
+                if let Awaiting::Choice {
+                    choices,
+                    multiple_choice,
+                    ..
+                } = awaiting
+                {
+                    match select {
+                        Select::Up | Select::Prev => self.choice.step(choices.len(), false),
+                        Select::Down | Select::Next => self.choice.step(choices.len(), true),
+                        Select::Left | Select::Right if *multiple_choice => {
+                            self.choice.toggle(choices.len())
+                        }
+                        _ => {}
+                    }
+                }
                 None
             }
             Action::Scroll(scroll) => {
@@ -41,30 +112,71 @@ impl MainChat {
         }
     }
 
-    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
-        let input_lines = render_input_lines(&self.input.text, area.width as usize);
+    /// The reply that Enter sends. Typed text is the manual override, where
+    /// the `Awaiting` accepts it.
+    fn reply(&self, awaiting: &Awaiting) -> Option<Reply> {
+        let text = self.input.text.trim();
+        if !text.is_empty() && takes_text(awaiting) {
+            return Some(Reply::Message {
+                text: text.to_string(),
+            });
+        }
+        match awaiting {
+            Awaiting::Message => None,
+            Awaiting::Choice {
+                choices,
+                multiple_choice,
+                ..
+            } => (!choices.is_empty()).then(|| Reply::Choice {
+                picked: self.choice.picked(choices.len(), *multiple_choice),
+            }),
+            Awaiting::Commit { .. } => Some(Reply::Confirm),
+            Awaiting::Kickoff { .. } | Awaiting::Recover { .. } => Some(Reply::Continue),
+        }
+    }
 
-        let [chat_area, input_area] = Layout::new(
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
+        let awaiting = data.session.awaiting();
+        let width = area.width as usize;
+
+        let panel = awaiting_lines(awaiting, &self.choice, data, width);
+        let input_lines = if takes_text(awaiting) {
+            render_input_lines(&self.input.text, width)
+        } else {
+            Vec::new()
+        };
+        let input_height = if takes_text(awaiting) {
+            input_lines.len() as u16 + 1
+        } else {
+            0
+        };
+
+        let [chat_area, panel_area, input_area] = Layout::new(
             Direction::Vertical,
             [
                 Constraint::Fill(1),
-                Constraint::Length(input_lines.len() as u16 + 1),
+                Constraint::Length(panel.len() as u16),
+                Constraint::Length(input_height),
             ],
         )
         .areas(area);
 
-        if focused {
-            update_cursor_pos(frame, input_area, &input_lines);
+        frame.render_widget(Paragraph::new(Text::from(panel)), panel_area);
+
+        if takes_text(awaiting) {
+            if focused {
+                update_cursor_pos(frame, input_area, &input_lines);
+            }
+            let input_border_color = if focused && !data.streaming.is_streaming() {
+                Color::Green
+            } else {
+                Color::Gray
+            };
+            frame.render_widget(
+                build_input_field(input_lines, input_border_color),
+                input_area,
+            );
         }
-        let input_border_color = if focused && !data.streaming.is_streaming() {
-            Color::Green
-        } else {
-            Color::Gray
-        };
-        frame.render_widget(
-            build_input_field(input_lines, input_border_color),
-            input_area,
-        );
 
         render_chat(
             &mut self.scroll,
@@ -74,6 +186,85 @@ impl MainChat {
             None,
         )
     }
+}
+
+/// The panel above the input that shows what the next round accepts.
+/// `Awaiting::Message` needs no panel. While a round streams, only the
+/// recovery panel stays: the other panels answer a round that is in flight.
+fn awaiting_lines(
+    awaiting: &Awaiting,
+    choice: &ChoiceState,
+    data: &AppData,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let streaming = data.streaming.is_streaming();
+    let border = Style::new().fg(Color::Gray);
+    let (label, body): (Vec<Span>, Text) = match awaiting {
+        Awaiting::Message => return Vec::new(),
+        _ if streaming && !matches!(awaiting, Awaiting::Recover { .. }) => return Vec::new(),
+        Awaiting::Choice {
+            choices,
+            multiple_choice,
+            ..
+        } => {
+            let cursor = choice.cursor(choices.len());
+            let lines = choices.iter().enumerate().map(|(i, text)| {
+                let here = i == cursor;
+                let pointer = if here { "› " } else { "  " };
+                let mut spans = vec![Span::styled(pointer, Style::new().yellow().bold())];
+                if *multiple_choice {
+                    let mark = if choice.marked.contains(&i) {
+                        "[x] "
+                    } else {
+                        "[ ] "
+                    };
+                    spans.push(Span::styled(mark, Style::new().cyan()));
+                }
+                let style = if here {
+                    Style::new().bold()
+                } else {
+                    Style::new()
+                };
+                spans.push(Span::styled(text.clone(), style));
+                Line::from(spans)
+            });
+            let label = if *multiple_choice {
+                "Pick any"
+            } else {
+                "Pick one"
+            };
+            (
+                vec![label.cyan().bold()],
+                Text::from(lines.collect::<Vec<_>>()),
+            )
+        }
+        Awaiting::Commit { action } => (
+            vec!["Proposed action".green().bold()],
+            Text::from(action.to_string()),
+        ),
+        Awaiting::Kickoff { stamp } => (vec!["Kickoff".magenta().bold()], markdown::render(stamp)),
+        Awaiting::Recover { failure, .. } => {
+            let state = if streaming {
+                format!(
+                    "Recovering, try {} of {MAX_RECOVERIES}…",
+                    data.streaming.recoveries.max(1)
+                )
+                .yellow()
+            } else if data.streaming.recoveries >= MAX_RECOVERIES {
+                format!("Recovery stopped after {MAX_RECOVERIES} tries.").red()
+            } else {
+                "Waiting for a retry.".yellow()
+            };
+            (
+                vec!["Round failed".red().bold()],
+                Text::from(vec![
+                    Line::from(failure.clone()).fg(Color::Red),
+                    Line::from(state),
+                ]),
+            )
+        }
+    };
+    bordered_lines(body, width, Some(label), border, Style::default())
 }
 
 fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_>]) {
@@ -483,6 +674,115 @@ mod marker_tests {
         for line in text.lines {
             for span in line.spans {
                 assert!(!span.content.contains(FAILURE_MARKER));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod reply_tests {
+    use super::*;
+
+    fn choice(multiple_choice: bool, allow_text_input: bool) -> Awaiting {
+        Awaiting::Choice {
+            choices: vec!["a".into(), "b".into(), "c".into()],
+            multiple_choice,
+            allow_text_input,
+        }
+    }
+
+    fn typed(text: &str) -> MainChat {
+        let mut chat = MainChat::new();
+        chat.input.text = text.to_string();
+        chat
+    }
+
+    #[test]
+    fn single_choice_picks_the_cursor() {
+        let mut chat = MainChat::new();
+        chat.choice.step(3, true);
+        chat.choice.step(3, true);
+        chat.choice.step(3, true);
+        assert!(matches!(
+            chat.reply(&choice(false, false)),
+            Some(Reply::Choice { picked }) if picked == [2]
+        ));
+    }
+
+    #[test]
+    fn multiple_choice_picks_the_marks_in_order() {
+        let mut chat = MainChat::new();
+        chat.choice.step(3, true);
+        chat.choice.step(3, true);
+        chat.choice.toggle(3);
+        chat.choice.step(3, false);
+        chat.choice.step(3, false);
+        chat.choice.toggle(3);
+        assert!(matches!(
+            chat.reply(&choice(true, false)),
+            Some(Reply::Choice { picked }) if picked == [0, 2]
+        ));
+    }
+
+    #[test]
+    fn multiple_choice_with_no_marks_sends_an_empty_pick() {
+        assert!(matches!(
+            MainChat::new().reply(&choice(true, false)),
+            Some(Reply::Choice { picked }) if picked.is_empty()
+        ));
+    }
+
+    #[test]
+    fn typed_text_overrides_only_where_allowed() {
+        assert!(matches!(
+            typed("my own idea").reply(&choice(false, true)),
+            Some(Reply::Message { .. })
+        ));
+        assert!(matches!(
+            typed("my own idea").reply(&choice(false, false)),
+            Some(Reply::Choice { .. })
+        ));
+    }
+
+    #[test]
+    fn message_needs_text() {
+        assert!(MainChat::new().reply(&Awaiting::Message).is_none());
+        assert!(typed("   ").reply(&Awaiting::Message).is_none());
+    }
+
+    #[test]
+    fn kickoff_and_recover_continue() {
+        let kickoff = Awaiting::Kickoff {
+            stamp: "The gate.".into(),
+        };
+        let recover = Awaiting::Recover {
+            failure: "boom".into(),
+            after: Box::new(Awaiting::Message),
+        };
+        assert!(matches!(typed("x").reply(&kickoff), Some(Reply::Continue)));
+        assert!(matches!(
+            MainChat::new().reply(&recover),
+            Some(Reply::Continue)
+        ));
+    }
+
+    #[test]
+    fn every_reply_is_accepted_by_its_awaiting() {
+        let awaitings = [
+            Awaiting::Message,
+            choice(false, false),
+            choice(true, true),
+            Awaiting::Kickoff { stamp: "s".into() },
+            Awaiting::Recover {
+                failure: "f".into(),
+                after: Box::new(Awaiting::Message),
+            },
+        ];
+        for awaiting in &awaitings {
+            for chat in [MainChat::new(), typed("text")] {
+                if let Some(reply) = chat.reply(awaiting) {
+                    assert!(awaiting.accepts(&reply), "{awaiting:?} rejects {reply:?}");
+                }
             }
         }
     }

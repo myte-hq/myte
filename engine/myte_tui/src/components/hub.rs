@@ -8,19 +8,26 @@ use myte_core::entry::Categorize;
 use myte_core::rule::HouseRule;
 use myte_core::view::{self, Stats};
 use myte_dm::message::{Message, UserContent};
-use myte_dm::session::GameMode;
+use myte_dm::session::{Awaiting, GameMode};
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span, Text, ToSpan};
 use ratatui::widgets::Paragraph;
 
-use crate::action::Action;
+use crate::action::{Action, Edit};
 use crate::pane::Pane;
 use crate::session::Checkpoint;
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::markdown;
 use crate::ui::wrap::bordered_lines;
+
+/// Raw keys of the Hub. The Hub takes no text input, so each plain key can
+/// open a menu that acts on the active checkpoint.
+const HUB_KEYS: &[(&str, &str)] = &[("Enter", "Chat"), ("c", "New checkpoint")];
+
+/// Width of the key panel, borders included.
+const KEY_PANEL_WIDTH: u16 = 26;
 
 pub struct Hub {
     scroll: ScrollState,
@@ -42,11 +49,30 @@ impl Hub {
                 None
             }
             Action::Submit => Some(Effect::Show(Pane::Chat)),
+            Action::Edit(Edit::Type('c')) => Some(Effect::OpenNewCheckpoint),
             _ => None,
         }
     }
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, _focused: bool) {
+        let keys = render_keys();
+        let area = if area.width >= KEY_PANEL_WIDTH * 3 {
+            let [main, _, side] = Layout::horizontal([
+                Constraint::Fill(1),
+                Constraint::Length(1),
+                Constraint::Length(KEY_PANEL_WIDTH),
+            ])
+            .areas(area);
+            frame.render_widget(Paragraph::new(keys), side);
+            main
+        } else {
+            let [top, main] =
+                Layout::vertical([Constraint::Length(keys.len() as u16), Constraint::Fill(1)])
+                    .areas(area);
+            frame.render_widget(Paragraph::new(keys), top);
+            main
+        };
+
         let mut lines = Vec::new();
 
         if let Some((parent_id, parent)) = data.session.active_checkpoint_parent() {
@@ -78,6 +104,37 @@ impl Hub {
         lines.extend(render_overview(data.session.active_campaign(), area.width));
         self.scroll.readjust(area.height, lines.len() as u16);
         frame.render_widget(Paragraph::new(lines).scroll((self.scroll.offset, 0)), area);
+    }
+}
+
+fn render_keys() -> Vec<Line<'static>> {
+    let key_width = HUB_KEYS.iter().map(|(key, _)| key.len()).max().unwrap_or(0);
+    let lines = HUB_KEYS
+        .iter()
+        .map(|(key, action)| {
+            Line::from(vec![
+                format!("{key:>key_width$}").green().bold(),
+                "  ".into(),
+                action.to_string().into(),
+            ])
+        })
+        .collect::<Vec<_>>();
+    bordered_lines(
+        Text::from(lines),
+        KEY_PANEL_WIDTH as usize,
+        Some(vec!["Keys".bold()]),
+        Style::default().gray(),
+        Style::default(),
+    )
+}
+
+fn awaiting_label(awaiting: &Awaiting) -> Span<'static> {
+    match awaiting {
+        Awaiting::Message => "a message".gray(),
+        Awaiting::Choice { .. } => "a choice".cyan(),
+        Awaiting::Commit { .. } => "a confirm".green(),
+        Awaiting::Kickoff { .. } => "the kickoff".magenta(),
+        Awaiting::Recover { .. } => "a recovery".red(),
     }
 }
 
@@ -166,6 +223,11 @@ fn render_checkpoint<'a>(
             GameMode::Edit => "Editing Campaign".cyan(),
             GameMode::Play => "In Play".green(),
         },
+    ]));
+
+    lines.push(Line::from(vec![
+        "Awaits: ".gray(),
+        awaiting_label(checkpoint.awaiting()),
     ]));
 
     let _num_nodes = checkpoint.nodes.len();
