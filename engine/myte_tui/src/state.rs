@@ -51,7 +51,7 @@ pub struct AppState {
     oauth_session: Option<AbortOnDrop>,
 }
 
-/// Subset of app state that can be shared with ui components.
+/// Subset of app state that is often given as argument in component methods as a mutable borrow.
 pub struct AppData {
     pub session_dir: Vec<SessionListItem>,
     pub session_key: Option<SessionKey>,

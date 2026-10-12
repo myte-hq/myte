@@ -20,6 +20,7 @@ use crate::config::Config;
 use crate::message::{Message, stamp_correlation_keys};
 use crate::persona::{Persona, Role};
 use crate::provider::ProviderClient;
+use crate::session::SessionOp;
 use crate::templating;
 use crate::tools::{AgentToolEnv, WorkerId, worker_tool};
 use crate::usage::TokenUsage;
@@ -27,6 +28,8 @@ use crate::usage::TokenUsage;
 /// Round-lifetime shared state used to let the agent update campaign state.
 #[derive(Debug, Clone)]
 pub struct RoundState {
+    /// The session op set by the master agent. The last op set wins.
+    session_op: Arc<Mutex<Option<SessionOp>>>,
     /// The campaign that agent command tools are allowed to modify.
     campaign: Arc<Mutex<Campaign>>,
     /// Flag flipped to true on campaign mutation.
@@ -36,6 +39,7 @@ pub struct RoundState {
 impl RoundState {
     pub fn new(campaign: Campaign) -> Self {
         RoundState {
+            session_op: Arc::new(Mutex::new(None)),
             campaign: Arc::new(Mutex::new(campaign)),
             mutated: Arc::new(AtomicBool::new(false)),
         }
@@ -98,6 +102,8 @@ impl RoundState {
 }
 
 /// Round-lifetime accumulative ledger.
+/// Records actions taken by all agents, and finished transcripts + usage counts of worker agents
+/// once their End events have been receieved.
 #[derive(Debug, Clone)]
 pub struct RoundLedger {
     /// Command log accumulator for final prompt output.

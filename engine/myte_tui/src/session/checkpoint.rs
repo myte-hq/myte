@@ -5,6 +5,7 @@ use myte_core::campaign::Campaign;
 use myte_core::id::Id;
 use myte_dm::message::Message;
 use myte_dm::round::CommandRecord;
+use myte_dm::session::GameMode;
 use myte_dm::tools::WorkerId;
 use myte_dm::usage::TokenUsage;
 use serde::{Deserialize, Serialize};
@@ -280,11 +281,4 @@ mod undo_redo_tests {
         checkpoint.undo();
         assert!(std::ptr::eq(checkpoint.active_campaign(), seed));
     }
-}
-
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GameMode {
-    #[default]
-    Edit,
 }

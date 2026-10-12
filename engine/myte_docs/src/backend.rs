@@ -66,10 +66,9 @@
 //!    TS-compatible, and `shared/types` holds the generated typings.
 //! 2. Fold delta events into scratch display state, once per agent. The master agent and each
 //!    worker agent accumulate separately, distinguished by [`WorkerId`](myte_dm::tools::WorkerId).
-//! 3. On [`StreamEvent::End`](myte_dm::event::StreamEvent::End), drop the scratch fold. Append
-//!    the [`PromptOutput`](myte_dm::prompt::PromptOutput) messages and worker transcripts to the active
-//!    checkpoint's chat. Apply the output campaign, when present, following the session tree rules
-//!    below. The output is authoritative. The deltas exist for live display only.
+//! 3. On [`StreamEvent::End`](myte_dm::event::StreamEvent::End), drop the scratch fold and
+//!    follow [Ending a round](#ending-a-round). The output is authoritative. The deltas exist for
+//!    live display only.
 //! 4. Support cancellation with a per-stream token. Ignore events that arrive after a cancel.
 //!
 //! Harness events carry game state:
@@ -80,6 +79,38 @@
 //!   [`HarnessEvent::WorkerEnd`](myte_dm::event::HarnessEvent::WorkerEnd) maintain the worker tree: parent, name, title and
 //!   prompt. A worker with no parent was spawned by the master. An agent pauses while a worker
 //!   it spawned streams.
+//!
+//! ## Ending a round
+//!
+//! Every prompt stream that is not cancelled ends with one
+//! [`StreamEvent::End`](myte_dm::event::StreamEvent::End). Failed and interrupted rounds end the
+//! same way. The output carries a [`RoundEnd`](myte_dm::session::RoundEnd), and a completed
+//! round carries at most one [`SessionOp`](myte_dm::session::SessionOp). The
+//! [`myte_dm::session`] module defines both. This section defines how the backend applies them
+//! to the session tree.
+//!
+//! Apply the output in this order:
+//!
+//! 1. Append the new messages and worker transcripts to the active checkpoint's chat.
+//! 2. Apply the output campaign, when present, to the active checkpoint's overlay.
+//! 3. Apply the round end.
+//!
+//! Apply each round end as follows:
+//!
+//! - **Completed, no op.** Keep the cursor. The user prompts again in the same checkpoint and mode.
+//! - **Completed, Checkpoint.** Store the stamp on the active checkpoint. Append a child checkpoint
+//!   in the same mode, seeded from the active campaign, with the stamp as its first chat message.
+//!   Move the cursor to the child.
+//! - **Completed, Choices.** Show the choices in place of the text input. Keep the text input only
+//!   when `allow_text_input` is set. The selected choices become the next prompt message.
+//! - **Failed.** Start a recovery round at once, with `PromptMode::Recover`, in the same
+//!   checkpoint. Do not wait for the user. This is the only round the user does not confirm. Show
+//!   the failure message in the chat. The backend decides when to stop retrying and wait for the
+//!   user.
+//! - **Interrupted.** Keep the cursor. The user prompts again. Never start a recovery round.
+//!
+//! A cancel drops the stream. The engine emits no `End`, and the backend commits nothing.
+//! To stop a round and keep its results, interrupt it instead.
 //!
 //! ## The session tree
 //!
@@ -101,9 +132,10 @@
 //!
 //! - A `seed`: the campaign snapshot the checkpoint opened from.
 //! - An `edited` overlay: the campaign changes accepted while this checkpoint is active.
-//! - One chat history. History never crosses a checkpoint boundary. A new checkpoint starts
-//!   with an empty chat. What changed between checkpoints travels through the campaign, not through
-//!   the conversation.
+//! - One chat history. Exactly one message crosses a checkpoint boundary: the stamp.
+//!   A new checkpoint starts with the stamp as its first chat message. Everything else
+//!   that changed between checkpoints travels through the campaign.
+//! - A stamp, once a child checkpoint exists: the message that closed this checkpoint.
 //! - In play mode: the seat attribution and an optional player action decision, used for turn
 //!   resolution.
 //! - A command log: a user-inspectable record of every campaign command the DM ran in this
@@ -134,6 +166,3 @@
 //! - The Play mode loop. [`PromptMode::Discuss`](myte_dm::prompt::PromptMode::Discuss) is meant to hand an agreed
 //!   action back in [`PromptOutput`](myte_dm::prompt::PromptOutput), after which Commit resolves the turn. The
 //!   engine does not populate that field yet, and no reference backend drives the flow.
-//! - Error modeling. [`PromptEvent::Error`](myte_dm::prompt::PromptEvent::Error) has no
-//!   [`Message`](myte_dm::message::Message) variant, so a failure cannot enter chat history. What a backend
-//!   persists on failure is undecided.

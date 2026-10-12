@@ -59,6 +59,17 @@
 //! is recursive. Stream events carry a [`WorkerId`](myte_dm::tools::WorkerId),
 //! so consumers fold each agent's output on its own.
 //!
+//! ## Round end
+//!
+//! How a round ended: completed, failed or interrupted, carried in the `End`
+//! output. The engine sets it. See [`myte_dm::session`].
+//!
+//! ## Session op
+//!
+//! A request from the master agent to change the session, set through a
+//! session tool. A completed round carries at most one. The last op set wins.
+//! The backend applies it. See [`myte_dm::session`].
+//!
 //! # Campaign
 //!
 //! *"What the world knows."*
@@ -125,6 +136,12 @@
 //! command log. In play mode it also carries a seat attribution and an action.
 //! Every checkpoint is a valid rewind and branch point. A closed turn or a
 //! mode flip appends a child checkpoint.
+//!
+//! ## Stamp
+//!
+//! The one message that crosses a checkpoint boundary. It closes the parent
+//! checkpoint and opens the child as its first chat message. The user writes
+//! it for a manual checkpoint. A master agent writes it through a session tool.
 //!
 //! ## Seed
 //!
