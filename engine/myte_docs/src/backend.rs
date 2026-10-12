@@ -133,9 +133,12 @@
 //!   discussion.
 //! - **Kickoff.** Show the stamp. Start the round with `Continue`, or wait for the user to start
 //!   it. This is a backend choice.
-//! - **Recover.** Start a recovery round at once with `Continue`. Do not wait for the user. Show
-//!   the failure message from the `RoundEnd`, but do not write it into the chat. The backend
-//!   decides when to stop retrying and wait for the user. The user can always undo or rewind.
+//! - **Recover.** When `auto` is true, start a recovery round at once with `Continue`. When
+//!   `auto` is false, wait for the user to start it. Show the failure message from the
+//!   `RoundEnd`, but do not write it into the chat. The engine sets `auto` from the
+//!   [failure cause](myte_dm::session::FailureCause) and the count of failed rounds in a row.
+//!   A setup failure, such as rejected credentials, never retries on its own. The user can
+//!   always undo or rewind.
 //!
 //! Never write user messages into the chat. The engine writes the one user message of each round.
 //! See [the chat shape](myte_dm::session#the-chat-shape).

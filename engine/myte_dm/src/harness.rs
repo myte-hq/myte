@@ -22,7 +22,7 @@ use crate::prompt::{PromptInput, PromptOutput, extract_prompt_output};
 use crate::provider::auth::CredentialHandle;
 use crate::provider::{ProviderChoice, ProviderClient};
 use crate::round::{AgentFactory, RoundLedger, RoundState};
-use crate::session::{self, Awaiting, RoundEnd};
+use crate::session::{self, Awaiting, FailureCause, RoundEnd};
 use crate::templating::{self, Templates};
 use crate::tools::AgentToolEnv;
 use crate::usage::TokenUsage;
@@ -237,7 +237,7 @@ impl Harness {
 #[derive(Clone)]
 struct RoundCompletion {
     completed: Arc<AtomicBool>,
-    failure: Arc<Mutex<Option<String>>>,
+    failure: Arc<Mutex<Option<(String, FailureCause)>>>,
     fold: Arc<Mutex<TranscriptFold>>,
 }
 
@@ -253,8 +253,8 @@ impl RoundCompletion {
     /// Fold one master event. `rig` streams end right after an error item,
     /// so the message of an error is the failure of the round.
     fn feed(&self, event: &PromptEvent) {
-        if let PromptEvent::Error { message } = event {
-            *self.failure.lock().unwrap() = Some(message.clone());
+        if let PromptEvent::Error { message, cause } = event {
+            *self.failure.lock().unwrap() = Some((message.clone(), *cause));
         }
         self.fold.lock().unwrap().feed(event);
     }
@@ -298,13 +298,18 @@ fn unfinished_events(
     let end = if interrupt.is_aborted() {
         RoundEnd::Interrupted
     } else {
-        let message = completion
+        let (message, cause) = completion
             .failure
             .lock()
             .unwrap()
             .take()
-            .unwrap_or_else(|| "agent stream ended without a final response".to_string());
-        RoundEnd::Failed { message }
+            .unwrap_or_else(|| {
+                (
+                    "agent stream ended without a final response".to_string(),
+                    FailureCause::Agent,
+                )
+            });
+        RoundEnd::Failed { message, cause }
     };
 
     let mut events: Vec<StreamEvent> = ledger
@@ -558,7 +563,7 @@ mod unfinished_tail_tests {
     fn failed_output(events: &[StreamEvent]) -> (&String, &PromptOutput) {
         match events.last() {
             Some(StreamEvent::End { output }) => match &output.end {
-                RoundEnd::Failed { message } => (message, output),
+                RoundEnd::Failed { message, .. } => (message, output),
                 other => panic!("expected a failed round end, got {other:?}"),
             },
             other => panic!("expected an End event last, got {other:?}"),
@@ -588,6 +593,7 @@ mod unfinished_tail_tests {
         });
         completion.feed(&PromptEvent::Error {
             message: "boom".to_string(),
+            cause: FailureCause::Transient,
         });
         let ledger = RoundLedger::new();
         ledger.record_command(record("set_campaign_title"));
@@ -679,14 +685,16 @@ mod unfinished_tail_tests {
 
     #[test]
     fn a_failed_recovery_keeps_the_awaiting_it_recovers() {
-        let awaiting = Awaiting::Recover {
-            failure: "first".to_string(),
-            after: Box::new(Awaiting::Message),
-        };
+        let awaiting = Awaiting::Message.next(&RoundEnd::Failed {
+            message: "first".to_string(),
+            cause: FailureCause::Transient,
+        });
         let events = collect(RoundCompletion::new("retry"), RoundLedger::new(), awaiting);
         let (_, output) = failed_output(&events);
-        assert!(matches!(&output.next, Awaiting::Recover { after, .. }
-            if matches!(**after, Awaiting::Message)));
+        assert!(
+            matches!(&output.next, Awaiting::Recover { after, failures: 2, .. }
+            if matches!(**after, Awaiting::Message))
+        );
     }
 
     #[test]
@@ -714,11 +722,12 @@ mod unfinished_tail_tests {
         let completion = RoundCompletion::new("go");
         completion.feed(&PromptEvent::Error {
             message: "connection reset".to_string(),
+            cause: FailureCause::Transient,
         });
-        let awaiting = Awaiting::Recover {
-            failure: "first".to_string(),
-            after: Box::new(Awaiting::Message),
-        };
+        let awaiting = Awaiting::Message.next(&RoundEnd::Failed {
+            message: "first".to_string(),
+            cause: FailureCause::Transient,
+        });
 
         let events = collect_with(completion, RoundLedger::new(), awaiting, interrupted());
 
@@ -736,8 +745,15 @@ mod unfinished_tail_tests {
             RoundLedger::new(),
             Awaiting::Message,
         );
-        let (message, _) = failed_output(&events);
+        let (message, output) = failed_output(&events);
         assert_eq!(message, "agent stream ended without a final response");
+        assert!(matches!(
+            output.end,
+            RoundEnd::Failed {
+                cause: FailureCause::Agent,
+                ..
+            }
+        ));
     }
 }
 

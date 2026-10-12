@@ -61,7 +61,7 @@
 //! | `Choice`   | `Choice`, `Message` (if text allowed)     | no                                    |
 //! | `Commit`   | `Confirm`, `Message` (back to discussion) | no                                    |
 //! | `Kickoff`  | `Continue`                                | yes, or wait. A backend choice.       |
-//! | `Recover`  | `Continue`                                | yes                                   |
+//! | `Recover`  | `Continue`                                | only when its `auto` is true          |
 //!
 //! The engine picks the master persona from the game mode and the `Awaiting`:
 //!
@@ -72,6 +72,21 @@
 //! | Play      | any other        | action master   |
 //!
 //! `Recover` uses the persona of the `Awaiting` it holds.
+//!
+//! # Recovery
+//!
+//! The engine sorts the error of a failed round into a [`FailureCause`]. The cause sets how
+//! many failed rounds in a row the backend recovers on its own:
+//!
+//! | Cause       | Examples                                              | Automatic recoveries |
+//! |-------------|-------------------------------------------------------|----------------------|
+//! | `Transient` | lost connection, 5xx or 429 status, a cut-off reply   | 3                    |
+//! | `Agent`     | max turns, unknown tool, no final response            | 1                    |
+//! | `Setup`     | rejected credentials, bad URL, unknown model          | 0                    |
+//!
+//! [`Awaiting::Recover`] counts the failed rounds in a row and sets `auto` from the
+//! count and the cause of the last failure. When `auto` is false, the user starts the
+//! recovery round, for example after a fix of the provider settings, or uses undo.
 //!
 //! # One op per round
 //!
@@ -171,11 +186,39 @@ pub enum RoundEnd {
     Failed {
         /// Error description.
         message: String,
+        /// The kind of the error. It sets the automatic recoveries, see [recovery](self#recovery).
+        cause: FailureCause,
     },
     /// The round received an interrupt signal.
     /// Interruption means the user wants to keep all that's been streamed, and either supply a
     /// follow-up message or manually move around in history.
     Interrupted,
+}
+
+/// Why a round failed. See [recovery](self#recovery).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export_to = "dm/")]
+#[serde(rename_all = "snake_case")]
+pub enum FailureCause {
+    /// The network or the provider service failed. The same request can work on a retry.
+    Transient,
+    /// The agent run failed: too many turns, a call to an unknown tool, or a stream
+    /// that ended with no final response. A retry can work.
+    Agent,
+    /// The provider connection is not set up right: the provider rejected the
+    /// credentials, the URL, the model or the request. A retry fails the same way.
+    Setup,
+}
+
+impl FailureCause {
+    /// The failed rounds in a row that the backend recovers without the user.
+    pub fn auto_recoveries(self) -> u32 {
+        match self {
+            FailureCause::Transient => 3,
+            FailureCause::Agent => 1,
+            FailureCause::Setup => 0,
+        }
+    }
 }
 
 /// Enumerates game modes known by the engine. A checkpoint locks its game mode at creation.
@@ -242,10 +285,16 @@ pub enum Awaiting {
         /// The stamp of [`SessionOp::Checkpoint`]. It is the input text of the kickoff round.
         stamp: String,
     },
-    /// A recovery round after a failed round.
+    /// A recovery round after a failed round. See [recovery](self#recovery).
     Recover {
         /// The error of the failed round.
         failure: String,
+        /// The kind of the error.
+        cause: FailureCause,
+        /// The failed rounds in a row, the last one included.
+        failures: u32,
+        /// If true, the backend starts the recovery round without the user.
+        auto: bool,
         /// The `Awaiting` of the round that failed. Never a `Recover`.
         after: Box<Awaiting>,
     },
@@ -301,13 +350,18 @@ impl Awaiting {
                     stamp: stamp.clone(),
                 },
             },
-            RoundEnd::Failed { message } => {
-                let after = match self {
-                    Awaiting::Recover { after, .. } => after.clone(),
-                    other => Box::new(other.clone()),
+            RoundEnd::Failed { message, cause } => {
+                let (after, failures) = match self {
+                    Awaiting::Recover {
+                        after, failures, ..
+                    } => (after.clone(), failures + 1),
+                    other => (Box::new(other.clone()), 1),
                 };
                 Awaiting::Recover {
                     failure: message.clone(),
+                    cause: *cause,
+                    failures,
+                    auto: failures <= cause.auto_recoveries(),
                     after,
                 }
             }
@@ -538,11 +592,7 @@ mod tests {
 
     #[test]
     fn recover_accepts_only_continue() {
-        let recover = Awaiting::Recover {
-            failure: "Backend timed out".to_string(),
-            after: Box::new(Awaiting::Message),
-        };
-        assert_accepts_exactly(&recover, &["continue"]);
+        assert_accepts_exactly(&recover(Awaiting::Message), &["continue"]);
     }
 
     fn kickoff() -> Awaiting {
@@ -571,15 +621,41 @@ mod tests {
     }
 
     fn recover(after: Awaiting) -> Awaiting {
-        Awaiting::Recover {
-            failure: "Backend timed out".to_string(),
-            after: Box::new(after),
+        Awaiting::Message
+            .next(&failed("Backend timed out"))
+            .with_after(after)
+    }
+
+    impl Awaiting {
+        fn with_after(self, after: Awaiting) -> Awaiting {
+            let Awaiting::Recover {
+                failure,
+                cause,
+                failures,
+                auto,
+                ..
+            } = self
+            else {
+                panic!("expected a recover, got {self:?}");
+            };
+            Awaiting::Recover {
+                failure,
+                cause,
+                failures,
+                auto,
+                after: Box::new(after),
+            }
         }
     }
 
     fn failed(message: &str) -> RoundEnd {
+        failed_by(message, FailureCause::Transient)
+    }
+
+    fn failed_by(message: &str, cause: FailureCause) -> RoundEnd {
         RoundEnd::Failed {
             message: message.to_string(),
+            cause,
         }
     }
 
@@ -645,21 +721,69 @@ mod tests {
     #[test]
     fn failed_awaits_recover_of_the_failed_awaiting() {
         let next = talk().next(&failed("boom"));
-        let Awaiting::Recover { failure, after } = next else {
+        let Awaiting::Recover {
+            failure,
+            failures,
+            after,
+            ..
+        } = next
+        else {
             panic!("expected a recover, got {next:?}");
         };
         assert_eq!(failure, "boom");
+        assert_eq!(failures, 1);
         assert!(matches!(*after, Awaiting::Commit { .. }));
     }
 
     #[test]
     fn failed_recover_does_not_nest() {
         let next = recover(kickoff()).next(&failed("boom again"));
-        let Awaiting::Recover { failure, after } = next else {
+        let Awaiting::Recover {
+            failure,
+            failures,
+            after,
+            ..
+        } = next
+        else {
             panic!("expected a recover, got {next:?}");
         };
         assert_eq!(failure, "boom again");
+        assert_eq!(failures, 2);
         assert!(matches!(*after, Awaiting::Kickoff { .. }));
+    }
+
+    /// The `auto` flags of a chain of failed rounds that all fail by `cause`.
+    fn autos(cause: FailureCause, rounds: usize) -> Vec<bool> {
+        let mut awaiting = Awaiting::Message;
+        (0..rounds)
+            .map(|_| {
+                awaiting = awaiting.next(&failed_by("boom", cause));
+                matches!(awaiting, Awaiting::Recover { auto: true, .. })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_cause_sets_the_automatic_recoveries() {
+        assert_eq!(autos(FailureCause::Transient, 4), [true, true, true, false]);
+        assert_eq!(autos(FailureCause::Agent, 2), [true, false]);
+        assert_eq!(autos(FailureCause::Setup, 1), [false]);
+    }
+
+    #[test]
+    fn a_setup_failure_stops_a_chain_of_recoveries() {
+        let next = Awaiting::Message
+            .next(&failed_by("timeout", FailureCause::Transient))
+            .next(&failed_by("401", FailureCause::Setup));
+        assert!(matches!(
+            next,
+            Awaiting::Recover {
+                auto: false,
+                failures: 2,
+                cause: FailureCause::Setup,
+                ..
+            }
+        ));
     }
 
     #[test]

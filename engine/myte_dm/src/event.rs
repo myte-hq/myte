@@ -5,12 +5,14 @@ use rig::agent::MultiTurnStreamItem;
 use rig::completion::PromptError;
 use rig::message::AssistantContent;
 use rig::streaming::{Item, Part, PartKind, StreamEvent as RigStreamEvent};
+use rig::{ErrorKind, ErrorReport, ProviderError};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::message::{Message, Reasoning, ToolCall, ToolResult, import_rig_messages};
 use crate::prompt::PromptOutput;
 use crate::round::CommandRecord;
+use crate::session::FailureCause;
 use crate::tools::WorkerId;
 use crate::usage::TokenUsage;
 
@@ -193,6 +195,8 @@ pub enum PromptEvent {
     Error {
         /// Error description.
         message: String,
+        /// The kind of the error.
+        cause: FailureCause,
     },
     /// The agent is done streaming.
     FinalResponse {
@@ -372,6 +376,7 @@ impl StreamMapper {
             Ok(stream_item) => self.map_item(stream_item),
             Err(error) => Some(PromptEvent::Error {
                 message: error.to_string(),
+                cause: failure_cause(&error),
             }),
         }
     }
@@ -515,6 +520,55 @@ impl StreamMapper {
     }
 }
 
+/// Sort a `rig` error into a [`FailureCause`]. `rig` marks the errors that a retry can fix.
+/// Of the others, a rejected request or a reply with a 4xx status means a setup error.
+pub fn failure_cause(error: &PromptError) -> FailureCause {
+    match error {
+        PromptError::Provider(error) => provider_cause(error),
+        PromptError::Report(report) => report_cause(report),
+        _ => FailureCause::Agent,
+    }
+}
+
+fn provider_cause(error: &ProviderError) -> FailureCause {
+    if error.is_retryable() {
+        return FailureCause::Transient;
+    }
+    match error {
+        ProviderError::Relayed(report) => report_cause(report),
+        ProviderError::Http(_)
+        | ProviderError::Url(_)
+        | ProviderError::Request(_)
+        | ProviderError::InvalidAuthentication(_)
+        | ProviderError::UnsupportedOption(_) => FailureCause::Setup,
+        _ if error
+            .provider_response_status()
+            .is_some_and(|status| status.is_client_error()) =>
+        {
+            FailureCause::Setup
+        }
+        _ => FailureCause::Agent,
+    }
+}
+
+fn report_cause(report: &ErrorReport) -> FailureCause {
+    let client_error = report
+        .http_status
+        .is_some_and(|status| (400..500).contains(&status));
+    if report.retryable {
+        FailureCause::Transient
+    } else if client_error
+        || matches!(
+            report.kind,
+            ErrorKind::Http | ErrorKind::Url | ErrorKind::Request
+        )
+    {
+        FailureCause::Setup
+    } else {
+        FailureCause::Agent
+    }
+}
+
 #[cfg(test)]
 mod mapper_tests {
     use rig::message::{CallId, Text, ToolName, ToolResult as RigToolResult, ToolResultContent};
@@ -575,5 +629,43 @@ mod mapper_tests {
 
         assert!(calls.send("call_1").is_none());
         assert!(mapper.map_to_event(Ok(rig_item("call_1"))).is_some());
+    }
+
+    fn report(kind: ErrorKind, retryable: bool, http_status: Option<u16>) -> PromptError {
+        let mut report = ErrorReport::new(kind, "boom");
+        report.retryable = retryable;
+        report.http_status = http_status;
+        PromptError::Report(report)
+    }
+
+    #[test]
+    fn a_retryable_error_is_transient() {
+        let error = report(ErrorKind::ProviderResponse, true, Some(503));
+        assert_eq!(failure_cause(&error), FailureCause::Transient);
+    }
+
+    #[test]
+    fn a_rejected_request_is_a_setup_error() {
+        for error in [
+            report(ErrorKind::ProviderResponse, false, Some(401)),
+            report(ErrorKind::ProviderResponse, false, Some(404)),
+            report(ErrorKind::Request, false, None),
+            report(ErrorKind::Url, false, None),
+            PromptError::Provider(ProviderError::Url(url::ParseError::RelativeUrlWithoutBase)),
+        ] {
+            assert_eq!(failure_cause(&error), FailureCause::Setup, "{error}");
+        }
+    }
+
+    #[test]
+    fn an_agent_error_is_an_agent_failure() {
+        let error = PromptError::MaxTurns {
+            max_turns: 3,
+            chat_history: Vec::new(),
+            prompt: rig::message::Message::user("go"),
+        };
+        assert_eq!(failure_cause(&error), FailureCause::Agent);
+        let error = report(ErrorKind::Response, false, None);
+        assert_eq!(failure_cause(&error), FailureCause::Agent);
     }
 }

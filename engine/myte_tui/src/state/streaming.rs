@@ -26,10 +26,6 @@ mod status;
 
 pub use status::StreamingStatus;
 
-/// Recovery rounds the client starts on its own, in a row, before it stops
-/// and waits for the user.
-pub const MAX_RECOVERIES: u32 = 3;
-
 /// An event from the task that runs a round.
 pub enum RoundEvent {
     /// An event of the engine stream.
@@ -69,10 +65,6 @@ pub struct Streaming {
     /// Input text of the round in flight. True cancel forgets the round but
     /// restores the prompt to the input field for editing and resubmitting.
     pub last_input: Option<String>,
-    /// Recovery rounds started in a row without the user. A round that does
-    /// not end in `Awaiting::Recover` sets it back to zero. [`Streaming::reset`]
-    /// keeps it, since each recovery round starts with a reset.
-    pub recoveries: u32,
 }
 
 impl Streaming {
@@ -89,7 +81,6 @@ impl Streaming {
             cancel_token: CancellationToken::new(),
             generation: 0,
             last_input: None,
-            recoveries: 0,
         }
     }
 
@@ -398,6 +389,7 @@ pub(crate) mod tests {
 
         let failure = RoundEnd::Failed {
             message: "boom".to_string(),
+            cause: myte_dm::session::FailureCause::Transient,
         };
         let next = Awaiting::Message.next(&failure);
         streaming.on_stream_event(

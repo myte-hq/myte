@@ -7,7 +7,6 @@ use ratatui::widgets::Widget;
 use myte_dm::session::Awaiting;
 
 use crate::pane::Pane;
-use crate::state::streaming::MAX_RECOVERIES;
 use crate::state::{AppState, Popup};
 use crate::ui::MID_DOT;
 
@@ -157,7 +156,7 @@ fn chat_keybinds(state: &AppState) -> Vec<(&'static str, &'static str)> {
         Awaiting::Commit { .. } if typed => vec![("Enter", "Discuss")],
         Awaiting::Commit { .. } => vec![("Enter", "Confirm")],
         Awaiting::Kickoff { .. } => vec![("Enter", "Start round")],
-        Awaiting::Recover { .. } if state.data.streaming.recoveries >= MAX_RECOVERIES => {
+        Awaiting::Recover { auto: false, .. } => {
             vec![("Enter", "Retry"), ("Ctrl+Z", "Undo")]
         }
         Awaiting::Recover { .. } => vec![("Enter", "Retry")],

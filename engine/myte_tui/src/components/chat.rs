@@ -1,14 +1,13 @@
 use std::collections::{BTreeSet, HashMap};
 
 use myte_dm::message::{AssistantContent, Message, ToolResult, ToolResultContent, UserContent};
-use myte_dm::session::{Awaiting, Reply};
+use myte_dm::session::{Awaiting, FailureCause, Reply};
 use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
 use ratatui::text::ToSpan;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::action::{Action, Select};
-use crate::state::streaming::MAX_RECOVERIES;
 use crate::state::{AppData, Effect, ScrollState, TextInputState};
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 use crate::ui::{MID_DOT, markdown};
@@ -243,17 +242,22 @@ fn awaiting_lines(
             Text::from(action.to_string()),
         ),
         Awaiting::Kickoff { stamp } => (vec!["Kickoff".magenta().bold()], markdown::render(stamp)),
-        Awaiting::Recover { failure, .. } => {
-            let state = if streaming {
-                format!(
-                    "Recovering, try {} of {MAX_RECOVERIES}…",
-                    data.streaming.recoveries.max(1)
-                )
-                .yellow()
-            } else if data.streaming.recoveries >= MAX_RECOVERIES {
-                format!("Recovery stopped after {MAX_RECOVERIES} tries.").red()
-            } else {
-                "Waiting for a retry.".yellow()
+        Awaiting::Recover {
+            failure,
+            cause,
+            failures,
+            auto,
+            ..
+        } => {
+            let state = match (streaming, auto, cause) {
+                (true, ..) => format!("Recovering, try {failures}…").yellow(),
+                (false, true, _) => "Waiting for a retry.".yellow(),
+                (false, false, FailureCause::Setup) => {
+                    "Check the provider settings, then retry.".red()
+                }
+                (false, false, _) => {
+                    format!("Recovery stopped after {failures} failed rounds.").red()
+                }
             };
             (
                 vec!["Round failed".red().bold()],
@@ -654,6 +658,13 @@ mod reply_tests {
         chat
     }
 
+    fn recover() -> Awaiting {
+        Awaiting::Message.next(&myte_dm::session::RoundEnd::Failed {
+            message: "boom".to_string(),
+            cause: myte_dm::session::FailureCause::Transient,
+        })
+    }
+
     #[test]
     fn single_choice_picks_the_cursor() {
         let mut chat = MainChat::new();
@@ -712,10 +723,7 @@ mod reply_tests {
         let kickoff = Awaiting::Kickoff {
             stamp: "The gate.".into(),
         };
-        let recover = Awaiting::Recover {
-            failure: "boom".into(),
-            after: Box::new(Awaiting::Message),
-        };
+        let recover = recover();
         assert!(matches!(typed("x").reply(&kickoff), Some(Reply::Continue)));
         assert!(matches!(
             MainChat::new().reply(&recover),
@@ -730,10 +738,7 @@ mod reply_tests {
             choice(false, false),
             choice(true, true),
             Awaiting::Kickoff { stamp: "s".into() },
-            Awaiting::Recover {
-                failure: "f".into(),
-                after: Box::new(Awaiting::Message),
-            },
+            recover(),
         ];
         for awaiting in &awaitings {
             for chat in [MainChat::new(), typed("text")] {

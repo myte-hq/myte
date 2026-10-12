@@ -422,6 +422,7 @@ mod tests {
         let fold = fold(&[
             PromptEvent::Error {
                 message: "boom".to_string(),
+                cause: crate::session::FailureCause::Transient,
             },
             PromptEvent::FinalResponse {
                 new_messages: vec![],

@@ -20,7 +20,7 @@ use crate::log::LogEntry;
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, Session, SessionKey};
-use crate::state::streaming::{MAX_RECOVERIES, RoundEvent, Streaming, TaggedRoundEvent};
+use crate::state::streaming::{RoundEvent, Streaming, TaggedRoundEvent};
 use crate::tasks::{self, AbortOnDrop, TaskEvent};
 
 /// User input state
@@ -394,7 +394,6 @@ fn create_checkpoint(state: &mut AppState, mode: GameMode, stamp: Option<String>
     }
     state.data.session.create_checkpoint(mode, stamp);
     state.data.streaming.reset();
-    state.data.streaming.recoveries = 0;
     state.pane.clear_chat_input();
     state.data.autosave_session();
 }
@@ -470,7 +469,6 @@ fn abort_round(state: &mut AppState, message: String) {
 /// the rewound state.
 fn undo_node(state: &mut AppState) {
     cancel_streaming(state);
-    state.data.streaming.recoveries = 0;
     state.pane.reset_choice();
     state.data.session.undo();
     state.data.autosave_session();
@@ -480,7 +478,6 @@ fn undo_node(state: &mut AppState) {
 /// first, for the same reason as undo.
 fn redo_node(state: &mut AppState) {
     cancel_streaming(state);
-    state.data.streaming.recoveries = 0;
     state.pane.reset_choice();
     state.data.session.redo();
     state.data.autosave_session();
@@ -529,19 +526,16 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
     }
 }
 
-/// After a committed round: a failed round starts a recovery round at once,
-/// up to [`MAX_RECOVERIES`] in a row. Then the user decides: retry or undo.
+/// After a committed round: a failed round starts a recovery round at once when
+/// the engine allows it. Else the user decides: retry or undo.
 fn after_round(state: &mut AppState) {
-    if !matches!(state.data.session.awaiting(), Awaiting::Recover { .. }) {
-        state.data.streaming.recoveries = 0;
-        return;
+    if let Awaiting::Recover { auto, failures, .. } = state.data.session.awaiting() {
+        if !auto {
+            tracing::warn!("recovery waits for the user after {failures} failed rounds");
+            return;
+        }
+        start_round(state, Reply::Continue);
     }
-    if state.data.streaming.recoveries >= MAX_RECOVERIES {
-        tracing::warn!("recovery stopped after {MAX_RECOVERIES} tries");
-        return;
-    }
-    state.data.streaming.recoveries += 1;
-    start_round(state, Reply::Continue);
 }
 
 fn enter_session(state: &mut AppState, key: SessionKey) {
@@ -591,7 +585,6 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
     state.data.session_key = if is_anon { None } else { Some(key) };
     state.data.session = session;
     state.data.streaming.reset();
-    state.data.streaming.recoveries = 0;
     state.pane.show(Pane::SessionHub);
     tracing::info!(
         "Session entered: {}",
@@ -645,7 +638,7 @@ mod tests {
     use myte_core::campaign::Campaign;
     use myte_dm::config::Config;
     use myte_dm::provider::ProviderChoice;
-    use myte_dm::session::{Awaiting, GameMode, Reply};
+    use myte_dm::session::{Awaiting, FailureCause, GameMode, Reply};
 
     /// Tests that touch the environment serialize through this lock:
     /// `set_var` must never race an environment reader in another test.
@@ -782,56 +775,60 @@ mod tests {
         assert!(!state.data.session.is_empty());
     }
 
-    fn commit_failed_round(state: &mut AppState) {
-        let failure = "boom".to_string();
+    fn commit_failed_round(state: &mut AppState, cause: FailureCause) {
+        let end = myte_dm::session::RoundEnd::Failed {
+            message: "boom".to_string(),
+            cause,
+        };
+        let next = state.data.session.awaiting().next(&end);
         state.data.session.append_node(
             Author::Engine,
             Transcript::new(),
             None,
             None,
-            Some((
-                myte_dm::session::RoundEnd::Failed {
-                    message: failure.clone(),
-                },
-                Awaiting::Recover {
-                    failure,
-                    after: Box::new(Awaiting::Message),
-                },
-            )),
+            Some((end, next)),
         );
     }
 
     #[tokio::test]
-    async fn a_failed_round_starts_recovery_until_the_cap() {
+    async fn a_failed_round_starts_recovery_while_the_engine_allows_it() {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_recovery_test");
 
         let mut state = app();
-        commit_failed_round(&mut state);
-
-        for attempt in 1..=MAX_RECOVERIES {
+        for _ in 0..FailureCause::Transient.auto_recoveries() {
+            commit_failed_round(&mut state, FailureCause::Transient);
             after_round(&mut state);
             assert!(state.data.streaming.is_streaming());
-            assert_eq!(state.data.streaming.recoveries, attempt);
             state.data.streaming.reset();
         }
 
+        commit_failed_round(&mut state, FailureCause::Transient);
         after_round(&mut state);
         assert!(!state.data.streaming.is_streaming());
-        assert_eq!(state.data.streaming.recoveries, MAX_RECOVERIES);
     }
 
     #[tokio::test]
-    async fn a_round_that_does_not_fail_clears_the_recovery_count() {
+    async fn a_setup_failure_waits_for_the_user() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_recovery_setup_test");
+
+        let mut state = app();
+        commit_failed_round(&mut state, FailureCause::Setup);
+        after_round(&mut state);
+
+        assert!(!state.data.streaming.is_streaming());
+    }
+
+    #[tokio::test]
+    async fn a_round_that_does_not_fail_starts_nothing() {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_recovery_clear_test");
 
         let mut state = app();
-        state.data.streaming.recoveries = 2;
         after_round(&mut state);
 
         assert!(!state.data.streaming.is_streaming());
-        assert_eq!(state.data.streaming.recoveries, 0);
     }
 
     #[test]

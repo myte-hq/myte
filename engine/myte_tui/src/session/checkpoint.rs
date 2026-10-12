@@ -280,6 +280,15 @@ pub enum Author {
 mod undo_redo_tests {
     use super::*;
 
+    fn failed_round() -> (RoundEnd, Awaiting) {
+        let end = RoundEnd::Failed {
+            message: "boom".to_string(),
+            cause: myte_dm::session::FailureCause::Transient,
+        };
+        let next = Awaiting::Message.next(&end);
+        (end, next)
+    }
+
     #[test]
     fn undo_redo_moves_nodes_in_order() {
         let mut checkpoint = Checkpoint::default();
@@ -331,21 +340,7 @@ mod undo_redo_tests {
             Some((RoundEnd::Completed { op: None }, Awaiting::Message)),
         );
         checkpoint.append_node(Author::User, None, None, None, None);
-        checkpoint.append_node(
-            Author::Engine,
-            None,
-            None,
-            None,
-            Some((
-                RoundEnd::Failed {
-                    message: "boom".to_string(),
-                },
-                Awaiting::Recover {
-                    failure: "boom".to_string(),
-                    after: Box::new(Awaiting::Message),
-                },
-            )),
-        );
+        checkpoint.append_node(Author::Engine, None, None, None, Some(failed_round()));
         assert!(matches!(checkpoint.awaiting(), Awaiting::Recover { .. }));
 
         checkpoint.undo();
@@ -361,21 +356,7 @@ mod undo_redo_tests {
         let mut checkpoint = Checkpoint::default();
         assert_eq!(checkpoint.failure(), None);
 
-        checkpoint.append_node(
-            Author::Engine,
-            None,
-            None,
-            None,
-            Some((
-                RoundEnd::Failed {
-                    message: "boom".to_string(),
-                },
-                Awaiting::Recover {
-                    failure: "boom".to_string(),
-                    after: Box::new(Awaiting::Message),
-                },
-            )),
-        );
+        checkpoint.append_node(Author::Engine, None, None, None, Some(failed_round()));
         assert_eq!(checkpoint.failure(), Some("boom"));
 
         checkpoint.error = Some("no engine".to_string());

@@ -244,7 +244,7 @@ async fn run_worker(
             // A worker stream error is terminal for the worker.
             // Remember it: an empty final text must not reach the
             // master as a silent success.
-            if let PromptEvent::Error { message } = &event {
+            if let PromptEvent::Error { message, .. } = &event {
                 stream_error = Some(message.clone());
             }
             env.sink.worker_prompt_event(event, &id);
