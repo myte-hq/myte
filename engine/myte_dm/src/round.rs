@@ -257,10 +257,10 @@ impl Default for RoundLedger {
 /// loop that feeds the fold waits for the batch too. The master fold sees the event in
 /// the merged stream. The [`CallBook`] makes sure that each call has one `ToolResult` event.
 pub struct SettledResults {
-    worker_id: Option<WorkerId>,
-    ledger: RoundLedger,
-    sink: EventSink,
-    calls: CallBook,
+    pub(crate) worker_id: Option<WorkerId>,
+    pub(crate) ledger: RoundLedger,
+    pub(crate) sink: EventSink,
+    pub(crate) calls: CallBook,
 }
 
 impl SettledResults {

@@ -8,7 +8,7 @@ use futures::{FutureExt, StreamExt};
 use indexmap::IndexMap;
 use myte_dm::event::{HarnessEvent, StreamEvent};
 use myte_dm::fold::TranscriptFold;
-use myte_dm::harness::{Harness, HarnessResult};
+use myte_dm::harness::{Harness, HarnessResult, Interrupt};
 use myte_dm::message::Message;
 use myte_dm::prompt::{PromptInput, PromptOutput};
 use myte_dm::session::{self, Reply, RoundEnd};
@@ -187,7 +187,7 @@ impl Streaming {
                     .ok();
             };
             let round = async {
-                let mut stream = match harness.stream_prompt(prompt).await {
+                let mut stream = match harness.stream_prompt(prompt, Interrupt::new()).await {
                     Ok(stream) => stream,
                     Err(error) => {
                         send(RoundEvent::Abort {

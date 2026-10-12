@@ -5,10 +5,12 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures::channel::mpsc::UnboundedReceiver;
-use futures::stream::{BoxStream, PollNext};
-use futures::{StreamExt, stream};
+use futures::stream::{AbortHandle, AbortRegistration, Abortable, BoxStream, PollNext};
+use futures::{Stream, StreamExt, future, stream};
 use myte_core::campaign::Campaign;
 use myte_core::command::{CommandEntry, CommandError, CommandOutput, CommandRegistry};
+use rig::agent::MultiTurnStreamItem;
+use rig::completion::PromptError;
 use rig::message::Message as RigMessage;
 
 use crate::config::Config;
@@ -30,6 +32,40 @@ const TOOL_CONCURRENCY: usize = 4;
 
 /// A stream of LLM and game output created by prompting the harness.
 pub type EventStream = BoxStream<'static, StreamEvent>;
+
+/// The engine side of an interrupt. Make one for each round, keep its
+/// [`handle`](Self::handle), and pass it to [`Harness::stream_prompt`].
+/// See [cancel and interrupt](crate::session#cancel-and-interrupt).
+pub struct Interrupt(AbortRegistration);
+
+impl Interrupt {
+    pub fn new() -> Self {
+        Self(AbortHandle::new_pair().1)
+    }
+
+    /// The handle that interrupts the round of this `Interrupt`.
+    pub fn handle(&self) -> InterruptHandle {
+        InterruptHandle(self.0.handle())
+    }
+}
+
+impl Default for Interrupt {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Interrupts a round: the stream stops and ends with [`RoundEnd::Interrupted`].
+/// An interrupt after the `End` of the round does nothing.
+/// Dropping the handle does not interrupt.
+#[derive(Clone, Debug)]
+pub struct InterruptHandle(AbortHandle);
+
+impl InterruptHandle {
+    pub fn interrupt(&self) {
+        self.0.abort();
+    }
+}
 
 /// Error type for [`Harness`](crate::harness::Harness) operations.
 #[derive(Debug, thiserror::Error)]
@@ -135,8 +171,13 @@ impl Harness {
 
     /// Start prompting the DM, streaming events incrementally.
     /// `PromptEvent::End` marks the end of the stream.
+    /// The handle of `interrupt` stops the round, see [`InterruptHandle`].
     /// Fails with [`HarnessError::Input`] when the `Awaiting` of the input does not accept its `Reply`.
-    pub async fn stream_prompt(&self, input: PromptInput) -> HarnessResult<EventStream> {
+    pub async fn stream_prompt(
+        &self,
+        input: PromptInput,
+        interrupt: Interrupt,
+    ) -> HarnessResult<EventStream> {
         let input_text = session::input_text(&input.awaiting, &input.reply, &input.history)?;
         let (event_tx, event_rx) = futures::channel::mpsc::unbounded();
         let sink = EventSink::from_sender(event_tx);
@@ -148,6 +189,7 @@ impl Harness {
             &input_text,
             &input.history,
             input.awaiting.clone(),
+            interrupt,
         )
         .await
     }
@@ -223,37 +265,47 @@ impl RoundCompletion {
 }
 
 /// Tail of [`stream_with`]. When the merged stream ends without a master
-/// `FinalResponse`, the round failed: yield a `WorkerEnd` for each worker
-/// that did not end, then one `End` with [`RoundEnd::Failed`].
+/// `FinalResponse`, the round is unfinished: yield a `WorkerEnd` for each worker
+/// that did not end, then one `End`. The round end is [`RoundEnd::Interrupted`]
+/// after an interrupt, and [`RoundEnd::Failed`] otherwise. An interrupt wins over a failure.
 ///
 /// The output holds the folded master transcript, the worker transcripts
 /// (folded for the workers that died), the command log and the campaign
 /// mutations. Yield nothing if the round completed: the `End` event already fired.
-fn failed_tail(
+fn unfinished_tail(
     completion: RoundCompletion,
     state: RoundState,
     ledger: RoundLedger,
     awaiting: Awaiting,
-) -> impl futures::Stream<Item = StreamEvent> {
-    stream::once(async move { failed_events(&completion, &state, &ledger, &awaiting) })
-        .flat_map(stream::iter)
+    interrupt: AbortHandle,
+) -> impl Stream<Item = StreamEvent> {
+    stream::once(
+        async move { unfinished_events(&completion, &state, &ledger, &awaiting, &interrupt) },
+    )
+    .flat_map(stream::iter)
 }
 
-fn failed_events(
+fn unfinished_events(
     completion: &RoundCompletion,
     state: &RoundState,
     ledger: &RoundLedger,
     awaiting: &Awaiting,
+    interrupt: &AbortHandle,
 ) -> Vec<StreamEvent> {
     if completion.completed.load(Ordering::Relaxed) {
         return Vec::new();
     }
-    let message = completion
-        .failure
-        .lock()
-        .unwrap()
-        .take()
-        .unwrap_or_else(|| "agent stream ended without a final response".to_string());
+    let end = if interrupt.is_aborted() {
+        RoundEnd::Interrupted
+    } else {
+        let message = completion
+            .failure
+            .lock()
+            .unwrap()
+            .take()
+            .unwrap_or_else(|| "agent stream ended without a final response".to_string());
+        RoundEnd::Failed { message }
+    };
 
     let mut events: Vec<StreamEvent> = ledger
         .close_open_workers()
@@ -263,14 +315,7 @@ fn failed_events(
 
     let fold = std::mem::take(&mut *completion.fold.lock().unwrap());
     let (messages, usage) = fold.finish(ledger.take_settled(None));
-    let output = extract_prompt_output(
-        messages,
-        usage,
-        state,
-        ledger,
-        awaiting,
-        RoundEnd::Failed { message },
-    );
+    let output = extract_prompt_output(messages, usage, state, ledger, awaiting, end);
     events.push(StreamEvent::End { output });
     events
 }
@@ -278,10 +323,7 @@ fn failed_events(
 /// Run a prompt through the configured provider, streaming events incrementally.
 ///
 /// Shared machinery behind [`ProviderClient::stream_prompt`].
-/// Builds the master agent, merges its stream with worker events from the tool
-/// context channel, and maps the master final response to [`StreamEvent::End`].
-/// When the agent stream dies before a final response, a failure tail emits
-/// an `End` with the folded output and [`RoundEnd::Failed`].
+/// Builds the master agent and hands its stream to [`round_stream`].
 async fn stream_with(
     persona: Persona,
     env: AgentToolEnv,
@@ -289,14 +331,53 @@ async fn stream_with(
     input: &str,
     history: &[Message],
     awaiting: Awaiting,
+    interrupt: Interrupt,
 ) -> HarnessResult<EventStream> {
     let agent = env.factory.build_agent(persona, &env)?;
+    let round = RoundHandles {
+        state: env.factory.state().clone(),
+        ledger: env.ledger.clone(),
+        calls: env.calls.clone(),
+    };
+    drop(env); // Avoids the stream ever capturing env by mistake (would stall the stream)
 
-    // Clone the inner env handles used to handle stream end.
-    let state = env.factory.state().clone();
-    let ledger = env.ledger.clone();
-    let calls = env.calls.clone();
-    drop(env); // Avoids the closure below ever capturing env by mistake (would stall the stream)
+    let master = agent
+        .prompt(input)
+        .history(outbound_history(history))
+        .tool_concurrency(TOOL_CONCURRENCY)
+        .stream();
+    Ok(round_stream(
+        master, event_rx, round, input, awaiting, interrupt,
+    ))
+}
+
+/// The round-shared handles of the master agent env that the round stream needs.
+struct RoundHandles {
+    state: RoundState,
+    ledger: RoundLedger,
+    calls: CallBook,
+}
+
+/// Merge the `rig` stream of the master agent with the events that tools send
+/// through the sink, and map the master final response to [`StreamEvent::End`].
+/// When the merged stream stops before a final response, because of an error or an
+/// interrupt, the [unfinished tail](unfinished_tail) emits an `End` with the folded output.
+fn round_stream<S>(
+    master: S,
+    event_rx: UnboundedReceiver<StreamEvent>,
+    round: RoundHandles,
+    input: &str,
+    awaiting: Awaiting,
+    interrupt: Interrupt,
+) -> EventStream
+where
+    S: Stream<Item = Result<MultiTurnStreamItem, PromptError>> + Send + 'static,
+{
+    let RoundHandles {
+        state,
+        ledger,
+        calls,
+    } = round;
 
     fn always_first(_: &mut ()) -> PollNext {
         PollNext::Left
@@ -306,31 +387,33 @@ async fn stream_with(
     let map_completion = completion.clone();
 
     // One mapper per master stream: it correlates tool call and reasoning
-    // events by stream part, so it must live as long as the stream. The
-    // filter never holds the lock across an await, and one poller drives it.
-    let mapper = Arc::new(Mutex::new(StreamMapper::new(calls)));
-    let master_stream = agent
-        .prompt(input)
-        .history(outbound_history(history))
-        .tool_concurrency(TOOL_CONCURRENCY)
-        .stream()
-        .filter_map(move |stream_item| {
-            let mapper = mapper.clone();
-            async move {
-                mapper
-                    .lock()
-                    .unwrap()
-                    .map_to_event(stream_item)
-                    .map(StreamEvent::master_prompt)
-            }
-        });
+    // events by stream part, so it must live as long as the stream.
+    //
+    // The master stream yields one item for each `rig` item, also for the items that
+    // map to no event. A `filter_map` would poll `rig` on past a dropped late tool
+    // result, into the next turn, and the text of that turn would pass the early
+    // result that waits in `event_rx`. One item per `rig` item lets the select below
+    // drain `event_rx` first.
+    let mut mapper = StreamMapper::new(calls);
+    let master_stream = master.map(move |stream_item| {
+        mapper
+            .map_to_event(stream_item)
+            .map(StreamEvent::master_prompt)
+    });
 
-    let merged_stream = stream::select_with_strategy(event_rx, master_stream, always_first);
+    // Abort the merged stream, not only the master stream: tools that run keep
+    // `event_rx` open. Dropping the merged stream drops the running tools and workers.
+    let interrupted = interrupt.0.handle();
+    let merged_stream = Abortable::new(
+        stream::select_with_strategy(event_rx.map(Some), master_stream, always_first),
+        interrupt.0,
+    )
+    .filter_map(future::ready);
 
     // NOTE: The prompt stream is ended only when both of its inner streams are dropped,
     // which means this closure must never own a shared handle to any of them,
     // otherwise the stream *will* stall on end.
-    // Clones for the failure tail; the map closure above owns the originals.
+    // Clones for the unfinished tail; the map closure above owns the originals.
     let (tail_state, tail_ledger) = (state.clone(), ledger.clone());
     let value = awaiting.clone();
     let mapped_stream = merged_stream.map(move |event: StreamEvent| {
@@ -366,12 +449,13 @@ async fn stream_with(
         }
     });
 
-    Ok(Box::pin(mapped_stream.chain(failed_tail(
+    Box::pin(mapped_stream.chain(unfinished_tail(
         completion,
         tail_state,
         tail_ledger,
         awaiting,
-    ))))
+        interrupted,
+    )))
 }
 
 /// Run a prompt through the configured provider, awaiting only the final output.
@@ -414,7 +498,7 @@ fn outbound_history(history: &[Message]) -> Vec<RigMessage> {
 }
 
 #[cfg(test)]
-mod failed_tail_tests {
+mod unfinished_tail_tests {
     use super::*;
     use crate::message::{
         AssistantContent, ToolCall, ToolFunction, ToolResult, ToolResultContent, UserContent,
@@ -446,13 +530,29 @@ mod failed_tail_tests {
         ledger: RoundLedger,
         awaiting: Awaiting,
     ) -> Vec<StreamEvent> {
-        let tail = failed_tail(
+        collect_with(completion, ledger, awaiting, AbortHandle::new_pair().0)
+    }
+
+    fn collect_with(
+        completion: RoundCompletion,
+        ledger: RoundLedger,
+        awaiting: Awaiting,
+        interrupt: AbortHandle,
+    ) -> Vec<StreamEvent> {
+        let tail = unfinished_tail(
             completion,
             RoundState::new(Campaign::default()),
             ledger,
             awaiting,
+            interrupt,
         );
         futures::executor::block_on(tail.collect::<Vec<_>>())
+    }
+
+    fn interrupted() -> AbortHandle {
+        let handle = AbortHandle::new_pair().0;
+        handle.abort();
+        handle
     }
 
     fn failed_output(events: &[StreamEvent]) -> (&String, &PromptOutput) {
@@ -597,6 +697,39 @@ mod failed_tail_tests {
     }
 
     #[test]
+    fn an_interrupt_after_the_end_yields_nothing() {
+        let completion = RoundCompletion::new("go");
+        completion.note_completed();
+        let events = collect_with(
+            completion,
+            RoundLedger::new(),
+            Awaiting::Message,
+            interrupted(),
+        );
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn an_interrupt_wins_over_a_failure() {
+        let completion = RoundCompletion::new("go");
+        completion.feed(&PromptEvent::Error {
+            message: "connection reset".to_string(),
+        });
+        let awaiting = Awaiting::Recover {
+            failure: "first".to_string(),
+            after: Box::new(Awaiting::Message),
+        };
+
+        let events = collect_with(completion, RoundLedger::new(), awaiting, interrupted());
+
+        let Some(StreamEvent::End { output }) = events.last() else {
+            panic!("expected an End event last, got {events:?}");
+        };
+        assert!(matches!(output.end, RoundEnd::Interrupted));
+        assert!(matches!(output.next, Awaiting::Message));
+    }
+
+    #[test]
     fn falls_back_to_generic_message() {
         let events = collect(
             RoundCompletion::new("go"),
@@ -605,5 +738,331 @@ mod failed_tail_tests {
         );
         let (message, _) = failed_output(&events);
         assert_eq!(message, "agent stream ended without a final response");
+    }
+}
+
+#[cfg(test)]
+mod interrupt_tests {
+    use std::time::Duration;
+
+    use rig::agent::AgentBuilder;
+    use rig::test_utils::{MockCompletionModel, MockStreamEvent, MockToolError};
+    use rig::tool::{Tool, ToolContext};
+    use serde::Deserialize;
+    use serde_json::json;
+
+    use super::*;
+    use crate::fold::UNANSWERED_CALL;
+    use crate::message::{AssistantContent, ToolResult, ToolResultContent, UserContent};
+    use crate::round::{CommandRecord, SettledResults};
+    use crate::tools::WorkerId;
+
+    #[derive(Deserialize)]
+    struct NoArgs {}
+
+    fn no_parameters() -> serde_json::Value {
+        json!({ "type": "object", "properties": {} })
+    }
+
+    /// Records a command and resolves at once.
+    struct Brief(RoundLedger);
+
+    impl Tool for Brief {
+        const NAME: &'static str = "edit_brief";
+        type Error = MockToolError;
+        type Args = NoArgs;
+        type Output = String;
+
+        fn description(&self) -> String {
+            "brief".to_string()
+        }
+
+        fn parameters(&self) -> serde_json::Value {
+            no_parameters()
+        }
+
+        async fn call(&self, _: &mut ToolContext, _: NoArgs) -> Result<String, MockToolError> {
+            self.0.record_command(CommandRecord {
+                worker_id: None,
+                cmd_id: "c1".to_string(),
+                name: "edit_brief".to_string(),
+                icon: "i".to_string(),
+                summary: "s".to_string(),
+                success: true,
+                mutated: true,
+                message: "m".to_string(),
+            });
+            Ok("brief set".to_string())
+        }
+    }
+
+    /// Starts a worker that streams some text and never ends.
+    struct Worldsmith {
+        ledger: RoundLedger,
+        sink: EventSink,
+    }
+
+    impl Tool for Worldsmith {
+        const NAME: &'static str = "worldsmith";
+        type Error = MockToolError;
+        type Args = NoArgs;
+        type Output = String;
+
+        fn description(&self) -> String {
+            "worker".to_string()
+        }
+
+        fn parameters(&self) -> serde_json::Value {
+            no_parameters()
+        }
+
+        async fn call(&self, _: &mut ToolContext, _: NoArgs) -> Result<String, MockToolError> {
+            let id = WorkerId::new();
+            let ev = PromptEvent::TextDelta {
+                text: "the gate is".to_string(),
+            };
+            self.ledger.open_worker(&id, "build the gate");
+            self.ledger.feed_worker(&id, &ev);
+            self.sink.worker_started(
+                &id,
+                None,
+                "worldsmith".to_string(),
+                "the gate".to_string(),
+                "build the gate".to_string(),
+            );
+            self.sink.worker_prompt_event(ev, &id);
+            std::future::pending().await
+        }
+    }
+
+    /// Run a round on the mock model. `stop` sees each event and the handle.
+    fn run_round(
+        turns: Vec<Vec<MockStreamEvent>>,
+        mut stop: impl FnMut(&StreamEvent, &InterruptHandle),
+    ) -> Vec<StreamEvent> {
+        let (tx, rx) = futures::channel::mpsc::unbounded();
+        let sink = EventSink::from_sender(tx);
+        let round = RoundHandles {
+            state: RoundState::new(Campaign::default()),
+            ledger: RoundLedger::new(),
+            calls: CallBook::default(),
+        };
+        let agent = AgentBuilder::new(MockCompletionModel::from_stream_turns(turns))
+            .tool(Brief(round.ledger.clone()))
+            .tool(Worldsmith {
+                ledger: round.ledger.clone(),
+                sink: sink.clone(),
+            })
+            .add_hook(SettledResults {
+                worker_id: None,
+                ledger: round.ledger.clone(),
+                sink,
+                calls: round.calls.clone(),
+            })
+            .build();
+        let master = agent
+            .prompt("go")
+            .max_turns(3)
+            .tool_concurrency(TOOL_CONCURRENCY)
+            .stream();
+        drop(agent);
+
+        let interrupt = Interrupt::new();
+        let handle = interrupt.handle();
+        let mut stream = round_stream(master, rx, round, "go", Awaiting::Message, interrupt);
+
+        let mut events = Vec::new();
+        futures::executor::block_on(async {
+            let run = async {
+                while let Some(event) = stream.next().await {
+                    stop(&event, &handle);
+                    events.push(event);
+                }
+            };
+            let limit = futures_timer(Duration::from_secs(5));
+            futures::pin_mut!(run, limit);
+            if let futures::future::Either::Right(_) = futures::future::select(run, limit).await {
+                panic!("the round did not end");
+            }
+        });
+        events
+    }
+
+    fn futures_timer(after: Duration) -> impl Future<Output = ()> {
+        let (tx, rx) = futures::channel::oneshot::channel::<()>();
+        std::thread::spawn(move || {
+            std::thread::sleep(after);
+            let _ = tx.send(());
+        });
+        async move {
+            let _ = rx.await;
+        }
+    }
+
+    fn interrupted_output(events: &[StreamEvent]) -> &PromptOutput {
+        let Some(StreamEvent::End { output }) = events.last() else {
+            panic!("expected an End event last, got {events:?}");
+        };
+        assert!(
+            matches!(output.end, RoundEnd::Interrupted),
+            "{:?}",
+            output.end
+        );
+        assert!(matches!(output.next, Awaiting::Message));
+        output
+    }
+
+    fn answer<'m>(messages: &'m [Message], call_id: &str) -> &'m ToolResult {
+        messages
+            .iter()
+            .filter_map(|message| match message {
+                Message::User { content } => Some(content),
+                _ => None,
+            })
+            .flatten()
+            .find_map(|content| match content {
+                UserContent::ToolResult { result } if result.id == call_id => Some(result),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no answer to {call_id}: {messages:?}"))
+    }
+
+    fn text_of(result: &ToolResult) -> &str {
+        match &result.content[..] {
+            [ToolResultContent::Text { text }] => text,
+            other => panic!("expected one text item, got {other:?}"),
+        }
+    }
+
+    fn is_result_of(event: &StreamEvent, call_id: &str) -> bool {
+        matches!(event, StreamEvent::Prompt {
+            ev: PromptEvent::ToolResult { tool_result, .. }, ..
+        } if tool_result.id == call_id)
+    }
+
+    #[test]
+    fn an_interrupt_during_a_worker_run_keeps_the_round() {
+        let turns = vec![
+            vec![
+                MockStreamEvent::tool_call("tc_brief", "edit_brief", json!({})),
+                MockStreamEvent::tool_call("tc_world", "worldsmith", json!({})),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+            vec![
+                MockStreamEvent::text("done"),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+        ];
+        let (mut started, mut briefed) = (false, false);
+        let events = run_round(turns, |event, handle| {
+            started |= matches!(
+                event,
+                StreamEvent::Harness {
+                    ev: HarnessEvent::WorkerStart { .. }
+                }
+            );
+            briefed |= is_result_of(event, "tc_brief");
+            if started && briefed {
+                handle.interrupt();
+            }
+        });
+
+        let output = interrupted_output(&events);
+        let worker = events
+            .iter()
+            .find_map(|event| match event {
+                StreamEvent::Harness {
+                    ev: HarnessEvent::WorkerStart { id, .. },
+                } => Some(id.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert!(events.iter().any(|event| matches!(event,
+            StreamEvent::Harness { ev: HarnessEvent::WorkerEnd { id } } if *id == worker)));
+
+        let messages = &output.new_messages;
+        assert_eq!(text_of(answer(messages, "tc_brief")), "brief set");
+        assert_eq!(text_of(answer(messages, "tc_world")), UNANSWERED_CALL);
+        assert_eq!(output.command_log.len(), 1);
+        let transcript = &output.worker_messages[&worker];
+        assert!(
+            matches!(&transcript[..], [_, Message::Assistant { content }]
+            if matches!(&content[..], [AssistantContent::Text { text }] if text == "the gate is"))
+        );
+    }
+
+    #[test]
+    fn an_interrupt_in_the_next_turn_keeps_the_turns_before() {
+        let turns = vec![
+            vec![
+                MockStreamEvent::tool_call("tc_brief", "edit_brief", json!({})),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+            vec![
+                MockStreamEvent::text("the gate"),
+                MockStreamEvent::text(" is open"),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+        ];
+        let events = run_round(turns, |event, handle| {
+            if matches!(
+                event,
+                StreamEvent::Prompt {
+                    ev: PromptEvent::TextDelta { .. },
+                    worker_id: None,
+                }
+            ) {
+                handle.interrupt();
+            }
+        });
+
+        let output = interrupted_output(&events);
+        let messages = &output.new_messages;
+        assert_eq!(text_of(answer(messages, "tc_brief")), "brief set");
+        let Some(Message::Assistant { content }) = messages.last() else {
+            panic!("expected the partial answer last: {messages:?}");
+        };
+        assert!(matches!(&content[..], [AssistantContent::Text { text }] if text == "the gate"));
+        assert_eq!(output.command_log.len(), 1);
+    }
+
+    #[test]
+    fn an_early_result_comes_before_the_next_turn() {
+        let turns = vec![
+            vec![
+                MockStreamEvent::tool_call("tc_brief", "edit_brief", json!({})),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+            vec![
+                MockStreamEvent::text("the gate is open"),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+        ];
+        let events = run_round(turns, |_, _| {});
+
+        let result = events
+            .iter()
+            .position(|event| is_result_of(event, "tc_brief"));
+        let text = events.iter().position(|event| {
+            matches!(
+                event,
+                StreamEvent::Prompt {
+                    ev: PromptEvent::TextDelta { .. },
+                    ..
+                }
+            )
+        });
+        assert!(result.is_some() && result < text, "{events:?}");
+    }
+
+    #[test]
+    fn a_round_with_no_interrupt_completes() {
+        let turns = vec![vec![
+            MockStreamEvent::text("the gate is open"),
+            MockStreamEvent::final_response_with_total_tokens(0),
+        ]];
+        let events = run_round(turns, |_, _| {});
+        assert!(matches!(events.last(),
+            Some(StreamEvent::End { output }) if matches!(output.end, RoundEnd::Completed { .. })));
     }
 }

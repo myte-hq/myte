@@ -9,7 +9,7 @@ use futures::future::Shared;
 use futures::lock::Mutex;
 use futures::{FutureExt, StreamExt, pin_mut, select};
 use myte_core::campaign::Campaign;
-use myte_dm::harness::EventStream;
+use myte_dm::harness::{EventStream, Interrupt};
 use myte_dm::prompt::PromptInput;
 use myte_dm::{config::Config, harness::Harness};
 use napi::Error;
@@ -72,7 +72,7 @@ impl MyteHarness {
         let input: PromptInput = from_value(input)?;
         let stream = self
             .inner
-            .stream_prompt(input)
+            .stream_prompt(input, Interrupt::new())
             .await
             .map_err(|e| napi::Error::from_reason(e.to_string()))?;
 

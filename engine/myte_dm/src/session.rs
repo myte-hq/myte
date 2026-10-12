@@ -125,6 +125,12 @@
 //! An interrupt signals the engine to stop the round. The engine ends the stream
 //! with an `End` that carries the folded output and [`RoundEnd::Interrupted`].
 //!
+//! The caller makes an [`Interrupt`](crate::harness::Interrupt) for each round, keeps its
+//! [`InterruptHandle`](crate::harness::InterruptHandle) and passes the `Interrupt` to
+//! `stream_prompt`. The interrupt stops the running tools and workers. Calls that resolved
+//! keep their results. Calls that did not resolve get a placeholder result.
+//! An interrupt wins over a failure: a round that failed and got an interrupt ends interrupted.
+//!
 //! # Status
 //!
 //! Built: [`Awaiting`], [`Reply`], [`GameMode::Play`], the flat
@@ -133,13 +139,12 @@
 //! completed round always ends with no op.
 //!
 //! The master and worker stream folds ([`crate::fold`]) live in round-shared state.
-//! A failed round ends with an `End` that holds the folded transcript.
+//! A failed or interrupted round ends with an `End` that holds the folded transcript.
 //!
 //! Not built yet:
 //!
 //! - A session op that proposes an action, for `Awaiting::Commit`.
 //! - Session tools for master personas.
-//! - An interrupt handle returned by `stream_prompt`.
 
 use myte_core::acting::CharacterAction;
 use serde::{Deserialize, Serialize};

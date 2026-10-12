@@ -80,6 +80,8 @@
 //!    follow [Ending a round](#ending-a-round). The output is authoritative. The deltas exist for
 //!    live display only.
 //! 4. Support cancellation with a per-stream token. Ignore events that arrive after a cancel.
+//!    Support an interrupt with the [`InterruptHandle`](myte_dm::harness::InterruptHandle) of
+//!    the round. Unlike a cancel, keep reading after an interrupt: the stream still ends with `End`.
 //!
 //! Harness events carry game state:
 //!
