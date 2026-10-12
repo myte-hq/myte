@@ -12,7 +12,7 @@ use myte_core::command::{CommandEntry, CommandError, CommandOutput, CommandRegis
 use rig::message::Message as RigMessage;
 
 use crate::config::Config;
-use crate::event::{EventSink, HarnessEvent, PromptEvent, StreamEvent, StreamMapper};
+use crate::event::{CallBook, EventSink, HarnessEvent, PromptEvent, StreamEvent, StreamMapper};
 use crate::fold::TranscriptFold;
 use crate::message::{Message, import_rig_messages};
 use crate::persona::Persona;
@@ -180,6 +180,7 @@ impl Harness {
             ledger,
             sink,
             factory,
+            calls: CallBook::default(),
         };
         Ok((session::master_persona(&input.awaiting, &input.mode), env))
     }
@@ -188,7 +189,8 @@ impl Harness {
 /// Round-shared state of the master stream: whether a `FinalResponse` arrived,
 /// the message of the last master stream error, and the master fold.
 ///
-/// The master stream feeds it. The tail of [`stream_with`] reads it. It lives
+/// The merged stream feeds it the master events: the master stream, and the tool
+/// results that the hook sends early through the sink. The tail of [`stream_with`] reads it. It lives
 /// in shared handles, not on the stack of a stream future, so it outlives the stream.
 #[derive(Clone)]
 struct RoundCompletion {
@@ -293,6 +295,7 @@ async fn stream_with(
     // Clone the inner env handles used to handle stream end.
     let state = env.factory.state().clone();
     let ledger = env.ledger.clone();
+    let calls = env.calls.clone();
     drop(env); // Avoids the closure below ever capturing env by mistake (would stall the stream)
 
     fn always_first(_: &mut ()) -> PollNext {
@@ -300,13 +303,12 @@ async fn stream_with(
     }
 
     let completion = RoundCompletion::new(input);
-    let filter_completion = completion.clone();
     let map_completion = completion.clone();
 
     // One mapper per master stream: it correlates tool call and reasoning
     // events by stream part, so it must live as long as the stream. The
     // filter never holds the lock across an await, and one poller drives it.
-    let mapper = Arc::new(Mutex::new(StreamMapper::default()));
+    let mapper = Arc::new(Mutex::new(StreamMapper::new(calls)));
     let master_stream = agent
         .prompt(input)
         .history(outbound_history(history))
@@ -314,12 +316,12 @@ async fn stream_with(
         .stream()
         .filter_map(move |stream_item| {
             let mapper = mapper.clone();
-            let completion = filter_completion.clone();
             async move {
-                mapper.lock().unwrap().map_to_event(stream_item).map(|ev| {
-                    completion.feed(&ev);
-                    StreamEvent::master_prompt(ev)
-                })
+                mapper
+                    .lock()
+                    .unwrap()
+                    .map_to_event(stream_item)
+                    .map(StreamEvent::master_prompt)
             }
         });
 
@@ -331,28 +333,37 @@ async fn stream_with(
     // Clones for the failure tail; the map closure above owns the originals.
     let (tail_state, tail_ledger) = (state.clone(), ledger.clone());
     let value = awaiting.clone();
-    let mapped_stream = merged_stream.map(move |event: StreamEvent| match event {
-        StreamEvent::Prompt {
-            ev:
-                PromptEvent::FinalResponse {
+    let mapped_stream = merged_stream.map(move |event: StreamEvent| {
+        if let StreamEvent::Prompt {
+            ev,
+            worker_id: None,
+        } = &event
+        {
+            map_completion.feed(ev);
+        }
+        match event {
+            StreamEvent::Prompt {
+                ev:
+                    PromptEvent::FinalResponse {
+                        new_messages,
+                        usage,
+                    },
+                worker_id: None,
+            } => {
+                // Map the Master Final Response (tm) to a richer type carrying full end-of-round details.
+                map_completion.note_completed();
+                let output = extract_prompt_output(
                     new_messages,
                     usage,
-                },
-            worker_id: None,
-        } => {
-            // Map the Master Final Response (tm) to a richer type carrying full end-of-round details.
-            map_completion.note_completed();
-            let output = extract_prompt_output(
-                new_messages,
-                usage,
-                &state,
-                &ledger,
-                &value,
-                RoundEnd::Completed { op: None },
-            );
-            StreamEvent::End { output }
+                    &state,
+                    &ledger,
+                    &value,
+                    RoundEnd::Completed { op: None },
+                );
+                StreamEvent::End { output }
+            }
+            ev => ev,
         }
-        ev => ev,
     });
 
     Ok(Box::pin(mapped_stream.chain(failed_tail(

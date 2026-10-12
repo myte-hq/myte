@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use rig::agent::MultiTurnStreamItem;
 use rig::completion::PromptError;
@@ -173,7 +174,9 @@ pub enum PromptEvent {
         /// Harness-internal ID for correlating tool call events.
         internal_call_id: String,
     },
-    /// The agent is done running a tool call.
+    /// The agent is done running a tool call. The event comes the moment the call
+    /// resolves, so the results of one turn come in the order they resolve, not in
+    /// call order. Each call has at most one `ToolResult` event.
     ToolResult {
         /// The result of the tool call.
         tool_result: ToolResult,
@@ -258,13 +261,78 @@ impl EventSink {
     }
 
     pub fn worker_prompt_event(&self, ev: PromptEvent, worker_id: &WorkerId) {
+        self.prompt_event(ev, Some(worker_id));
+    }
+
+    /// Send an event of an agent. `None` marks the master agent.
+    pub fn prompt_event(&self, ev: PromptEvent, worker_id: Option<&WorkerId>) {
         let Some(tx) = &self.0 else {
             return;
         };
         let _ = tx.unbounded_send(StreamEvent::Prompt {
             ev,
-            worker_id: Some(worker_id.clone()),
+            worker_id: worker_id.cloned(),
         });
+    }
+}
+
+/// The tool calls of one agent run, shared by its [`StreamMapper`] and its
+/// [`SettledResults`](crate::round::SettledResults) hook.
+///
+/// The mapper records the correlation key of each finished call. The hook sends the
+/// result of a call the moment the call resolves, and marks it as sent. `rig` yields
+/// the same result again after the whole batch resolves. The mapper drops that copy,
+/// so each call has one `ToolResult` event.
+#[derive(Debug, Clone, Default)]
+pub struct CallBook(Arc<Mutex<CallBookEntries>>);
+
+#[derive(Debug, Default)]
+struct CallBookEntries {
+    /// Correlation key of each finished call, by provider id.
+    keys: HashMap<String, String>,
+    /// Results sent early that `rig` did not yield yet, by provider id.
+    sent: HashMap<String, usize>,
+}
+
+impl CallBook {
+    /// Record the correlation key of a finished call.
+    pub fn record(&self, call_id: &str, key: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .keys
+            .insert(call_id.to_string(), key.to_string());
+    }
+
+    /// The correlation key of a finished call.
+    pub fn key(&self, call_id: &str) -> Option<String> {
+        self.0.lock().unwrap().keys.get(call_id).cloned()
+    }
+
+    /// Mark the result of a call as sent and give its correlation key.
+    /// Gives `None` and marks nothing for a call that the mapper never recorded.
+    pub fn send(&self, call_id: &str) -> Option<String> {
+        let mut entries = self.0.lock().unwrap();
+        let key = entries.keys.get(call_id).cloned()?;
+        *entries.sent.entry(call_id.to_string()).or_default() += 1;
+        Some(key)
+    }
+
+    /// `true` if the result of a call was sent early. Each early result
+    /// answers one `true`: the copy that `rig` yields later.
+    fn take_sent(&self, call_id: &str) -> bool {
+        let mut entries = self.0.lock().unwrap();
+        match entries.sent.get_mut(call_id) {
+            Some(count) if *count > 1 => {
+                *count -= 1;
+                true
+            }
+            Some(_) => {
+                entries.sent.remove(call_id);
+                true
+            }
+            None => false,
+        }
     }
 }
 
@@ -276,15 +344,25 @@ impl EventSink {
 /// mints one harness correlation key per part and stamps it onto every
 /// event of that call: begin, deltas, the finished call, and its result.
 /// One mapper lives per agent stream.
+///
+/// The mapper drops a tool result that the engine already sent, see [`CallBook`].
 #[derive(Default)]
 pub struct StreamMapper {
     /// Open stream parts and their harness correlation keys.
     parts: HashMap<Part, String>,
-    /// Finished tool call ids and the correlation key of their stream part.
-    calls: HashMap<String, String>,
+    /// Finished tool calls, shared with the hook of the agent.
+    calls: CallBook,
 }
 
 impl StreamMapper {
+    /// A mapper that shares `calls` with the hook of its agent.
+    pub fn new(calls: CallBook) -> Self {
+        Self {
+            parts: HashMap::new(),
+            calls,
+        }
+    }
+
     /// Map a single `rig` agent stream item to a potential myte `PromptEvent`.
     pub fn map_to_event(
         &mut self,
@@ -317,6 +395,9 @@ impl StreamMapper {
             }
             MultiTurnStreamItem::ToolResult { tool_result } => {
                 let mut tool_result = ToolResult::from(tool_result);
+                if self.calls.take_sent(&tool_result.id) {
+                    return None;
+                }
                 tool_result.internal_call_id = self.correlate(&tool_result.id);
                 Some(PromptEvent::ToolResult {
                     internal_call_id: tool_result.internal_call_id.clone(),
@@ -391,7 +472,7 @@ impl StreamMapper {
                     // correlate everything that follows by the call id.
                     nanoid::nanoid!()
                 });
-                self.calls.insert(tool_call.id.clone(), key.clone());
+                self.calls.record(&tool_call.id, &key);
                 tool_call.internal_call_id = key.clone();
                 Some(PromptEvent::ToolCall {
                     tool_call,
@@ -430,9 +511,69 @@ impl StreamMapper {
     /// The harness correlation key of a call by its provider id, minting a
     /// fresh key for calls that never streamed.
     fn correlate(&mut self, call_id: &str) -> String {
-        self.calls
-            .get(call_id)
-            .cloned()
-            .unwrap_or_else(|| nanoid::nanoid!())
+        self.calls.key(call_id).unwrap_or_else(|| nanoid::nanoid!())
+    }
+}
+
+#[cfg(test)]
+mod mapper_tests {
+    use rig::message::{CallId, Text, ToolName, ToolResult as RigToolResult, ToolResultContent};
+
+    use super::*;
+
+    fn rig_item(call_id: &str) -> MultiTurnStreamItem {
+        MultiTurnStreamItem::ToolResult {
+            tool_result: RigToolResult {
+                call: CallId::from_wire(call_id),
+                name: ToolName::new("edit_brief").unwrap(),
+                content: vec![ToolResultContent::Text(Text::new("brief set"))],
+                is_error: false,
+            },
+        }
+    }
+
+    #[test]
+    fn the_mapper_drops_a_result_that_was_sent_early() {
+        let calls = CallBook::default();
+        calls.record("call_1", "k1");
+        let mut mapper = StreamMapper::new(calls.clone());
+
+        assert_eq!(calls.send("call_1").as_deref(), Some("k1"));
+        assert!(mapper.map_to_event(Ok(rig_item("call_1"))).is_none());
+    }
+
+    #[test]
+    fn the_mapper_passes_a_result_that_was_not_sent_early() {
+        let calls = CallBook::default();
+        calls.record("call_1", "k1");
+        let mut mapper = StreamMapper::new(calls);
+
+        let Some(PromptEvent::ToolResult {
+            internal_call_id, ..
+        }) = mapper.map_to_event(Ok(rig_item("call_1")))
+        else {
+            panic!("expected the result to pass");
+        };
+        assert_eq!(internal_call_id, "k1");
+    }
+
+    #[test]
+    fn each_early_result_drops_one_late_copy() {
+        let calls = CallBook::default();
+        calls.record("call_1", "k1");
+        let mut mapper = StreamMapper::new(calls.clone());
+
+        calls.send("call_1");
+        assert!(mapper.map_to_event(Ok(rig_item("call_1"))).is_none());
+        assert!(mapper.map_to_event(Ok(rig_item("call_1"))).is_some());
+    }
+
+    #[test]
+    fn a_call_the_mapper_never_recorded_is_not_sent() {
+        let calls = CallBook::default();
+        let mut mapper = StreamMapper::new(calls.clone());
+
+        assert!(calls.send("call_1").is_none());
+        assert!(mapper.map_to_event(Ok(rig_item("call_1"))).is_some());
     }
 }

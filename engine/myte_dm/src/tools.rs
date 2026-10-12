@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use ts_rs::TS;
 
-use crate::event::{EventSink, PromptEvent, StreamMapper};
+use crate::event::{CallBook, EventSink, PromptEvent, StreamMapper};
 use crate::message::import_rig_messages;
 use crate::persona::{Persona, Role};
 use crate::round::{AgentFactory, RoundLedger, RoundState};
@@ -94,6 +94,8 @@ pub struct AgentToolEnv {
     pub sink: EventSink,
     pub factory: AgentFactory,
     pub ledger: RoundLedger,
+    /// The tool calls of the agent that this env belongs to. Its stream mapper uses them.
+    pub calls: CallBook,
 }
 
 impl AgentToolEnv {
@@ -112,6 +114,7 @@ impl AgentToolEnv {
             sink: self.sink.clone(),
             factory: self.factory.clone(),
             ledger: self.ledger.clone(),
+            calls: CallBook::default(),
         }
     }
 }
@@ -199,9 +202,10 @@ async fn run_worker(
 ) -> Result<ToolOutput, ToolExecutionError> {
     let id = WorkerId::new();
 
+    let child_env = env.child_env(&id);
     let agent = env
         .factory
-        .build_agent(persona_builder(), &env.child_env(&id))
+        .build_agent(persona_builder(), &child_env)
         .map_err(|error| ToolExecutionError::other(error.to_string()))?;
 
     if !env.sink.is_live() {
@@ -224,7 +228,7 @@ async fn run_worker(
 
     let mut final_text = String::new();
     let mut stream_error = None;
-    let mut mapper = StreamMapper::default();
+    let mut mapper = StreamMapper::new(child_env.calls.clone());
     let mut stream = agent.prompt(args.prompt).stream();
 
     while let Some(item) = stream.next().await {

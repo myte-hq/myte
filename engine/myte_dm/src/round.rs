@@ -22,7 +22,7 @@ use tera::Tera;
 use ts_rs::TS;
 
 use crate::config::Config;
-use crate::event::PromptEvent;
+use crate::event::{CallBook, EventSink, PromptEvent};
 use crate::fold::TranscriptFold;
 use crate::message::{Message, ToolResult, stamp_correlation_keys};
 use crate::persona::{Persona, Role};
@@ -251,15 +251,41 @@ impl Default for RoundLedger {
 /// run dies before that, the results of the calls that did resolve never reach the stream, but
 /// their effects (campaign commands, worker runs) already apply. The settled results let the
 /// fold answer these calls with what really happened, see [`TranscriptFold::finish`].
+///
+/// The hook also sends the result to the stream at once, so clients do not wait for the
+/// batch. A worker result also goes into the open fold of the worker, since the worker
+/// loop that feeds the fold waits for the batch too. The master fold sees the event in
+/// the merged stream. The [`CallBook`] makes sure that each call has one `ToolResult` event.
 pub struct SettledResults {
     worker_id: Option<WorkerId>,
     ledger: RoundLedger,
+    sink: EventSink,
+    calls: CallBook,
+}
+
+impl SettledResults {
+    fn settle(&self, result: ToolResult) {
+        if let Some(key) = self.calls.send(&result.id) {
+            let event = PromptEvent::ToolResult {
+                tool_result: ToolResult {
+                    internal_call_id: key.clone(),
+                    ..result.clone()
+                },
+                internal_call_id: key,
+            };
+            if let Some(worker_id) = &self.worker_id {
+                self.ledger.feed_worker(worker_id, &event);
+            }
+            self.sink.prompt_event(event, self.worker_id.as_ref());
+        }
+        self.ledger.settle_call(self.worker_id.as_ref(), result);
+    }
 }
 
 impl AgentHook for SettledResults {
     async fn on_outcome(&self, _ctx: &HookContext, event: OutcomeEvent<'_>) -> OutcomeAction {
         if let Some(result) = settled_result(event.kind, event.call_id, event.outcome) {
-            self.ledger.settle_call(self.worker_id.as_ref(), result);
+            self.settle(result);
         }
         OutcomeAction::Proceed
     }
@@ -380,6 +406,8 @@ impl AgentFactory {
             .add_hook(SettledResults {
                 worker_id: env.worker_id.clone(),
                 ledger: env.ledger.clone(),
+                sink: env.sink.clone(),
+                calls: env.calls.clone(),
             })
             .tool_server_handle(server.run());
         if let Some(params) = self.config.provider_choice.agent_params(&agent_cx.model_id) {
@@ -522,6 +550,120 @@ mod settled_tests {
         assert!(ledger.take_settled(Some(&worker)).is_empty());
     }
 
+    fn hook(
+        worker_id: Option<WorkerId>,
+        ledger: &RoundLedger,
+        calls: &CallBook,
+    ) -> (
+        SettledResults,
+        futures::channel::mpsc::UnboundedReceiver<crate::event::StreamEvent>,
+    ) {
+        let (tx, rx) = futures::channel::mpsc::unbounded();
+        let hook = SettledResults {
+            worker_id,
+            ledger: ledger.clone(),
+            sink: EventSink::from_sender(tx),
+            calls: calls.clone(),
+        };
+        (hook, rx)
+    }
+
+    fn resolved(call_id: &str, text: &str) -> ToolResult {
+        let outcome = Ok(Outcome::ToolResult {
+            result: RigToolResult::success(ToolOutput::text(text)),
+        });
+        settled_result(
+            &tool_call("edit_brief"),
+            Some(&CallId::from_wire(call_id)),
+            &outcome,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_resolved_master_call_is_sent_at_once() {
+        let ledger = RoundLedger::new();
+        let calls = CallBook::default();
+        calls.record("call_1", "k1");
+        let (hook, mut rx) = hook(None, &ledger, &calls);
+
+        hook.settle(resolved("call_1", "brief set"));
+
+        let Ok(crate::event::StreamEvent::Prompt {
+            ev:
+                PromptEvent::ToolResult {
+                    tool_result,
+                    internal_call_id,
+                },
+            worker_id: None,
+        }) = rx.try_recv()
+        else {
+            panic!("expected a master tool result");
+        };
+        assert_eq!(internal_call_id, "k1");
+        assert_eq!(tool_result.internal_call_id, "k1");
+        assert_eq!(text_of(&tool_result), "brief set");
+        assert_eq!(ledger.take_settled(None).len(), 1);
+    }
+
+    #[test]
+    fn a_call_with_no_key_is_settled_but_not_sent() {
+        let ledger = RoundLedger::new();
+        let (hook, mut rx) = hook(None, &ledger, &CallBook::default());
+
+        hook.settle(resolved("call_1", "brief set"));
+
+        assert!(rx.try_recv().is_err());
+        assert_eq!(ledger.take_settled(None).len(), 1);
+    }
+
+    #[test]
+    fn a_resolved_worker_call_goes_into_its_open_fold() {
+        let ledger = RoundLedger::new();
+        let worker = WorkerId::new();
+        ledger.open_worker(&worker, "look up the gate");
+        ledger.feed_worker(
+            &worker,
+            &PromptEvent::ToolCall {
+                tool_call: ToolCall {
+                    id: "call_1".to_string(),
+                    internal_call_id: "k1".to_string(),
+                    function: ToolFunction {
+                        name: "edit_brief".to_string(),
+                        arguments: serde_json::json!({}),
+                    },
+                },
+                internal_call_id: "k1".to_string(),
+            },
+        );
+        let calls = CallBook::default();
+        calls.record("call_1", "k1");
+        let (hook, mut rx) = hook(Some(worker.clone()), &ledger, &calls);
+
+        hook.settle(resolved("call_1", "the gate is open"));
+
+        assert!(matches!(rx.try_recv(),
+            Ok(crate::event::StreamEvent::Prompt { worker_id: Some(id), .. }) if id == worker));
+        ledger.close_worker(&worker);
+        let transcript = &ledger.get_worker_transcripts()[&worker];
+        let [
+            _,
+            Message::Assistant { content: calls },
+            Message::User { content: answers },
+        ] = &transcript[..]
+        else {
+            panic!("expected input, call and one answer: {transcript:?}");
+        };
+        let AssistantContent::ToolCall { tool_call } = &calls[0] else {
+            panic!("expected a tool call");
+        };
+        let [UserContent::ToolResult { result }] = &answers[..] else {
+            panic!("expected one tool result: {answers:?}");
+        };
+        assert_eq!(result.internal_call_id, tool_call.internal_call_id);
+        assert_eq!(text_of(result), "the gate is open");
+    }
+
     #[test]
     fn a_dead_worker_keeps_its_settled_results() {
         let ledger = RoundLedger::new();
@@ -565,5 +707,160 @@ mod settled_tests {
         };
         assert_eq!(text_of(result), "the gate is open");
         assert!(!result.is_error);
+    }
+}
+
+#[cfg(test)]
+mod early_result_tests {
+    use std::time::Duration;
+
+    use futures::stream::{self, PollNext};
+    use futures::{StreamExt, future};
+    use rig::test_utils::{MockCompletionModel, MockStreamEvent, MockToolError};
+    use rig::tool::{Tool, ToolContext};
+    use serde_json::json;
+
+    use super::*;
+    use crate::event::{StreamEvent, StreamMapper};
+
+    #[derive(Deserialize)]
+    struct NoArgs {}
+
+    fn no_parameters() -> serde_json::Value {
+        json!({ "type": "object", "properties": {} })
+    }
+
+    /// Resolves only after the test sees the result of `Fast`.
+    struct Slow(Arc<tokio::sync::Notify>);
+
+    impl Tool for Slow {
+        const NAME: &'static str = "worldsmith";
+        type Error = MockToolError;
+        type Args = NoArgs;
+        type Output = String;
+
+        fn description(&self) -> String {
+            "slow".to_string()
+        }
+
+        fn parameters(&self) -> serde_json::Value {
+            no_parameters()
+        }
+
+        async fn call(&self, _: &mut ToolContext, _: NoArgs) -> Result<String, MockToolError> {
+            self.0.notified().await;
+            Ok("world built".to_string())
+        }
+    }
+
+    struct Fast;
+
+    impl Tool for Fast {
+        const NAME: &'static str = "edit_brief";
+        type Error = MockToolError;
+        type Args = NoArgs;
+        type Output = String;
+
+        fn description(&self) -> String {
+            "fast".to_string()
+        }
+
+        fn parameters(&self) -> serde_json::Value {
+            no_parameters()
+        }
+
+        async fn call(&self, _: &mut ToolContext, _: NoArgs) -> Result<String, MockToolError> {
+            Ok("brief set".to_string())
+        }
+    }
+
+    fn result_of(event: &StreamEvent) -> Option<&ToolResult> {
+        match event {
+            StreamEvent::Prompt {
+                ev: PromptEvent::ToolResult { tool_result, .. },
+                worker_id: None,
+            } => Some(tool_result),
+            _ => None,
+        }
+    }
+
+    /// A slow call must not hold back the result of a fast call of the same batch.
+    /// If the result of `Fast` waited for the batch, `Slow` would never resolve.
+    #[tokio::test]
+    async fn a_fast_result_does_not_wait_for_a_slow_call() {
+        let model = MockCompletionModel::from_stream_turns([
+            vec![
+                MockStreamEvent::tool_call("tc_slow", "worldsmith", json!({})),
+                MockStreamEvent::tool_call("tc_fast", "edit_brief", json!({})),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+            vec![
+                MockStreamEvent::text("done"),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+        ]);
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let (tx, rx) = futures::channel::mpsc::unbounded();
+        let calls = CallBook::default();
+        let ledger = RoundLedger::new();
+        let agent = AgentBuilder::new(model)
+            .tool(Slow(gate.clone()))
+            .tool(Fast)
+            .add_hook(SettledResults {
+                worker_id: None,
+                ledger: ledger.clone(),
+                sink: EventSink::from_sender(tx),
+                calls: calls.clone(),
+            })
+            .build();
+
+        let mut mapper = StreamMapper::new(calls);
+        let master = agent
+            .prompt("go")
+            .max_turns(3)
+            .tool_concurrency(4)
+            .stream()
+            .filter_map(move |item| {
+                future::ready(mapper.map_to_event(item).map(StreamEvent::master_prompt))
+            });
+        drop(agent);
+        let mut merged =
+            stream::select_with_strategy(rx, master, |_: &mut ()| PollNext::Left).boxed();
+
+        let mut events = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(event) = merged.next().await {
+                if result_of(&event).is_some_and(|result| result.id == "tc_fast") {
+                    gate.notify_one();
+                }
+                events.push(event);
+            }
+        })
+        .await
+        .expect("the fast result must reach the stream before the batch resolves");
+
+        let results: Vec<&ToolResult> = events.iter().filter_map(result_of).collect();
+        let ids: Vec<&str> = results.iter().map(|result| result.id.as_str()).collect();
+        assert_eq!(ids, ["tc_fast", "tc_slow"]);
+
+        let call_key = |id: &str| {
+            events.iter().find_map(|event| match event {
+                StreamEvent::Prompt {
+                    ev: PromptEvent::ToolCall { tool_call, .. },
+                    ..
+                } if tool_call.id == id => Some(tool_call.internal_call_id.clone()),
+                _ => None,
+            })
+        };
+        for result in results {
+            assert_eq!(Some(result.internal_call_id.clone()), call_key(&result.id));
+        }
+        assert!(events.iter().any(|event| matches!(
+            event,
+            StreamEvent::Prompt {
+                ev: PromptEvent::FinalResponse { .. },
+                ..
+            }
+        )));
     }
 }

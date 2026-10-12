@@ -75,6 +75,7 @@
 //!    TS-compatible, and `shared/types` holds the generated typings.
 //! 2. Fold delta events into scratch display state, once per agent. The master agent and each
 //!    worker agent accumulate separately, distinguished by [`WorkerId`](myte_dm::tools::WorkerId).
+//!    A tool result comes the moment its call resolves. Do not expect results in call order.
 //! 3. On [`StreamEvent::End`](myte_dm::event::StreamEvent::End), drop the scratch fold and
 //!    follow [Ending a round](#ending-a-round). The output is authoritative. The deltas exist for
 //!    live display only.
