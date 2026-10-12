@@ -18,7 +18,7 @@
 //! The engine expects the backend to host sessions of play centered around a campaign. Sessions
 //! have one or more players. Each player occupies a seat, and a seat may act through any amount of
 //! characters present in the campaign party. The campaign does not care about seats, turn ordering
-//! or rounds; that is the backend's job. Terminology follows the [`vocab`](crate::vocab) chapter.
+//! or initiative passes; that is the backend's job. Terminology follows the [`vocab`](crate::vocab) chapter.
 //!
 //! The [`myte_tui`](../myte_tui/index.html) crate is the reference backend. It is a work in
 //! progress: where its code disagrees with this document, this document holds the intent.
@@ -204,9 +204,9 @@
 //! representation is a backend choice, as long as the cursor survives persistence.
 //!
 //! A structured session keeps an initiative: an enforced seat order. The backend rejects prompts
-//! from seats that are not up next. Rounds are derived on read over the active path: one unbroken
+//! from seats that are not up next. Initiative passes are derived on read over the active path: one unbroken
 //! pass through the initiative order, skipping edit-mode checkpoints, which act as a pause in the
-//! turn order. A freeform session has neither initiative nor rounds: any seat may act, and each
+//! turn order. A freeform session has neither initiative nor initiative passes: any seat may act, and each
 //! checkpoint attributes to the acting seat. The [`vocab`](crate::vocab) chapter holds the exact
 //! definitions.
 //!
@@ -220,6 +220,6 @@
 //!   `Awaiting::Commit`. The name and shape of that op are not decided.
 //! - Turn advancement. After the dungeon master resolves a turn, it may call `Checkpoint` to open
 //!   the next turn. Seat rotation belongs to the backend. It is not decided how the two meet.
-//! - Round naming. A *round* in [`myte_dm::session`] is one prompt run. A *round* in the
-//!   [`vocab`](crate::vocab) chapter is one pass through the initiative. One of the two needs a new
-//!   name.
+//!
+//! Settled: a *round* means one prompt run, in the engine and in this chapter. The game
+//! term for one pass through the initiative is *initiative pass*, see [`vocab`](crate::vocab).

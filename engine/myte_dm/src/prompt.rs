@@ -8,7 +8,7 @@ use ts_rs::TS;
 
 use crate::message::Message;
 use crate::round::{CommandRecord, RoundLedger, RoundState};
-use crate::session::{Awaiting, GameMode, Reply, RoundEnd};
+use crate::session::{Awaiting, GameMode, Reply, RoundEnd, SessionOp};
 use crate::tools::WorkerId;
 use crate::usage::TokenUsage;
 
@@ -72,6 +72,16 @@ pub struct PromptOutput {
     pub next: Awaiting,
     /// How the round ended.
     pub end: RoundEnd,
+}
+
+impl PromptOutput {
+    /// The session op the master agent set, when the round completed with one.
+    pub fn session_op(&self) -> Option<&SessionOp> {
+        match &self.end {
+            RoundEnd::Completed { op } => op.as_ref(),
+            _ => None,
+        }
+    }
 }
 
 /// Collect the authoritative end-of-round output: the message transcript,

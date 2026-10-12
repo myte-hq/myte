@@ -535,7 +535,9 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
 
 /// After a committed round: a failed round starts a recovery round at once when
 /// the engine allows it. Else the user decides: retry or undo.
+/// Stale choice marks never survive a commit: a fresh `Awaiting` starts fresh.
 fn after_round(state: &mut AppState) {
+    state.pane.reset_choice();
     if let Awaiting::Recover { auto, failures, .. } = state.data.session.awaiting() {
         if !auto {
             tracing::warn!("recovery waits for the user after {failures} failed rounds");

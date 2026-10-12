@@ -32,7 +32,7 @@
 //! No engine type yet. A per-prompt projection of session state, built by the
 //! backend and sent with the prompt input: the rotation policy, the seats in
 //! initiative order with their character links, the active seat, the next seat
-//! in structured sessions, and the derived round counter. Templates render it
+//! in structured sessions, and the derived initiative pass counter. Templates render it
 //! into agent context next to the campaign. Edit mode prompts leave it out.
 //! The table view carries references, such as character ids, never world data.
 //! It is rebuilt from scratch on every prompt. This keeps the campaign blind:
@@ -200,17 +200,17 @@
 //! The enforced seat order of a structured session. The backend rejects
 //! prompts from seats that are not up next. Absent in freeform sessions.
 //!
-//! ## Round
+//! ## Initiative pass
 //!
 //! Structured sessions only. One unbroken pass through the initiative order,
 //! measured over play-mode checkpoints along the active path. Derived on read
 //! against the current initiative, never stored. Edit-mode checkpoints are
 //! skipped: they act as a pause in the turn order. Freeform sessions have no
-//! rounds.
+//! initiative passes.
 //!
-//! **Naming flag.** The harness also says *round* for one prompt run
-//! (`RoundState`, `RoundLedger`, `RoundEnd`). This clashes with the game term
-//! above. One of the two needs a new name. Not decided.
+//! **Naming.** The harness says *round* for one prompt run (`RoundState`,
+//! `RoundLedger`, `RoundEnd`, see [`myte_dm::session`]). The game term is
+//! *initiative pass*, so the two never clash.
 //!
 //! ## Rotation policy
 //!

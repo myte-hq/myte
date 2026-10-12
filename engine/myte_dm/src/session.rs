@@ -6,9 +6,9 @@
 //! what the next round accepts.
 //! The [backend chapter](../myte_docs/backend/index.html) describes how to store and apply it.
 //!
-//! **Naming flag.** In this module, a *round* is one prompt run: one input, one `End`.
-//! The [vocab chapter](../myte_docs/vocab/index.html) also uses *round* for one pass through
-//! the initiative, which is a game term. One of the two needs a new name. Not decided.
+//! **Naming.** In this module, a *round* is one prompt run: one input, one `End`.
+//! The [vocab chapter](../myte_docs/vocab/index.html) keeps the game term apart as
+//! *initiative pass*: one unbroken pass through the initiative order.
 //!
 //! # Layers
 //!
@@ -163,16 +163,15 @@
 //!
 //! Built: [`Awaiting`], [`Reply`], [`GameMode::Play`], the flat
 //! [`PromptInput`](crate::prompt::PromptInput), and the `end` and `next` fields of
-//! [`PromptOutput`](crate::prompt::PromptOutput). No master sets a session op yet, so a
-//! completed round always ends with no op.
+//! [`PromptOutput`](crate::prompt::PromptOutput). Master personas carry session tools
+//! ([`CheckpointTool`](crate::tools::CheckpointTool), [`ChoicesTool`](crate::tools::ChoicesTool))
+//! that set the session op of the round, and a completed round carries it.
 //!
 //! The master and worker stream folds ([`crate::fold`]) live in round-shared state.
 //! A failed or interrupted round ends with an `End` that holds the folded transcript.
+//! A failed round drops the session op of the master; the recovery round can set it again.
 //!
-//! Not built yet:
-//!
-//! - A session op that proposes an action, for `Awaiting::Commit`.
-//! - Session tools for master personas.
+//! Not built yet: a session op that proposes an action, for `Awaiting::Commit`.
 
 use myte_core::acting::CharacterAction;
 use serde::{Deserialize, Serialize};
@@ -236,7 +235,7 @@ impl FailureCause {
 
 /// Enumerates game modes known by the engine. A checkpoint locks its game mode at creation.
 /// The agent picks the mode of a new checkpoint through [`SessionOp::Checkpoint`].
-#[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize, TS, schemars::JsonSchema)]
 #[ts(export_to = "dm/")]
 #[serde(rename_all = "snake_case")]
 pub enum GameMode {

@@ -8,7 +8,6 @@
 
 use std::sync::Arc;
 
-use futures::channel::mpsc::UnboundedReceiver;
 use rig::providers::anthropic::completion::claude_spec;
 use rig::providers::chatgpt;
 use rig::providers::gemini::GeminiConfig;
@@ -22,13 +21,8 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 
 use crate::config::Config;
-use crate::event::StreamEvent;
-use crate::harness::{EventStream, HarnessResult};
-use crate::message::Message;
-use crate::persona::Persona;
-use crate::prompt::PromptOutput;
+use crate::harness::HarnessResult;
 use crate::provider::auth::{CredentialHandle, Credentials};
-use crate::tools::AgentToolEnv;
 
 pub mod anthropic;
 pub mod auth;

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use myte_core::campaign::Campaign;
 use myte_dm::message::Message;
-use myte_dm::session::{Awaiting, GameMode, RoundEnd};
+use myte_dm::session::{Awaiting, GameMode, RoundEnd, SessionOp};
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
 
@@ -113,9 +113,13 @@ impl Session {
     /// Spawns a child checkpoint seeded from the current checkpoint and using the given game mode.
     /// The fresh checkpoint becomes the new active checkpoint for this session.
     ///
-    /// With a stamp, the chat of the child stays empty and its first round is
-    /// `Awaiting::Kickoff`: the stamp becomes the input text of that round.
+    /// With a stamp, the parent stores the stamp as its closing message, the chat
+    /// of the child stays empty and its first round is `Awaiting::Kickoff`:
+    /// the stamp becomes the input text of that round.
     pub fn create_checkpoint(&mut self, mode: GameMode, stamp: Option<String>) {
+        if let Some(stamp) = &stamp {
+            self.active_checkpoint_mut().stamp = Some(stamp.clone());
+        }
         let initial = match stamp {
             Some(stamp) => Awaiting::Kickoff { stamp },
             None => Awaiting::Message,
@@ -129,6 +133,22 @@ impl Session {
         let new_id = CheckpointId::mint();
         self.tree.insert(new_id.clone(), new_checkpoint);
         self.cursor = new_id;
+    }
+
+    /// Apply the session op of a completed round, see [`SessionOp`].
+    /// A checkpoint op stamps the active checkpoint, spawns its stamped child
+    /// and moves the cursor to it. A choices op touches no session state:
+    /// the next `Awaiting` of the round already carries the choices.
+    pub fn apply_session_op(&mut self, op: &SessionOp) {
+        match op {
+            SessionOp::Checkpoint { stamp, game_mode } => {
+                let mode = game_mode
+                    .clone()
+                    .unwrap_or_else(|| self.active_game_mode().clone());
+                self.create_checkpoint(mode, Some(stamp.clone()));
+            }
+            SessionOp::Choices { .. } => {}
+        }
     }
 }
 
@@ -151,6 +171,10 @@ mod tests {
         assert_eq!(child.parent.as_ref(), Some(&root));
         assert!(matches!(child.mode, GameMode::Play));
         assert!(child.nodes.is_empty());
+        assert_eq!(
+            session.tree[&root].stamp.as_deref(),
+            Some("The party reaches the gate.")
+        );
         assert!(matches!(
             session.awaiting(),
             Awaiting::Kickoff { stamp } if stamp == "The party reaches the gate."

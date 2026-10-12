@@ -446,7 +446,9 @@ where
                     &state,
                     &ledger,
                     &value,
-                    RoundEnd::Completed { op: None },
+                    RoundEnd::Completed {
+                        op: state.take_op(),
+                    },
                 );
                 StreamEvent::End { output }
             }
@@ -488,7 +490,9 @@ async fn prompt_with(
         env.factory.state(),
         &env.ledger,
         awaiting,
-        RoundEnd::Completed { op: None },
+        RoundEnd::Completed {
+            op: env.factory.state().take_op(),
+        },
     ))
 }
 
@@ -1126,5 +1130,208 @@ mod interrupt_tests {
         let events = run_round(turns, |_, _| {});
         assert!(matches!(events.last(),
             Some(StreamEvent::End { output }) if matches!(output.end, RoundEnd::Completed { .. })));
+    }
+}
+
+#[cfg(test)]
+mod session_tool_tests {
+    use rig::agent::AgentBuilder;
+    use rig::test_utils::{MockCompletionModel, MockStreamEvent};
+    use serde_json::json;
+
+    use super::*;
+    use crate::message::{Message, ToolResult, ToolResultContent, UserContent};
+    use crate::session::SessionOp;
+    use crate::tools::{CheckpointTool, ChoicesTool, SessionToolEnv};
+
+    /// Run a round on the mock model, with the two session tools on the master.
+    fn run_ops(turns: Vec<Vec<MockStreamEvent>>) -> (Vec<StreamEvent>, RoundState) {
+        // No tool here sends through the sink: drop the sender so the merged
+        // stream ends with the master stream.
+        let (_dropped, rx) = futures::channel::mpsc::unbounded();
+        drop(_dropped);
+        let state = RoundState::new(Campaign::default());
+        let session_env = SessionToolEnv::new(state.clone());
+        let round = RoundHandles {
+            state: state.clone(),
+            ledger: RoundLedger::new(),
+            calls: CallBook::default(),
+        };
+        let agent = AgentBuilder::new(MockCompletionModel::from_stream_turns(turns))
+            .tool(CheckpointTool::new(&session_env))
+            .tool(ChoicesTool::new(&session_env))
+            .build();
+        let input = Message::user_text("go");
+        let master = agent
+            .prompt(RigMessage::from(input.clone()))
+            .max_turns(4)
+            .tool_concurrency(TOOL_CONCURRENCY)
+            .stream();
+        drop(agent);
+
+        let interrupt = Interrupt::new();
+        let stream = round_stream(master, rx, round, input, Awaiting::Message, interrupt);
+        let mut ends = futures::executor::block_on(stream.collect::<Vec<_>>());
+        // The End must be last; keep it, plus any event order checks to the caller.
+        assert!(matches!(ends.last(), Some(StreamEvent::End { .. })));
+        (ends.split_off(0), state)
+    }
+
+    fn end_output(events: &[StreamEvent]) -> &PromptOutput {
+        let Some(StreamEvent::End { output }) = events.last() else {
+            panic!("expected an End event last, got {events:?}");
+        };
+        output
+    }
+
+    fn answer<'m>(messages: &'m [Message], call_id: &str) -> &'m ToolResult {
+        messages
+            .iter()
+            .filter_map(|message| match message {
+                Message::User { content } => Some(content),
+                _ => None,
+            })
+            .flatten()
+            .find_map(|content| match content {
+                UserContent::ToolResult { result } if result.id == call_id => Some(result),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no answer to {call_id}: {messages:?}"))
+    }
+
+    fn text_of(result: &ToolResult) -> &str {
+        match &result.content[..] {
+            [ToolResultContent::Text { text }] => text,
+            other => panic!("expected one text item, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_checkpoint_op_rides_the_end_and_kicks_off() {
+        let turns = vec![
+            vec![
+                MockStreamEvent::tool_call(
+                    "tc_cp",
+                    "open_checkpoint",
+                    json!({ "stamp": "The party reaches the gate." }),
+                ),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+            vec![
+                MockStreamEvent::text("The checkpoint is open."),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+        ];
+
+        let (events, _) = run_ops(turns);
+        let output = end_output(&events);
+
+        let Some(SessionOp::Checkpoint { stamp, game_mode }) = output.session_op() else {
+            panic!("expected a checkpoint op, got {:?}", output.end);
+        };
+        assert_eq!(stamp, "The party reaches the gate.");
+        assert!(game_mode.is_none());
+        assert!(matches!(&output.next, Awaiting::Kickoff { stamp }
+            if stamp == "The party reaches the gate."));
+        assert_eq!(
+            text_of(answer(&output.new_messages, "tc_cp")),
+            "Checkpoint set."
+        );
+        // A session op is no campaign command: the log stays empty.
+        assert!(output.command_log.is_empty());
+    }
+
+    #[test]
+    fn the_last_op_wins_and_the_tool_reports_the_replace() {
+        let turns = vec![
+            vec![
+                MockStreamEvent::tool_call(
+                    "tc_choice",
+                    "offer_choices",
+                    json!({ "choices": ["Stay", "Leave"], "multiple_choice": false, "allow_text_input": true }),
+                ),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+            vec![
+                MockStreamEvent::tool_call(
+                    "tc_cp",
+                    "open_checkpoint",
+                    json!({ "stamp": "The party reaches the gate.", "game_mode": "play" }),
+                ),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+            vec![
+                MockStreamEvent::text("checkpoint set"),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+        ];
+
+        let (events, _) = run_ops(turns);
+        let output = end_output(&events);
+
+        let Some(SessionOp::Checkpoint { game_mode, .. }) = output.session_op() else {
+            panic!("expected the checkpoint op to win, got {:?}", output.end);
+        };
+        assert!(matches!(game_mode, Some(crate::session::GameMode::Play)));
+        assert_eq!(
+            text_of(answer(&output.new_messages, "tc_choice")),
+            "Choices set."
+        );
+        assert_eq!(
+            text_of(answer(&output.new_messages, "tc_cp")),
+            "Checkpoint set. It replaced your earlier session op."
+        );
+    }
+
+    #[test]
+    fn a_choices_op_awaits_a_choice() {
+        let turns = vec![
+            vec![
+                MockStreamEvent::tool_call(
+                    "tc_choice",
+                    "offer_choices",
+                    json!({ "choices": ["Rest", "Push on"], "multiple_choice": true, "allow_text_input": false }),
+                ),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+            vec![
+                MockStreamEvent::text("What do you do?"),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+        ];
+
+        let (events, _) = run_ops(turns);
+        let output = end_output(&events);
+
+        assert!(
+            output
+                .session_op()
+                .is_some_and(|op| matches!(op, SessionOp::Choices { .. }))
+        );
+        let Awaiting::Choice {
+            choices,
+            multiple_choice,
+            allow_text_input,
+        } = &output.next
+        else {
+            panic!("expected a choice awaiting, got {:?}", output.next);
+        };
+        assert_eq!(*choices, ["Rest".to_string(), "Push on".to_string()]);
+        assert!(multiple_choice);
+        assert!(!allow_text_input);
+    }
+
+    #[test]
+    fn a_round_with_no_op_completes_with_none() {
+        let turns = vec![vec![
+            MockStreamEvent::text("the gate is open"),
+            MockStreamEvent::final_response_with_total_tokens(0),
+        ]];
+
+        let (events, _) = run_ops(turns);
+        let output = end_output(&events);
+
+        assert!(output.session_op().is_none());
+        assert!(matches!(output.next, Awaiting::Message));
     }
 }

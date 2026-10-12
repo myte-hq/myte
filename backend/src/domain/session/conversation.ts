@@ -37,6 +37,16 @@ export const conversation = {
     active = null
   },
   commit(output: Dm.PromptOutput) {
+    // A checkpoint op spawns the child right away: it has an empty chat and
+    // awaits the kickoff stamped by the agent. The round's campaign moves over.
+    const op = output.end.type === "completed" ? output.end.op : null
+    if (op?.type === "checkpoint") {
+      history = []
+      if (output.campaign) campaign = output.campaign
+      if (op.game_mode) mode = op.game_mode
+      awaiting = output.next
+      return
+    }
     history.push(...output.new_messages)
     if (output.campaign) campaign = output.campaign
     awaiting = output.next

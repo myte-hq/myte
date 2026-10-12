@@ -100,6 +100,17 @@ impl RoundState {
         f(&self.campaign.lock().unwrap())
     }
 
+    /// Set the session op of the round. One op per round, the last one wins:
+    /// the op set before is returned, so a session tool can tell the agent.
+    pub fn set_op(&self, op: SessionOp) -> Option<SessionOp> {
+        self.session_op.lock().unwrap().replace(op)
+    }
+
+    /// Take the session op of the round, leaving the slot empty.
+    pub fn take_op(&self) -> Option<SessionOp> {
+        self.session_op.lock().unwrap().take()
+    }
+
     /// Return a clone of the stored campaign if any command mutated it; `None` otherwise.
     pub fn take_campaign_if_modified(&self) -> Option<Campaign> {
         self.mutated
@@ -386,6 +397,7 @@ impl AgentFactory {
         let agent_cx = self.render_agent_context(&persona)?;
 
         let cmd_env = env.cmd_env();
+        let session_env = env.session_env();
         let mut server = ToolServer::new();
         for tool in persona.tools {
             server = server.registered_tool(tool);
@@ -393,6 +405,9 @@ impl AgentFactory {
         for spec in persona.cmd_specs {
             let tool: RegisteredTool = spec(&cmd_env);
             server = server.registered_tool(tool);
+        }
+        for spec in persona.session_tools {
+            server = server.registered_tool(spec(&session_env));
         }
         for persona_builder in persona.workers {
             server = server.dynamic_tool(worker_tool(persona_builder, env.clone()));

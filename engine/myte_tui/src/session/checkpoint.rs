@@ -28,6 +28,9 @@ pub struct Checkpoint {
     pub parent: Option<CheckpointId>,
     /// Game mode enabled for this checkpoint.
     pub mode: GameMode,
+    /// The stamp that closed this checkpoint, set when a child with a stamp
+    /// spawns. The child holds it in its `initial` `Awaiting::Kickoff`.
+    pub stamp: Option<String>,
     /// The campaign snapshot this checkpoint was constructed from.
     pub seed: Box<Campaign>,
     /// What the first round of this checkpoint accepts.
@@ -51,6 +54,7 @@ impl Default for Checkpoint {
             created_at: Timestamp::now(),
             parent: None,
             mode: GameMode::default(),
+            stamp: None,
             seed: Box::default(),
             initial: Awaiting::Message,
             nodes: Vec::new(),

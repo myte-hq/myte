@@ -9,6 +9,7 @@ use myte_core::search::Search;
 use myte_core::{brief, metadata, rule};
 
 use crate::persona::{Role, TemplateRef, scouts, workers};
+use crate::tools::{CheckpointTool, ChoicesTool};
 
 use super::Persona;
 
@@ -37,6 +38,8 @@ pub fn lore_master() -> Persona {
     .with_cmd_group(metadata::commands)
     .with_worker(workers::worldsmith)
     .with_worker(scouts::insight)
+    .with_session_tool(CheckpointTool::new)
+    .with_session_tool(ChoicesTool::new)
 }
 
 /// Master persona for Play mode discussion: helps the player pick a legal
@@ -52,6 +55,8 @@ pub fn action_master() -> Persona {
     .with_doc(TemplateRef::from("docs/masters.md"))
     .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
+    .with_session_tool(CheckpointTool::new)
+    .with_session_tool(ChoicesTool::new)
 }
 
 /// Master persona for turn resolution: determines and commits the
@@ -67,4 +72,6 @@ pub fn dungeon_master() -> Persona {
     .with_doc(TemplateRef::from("docs/masters.md"))
     .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
+    .with_session_tool(CheckpointTool::new)
+    .with_session_tool(ChoicesTool::new)
 }

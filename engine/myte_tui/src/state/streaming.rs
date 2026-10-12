@@ -298,13 +298,16 @@ impl Streaming {
 
     /// Commit the round as one node. [`PromptOutput`] is authoritative for
     /// the transcript, also for a failed round. The client adds only the
-    /// worker metadata from `WorkerStart`.
+    /// worker metadata from `WorkerStart`. After the node lands, the session
+    /// op of a completed round applies, for example spawning a stamped child
+    /// checkpoint.
     fn on_stream_end(&mut self, output: PromptOutput, session: &mut Session) {
         // Worker entries persist: WorkerEnd has already marked them Done
         // and the status line needs them after the stream ends.
         self.status = StreamingStatus::Ready;
         self.folds.clear();
 
+        let session_op = output.session_op().cloned();
         let author = match output.end {
             RoundEnd::Failed { .. } => Author::Engine,
             _ => Author::AgentRound,
@@ -332,6 +335,9 @@ impl Streaming {
             stats,
             Some((output.end, output.next)),
         );
+        if let Some(op) = session_op {
+            session.apply_session_op(&op);
+        }
     }
 }
 
@@ -354,7 +360,7 @@ pub(crate) mod tests {
     use super::*;
     use myte_dm::event::PromptEvent;
     use myte_dm::message::{AssistantContent, UserContent};
-    use myte_dm::session::Awaiting;
+    use myte_dm::session::{Awaiting, GameMode, SessionOp};
 
     pub(crate) fn output(end: RoundEnd, next: Awaiting) -> PromptOutput {
         PromptOutput {
@@ -471,6 +477,75 @@ pub(crate) mod tests {
             &mut session,
         );
         assert_eq!(streaming.round_usage().input_tokens, 150);
+    }
+
+    #[test]
+    fn a_checkpoint_op_spawns_the_stamped_child() {
+        let mut streaming = streaming();
+        let mut session = Session::default();
+        let root = session.cursor.clone();
+        let op = |stamp: &str| SessionOp::Checkpoint {
+            stamp: stamp.to_string(),
+            game_mode: Some(GameMode::Play),
+        };
+        let end = RoundEnd::Completed {
+            op: Some(op("The party reaches the gate.")),
+        };
+        let next = Awaiting::Message.next(&end);
+
+        streaming.on_stream_event(
+            StreamEvent::End {
+                output: output(end, next),
+            },
+            &mut session,
+        );
+
+        let root_cp = &session.tree[&root];
+        assert_eq!(root_cp.nodes.len(), 1);
+        assert_eq!(
+            root_cp.stamp.as_deref(),
+            Some("The party reaches the gate.")
+        );
+        let (_, child) = session.active_checkpoint();
+        assert_eq!(child.parent.as_ref(), Some(&root));
+        assert!(matches!(child.mode, GameMode::Play));
+        assert!(child.nodes.is_empty());
+        assert!(matches!(
+            session.awaiting(),
+            Awaiting::Kickoff { stamp } if stamp == "The party reaches the gate."
+        ));
+    }
+
+    #[test]
+    fn a_choices_op_stays_on_the_same_checkpoint() {
+        let mut streaming = streaming();
+        let mut session = Session::default();
+        let cursor = session.cursor.clone();
+        let op = || SessionOp::Choices {
+            choices: vec!["A".to_string(), "B".to_string()],
+            multiple_choice: true,
+            allow_text_input: false,
+        };
+        let end = RoundEnd::Completed { op: Some(op()) };
+        let next = Awaiting::Message.next(&end);
+
+        streaming.on_stream_event(
+            StreamEvent::End {
+                output: output(end, next),
+            },
+            &mut session,
+        );
+
+        assert_eq!(session.cursor, cursor);
+        assert_eq!(session.tree.len(), 1);
+        assert!(matches!(
+            session.awaiting(),
+            Awaiting::Choice {
+                multiple_choice: true,
+                allow_text_input: false,
+                ..
+            }
+        ));
     }
 
     #[test]

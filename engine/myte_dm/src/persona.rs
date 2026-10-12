@@ -4,7 +4,7 @@ use myte_core::command::Command;
 use rig::prelude::Tool;
 use rig::tool::RegisteredTool;
 
-use crate::tools::{CmdTool, CmdToolEnv};
+use crate::tools::{CmdTool, CmdToolEnv, SessionToolEnv};
 
 pub mod masters;
 pub mod scouts;
@@ -29,6 +29,10 @@ impl AsRef<str> for TemplateRef {
 
 pub type CmdSpec = Box<dyn FnOnce(&CmdToolEnv) -> RegisteredTool + Send>;
 
+/// Builder for a session tool with access to round state. Master personas only:
+/// the tool sets the session op of the whole round, see [`crate::session`].
+pub type SessionSpec = Box<dyn FnOnce(&SessionToolEnv) -> RegisteredTool + Send>;
+
 /// Configuration for an agent persona.
 /// Context and preamble are template names must be rendered in a tera context to be useful.
 /// ---
@@ -48,8 +52,12 @@ pub struct Persona {
 
     /// Raw `rig` tools with no engine access.
     pub tools: Vec<RegisteredTool>,
-    /// Command specs, builders to create command tools with access to shared state.
+    /// Campaign command specs, builders to create command tools with access to shared state.
     pub cmd_specs: Vec<CmdSpec>,
+    /// Session tool specs, builders to create session tools with access to the
+    /// session op of the round. Only master personas fill this; workers never
+    /// steer the session.
+    pub session_tools: Vec<SessionSpec>,
     /// Worker and scout personas this persona can delegate to, exposed as tools.
     pub workers: Vec<fn() -> Persona>,
     /// Cap on agent loop turns per prompt.
@@ -88,6 +96,7 @@ impl Persona {
             docs: Vec::new(),
             tools: Vec::new(),
             cmd_specs: Vec::new(),
+            session_tools: Vec::new(),
             workers: Vec::new(),
             max_turns: 10,
         }
@@ -124,6 +133,14 @@ impl Persona {
         F: Fn(&mut Self),
     {
         group(&mut self);
+        self
+    }
+
+    /// Add a session tool built from a [`SessionToolEnv`], for example
+    /// [`CheckpointTool::new`](crate::tools::CheckpointTool::new). Master personas only.
+    pub fn with_session_tool<T: Tool + 'static>(mut self, make: fn(&SessionToolEnv) -> T) -> Self {
+        self.session_tools
+            .push(Box::new(move |env| RegisteredTool::from_tool(make(env))));
         self
     }
 
