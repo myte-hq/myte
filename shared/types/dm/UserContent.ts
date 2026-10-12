@@ -13,6 +13,13 @@ export type UserContent =
       text: string
     }
   | {
+      type: "note"
+      /**
+       * The text of the note.
+       */
+      text: string
+    }
+  | {
       type: "tool_result"
       /**
        * The tool result.

@@ -113,13 +113,18 @@
 //! # The chat shape
 //!
 //! Only the engine writes user messages into the chat. Each round writes exactly one:
-//! the input text, as the first message of `new_messages`. Clients do not add stamps,
+//! the input message, as the first message of `new_messages`. Clients do not add stamps,
 //! failure markers or other notes to the chat. They render a failure from [`RoundEnd`].
+//!
+//! The input message holds the text of the user, engine notes
+//! ([`UserContent::Note`](crate::message::UserContent::Note)), or both. A note tells the model
+//! what the engine knows and the user did not write: the input of a recovery round is a note
+//! about the failure. The model reads a note as a code block with the `engine` label.
 //!
 //! The stamp never goes into the chat by itself. It travels in [`Awaiting::Kickoff`] and
 //! becomes the input text of the kickoff round, so it shows up once, like any other input.
 //!
-//! [`input_text`] checks the end of the history before each round:
+//! [`input_message`] checks the end of the history before each round:
 //!
 //! | `Awaiting`             | Expected history                         |
 //! |------------------------|------------------------------------------|
@@ -166,7 +171,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::harness::{HarnessError, HarnessResult};
-use crate::message::Message;
+use crate::message::{Message, UserContent};
 use crate::persona::{Persona, masters};
 
 /// How a round ended. Set by the engine. See the [module docs](self).
@@ -396,31 +401,32 @@ pub fn master_persona(awaiting: &Awaiting, mode: &GameMode) -> Persona {
     }
 }
 
-/// The input text of a round.
+/// The input message of a round, see [the chat shape](self#the-chat-shape).
 ///
 /// Fails with [`HarnessError::Input`] when `awaiting` does not accept `reply`,
 /// or when `history` does not have the shape that `awaiting` expects.
-/// See [the chat shape](self#the-chat-shape).
-pub fn input_text(
+pub fn input_message(
     awaiting: &Awaiting,
     reply: &Reply,
     history: &[Message],
-) -> HarnessResult<String> {
+) -> HarnessResult<Message> {
     if !awaiting.accepts(reply) {
         return Err(HarnessError::Input(rejection(awaiting, reply)));
     }
     check_history(awaiting, history)?;
-    let text = match (awaiting, reply) {
-        (_, Reply::Message { text }) => text.clone(),
+    let text = |text: String| UserContent::Text { text };
+    let note = |text: String| UserContent::Note { text };
+    let content = match (awaiting, reply) {
+        (_, Reply::Message { text: message }) => vec![text(message.clone())],
         (Awaiting::Choice { choices, .. }, Reply::Choice { picked }) => {
-            picked_text(choices, picked)
+            vec![text(picked_text(choices, picked))]
         }
-        (Awaiting::Commit { action }, Reply::Confirm) => action.to_string(),
-        (Awaiting::Kickoff { stamp }, Reply::Continue) => stamp.clone(),
-        (Awaiting::Recover { failure, .. }, Reply::Continue) => recovery_text(failure),
+        (Awaiting::Commit { action }, Reply::Confirm) => vec![text(action.to_string())],
+        (Awaiting::Kickoff { stamp }, Reply::Continue) => vec![text(stamp.clone())],
+        (Awaiting::Recover { failure, .. }, Reply::Continue) => vec![note(recovery_note(failure))],
         _ => unreachable!("accepts() admits only the pairs above"),
     };
-    Ok(text)
+    Ok(Message::User { content })
 }
 
 /// Check the end of `history` against what `awaiting` expects.
@@ -456,9 +462,9 @@ fn picked_text(choices: &[String], picked: &[usize]) -> String {
     }
 }
 
-fn recovery_text(failure: &str) -> String {
+fn recovery_note(failure: &str) -> String {
     format!(
-        "[engine] The previous round failed with this error: {failure}\n\
+        "The previous round failed with this error: {failure}\n\
          The history above holds the work done before the failure. \
          Continue the task from where it stopped."
     )
@@ -828,23 +834,39 @@ mod tests {
         assert_eq!(persona.name, masters::dungeon_master().name);
     }
 
+    /// The text of an input message with one text or note item.
+    fn input_text_of(
+        awaiting: &Awaiting,
+        reply: &Reply,
+        history: &[Message],
+    ) -> HarnessResult<String> {
+        let message = input_message(awaiting, reply, history)?;
+        let Message::User { content } = &message else {
+            panic!("expected a user message, got {message:?}");
+        };
+        match &content[..] {
+            [UserContent::Text { text } | UserContent::Note { text }] => Ok(text.clone()),
+            other => panic!("expected one text item, got {other:?}"),
+        }
+    }
+
     #[test]
     fn message_text_is_the_message() {
-        let text = input_text(&Awaiting::Message, &message("hi"), &[]).unwrap();
+        let text = input_text_of(&Awaiting::Message, &message("hi"), &[]).unwrap();
         assert_eq!(text, "hi");
     }
 
     #[test]
     fn single_pick_text_is_the_choice() {
         let history = [assistant_text("Pick one.")];
-        let text = input_text(&choice(false, false), &pick(&[1]), &history).unwrap();
+        let text = input_text_of(&choice(false, false), &pick(&[1]), &history).unwrap();
         assert_eq!(text, "Option 1");
     }
 
     #[test]
     fn many_picks_text_lists_the_choices() {
         let history = [assistant_text("Pick some.")];
-        let text = input_text(&choice(true, false), &pick(&[0, 2]), &history).unwrap();
+        let text = input_text_of(&choice(true, false), &pick(&[0, 2]), &history).unwrap();
         assert_eq!(text, "- Option 0\n- Option 2");
     }
 
@@ -855,25 +877,32 @@ mod tests {
             unreachable!()
         };
         let history = [assistant_text("Shall I?")];
-        let text = input_text(&awaiting, &Reply::Confirm, &history).unwrap();
+        let text = input_text_of(&awaiting, &Reply::Confirm, &history).unwrap();
         assert_eq!(text, action.to_string());
     }
 
     #[test]
     fn kickoff_text_is_the_stamp() {
-        let text = input_text(&kickoff(), &Reply::Continue, &[]).unwrap();
+        let text = input_text_of(&kickoff(), &Reply::Continue, &[]).unwrap();
         assert_eq!(text, "The party reaches the gate.");
     }
 
     #[test]
     fn kickoff_ignores_empty_messages() {
         let history = [Message::User { content: vec![] }];
-        assert!(input_text(&kickoff(), &Reply::Continue, &history).is_ok());
+        assert!(input_message(&kickoff(), &Reply::Continue, &history).is_ok());
+    }
+
+    #[test]
+    fn recover_input_is_a_note() {
+        let message = input_message(&recover(Awaiting::Message), &Reply::Continue, &[]).unwrap();
+        assert!(matches!(&message, Message::User { content }
+            if matches!(&content[..], [UserContent::Note { .. }])));
     }
 
     #[test]
     fn recover_text_holds_the_failure() {
-        let text = input_text(&recover(Awaiting::Message), &Reply::Continue, &[]).unwrap();
+        let text = input_text_of(&recover(Awaiting::Message), &Reply::Continue, &[]).unwrap();
         assert!(text.contains("Backend timed out"));
     }
 
@@ -885,8 +914,8 @@ mod tests {
             &[user_text("earlier"), assistant_text("answer")],
         ];
         for history in histories {
-            assert!(input_text(&Awaiting::Message, &message("hi"), history).is_ok());
-            assert!(input_text(&recover(talk()), &Reply::Continue, history).is_ok());
+            assert!(input_message(&Awaiting::Message, &message("hi"), history).is_ok());
+            assert!(input_message(&recover(talk()), &Reply::Continue, history).is_ok());
         }
     }
 
@@ -900,7 +929,7 @@ mod tests {
             (choice(false, false), message("hi")),
         ];
         for (awaiting, reply) in cases {
-            let result = input_text(&awaiting, &reply, &history);
+            let result = input_message(&awaiting, &reply, &history);
             assert!(
                 matches!(result, Err(HarnessError::Input(_))),
                 "{awaiting:?} with {reply:?}"
@@ -911,7 +940,7 @@ mod tests {
     #[test]
     fn kickoff_with_history_is_an_input_error() {
         let history = [user_text("The party reaches the gate.")];
-        let result = input_text(&kickoff(), &Reply::Continue, &history);
+        let result = input_message(&kickoff(), &Reply::Continue, &history);
         assert!(matches!(result, Err(HarnessError::Input(_))));
     }
 
@@ -923,9 +952,9 @@ mod tests {
             &[assistant_text("answer"), user_text("stray")],
         ];
         for history in histories {
-            let result = input_text(&choice(false, true), &pick(&[0]), history);
+            let result = input_message(&choice(false, true), &pick(&[0]), history);
             assert!(matches!(result, Err(HarnessError::Input(_))), "{history:?}");
-            let result = input_text(&talk(), &Reply::Confirm, history);
+            let result = input_message(&talk(), &Reply::Confirm, history);
             assert!(matches!(result, Err(HarnessError::Input(_))), "{history:?}");
         }
     }
@@ -933,6 +962,6 @@ mod tests {
     #[test]
     fn closing_assistant_check_skips_empty_messages() {
         let history = [assistant_text("answer"), Message::User { content: vec![] }];
-        assert!(input_text(&talk(), &Reply::Confirm, &history).is_ok());
+        assert!(input_message(&talk(), &Reply::Confirm, &history).is_ok());
     }
 }

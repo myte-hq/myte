@@ -155,7 +155,7 @@ impl Streaming {
         prompt: PromptInput,
         harness: Arc<Harness>,
     ) -> HarnessResult<()> {
-        let input_text = session::input_text(&prompt.awaiting, &prompt.reply, &prompt.history)?;
+        let input = session::input_message(&prompt.awaiting, &prompt.reply, &prompt.history)?;
         let result_sender = self.pipe.clone();
 
         self.reset();
@@ -165,7 +165,7 @@ impl Streaming {
             Reply::Message { text } => Some(text.clone()),
             _ => None,
         };
-        self.folds.insert(None, TranscriptFold::new(&input_text));
+        self.folds.insert(None, TranscriptFold::new(input));
         self.status = StreamingStatus::Waiting;
 
         // Streaming runs as a detached async task and reports back to the app via a channel.
@@ -260,7 +260,7 @@ impl Streaming {
                     );
                     self.folds
                         .entry(Some(id.clone()))
-                        .or_insert_with(|| TranscriptFold::new(&prompt));
+                        .or_insert_with(|| TranscriptFold::new(Message::user_text(&prompt)));
                     self.workers.insert(
                         id,
                         WorkerRun {
@@ -378,7 +378,9 @@ pub(crate) mod tests {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let mut streaming = Streaming::new(tx);
         streaming.status = StreamingStatus::Waiting;
-        streaming.folds.insert(None, TranscriptFold::new("in"));
+        streaming
+            .folds
+            .insert(None, TranscriptFold::new(Message::user_text("in")));
         streaming
     }
 

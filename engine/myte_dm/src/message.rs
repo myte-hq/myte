@@ -98,6 +98,13 @@ pub enum UserContent {
         /// The text content.
         text: String,
     },
+    /// A note from the engine to the model, for example about an interrupt or a failure.
+    /// The model reads it as a fenced code block with the `engine` label, see [`note_block`].
+    /// Clients show it apart from the text of the user.
+    Note {
+        /// The text of the note.
+        text: String,
+    },
     /// Result of a tool call returned as user-visible context to the model.
     ToolResult {
         /// The tool result.
@@ -201,6 +208,15 @@ pub enum ToolResultContent {
 }
 
 impl Message {
+    /// A user message with one text item.
+    pub fn user_text(text: &str) -> Self {
+        Message::User {
+            content: vec![UserContent::Text {
+                text: text.to_string(),
+            }],
+        }
+    }
+
     /// Whether this message converts into a `rig` message:
     /// content-less messages must never reach the outbound history conversion.
     pub fn has_content(&self) -> bool {
@@ -210,6 +226,24 @@ impl Message {
             Message::Assistant { content } => !content.is_empty(),
         }
     }
+}
+
+/// The text that the model reads for a [`UserContent::Note`]: a code block with the `engine`
+/// label. The fence is longer than any run of backticks in the note, so the note cannot
+/// close its own block.
+pub fn note_block(note: &str) -> String {
+    let longest = note.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    format!("{fence}engine\n{note}\n{fence}")
+}
+
+/// The note of a text that [`note_block`] made.
+fn parse_note_block(text: &str) -> Option<&str> {
+    let fence_len = text.find(|c| c != '`')?;
+    let (fence, rest) = text.split_at(fence_len);
+    let body = rest.strip_prefix("engine\n")?;
+    let note = body.strip_suffix(fence)?.strip_suffix('\n')?;
+    (fence_len >= 3).then_some(note)
 }
 
 // ------- INBOUND: Rig to Myte --------
@@ -237,7 +271,12 @@ impl From<rig::Message> for Message {
 
 fn user_content_inbound(content: rig::UserContent) -> Option<UserContent> {
     match content {
-        rig::UserContent::Text(text) => Some(UserContent::Text { text: text.text }),
+        rig::UserContent::Text(text) => Some(match parse_note_block(&text.text) {
+            Some(note) => UserContent::Note {
+                text: note.to_string(),
+            },
+            None => UserContent::Text { text: text.text },
+        }),
         rig::UserContent::ToolResult(result) => Some(UserContent::ToolResult {
             result: ToolResult::from(result),
         }),
@@ -325,6 +364,7 @@ impl From<Message> for rig::Message {
 fn user_content_outbound(content: UserContent) -> rig::UserContent {
     match content {
         UserContent::Text { text } => rig::UserContent::Text(rig::Text::new(text)),
+        UserContent::Note { text } => rig::UserContent::Text(rig::Text::new(note_block(&text))),
         UserContent::ToolResult { result } => rig::UserContent::ToolResult(rig::ToolResult {
             call: rig::CallId::from_wire(result.id),
             name: tool_name(result.name),
@@ -396,5 +436,55 @@ mod outbound_tests {
         assert_eq!(result.call, rig_result.call);
         assert_eq!(result.name, rig_result.name);
         assert_eq!(result.content, rig_result.content);
+    }
+
+    fn round_trip(content: UserContent) -> UserContent {
+        user_content_inbound(user_content_outbound(content)).unwrap()
+    }
+
+    #[test]
+    fn a_note_reaches_the_model_as_an_engine_block() {
+        let rig::UserContent::Text(text) = user_content_outbound(UserContent::Note {
+            text: "The user interrupted the round.".to_string(),
+        }) else {
+            panic!("expected text");
+        };
+        assert_eq!(text.text, "```engine\nThe user interrupted the round.\n```");
+    }
+
+    #[test]
+    fn a_note_survives_the_round_trip() {
+        for note in ["plain", "with ``` a fence", "````", "two\nlines", ""] {
+            let content = round_trip(UserContent::Note {
+                text: note.to_string(),
+            });
+            assert!(
+                matches!(&content, UserContent::Note { text } if text == note),
+                "{content:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_note_cannot_close_its_own_block() {
+        assert_eq!(note_block("a ```` b"), "`````engine\na ```` b\n`````");
+    }
+
+    #[test]
+    fn plain_text_stays_text() {
+        for text in [
+            "hi",
+            "```rust\nfn x() {}\n```",
+            "```engine",
+            "``engine\nx\n``",
+        ] {
+            let content = round_trip(UserContent::Text {
+                text: text.to_string(),
+            });
+            assert!(
+                matches!(&content, UserContent::Text { text: t } if t == text),
+                "{content:?}"
+            );
+        }
     }
 }

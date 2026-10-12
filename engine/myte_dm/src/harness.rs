@@ -178,7 +178,7 @@ impl Harness {
         input: PromptInput,
         interrupt: Interrupt,
     ) -> HarnessResult<EventStream> {
-        let input_text = session::input_text(&input.awaiting, &input.reply, &input.history)?;
+        let input_message = session::input_message(&input.awaiting, &input.reply, &input.history)?;
         let (event_tx, event_rx) = futures::channel::mpsc::unbounded();
         let sink = EventSink::from_sender(event_tx);
         let (persona, env) = self.prepare_round(&input, sink)?;
@@ -186,7 +186,7 @@ impl Harness {
             persona,
             env,
             event_rx,
-            &input_text,
+            input_message,
             &input.history,
             input.awaiting.clone(),
             interrupt,
@@ -197,9 +197,9 @@ impl Harness {
     /// Start prompting the DM by just awaiting the end result without streaming.
     /// Bad UX; but useful for testing, experimentation, summaries
     pub async fn prompt(&self, input: PromptInput) -> HarnessResult<PromptOutput> {
-        let input_text = session::input_text(&input.awaiting, &input.reply, &input.history)?;
+        let input_message = session::input_message(&input.awaiting, &input.reply, &input.history)?;
         let (persona, env) = self.prepare_round(&input, EventSink::mute())?;
-        prompt_with(persona, env, &input_text, &input.history, &input.awaiting).await
+        prompt_with(persona, env, input_message, &input.history, &input.awaiting).await
     }
 
     /// Prepare a persona and environment for running the agent loop.
@@ -242,11 +242,11 @@ struct RoundCompletion {
 }
 
 impl RoundCompletion {
-    fn new(input_text: &str) -> Self {
+    fn new(input: Message) -> Self {
         Self {
             completed: Arc::default(),
             failure: Arc::default(),
-            fold: Arc::new(Mutex::new(TranscriptFold::new(input_text))),
+            fold: Arc::new(Mutex::new(TranscriptFold::new(input))),
         }
     }
 
@@ -333,7 +333,7 @@ async fn stream_with(
     persona: Persona,
     env: AgentToolEnv,
     event_rx: UnboundedReceiver<StreamEvent>,
-    input: &str,
+    input: Message,
     history: &[Message],
     awaiting: Awaiting,
     interrupt: Interrupt,
@@ -347,7 +347,7 @@ async fn stream_with(
     drop(env); // Avoids the stream ever capturing env by mistake (would stall the stream)
 
     let master = agent
-        .prompt(input)
+        .prompt(RigMessage::from(input.clone()))
         .history(outbound_history(history))
         .tool_concurrency(TOOL_CONCURRENCY)
         .stream();
@@ -371,7 +371,7 @@ fn round_stream<S>(
     master: S,
     event_rx: UnboundedReceiver<StreamEvent>,
     round: RoundHandles,
-    input: &str,
+    input: Message,
     awaiting: Awaiting,
     interrupt: Interrupt,
 ) -> EventStream
@@ -469,13 +469,13 @@ where
 async fn prompt_with(
     persona: Persona,
     env: AgentToolEnv,
-    input: &str,
+    input: Message,
     history: &[Message],
     awaiting: &Awaiting,
 ) -> HarnessResult<PromptOutput> {
     let agent = env.factory.build_agent(persona, &env)?;
     let response = agent
-        .prompt(input)
+        .prompt(RigMessage::from(input))
         .history(outbound_history(history))
         .tool_concurrency(TOOL_CONCURRENCY)
         .await?;
@@ -572,7 +572,7 @@ mod unfinished_tail_tests {
 
     #[test]
     fn a_failed_round_ends_with_its_folded_transcript() {
-        let completion = RoundCompletion::new("go");
+        let completion = RoundCompletion::new(Message::user_text("go"));
         completion.feed(&text("partial"));
         completion.feed(&PromptEvent::ToolCall {
             tool_call: ToolCall {
@@ -624,7 +624,7 @@ mod unfinished_tail_tests {
 
     #[test]
     fn a_failed_round_answers_a_resolved_call_with_its_settled_result() {
-        let completion = RoundCompletion::new("go");
+        let completion = RoundCompletion::new(Message::user_text("go"));
         completion.feed(&PromptEvent::ToolCall {
             tool_call: ToolCall {
                 id: "p1".to_string(),
@@ -672,7 +672,11 @@ mod unfinished_tail_tests {
         ledger.open_worker(&worker, "look up the gate");
         ledger.feed_worker(&worker, &text("the gate is"));
 
-        let events = collect(RoundCompletion::new("go"), ledger, Awaiting::Message);
+        let events = collect(
+            RoundCompletion::new(Message::user_text("go")),
+            ledger,
+            Awaiting::Message,
+        );
 
         assert!(matches!(&events[0],
             StreamEvent::Harness { ev: HarnessEvent::WorkerEnd { id } } if *id == worker));
@@ -689,7 +693,11 @@ mod unfinished_tail_tests {
             message: "first".to_string(),
             cause: FailureCause::Transient,
         });
-        let events = collect(RoundCompletion::new("retry"), RoundLedger::new(), awaiting);
+        let events = collect(
+            RoundCompletion::new(Message::user_text("retry")),
+            RoundLedger::new(),
+            awaiting,
+        );
         let (_, output) = failed_output(&events);
         assert!(
             matches!(&output.next, Awaiting::Recover { after, failures: 2, .. }
@@ -699,14 +707,14 @@ mod unfinished_tail_tests {
 
     #[test]
     fn yields_nothing_when_completed() {
-        let completion = RoundCompletion::new("go");
+        let completion = RoundCompletion::new(Message::user_text("go"));
         completion.note_completed();
         assert!(collect(completion, RoundLedger::new(), Awaiting::Message).is_empty());
     }
 
     #[test]
     fn an_interrupt_after_the_end_yields_nothing() {
-        let completion = RoundCompletion::new("go");
+        let completion = RoundCompletion::new(Message::user_text("go"));
         completion.note_completed();
         let events = collect_with(
             completion,
@@ -719,7 +727,7 @@ mod unfinished_tail_tests {
 
     #[test]
     fn an_interrupt_wins_over_a_failure() {
-        let completion = RoundCompletion::new("go");
+        let completion = RoundCompletion::new(Message::user_text("go"));
         completion.feed(&PromptEvent::Error {
             message: "connection reset".to_string(),
             cause: FailureCause::Transient,
@@ -741,7 +749,7 @@ mod unfinished_tail_tests {
     #[test]
     fn falls_back_to_generic_message() {
         let events = collect(
-            RoundCompletion::new("go"),
+            RoundCompletion::new(Message::user_text("go")),
             RoundLedger::new(),
             Awaiting::Message,
         );
@@ -854,6 +862,14 @@ mod interrupt_tests {
     /// Run a round on the mock model. `stop` sees each event and the handle.
     fn run_round(
         turns: Vec<Vec<MockStreamEvent>>,
+        stop: impl FnMut(&StreamEvent, &InterruptHandle),
+    ) -> Vec<StreamEvent> {
+        run_round_with(Message::user_text("go"), turns, stop)
+    }
+
+    fn run_round_with(
+        input: Message,
+        turns: Vec<Vec<MockStreamEvent>>,
         mut stop: impl FnMut(&StreamEvent, &InterruptHandle),
     ) -> Vec<StreamEvent> {
         let (tx, rx) = futures::channel::mpsc::unbounded();
@@ -877,7 +893,7 @@ mod interrupt_tests {
             })
             .build();
         let master = agent
-            .prompt("go")
+            .prompt(RigMessage::from(input.clone()))
             .max_turns(3)
             .tool_concurrency(TOOL_CONCURRENCY)
             .stream();
@@ -885,7 +901,7 @@ mod interrupt_tests {
 
         let interrupt = Interrupt::new();
         let handle = interrupt.handle();
-        let mut stream = round_stream(master, rx, round, "go", Awaiting::Message, interrupt);
+        let mut stream = round_stream(master, rx, round, input, Awaiting::Message, interrupt);
 
         let mut events = Vec::new();
         futures::executor::block_on(async {
@@ -1069,6 +1085,36 @@ mod interrupt_tests {
             )
         });
         assert!(result.is_some() && result < text, "{events:?}");
+    }
+
+    #[test]
+    fn a_completed_round_keeps_the_note_of_its_input() {
+        let input = Message::User {
+            content: vec![
+                UserContent::Note {
+                    text: "The round before failed.".to_string(),
+                },
+                UserContent::Text {
+                    text: "go on".to_string(),
+                },
+            ],
+        };
+        let turns = vec![vec![
+            MockStreamEvent::text("on it"),
+            MockStreamEvent::final_response_with_total_tokens(0),
+        ]];
+        let events = run_round_with(input, turns, |_, _| {});
+
+        let Some(StreamEvent::End { output }) = events.last() else {
+            panic!("expected an End event last, got {events:?}");
+        };
+        let Some(Message::User { content }) = output.new_messages.first() else {
+            panic!("expected the input first: {:?}", output.new_messages);
+        };
+        assert!(matches!(&content[..], [
+            UserContent::Note { text: note },
+            UserContent::Text { text },
+        ] if note == "The round before failed." && text == "go on"));
     }
 
     #[test]

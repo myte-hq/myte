@@ -36,14 +36,10 @@ pub struct TranscriptFold {
 }
 
 impl TranscriptFold {
-    /// A fold whose first message is the input text of the run.
-    pub fn new(input_text: &str) -> Self {
+    /// A fold whose first message is the input message of the run.
+    pub fn new(input: Message) -> Self {
         Self {
-            messages: vec![Message::User {
-                content: vec![UserContent::Text {
-                    text: input_text.to_string(),
-                }],
-            }],
+            messages: vec![input],
             ..Default::default()
         }
     }
@@ -374,7 +370,7 @@ mod tests {
     }
 
     fn fold(events: &[PromptEvent]) -> TranscriptFold {
-        let mut fold = TranscriptFold::new("in");
+        let mut fold = TranscriptFold::new(Message::user_text("in"));
         for event in events {
             fold.feed(event);
         }

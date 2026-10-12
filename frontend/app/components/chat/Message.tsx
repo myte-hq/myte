@@ -16,6 +16,7 @@ export default function Message({ message, isStreaming }: { message: Dm.Message,
           m.content.map((content, idx) =>
             match(content)
               .with({ type: "text" }, (m) => <UserText key={idx} content={m.text} />)
+              .with({ type: "note" }, (m) => <EngineNote key={idx} content={m.text} />)
               .with({ type: "tool_result" }, (m) => <ToolResult key={idx} toolResult={m.result} />)
               .exhaustive(),
           ),
@@ -47,6 +48,16 @@ function SystemMessage({ content, isStreaming }: { content: string, isStreaming?
   return (
     <section className="text-emphasis">
       <MarkdownContent isStreaming={isStreaming}>{content}</MarkdownContent>
+    </section>
+  )
+}
+
+function EngineNote({ content }: { content: string }) {
+  // NOTE: A note from the engine to the model, e.g. about a failed or interrupted round. The user did not write it.
+  return (
+    <section className="wrap-break-word border-l-2 border-primary px-3 py-2 text-sm text-muted-foreground italic sm:px-4">
+      <div className="font-bold text-primary not-italic">engine</div>
+      <MarkdownContent>{content}</MarkdownContent>
     </section>
   )
 }

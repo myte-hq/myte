@@ -416,6 +416,7 @@ fn render_transcript<'a>(
                                 Style::default().bg(Color::Black),
                             ));
                         }
+                        UserContent::Note { text } => lines.extend(note_lines(text, width)),
                         UserContent::ToolResult { result } => {
                             if show_tool_calls {
                                 lines.extend(result_lines(result, width));
@@ -519,6 +520,18 @@ fn render_transcript<'a>(
 }
 
 /// Bordered rendering of a tool result.
+/// An engine note: a bordered box with the `engine` label, apart from the text of the user.
+fn note_lines(text: &str, width: usize) -> Vec<Line<'static>> {
+    let border = Style::new().fg(Color::Magenta);
+    bordered_lines(
+        markdown::render(text),
+        width,
+        Some(vec![Span::styled("engine", border.bold())]),
+        border,
+        Style::new().italic().fg(Color::Gray),
+    )
+}
+
 fn result_lines(result: &ToolResult, width: usize) -> Vec<Line<'static>> {
     let style = if result.is_error {
         Style::new().fg(Color::Red)

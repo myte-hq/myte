@@ -163,10 +163,10 @@ impl RoundLedger {
 
     /// Open a fold for a worker that starts to stream. `prompt` is its first message.
     pub fn open_worker(&self, worker_id: &WorkerId, prompt: &str) {
-        self.open
-            .lock()
-            .unwrap()
-            .insert(worker_id.clone(), TranscriptFold::new(prompt));
+        self.open.lock().unwrap().insert(
+            worker_id.clone(),
+            TranscriptFold::new(Message::user_text(prompt)),
+        );
     }
 
     /// Fold one stream event of an open worker.
