@@ -132,9 +132,12 @@ app.post("/:id/prompt", async (c) => {
   }
   try {
     const stream = await harness.streamPrompt(input)
+    conversation.attach(stream)
     return streamSSE(c, async (s) => {
       const keepalive = setInterval(() => void s.writeSSE({ event: "ping", data: "" }), 5_000)
 
+      // A closed connection cancels: no client is left to read the end of the round.
+      // To stop a round and keep its work, POST /:id/interrupt.
       s.onAbort(() => stream.cancel())
 
       try {
@@ -162,6 +165,12 @@ app.post("/:id/prompt", async (c) => {
     const status = message.startsWith("input error") ? 400 : 500
     return c.json(Api.failure(message), status)
   }
+})
+
+// The interrupted round still ends on the prompt stream, with an `end` event.
+app.post("/:id/interrupt", (c) => {
+  if (!conversation.interrupt()) return c.json(Api.failure("No prompt is streaming"), 409) // 409: Conflict
+  return c.json(Api.success({}))
 })
 
 export default app

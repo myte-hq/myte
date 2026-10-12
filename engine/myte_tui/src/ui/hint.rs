@@ -124,6 +124,9 @@ impl<'a> HintLine<'a> {
         }
 
         if state.data.streaming.is_streaming() {
+            if state.data.streaming.interrupt.is_some() {
+                right.extend(right_keybind("I", "⏸️ "));
+            }
             right.extend(right_keybind("C", "⏹️ "));
         }
 

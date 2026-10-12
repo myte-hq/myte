@@ -5,6 +5,15 @@ export function base(): string {
   return API_BASE
 }
 
+/** Interrupt the round in flight. Its prompt stream still ends with an `end` event. */
+export async function interruptPrompt(sessionId: string) {
+  const res = await fetch(`${base()}/sessions/${sessionId}/interrupt`, { method: "POST" })
+  if (!res.ok) {
+    const body = await res.json().catch(() => null)
+    throw new Error(body?.error ?? `interrupt failed: HTTP ${res.status}`)
+  }
+}
+
 export async function runPrompt(opts: {
   sessionId: string
   reply: Dm.Reply

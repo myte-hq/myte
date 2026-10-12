@@ -1,4 +1,4 @@
-import { buildDefaultCampaign } from "@myte/harness"
+import { buildDefaultCampaign, type MyteStream } from "@myte/harness"
 import { Dm } from "@myte/shared"
 
 let history: Dm.Message[] = []
@@ -6,6 +6,7 @@ let campaign = buildDefaultCampaign()
 let mode: Dm.GameMode = "edit"
 let awaiting: Dm.Awaiting = { type: "message" }
 let streaming = false
+let active: MyteStream | null = null
 
 // Conversation as a static singleton.
 // One session, one turn, for the entire backend process.
@@ -21,8 +22,19 @@ export const conversation = {
     streaming = true
     return true
   },
+  /** Keep the stream of the round in flight, so that a request can interrupt it. */
+  attach(stream: MyteStream) {
+    active = stream
+  },
+  /** Interrupt the round in flight. False when no round streams. */
+  interrupt(): boolean {
+    if (!active) return false
+    active.interrupt()
+    return true
+  },
   end() {
     streaming = false
+    active = null
   },
   commit(output: Dm.PromptOutput) {
     history.push(...output.new_messages)

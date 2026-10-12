@@ -69,6 +69,7 @@ export default function Session() {
     store,
     send: sendPrompt,
     cancel: cancelPrompt,
+    interrupt,
     isStreaming,
   } = usePromptStream("d107a096-3697-49d1-9387-a107937990fa")
 
@@ -111,6 +112,7 @@ export default function Session() {
           onChange={setPrompt}
           onSend={send}
           onCancel={cancel}
+          onInterrupt={interrupt}
           isStreaming={isStreaming}
         />
 

@@ -8,7 +8,7 @@ use futures::{FutureExt, StreamExt};
 use indexmap::IndexMap;
 use myte_dm::event::{HarnessEvent, StreamEvent};
 use myte_dm::fold::TranscriptFold;
-use myte_dm::harness::{Harness, HarnessResult, Interrupt};
+use myte_dm::harness::{Harness, HarnessResult, Interrupt, InterruptHandle};
 use myte_dm::message::Message;
 use myte_dm::prompt::{PromptInput, PromptOutput};
 use myte_dm::session::{self, Reply, RoundEnd};
@@ -65,6 +65,8 @@ pub struct Streaming {
     /// Input text of the round in flight. True cancel forgets the round but
     /// restores the prompt to the input field for editing and resubmitting.
     pub last_input: Option<String>,
+    /// Interrupts the round in flight. An interrupt takes it, so a second interrupt does nothing.
+    pub interrupt: Option<InterruptHandle>,
 }
 
 impl Streaming {
@@ -81,6 +83,7 @@ impl Streaming {
             cancel_token: CancellationToken::new(),
             generation: 0,
             last_input: None,
+            interrupt: None,
         }
     }
 
@@ -109,6 +112,7 @@ impl Streaming {
         self.live_workers.clear();
         self.cancel_token.cancel();
         self.cancel_token = CancellationToken::new();
+        self.interrupt = None;
     }
 
     pub fn is_streaming(&self) -> bool {
@@ -167,6 +171,8 @@ impl Streaming {
         };
         self.folds.insert(None, TranscriptFold::new(input));
         self.status = StreamingStatus::Waiting;
+        let interrupt = Interrupt::new();
+        self.interrupt = Some(interrupt.handle());
 
         // Streaming runs as a detached async task and reports back to the app via a channel.
         // Any way the task stops without an engine `End` becomes an Abort.
@@ -178,7 +184,7 @@ impl Streaming {
                     .ok();
             };
             let round = async {
-                let mut stream = match harness.stream_prompt(prompt, Interrupt::new()).await {
+                let mut stream = match harness.stream_prompt(prompt, interrupt).await {
                     Ok(stream) => stream,
                     Err(error) => {
                         send(RoundEvent::Abort {

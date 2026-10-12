@@ -9,7 +9,7 @@ use futures::future::Shared;
 use futures::lock::Mutex;
 use futures::{FutureExt, StreamExt, pin_mut, select};
 use myte_core::campaign::Campaign;
-use myte_dm::harness::{EventStream, Interrupt};
+use myte_dm::harness::{EventStream, Interrupt, InterruptHandle};
 use myte_dm::prompt::PromptInput;
 use myte_dm::{config::Config, harness::Harness};
 use napi::Error;
@@ -70,9 +70,11 @@ impl MyteHarness {
         #[napi(ts_arg_type = "PromptInput")] input: serde_json::Value,
     ) -> napi::Result<MyteStream> {
         let input: PromptInput = from_value(input)?;
+        let interrupt = Interrupt::new();
+        let interrupt_handle = interrupt.handle();
         let stream = self
             .inner
-            .stream_prompt(input, Interrupt::new())
+            .stream_prompt(input, interrupt)
             .await
             .map_err(|e| napi::Error::from_reason(e.to_string()))?;
 
@@ -81,6 +83,7 @@ impl MyteHarness {
             stream: Arc::new(Mutex::new(Some(stream))),
             cancel_tx: std::sync::Mutex::new(Some(tx)),
             cancelled: rx.shared(),
+            interrupt: interrupt_handle,
         })
     }
 
@@ -102,6 +105,8 @@ pub struct MyteStream {
     stream: Arc<Mutex<Option<EventStream>>>,
     cancel_tx: std::sync::Mutex<Option<oneshot::Sender<()>>>,
     cancelled: Shared<oneshot::Receiver<()>>,
+    // Outside the stream mutex: `next` holds that lock while it waits for an event.
+    interrupt: InterruptHandle,
 }
 
 #[napi]
@@ -153,6 +158,15 @@ impl AsyncGenerator for MyteStream {
 
 #[napi]
 impl MyteStream {
+    /// Stop the round and keep its work. Unlike `cancel`, keep reading the stream:
+    /// it ends with an `end` event that carries the interrupted round.
+    /// Does nothing after the `end` event.
+    #[napi]
+    pub fn interrupt(&self) {
+        self.interrupt.interrupt();
+    }
+
+    /// Drop the round. The stream ends with no `end` event.
     #[napi]
     pub fn cancel(&self) {
         if let Some(tx) = self.cancel_tx.lock().unwrap().take() {

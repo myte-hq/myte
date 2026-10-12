@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react"
-import { base, runPrompt } from "~/api/promptStream"
+import { base, interruptPrompt, runPrompt } from "~/api/promptStream"
 import type { Dm } from "@myte/shared"
 import { PromptStreamState } from "~/state/promptStream"
 
@@ -52,5 +52,11 @@ export function usePromptStream(sessionId: string) {
     store.cancel()
   }, [])
 
-  return { store, send, cancel, isStreaming: store.isStreaming() }
+  // Keep reading the stream: the backend ends the interrupted round with an `end` event.
+  const interrupt = useCallback(() => {
+    if (!store.isStreaming()) return
+    interruptPrompt(sessionId).catch((err) => console.warn(err))
+  }, [sessionId])
+
+  return { store, send, cancel, interrupt, isStreaming: store.isStreaming() }
 }

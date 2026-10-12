@@ -447,11 +447,18 @@ fn cancel_streaming(state: &mut AppState) {
     }
 }
 
-/// Interrupt: stop the round and keep what happened. The engine does not
-/// support it yet (round protocol phase 4).
+/// Interrupt: stop the round and keep what happened. The engine ends the
+/// stream with an interrupted `End`, which commits like any other round.
+/// Unlike a cancel, the prompt does not go back into the input: it is in the chat.
 fn interrupt_streaming(state: &mut AppState) {
-    if state.data.streaming.is_streaming() {
-        tracing::warn!("interrupt is not built yet: use cancel (Ctrl+C) or undo");
+    let streaming = &mut state.data.streaming;
+    if !streaming.is_streaming() {
+        return;
+    }
+    if let Some(interrupt) = streaming.interrupt.take() {
+        tracing::info!("interrupting the round");
+        streaming.last_input = None;
+        interrupt.interrupt();
     }
 }
 
@@ -646,7 +653,15 @@ mod tests {
 
     /// Build the app with a dummy offline harness.
     fn app() -> AppState {
-        let harness = Harness::new(Config {
+        app_with_events().0
+    }
+
+    /// Build the app with a dummy offline harness, and keep the receiver of its round events.
+    fn app_with_events() -> (
+        AppState,
+        tokio::sync::mpsc::UnboundedReceiver<TaggedRoundEvent>,
+    ) {
+        let mut harness = Harness::new(Config {
             provider_choice: ProviderChoice::Ollama,
             base_url: "http://127.0.0.1:11434".into(),
             api_key: "unused".into(),
@@ -655,9 +670,12 @@ mod tests {
             scout_model_id: "unused".into(),
         })
         .unwrap();
-        let (event_pipe, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let templates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../templates");
+        crate::app::load_templates_from(&mut harness, &templates);
+        let (event_pipe, rx) = tokio::sync::mpsc::unbounded_channel();
         let (task_pipe, _task_rx) = tokio::sync::mpsc::unbounded_channel();
-        AppState::new(harness, event_pipe, task_pipe, ClientConfig::default()).unwrap()
+        let state = AppState::new(harness, event_pipe, task_pipe, ClientConfig::default()).unwrap();
+        (state, rx)
     }
 
     /// Redirect session storage to a fresh scratch dir. Callers must hold
@@ -806,6 +824,40 @@ mod tests {
         commit_failed_round(&mut state, FailureCause::Transient);
         after_round(&mut state);
         assert!(!state.data.streaming.is_streaming());
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_round_commits_and_awaits_a_follow_up() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_interrupt_test");
+
+        let (mut state, mut rx) = app_with_events();
+        assert!(start_round(
+            &mut state,
+            Reply::Message {
+                text: "go".to_string()
+            }
+        ));
+        // The test runtime has one thread: the round task has not run yet.
+        interrupt_streaming(&mut state);
+        assert!(state.data.streaming.interrupt.is_none());
+        assert!(state.data.streaming.last_input.is_none());
+
+        while state.data.streaming.is_streaming() {
+            let event = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+                .await
+                .expect("the round must end after an interrupt")
+                .unwrap();
+            state.on_round_event(event);
+        }
+
+        assert!(matches!(state.data.session.awaiting(), Awaiting::FollowUp));
+        assert!(state.pane.chat_input().is_empty());
+        let chat = state.data.session.active_chat(None);
+        assert!(matches!(
+            chat.first(),
+            Some(myte_dm::message::Message::User { .. })
+        ));
     }
 
     #[tokio::test]

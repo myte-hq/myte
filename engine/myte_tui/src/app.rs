@@ -66,13 +66,19 @@ where
 pub fn load_templates(harness: &mut Harness) {
     // The TUI just registers all files under `templates/` in the working dir (usually `engine/`)
     // A web backend would do a similar strategy but sourced from database.
-    for entry in WalkDir::new("templates").into_iter().filter_map(|e| e.ok()) {
+    load_templates_from(harness, std::path::Path::new("templates"));
+}
+
+/// Register all files under `root`, named by their path below `root`.
+pub fn load_templates_from(harness: &mut Harness, root: &std::path::Path) {
+    for entry in WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
         if entry.path().is_file() {
             harness.add_template(
                 entry
                     .path()
-                    .to_str()
-                    .and_then(|path| path.strip_prefix("templates/"))
+                    .strip_prefix(root)
+                    .ok()
+                    .and_then(|path| path.to_str())
                     .unwrap_or_default(),
                 &std::fs::read_to_string(entry.path()).expect("Failed to read tera template"),
             );

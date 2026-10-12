@@ -10,6 +10,7 @@ type Props = {
   onChange: (text: string) => void
   onSend: (reply: Dm.Reply) => void
   onCancel: () => void
+  onInterrupt: () => void
   isStreaming: boolean
 }
 
@@ -17,7 +18,7 @@ type Props = {
  * The input for the current `Awaiting`. Typed text is the manual override
  * wherever the engine accepts a message reply.
  */
-export default function PromptInput({ awaiting, value, onChange, onSend, onCancel, isStreaming }: Props) {
+export default function PromptInput({ awaiting, value, onChange, onSend, onCancel, onInterrupt, isStreaming }: Props) {
   const [picked, setPicked] = useState<number[]>([])
   useEffect(() => setPicked([]), [awaiting])
 
@@ -90,6 +91,9 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
       if (e.key === "c" && (e.ctrlKey || e.metaKey)) {
         e.preventDefault()
         onCancel()
+      } else if (e.key === "Escape") {
+        e.preventDefault()
+        onInterrupt()
       }
     } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault() // never let this become a newline
@@ -110,15 +114,26 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
               placeholder={awaiting.type === "message" || awaiting.type === "follow_up" ? "Type a message" : "Or type a message"}
             />
           ) : null}
-          <ActionButton
-            type="button"
-            disabled={isStreaming || !view.reply}
-            onClick={send}
-            className={view.takesText ? "absolute bottom-2 right-2" : ""}
-          >
-            <span className="font-bold">{view.label}</span>
-            <span className="text-xs text-muted-foreground">Ctrl+Enter</span>
-          </ActionButton>
+          {isStreaming ? (
+            <ActionButton
+              type="button"
+              onClick={onInterrupt}
+              className={view.takesText ? "absolute bottom-2 right-2" : ""}
+            >
+              <span className="font-bold">Interrupt</span>
+              <span className="text-xs text-muted-foreground">Esc</span>
+            </ActionButton>
+          ) : (
+            <ActionButton
+              type="button"
+              disabled={!view.reply}
+              onClick={send}
+              className={view.takesText ? "absolute bottom-2 right-2" : ""}
+            >
+              <span className="font-bold">{view.label}</span>
+              <span className="text-xs text-muted-foreground">Ctrl+Enter</span>
+            </ActionButton>
+          )}
         </div>
       </div>
     </Panel>
