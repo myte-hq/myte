@@ -61,6 +61,7 @@ pub struct Streaming {
     /// Folded token usage per agent, master keyed `None`. Feeds the live
     /// tick; on success the committed stats come from [`PromptOutput`] instead.
     pub usage_by_agent: HashMap<Option<WorkerId>, TokenUsage>,
+    pub awaiting: Awaiting,
 }
 
 impl Streaming {
@@ -78,6 +79,7 @@ impl Streaming {
             generation: 0,
             last_input: None,
             usage_by_agent: HashMap::new(),
+            awaiting: Awaiting::Message,
         }
     }
 
@@ -149,8 +151,7 @@ impl Streaming {
         prompt: PromptInput,
         harness: Arc<Harness>,
     ) -> HarnessResult<()> {
-        let (input_text, _) =
-            session::input_text(&prompt.awaiting, &prompt.reply, &prompt.history)?;
+        let input_text = session::input_text(&prompt.awaiting, &prompt.reply, &prompt.history)?;
         let result_sender = self.pipe.clone();
 
         self.reset();
@@ -160,6 +161,7 @@ impl Streaming {
             Reply::Message { text } => Some(text.clone()),
             _ => None,
         };
+        self.awaiting = prompt.awaiting.clone();
         self.transcript.chat.push(Message::User {
             content: vec![UserContent::Text { text: input_text }],
         });
@@ -338,17 +340,25 @@ impl Streaming {
             };
             stats.has_values().then_some(stats)
         };
-        session.append_node(author, transcript, output.campaign, stats);
+        session.append_node(
+            author,
+            transcript,
+            output.campaign,
+            stats,
+            Some((output.end, output.next)),
+        );
     }
 
     /// Terminal failure: the round died before producing a final response.
     ///
     /// The folded transcript is the only record of the partial round, so it
     /// is salvaged into the failure payload: unanswered tool calls get
-    /// synthesized results, an error marker is appended for the record, and
-    /// the harness-salvaged campaign and finished worker transcripts land in
-    /// the session like a normal round end. The next prompt then starts with
-    /// the partial context.
+    /// synthesized results, and the harness-salvaged campaign and finished
+    /// worker transcripts land in the session like a normal round end. The
+    /// next prompt then starts with the partial context.
+    ///
+    /// No failure message goes into the chat: only the engine writes user
+    /// messages. The status line shows the failure.
     ///
     /// The payload patch is a bandaid: `partial.new_messages` arrives empty
     /// because the harness cannot reconstruct the partial master transcript,
@@ -356,14 +366,13 @@ impl Streaming {
     /// itself and delete the patch.
     fn on_stream_failed(&mut self, message: String, partial: PromptOutput, session: &mut Session) {
         let mut partial = partial;
+        partial.end = RoundEnd::Failed {
+            message: message.clone(),
+        };
+        partial.next = self.awaiting.next(&partial.end);
 
         let mut main = std::mem::take(&mut self.transcript.chat);
         synthesize_missing_results(&mut main);
-        main.push(Message::User {
-            content: vec![UserContent::Text {
-                text: format!("{FAILURE_MARKER}The round failed: {message}"),
-            }],
-        });
         partial.new_messages = main;
 
         // The harness cannot reconstruct the partial master usage either:

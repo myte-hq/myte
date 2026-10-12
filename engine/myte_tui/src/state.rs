@@ -444,7 +444,7 @@ fn submit_input_text(state: &mut AppState, input_text: String) {
 
     let prompt = PromptInput::new(
         state.data.session.active_game_mode().clone(),
-        Awaiting::Message,
+        state.data.streaming.awaiting.clone(),
         Reply::Message { text: input_text },
         state
             .data
@@ -562,7 +562,7 @@ mod tests {
     use super::*;
     use crate::action::Edit;
     use crate::session::{Author, Transcript};
-    use crate::state::streaming::{FAILURE_MARKER, StreamingStatus};
+    use crate::state::streaming::StreamingStatus;
     use myte_core::campaign::Campaign;
     use myte_dm::config::Config;
     use myte_dm::message::{AssistantContent, Message, UserContent};
@@ -685,18 +685,17 @@ mod tests {
         let (_, checkpoint) = state.data.session.active_checkpoint();
         let node = checkpoint.nodes.last().expect("salvage node committed");
         assert!(matches!(node.author, Author::Engine));
-        let chat = node
+        let chat = &node
             .transcript
             .as_ref()
             .expect("salvage node has a transcript")
-            .chat
-            .last()
-            .expect("failure marker message");
-        let Message::User { content } = chat else {
-            panic!("expected the failure-marker user message");
-        };
-        assert!(matches!(&content[0], UserContent::Text { text }
-                if text.contains(FAILURE_MARKER) && text.contains("interrupted by user")));
+            .chat;
+        assert!(
+            chat.iter().all(|m| !matches!(m, Message::User { .. })),
+            "the client must not write user messages: {chat:?}"
+        );
+        assert!(matches!(chat.last(), Some(Message::Assistant { content })
+                if matches!(&content[0], AssistantContent::Text { text } if text == "partial")));
     }
 
     #[tokio::test]
@@ -708,7 +707,7 @@ mod tests {
         state
             .data
             .session
-            .append_node(Author::User, Transcript::new(), None, None);
+            .append_node(Author::User, Transcript::new(), None, None, None);
 
         let prompt = PromptInput::new(
             GameMode::Edit,

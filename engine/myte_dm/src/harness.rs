@@ -136,8 +136,7 @@ impl Harness {
     /// `PromptEvent::End` marks the end of the stream.
     /// Fails with [`HarnessError::Input`] when the `Awaiting` of the input does not accept its `Reply`.
     pub async fn stream_prompt(&self, input: PromptInput) -> HarnessResult<EventStream> {
-        let (input_text, history) =
-            session::input_text(&input.awaiting, &input.reply, &input.history)?;
+        let input_text = session::input_text(&input.awaiting, &input.reply, &input.history)?;
         let (event_tx, event_rx) = futures::channel::mpsc::unbounded();
         let sink = EventSink::from_sender(event_tx);
         let (persona, env) = self.prepare_round(&input, sink)?;
@@ -146,7 +145,7 @@ impl Harness {
             env,
             event_rx,
             &input_text,
-            history,
+            &input.history,
             input.awaiting.clone(),
         )
         .await
@@ -155,10 +154,9 @@ impl Harness {
     /// Start prompting the DM by just awaiting the end result without streaming.
     /// Bad UX; but useful for testing, experimentation, summaries
     pub async fn prompt(&self, input: PromptInput) -> HarnessResult<PromptOutput> {
-        let (input_text, history) =
-            session::input_text(&input.awaiting, &input.reply, &input.history)?;
+        let input_text = session::input_text(&input.awaiting, &input.reply, &input.history)?;
         let (persona, env) = self.prepare_round(&input, EventSink::mute())?;
-        prompt_with(persona, env, &input_text, history, &input.awaiting).await
+        prompt_with(persona, env, &input_text, &input.history, &input.awaiting).await
     }
 
     /// Prepare a persona and environment for running the agent loop.

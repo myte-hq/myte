@@ -5,7 +5,7 @@ use myte_core::campaign::Campaign;
 use myte_core::id::Id;
 use myte_dm::message::Message;
 use myte_dm::round::CommandRecord;
-use myte_dm::session::GameMode;
+use myte_dm::session::{Awaiting, GameMode, RoundEnd};
 use myte_dm::tools::WorkerId;
 use myte_dm::usage::TokenUsage;
 use serde::{Deserialize, Serialize};
@@ -28,8 +28,10 @@ pub struct Checkpoint {
     pub parent: Option<CheckpointId>,
     /// Game mode enabled for this checkpoint.
     pub mode: GameMode,
-    /// The campaign snapshot this turn was constructed from.
+    /// The campaign snapshot this checkpoint was constructed from.
     pub seed: Box<Campaign>,
+    /// What the intial round accepts.
+    pub initial: Awaiting,
     /// A list of nodes, the latest node being active.
     /// Each node is created as a self contained event applied to the checkpoint.
     pub nodes: Vec<Node>,
@@ -46,6 +48,7 @@ impl Default for Checkpoint {
             parent: None,
             mode: GameMode::default(),
             seed: Box::default(),
+            initial: Awaiting::Message,
             nodes: Vec::new(),
             redo: Vec::new(),
             action: None,
@@ -73,6 +76,15 @@ impl Checkpoint {
             .unwrap_or(&self.seed)
     }
 
+    /// What the engine currently expects as its input format for the next round.
+    pub fn awaiting(&self) -> &Awaiting {
+        self.nodes
+            .iter()
+            .rev()
+            .find_map(|n| n.next.as_ref())
+            .unwrap_or(&self.initial)
+    }
+
     /// Append a new node to this checkpoint, clobbering any redo history.
     pub fn append_node(
         &mut self,
@@ -80,7 +92,9 @@ impl Checkpoint {
         transcript: Option<Transcript>,
         campaign: Option<Box<Campaign>>,
         stats: Option<RoundStats>,
+        round: Option<(RoundEnd, Awaiting)>,
     ) {
+        let (end, next) = round.unzip();
         self.redo.clear();
         self.nodes.push(Node {
             at: jiff::Timestamp::now(),
@@ -88,6 +102,8 @@ impl Checkpoint {
             transcript,
             campaign,
             stats,
+            end,
+            next,
         });
     }
 
@@ -183,6 +199,10 @@ pub struct Node {
     /// Token usage reported for this round, if the author talked to an LLM
     /// and the provider reported usage.
     pub stats: Option<RoundStats>,
+    /// What state the last round ended in.
+    pub end: Option<RoundEnd>,
+    /// What the engine expects as input for the next round.
+    pub next: Option<Awaiting>,
 }
 
 impl Node {
@@ -240,8 +260,8 @@ mod undo_redo_tests {
         let mut checkpoint = Checkpoint::default();
         assert!(!checkpoint.undo());
 
-        checkpoint.append_node(Author::User, None, None, None);
-        checkpoint.append_node(Author::AgentRound, None, None, None);
+        checkpoint.append_node(Author::User, None, None, None, None);
+        checkpoint.append_node(Author::AgentRound, None, None, None, None);
 
         assert!(checkpoint.undo());
         assert!(matches!(checkpoint.nodes[0].author, Author::User));
@@ -259,10 +279,10 @@ mod undo_redo_tests {
     #[test]
     fn append_clobbers_redo_stack() {
         let mut checkpoint = Checkpoint::default();
-        checkpoint.append_node(Author::User, None, None, None);
+        checkpoint.append_node(Author::User, None, None, None, None);
         checkpoint.undo();
 
-        checkpoint.append_node(Author::Engine, None, None, None);
+        checkpoint.append_node(Author::Engine, None, None, None, None);
 
         assert!(checkpoint.redo.is_empty());
         assert_eq!(checkpoint.nodes.len(), 1);
@@ -275,7 +295,7 @@ mod undo_redo_tests {
         let mut checkpoint = Checkpoint::default();
         let seed = checkpoint.active_campaign() as *const Campaign;
 
-        checkpoint.append_node(Author::User, None, Some(Box::default()), None);
+        checkpoint.append_node(Author::User, None, Some(Box::default()), None, None);
         assert!(!std::ptr::eq(checkpoint.active_campaign(), seed));
 
         checkpoint.undo();

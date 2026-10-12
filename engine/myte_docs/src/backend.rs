@@ -109,8 +109,9 @@
 //! Apply each session op as follows:
 //!
 //! - **Checkpoint.** Store the stamp on the active checkpoint. Append a child checkpoint seeded
-//!   from the active campaign, with the stamp as its first chat message. Use the `game_mode` of
-//!   the op, or the parent mode when it is `None`. Move the cursor to the child.
+//!   from the active campaign, with an empty chat. Use the next `Awaiting` (a `Kickoff` that holds
+//!   the stamp) as the initial `Awaiting` of the child. Use the `game_mode` of the op, or the
+//!   parent mode when it is `None`. Move the cursor to the child.
 //! - **Choices.** Nothing to apply on the tree. The next `Awaiting` carries the choices.
 //!
 //! Show the input for each `Awaiting` as follows:
@@ -120,11 +121,14 @@
 //!   is not set, the engine rejects a message reply. The user can still undo.
 //! - **Commit.** The proposed action with a confirm button. A message takes the turn back to
 //!   discussion.
-//! - **Kickoff.** Start the round with `Continue`, or wait for the user to start it. This is a
-//!   backend choice.
+//! - **Kickoff.** Show the stamp. Start the round with `Continue`, or wait for the user to start
+//!   it. This is a backend choice.
 //! - **Recover.** Start a recovery round at once with `Continue`. Do not wait for the user. Show
-//!   the failure message in the chat. The backend decides when to stop retrying and wait for the
-//!   user. The user can always undo or rewind.
+//!   the failure message from the `RoundEnd`, but do not write it into the chat. The backend
+//!   decides when to stop retrying and wait for the user. The user can always undo or rewind.
+//!
+//! Never write user messages into the chat. The engine writes the one user message of each round.
+//! See [the chat shape](myte_dm::session#the-chat-shape).
 //!
 //! An interrupted round gives `Message`. Never start a recovery round after an interrupt.
 //!
@@ -138,7 +142,7 @@
 //! checkpoint that a session op opened. The backend sets it for manual actions:
 //!
 //! - Root checkpoint: `Message`, or `Kickoff` if the DM greets first.
-//! - Manual checkpoint with a stamp: `Kickoff`.
+//! - Manual checkpoint with a stamp: `Kickoff`, which holds the stamp.
 //! - Manual mode switch: `Message`.
 //!
 //! A cancel drops the stream. The engine emits no `End`, and the backend commits nothing.
@@ -165,7 +169,7 @@
 //! - A `seed`: the campaign snapshot the checkpoint opened from.
 //! - An `edited` overlay: the campaign changes accepted while this checkpoint is active.
 //! - One chat history. Exactly one message crosses a checkpoint boundary: the stamp.
-//!   A new checkpoint starts with the stamp as its first chat message. Everything else
+//!   It becomes the input of the first round of the new checkpoint. Everything else
 //!   that changed between checkpoints travels through the campaign.
 //! - A stamp, once a child checkpoint exists: the message that closed this checkpoint.
 //! - In play mode: the seat attribution.

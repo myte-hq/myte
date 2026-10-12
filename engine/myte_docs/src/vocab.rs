@@ -85,8 +85,8 @@
 //!
 //! ## Kickoff
 //!
-//! The first round of a checkpoint that a stamp opened. The agent answers the
-//! stamp with no new user message. The backend may start it on its own.
+//! The first round of a checkpoint that a stamp opened. The stamp is the input
+//! of this round, and the history is empty. The backend may start it on its own.
 //!
 //! # Campaign
 //!
@@ -158,8 +158,9 @@
 //! ## Stamp
 //!
 //! The one message that crosses a checkpoint boundary. It closes the parent
-//! checkpoint and opens the child as its first chat message. The user writes
-//! it for a manual checkpoint. A master agent writes it through a session tool.
+//! checkpoint. The child holds it in its initial kickoff awaiting, and the
+//! kickoff round sends it as its input. The user writes it for a manual
+//! checkpoint. A master agent writes it through a session tool.
 //!
 //! ## Seed
 //!

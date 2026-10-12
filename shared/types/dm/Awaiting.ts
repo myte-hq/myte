@@ -29,7 +29,13 @@ export type Awaiting =
        */
       action: CharacterAction
     }
-  | { type: "kickoff" }
+  | {
+      type: "kickoff"
+      /**
+       * The stamp of [`SessionOp::Checkpoint`]. It is the input text of the kickoff round.
+       */
+      stamp: string
+    }
   | {
       type: "recover"
       /**

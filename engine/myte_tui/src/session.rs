@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use myte_core::campaign::Campaign;
 use myte_dm::message::Message;
-use myte_dm::session::GameMode;
+use myte_dm::session::{Awaiting, GameMode, RoundEnd};
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
 
@@ -89,9 +89,10 @@ impl Session {
         transcript: Transcript,
         campaign: Option<Box<Campaign>>,
         stats: Option<RoundStats>,
+        round: Option<(RoundEnd, Awaiting)>,
     ) {
         self.active_checkpoint_mut()
-            .append_node(author, Some(transcript), campaign, stats);
+            .append_node(author, Some(transcript), campaign, stats, round);
     }
 
     /// Rewind the active checkpoint by one node. Returns false at the checkpoint root.
