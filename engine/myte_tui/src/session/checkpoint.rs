@@ -39,6 +39,10 @@ pub struct Checkpoint {
     pub redo: Vec<Node>,
     /// Player action decision for this turn if any, used for [`myte_dm::session::Awaiting::Commit`]
     pub action: Option<PlayerAction>,
+    /// The error of a round that stopped before the engine could end it: the engine
+    /// did not start it, or the client failed. No node holds such a round. Not saved.
+    #[serde(skip)]
+    pub error: Option<String>,
 }
 
 impl Default for Checkpoint {
@@ -52,6 +56,7 @@ impl Default for Checkpoint {
             nodes: Vec::new(),
             redo: Vec::new(),
             action: None,
+            error: None,
         }
     }
 }
@@ -85,6 +90,15 @@ impl Checkpoint {
             .unwrap_or(&self.initial)
     }
 
+    /// The error to show for this checkpoint: a round that stopped, or the
+    /// failure that the next round recovers from.
+    pub fn failure(&self) -> Option<&str> {
+        self.error.as_deref().or(match self.awaiting() {
+            Awaiting::Recover { failure, .. } => Some(failure.as_str()),
+            _ => None,
+        })
+    }
+
     /// Append a new node to this checkpoint, clobbering any redo history.
     pub fn append_node(
         &mut self,
@@ -108,7 +122,9 @@ impl Checkpoint {
     }
 
     /// Rewind the latest live node onto the redo stack. Returns false at the checkpoint root.
+    /// Clears the error: it belongs to the state before the move.
     pub fn undo(&mut self) -> bool {
+        self.error = None;
         match self.nodes.pop() {
             Some(node) => {
                 self.redo.push(node);
@@ -119,7 +135,9 @@ impl Checkpoint {
     }
 
     /// Restore the most recently undone node. Returns false when the redo stack is empty.
+    /// Clears the error, as undo does.
     pub fn redo(&mut self) -> bool {
+        self.error = None;
         match self.redo.pop() {
             Some(node) => {
                 self.nodes.push(node);
@@ -336,6 +354,35 @@ mod undo_redo_tests {
         checkpoint.undo();
         checkpoint.undo();
         assert!(matches!(checkpoint.awaiting(), Awaiting::Kickoff { .. }));
+    }
+
+    #[test]
+    fn the_failure_is_the_stopped_round_or_the_recovery() {
+        let mut checkpoint = Checkpoint::default();
+        assert_eq!(checkpoint.failure(), None);
+
+        checkpoint.append_node(
+            Author::Engine,
+            None,
+            None,
+            None,
+            Some((
+                RoundEnd::Failed {
+                    message: "boom".to_string(),
+                },
+                Awaiting::Recover {
+                    failure: "boom".to_string(),
+                    after: Box::new(Awaiting::Message),
+                },
+            )),
+        );
+        assert_eq!(checkpoint.failure(), Some("boom"));
+
+        checkpoint.error = Some("no engine".to_string());
+        assert_eq!(checkpoint.failure(), Some("no engine"));
+
+        checkpoint.undo();
+        assert_eq!(checkpoint.failure(), None);
     }
 
     #[test]

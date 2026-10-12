@@ -87,7 +87,7 @@ impl Session {
         self.active_checkpoint().1.chat(worker_id)
     }
 
-    /// Commit a completed or salvaged round as one node on the active checkpoint.
+    /// Commit an ended round as one node on the active checkpoint.
     pub fn append_node(
         &mut self,
         author: Author,

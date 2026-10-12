@@ -74,7 +74,7 @@ fn worker_line(
         StreamingStatus::Paused => ("\u{23f8}", Color::Yellow),
         StreamingStatus::Done => ("\u{2713}", Color::DarkGray),
         StreamingStatus::Ready => ("", Color::DarkGray),
-        StreamingStatus::Error(_) => ("\u{2717}", Color::Red),
+        StreamingStatus::Failed => ("\u{2717}", Color::Red),
     };
     let label = status.short_label();
     let spans = [

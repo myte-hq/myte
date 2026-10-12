@@ -17,6 +17,8 @@ use tera::Tera;
 use ts_rs::TS;
 
 use crate::config::Config;
+use crate::event::PromptEvent;
+use crate::fold::TranscriptFold;
 use crate::message::{Message, stamp_correlation_keys};
 use crate::persona::{Persona, Role};
 use crate::provider::ProviderClient;
@@ -102,16 +104,21 @@ impl RoundState {
 }
 
 /// Round-lifetime accumulative ledger.
-/// Records actions taken by all agents, and finished transcripts + usage counts of worker agents
-/// once their End events have been receieved.
+/// Records actions taken by all agents, and the transcripts + usage counts of worker agents.
+///
+/// A worker that streams has an open fold here. The fold lives in the ledger, not on the stack
+/// of the worker future, so it survives when the future is dropped. When the worker ends, its
+/// final response is the transcript. A worker that ends with no final response leaves its fold.
 #[derive(Debug, Clone)]
 pub struct RoundLedger {
     /// Command log accumulator for final prompt output.
     commands: Arc<Mutex<Vec<CommandRecord>>>,
-    /// Final text accumulator for workers, gathered from their End events.
+    /// Transcripts of workers that ended.
     workers: Arc<Mutex<HashMap<WorkerId, Vec<Message>>>>,
-    /// Token usage accumulator for workers, gathered from their End events.
+    /// Token usage of workers that ended.
     worker_usage: Arc<Mutex<HashMap<WorkerId, TokenUsage>>>,
+    /// Folds of workers that started and did not end yet.
+    open: Arc<Mutex<HashMap<WorkerId, TranscriptFold>>>,
 }
 
 impl RoundLedger {
@@ -120,7 +127,47 @@ impl RoundLedger {
             commands: Arc::new(Mutex::new(Vec::new())),
             workers: Arc::new(Mutex::new(HashMap::new())),
             worker_usage: Arc::new(Mutex::new(HashMap::new())),
+            open: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    /// Open a fold for a worker that starts to stream. `prompt` is its first message.
+    pub fn open_worker(&self, worker_id: &WorkerId, prompt: &str) {
+        self.open
+            .lock()
+            .unwrap()
+            .insert(worker_id.clone(), TranscriptFold::new(prompt));
+    }
+
+    /// Fold one stream event of an open worker.
+    pub fn feed_worker(&self, worker_id: &WorkerId, event: &PromptEvent) {
+        if let Some(fold) = self.open.lock().unwrap().get_mut(worker_id) {
+            fold.feed(event);
+        }
+    }
+
+    /// End a worker run. When the worker recorded no transcript, it died before its
+    /// final response, and its fold becomes its transcript and usage.
+    pub fn close_worker(&self, worker_id: &WorkerId) {
+        let Some(fold) = self.open.lock().unwrap().remove(worker_id) else {
+            return;
+        };
+        if self.workers.lock().unwrap().contains_key(worker_id) {
+            return;
+        }
+        let (messages, usage) = fold.finish();
+        self.record_worker_transcript(worker_id, messages);
+        self.record_worker_usage(worker_id, usage);
+    }
+
+    /// End every worker run that is still open, as [`RoundLedger::close_worker`] does.
+    /// Returns the ids of the closed workers.
+    pub fn close_open_workers(&self) -> Vec<WorkerId> {
+        let ids: Vec<WorkerId> = self.open.lock().unwrap().keys().cloned().collect();
+        for id in &ids {
+            self.close_worker(id);
+        }
+        ids
     }
 
     /// Record a campaign command invocation.

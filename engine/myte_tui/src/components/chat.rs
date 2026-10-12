@@ -8,7 +8,7 @@ use ratatui::text::ToSpan;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::action::{Action, Select};
-use crate::state::streaming::{FAILURE_MARKER, MAX_RECOVERIES};
+use crate::state::streaming::MAX_RECOVERIES;
 use crate::state::{AppData, Effect, ScrollState, TextInputState};
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 use crate::ui::{MID_DOT, markdown};
@@ -407,7 +407,7 @@ fn render_transcript<'a>(
                     match item {
                         UserContent::Text { text } => {
                             lines.extend(box_lines(
-                                render_user_text(text),
+                                markdown::render(text),
                                 width,
                                 Style::default().bg(Color::Black),
                             ));
@@ -515,24 +515,6 @@ fn render_transcript<'a>(
 }
 
 /// Bordered rendering of a tool result.
-/// Render user text as markdown, tinting a leading failure marker.
-/// [`FAILURE_MARKER`] is stripped from the markdown source and re-added
-/// as its own span, so wrap and box styles keep the tint: bold yellow
-/// over the user-box base style.
-fn render_user_text(text: &str) -> Text<'_> {
-    let Some(rest) = text.strip_prefix(FAILURE_MARKER) else {
-        return markdown::render(text);
-    };
-    let mut rendered = markdown::render(rest);
-    if let Some(first) = rendered.lines.first_mut() {
-        first.spans.insert(
-            0,
-            Span::styled(FAILURE_MARKER, Style::new().bold().fg(Color::Yellow)),
-        );
-    }
-    rendered
-}
-
 fn result_lines(result: &ToolResult, width: usize) -> Vec<Line<'static>> {
     let style = if result.is_error {
         Style::new().fg(Color::Red)
@@ -652,31 +634,6 @@ fn build_input_field(input_lines: Vec<Line<'_>>, border_color: Color) -> impl Wi
             .borders(Borders::TOP)
             .border_style(Style::default().fg(border_color)),
     )
-}
-
-#[cfg(test)]
-mod marker_tests {
-    use super::*;
-
-    #[test]
-    fn failure_marker_becomes_a_tinted_span() {
-        let source = format!("{FAILURE_MARKER}The round failed: boom");
-        let text = render_user_text(&source);
-        let first = text.lines.first().expect("marker text has a line");
-        let prefix = &first.spans[0];
-        assert_eq!(prefix.content, FAILURE_MARKER);
-        assert_eq!(prefix.style.fg, Some(Color::Yellow));
-    }
-
-    #[test]
-    fn plain_user_text_renders_without_marker() {
-        let text = render_user_text("just asking");
-        for line in text.lines {
-            for span in line.spans {
-                assert!(!span.content.contains(FAILURE_MARKER));
-            }
-        }
-    }
 }
 
 #[cfg(test)]

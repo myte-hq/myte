@@ -30,22 +30,6 @@ impl Transcript {
             None => Some(&self.chat),
         }
     }
-
-    /// Mutate the message vec for a worker (master if None).
-    /// Inserts a bare worker run if none exists for the given worker ID;
-    /// `WorkerStart` events own the metadata and fill it in.
-    pub fn messages_of_mut(&mut self, worker_id: Option<WorkerId>) -> &mut Vec<Message> {
-        match worker_id {
-            Some(id) => &mut self.workers.entry(id).or_default().messages,
-            None => &mut self.chat,
-        }
-    }
-
-    pub fn clear(&mut self) {
-        self.chat.clear();
-        self.workers.clear();
-        self.commands.clear();
-    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

@@ -93,8 +93,14 @@
 //!
 //! Every prompt stream that is not cancelled ends with one
 //! [`StreamEvent::End`](myte_dm::event::StreamEvent::End). Failed and interrupted rounds end the
-//! same way. The output carries a [`RoundEnd`](myte_dm::session::RoundEnd) and the next
-//! `Awaiting`. A completed round carries at most one [`SessionOp`](myte_dm::session::SessionOp).
+//! same way. The engine folds each agent stream, so the output of a failed round holds the
+//! transcript up to the failure. The output carries a [`RoundEnd`](myte_dm::session::RoundEnd)
+//! and the next `Awaiting`.
+//!
+//! A round can also stop before its stream starts: `stream_prompt` returns an error. Then the
+//! round did not happen. Store nothing, show the error, and keep the user input for a resend.
+//! An [input error](myte_dm::harness::HarnessError::Input) means that the client sent a reply
+//! that the `Awaiting` does not accept. A completed round carries at most one [`SessionOp`](myte_dm::session::SessionOp).
 //! The [`myte_dm::session`] module defines all of them. This section defines how the backend
 //! applies them to the session tree.
 //!

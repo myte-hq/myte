@@ -52,7 +52,7 @@ where
                 }
             }
             Some(ev) = streaming_pipe_rx.recv() => {
-                state.on_stream_event(ev);
+                state.on_round_event(ev);
             }
             Some(ev) = task_pipe_rx.recv() => {
                 state.on_task_event(ev);

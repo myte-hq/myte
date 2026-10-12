@@ -57,8 +57,7 @@ function isPromptEvent(v: unknown): v is Dm.StreamEvent {
     "type" in v &&
     ((v as any).type === "prompt" ||
       (v as any).type === "harness" ||
-      (v as any).type === "end" ||
-      (v as any).type === "failed")
+      (v as any).type === "end")
   )
 }
 

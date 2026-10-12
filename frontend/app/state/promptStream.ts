@@ -102,14 +102,8 @@ export class PromptStreamState {
           })
           .exhaustive()
       })
+      // A failed round ends here too. Its `next` is a `Recover`, which shows the failure.
       .with({ type: "end" }, ({ output }) => this.commit(output))
-      .with({ type: "failed" }, ({ message, partial }) => {
-        // Keep the folded partial transcript visible; the next begin()
-        // replaces it. The harness salvaged campaign mutations and finished
-        // worker transcripts in `partial` — nothing to fold here.
-        this.awaiting = partial.next
-        this.status = { type: "error", message }
-      })
       .exhaustive()
     this.emit()
   }

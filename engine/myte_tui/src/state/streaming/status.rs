@@ -20,7 +20,7 @@ pub fn status_from_event(event: &PromptEvent) -> Option<StreamingStatus> {
             Some(StreamingStatus::Working)
         }
         PromptEvent::ToolResult { .. } => Some(StreamingStatus::Waiting),
-        PromptEvent::Error { message } => Some(StreamingStatus::Error(message.clone())),
+        PromptEvent::Error { .. } => Some(StreamingStatus::Failed),
         _ => None,
     }
 }
@@ -44,7 +44,9 @@ pub enum StreamingStatus {
     Paused,
     /// A worker finished streaming. The master never uses this.
     Done,
-    Error(String),
+    /// The agent reported an error. Its stream ends soon after.
+    /// The error message shows on the checkpoint, not here.
+    Failed,
 }
 
 impl StreamingStatus {
@@ -85,7 +87,7 @@ impl StreamingStatus {
             StreamingStatus::Waiting => Some("waiting"),
             StreamingStatus::Paused => Some("paused"),
             StreamingStatus::Done => Some("done"),
-            StreamingStatus::Error(_) => Some("error"),
+            StreamingStatus::Failed => Some("failed"),
         }
     }
 
@@ -99,7 +101,7 @@ impl StreamingStatus {
             StreamingStatus::Waiting => Some(Span::from("Waiting…").fg(Color::LightGreen).italic()),
             StreamingStatus::Paused => Some(Span::from("Paused…").fg(Color::Yellow).italic()),
             StreamingStatus::Done => Some(Span::from("Done.").fg(Color::DarkGray).italic()),
-            StreamingStatus::Error(error) => Some(Span::from(error.as_str()).fg(Color::Red).bold()),
+            StreamingStatus::Failed => Some(Span::from("Failed.").fg(Color::Red).bold()),
         }
     }
 }

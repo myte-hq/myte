@@ -13,6 +13,8 @@ pub struct StatusLine<'a> {
     left: Line<'a>,
     right: Line<'a>,
     spinner: Spinner,
+    /// The failure of the active checkpoint, shown on the bottom border.
+    failure: Option<&'a str>,
 }
 
 enum Spinner {
@@ -109,6 +111,7 @@ impl<'a> StatusLine<'a> {
                 itertools::intersperse(right, Span::from(MID_DOT)).collect::<Vec<_>>(),
             ),
             spinner,
+            failure: data.session.active_checkpoint().1.failure(),
         }
     }
 }
@@ -124,6 +127,9 @@ impl Widget for StatusLine<'_> {
 
         let inner = block.inner(area);
         block.render(area, buf);
+        if let Some(failure) = self.failure {
+            render_on_bottom_border(failure_line(failure), area, buf);
+        }
 
         let [status, spinner] = Layout::new(
             Direction::Horizontal,
@@ -167,6 +173,35 @@ impl Widget for StatusLine<'_> {
             }
         }
     }
+}
+
+/// The failure as one line: a mark and the message, with line breaks folded into spaces.
+fn failure_line(failure: &str) -> Line<'_> {
+    let message = failure.split_whitespace().collect::<Vec<_>>().join(" ");
+    Line::from(vec![
+        Span::from(" \u{2717} ").fg(Color::Red).bold(),
+        Span::from(message).fg(Color::Red),
+        Span::from(" "),
+    ])
+}
+
+/// Render a line centered on the bottom border of `area`. The line covers only
+/// border cells: it keeps two cells of border on each side, and a long line is cut.
+fn render_on_bottom_border(line: Line<'_>, area: Rect, buf: &mut Buffer) {
+    if area.height < 2 {
+        return;
+    }
+    let width = (line.width() as u16).min(area.width.saturating_sub(4));
+    if width == 0 {
+        return;
+    }
+    let row = Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y + area.height - 1,
+        width,
+        height: 1,
+    };
+    line.render(row, buf);
 }
 
 fn resolve_areas(status_w: u16, right_w: u16) -> (u16, u16) {

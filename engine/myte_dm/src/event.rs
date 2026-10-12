@@ -33,23 +33,13 @@ pub enum StreamEvent {
     },
     /// Marks the end of the stream; carries the authoritative output of the round.
     /// Consumers should drop their accumulated delta state in favor of this payload.
+    ///
+    /// Every stream that is not cancelled ends with one `End`. A failed round ends
+    /// the same way: `output.end` says how the round ended, and `output.new_messages`
+    /// holds the transcript that the engine folded before the failure.
     End {
         /// The final, authoritative output of the agent round.
         output: PromptOutput,
-    },
-    /// Marks the end of a failed stream; the agent round died before producing
-    /// a final response.
-    ///
-    /// Carries every salvageable end-of-round asset: campaign mutations
-    /// committed by commands that ran, the command log, and transcripts of
-    /// workers that finished. `partial.new_messages` is empty: the harness
-    /// cannot reconstruct the partial master transcript. Stream consumers
-    /// fold it themselves; commit what you folded, plus this error marker.
-    Failed {
-        /// Error description.
-        message: String,
-        /// Salvaged end-of-round state; `new_messages` is always empty.
-        partial: PromptOutput,
     },
 }
 

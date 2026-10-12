@@ -45,7 +45,7 @@ export async function runPrompt(opts: {
       if (!data) continue
 
       const ev = JSON.parse(data) as Dm.StreamEvent
-      if (ev.type == "end" || ev.type == "failed") sawEnd = true
+      if (ev.type == "end") sawEnd = true
       opts.onEvent(ev)
     }
   }

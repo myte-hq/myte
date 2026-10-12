@@ -115,8 +115,6 @@ function isReply(v: unknown): v is Dm.Reply {
   return typeof v === "object" && v !== null && REPLY_TYPES.includes((v as any).type)
 }
 
-// The body is a `Reply`. The route reads the stored `Awaiting` itself, and the engine
-// checks the pair: a reply that the `Awaiting` does not accept is a 400.
 app.post("/:id/prompt", async (c) => {
   const reply = await c.req.json<unknown>()
   if (!isReply(reply)) return c.json(Api.failure("Body is not a reply"), 400)
@@ -147,12 +145,6 @@ app.post("/:id/prompt", async (c) => {
             conversation.commit(event.output)
           }
 
-          if (event.type === "failed") {
-            // Salvage: commit campaign mutations from commands that ran, and the
-            // `Recover` in `partial.next`. The backend folds no transcript.
-            conversation.commit(event.partial)
-          }
-
           await s.writeSSE({
             data: JSON.stringify(event),
             event: event.type,
@@ -164,12 +156,11 @@ app.post("/:id/prompt", async (c) => {
       }
     })
   } catch (err) {
-    // In case `streamPrompt` fails, convo will still be marked as ended.
+    // The round never started: nothing commits, and the client keeps its input.
     conversation.end()
-    if (err instanceof Error && err.message.startsWith("input error")) {
-      return c.json(Api.failure(err.message), 400)
-    }
-    throw err
+    const message = err instanceof Error ? err.message : String(err)
+    const status = message.startsWith("input error") ? 400 : 500
+    return c.json(Api.failure(message), status)
   }
 })
 

@@ -132,14 +132,14 @@
 //! [`PromptOutput`](crate::prompt::PromptOutput). No master sets a session op yet, so a
 //! completed round always ends with no op.
 //!
+//! The master and worker stream folds ([`crate::fold`]) live in round-shared state.
+//! A failed round ends with an `End` that holds the folded transcript.
+//!
 //! Not built yet:
 //!
 //! - A session op that proposes an action, for `Awaiting::Commit`.
 //! - Session tools for master personas.
-//! - The master and worker stream folds, kept in round-shared state.
 //! - An interrupt handle returned by `stream_prompt`.
-//!
-//! [`StreamEvent::Failed`](crate::event::StreamEvent::Failed) goes away when the fold is in place.
 
 use myte_core::acting::CharacterAction;
 use serde::{Deserialize, Serialize};

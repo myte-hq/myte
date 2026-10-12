@@ -20,7 +20,7 @@ use crate::log::LogEntry;
 use crate::pane::{Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, Session, SessionKey};
-use crate::state::streaming::{MAX_RECOVERIES, Streaming, TaggedStreamEvent, empty_prompt_output};
+use crate::state::streaming::{MAX_RECOVERIES, RoundEvent, Streaming, TaggedRoundEvent};
 use crate::tasks::{self, AbortOnDrop, TaskEvent};
 
 /// User input state
@@ -35,7 +35,7 @@ pub mod streaming;
 pub use input::TextInputState;
 pub use scroll::ScrollState;
 
-pub type EventPipe = UnboundedSender<TaggedStreamEvent>;
+pub type EventPipe = UnboundedSender<TaggedRoundEvent>;
 pub type TaskPipe = UnboundedSender<TaskEvent>;
 
 /// Full live application state bundle.
@@ -174,11 +174,19 @@ impl AppState {
         }
     }
 
-    /// Fold a stream event into the session. When the event ends the round,
-    /// a recovery round may start at once.
-    pub fn on_stream_event(&mut self, ev: TaggedStreamEvent) {
-        if self.data.on_stream_event(ev) {
-            after_round(self);
+    /// Fold an event of the round in flight. When the event ends the round,
+    /// a recovery round may start at once. Events of other rounds are dropped.
+    pub fn on_round_event(&mut self, ev: TaggedRoundEvent) {
+        if !self.data.streaming.is_current(ev.generation) {
+            return;
+        }
+        match ev.event {
+            RoundEvent::Stream(event) => {
+                if self.data.on_stream_event(event) {
+                    after_round(self);
+                }
+            }
+            RoundEvent::Abort { message } => abort_round(self, message),
         }
     }
 
@@ -203,23 +211,17 @@ impl AppData {
         }
     }
 
-    /// Fold a stream event into the session. Returns true when the event
-    /// ended the round in flight and committed it.
-    pub fn on_stream_event(&mut self, ev: TaggedStreamEvent) -> bool {
-        // Autosave after every round-terminal event folded into the session;
-        // a failed round commits its salvage, so it must persist too.
-        let is_end = matches!(
-            ev.event,
-            StreamEvent::End { .. } | StreamEvent::Failed { .. }
-        );
-        let was_streaming = self.streaming.is_streaming();
-        self.streaming.on_stream_event(ev, &mut self.session);
+    /// Fold an event of the round in flight into the session. Returns true
+    /// when the event ended the round and committed it.
+    pub fn on_stream_event(&mut self, event: StreamEvent) -> bool {
+        let is_end = matches!(event, StreamEvent::End { .. });
+        self.streaming.on_stream_event(event, &mut self.session);
         if is_end {
             // Autosave once *after* every End event folded into the session,
             // ensures a finished prompt is never accidentally forgotten
             self.autosave_session();
         }
-        is_end && was_streaming && !self.streaming.is_streaming()
+        is_end
     }
 }
 
@@ -446,27 +448,21 @@ fn cancel_streaming(state: &mut AppState) {
     }
 }
 
-/// Manual lever for the stream-failure path. The pump dies through the
-/// cancel token but the fold survives, and a synthetic `Failed` event
-/// rides the pipe like a real one. The round then dies through the exact
-/// salvage path a stream failure runs, so recovery can be tested on
-/// demand. A no-op unless a round is in flight.
+/// Interrupt: stop the round and keep what happened. The engine does not
+/// support it yet (round protocol phase 4).
 fn interrupt_streaming(state: &mut AppState) {
-    let streaming = &mut state.data.streaming;
-    if !streaming.is_streaming() {
-        return;
+    if state.data.streaming.is_streaming() {
+        tracing::warn!("interrupt is not built yet: use cancel (Ctrl+C) or undo");
     }
-    streaming.cancel_token.cancel();
-    streaming
-        .pipe
-        .send(TaggedStreamEvent {
-            generation: streaming.generation,
-            event: StreamEvent::Failed {
-                message: "interrupted by user".to_string(),
-                partial: empty_prompt_output(),
-            },
-        })
-        .ok();
+}
+
+/// The round stopped before the engine could end it. Nothing commits, as
+/// with a cancel: the typed text goes back into the input. The error stays
+/// on the checkpoint until the next round starts.
+fn abort_round(state: &mut AppState, message: String) {
+    tracing::error!("round stopped: {message}");
+    cancel_streaming(state);
+    state.data.session.active_checkpoint_mut().error = Some(message);
 }
 
 /// Undo rewinds the active checkpoint by one node. A round in flight dies
@@ -515,14 +511,19 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
         session.active_chat(None).into_iter().cloned().collect(),
         session.active_campaign().clone(),
     );
-    match state
+    let result = state
         .data
         .streaming
-        .begin_streaming(prompt, state.harness.clone())
-    {
-        Ok(()) => true,
+        .begin_streaming(prompt, state.harness.clone());
+    let checkpoint = state.data.session.active_checkpoint_mut();
+    match result {
+        Ok(()) => {
+            checkpoint.error = None;
+            true
+        }
         Err(err) => {
             tracing::warn!("cannot start round: {err}");
+            checkpoint.error = Some(err.to_string());
             false
         }
     }
@@ -641,10 +642,8 @@ mod tests {
     use super::*;
     use crate::action::Edit;
     use crate::session::{Author, Transcript};
-    use crate::state::streaming::StreamingStatus;
     use myte_core::campaign::Campaign;
     use myte_dm::config::Config;
-    use myte_dm::message::{AssistantContent, Message, UserContent};
     use myte_dm::provider::ProviderChoice;
     use myte_dm::session::{Awaiting, GameMode, Reply};
 
@@ -715,66 +714,72 @@ mod tests {
         assert_eq!(state.data.session_key, Some("a".to_string()));
     }
 
-    #[test]
-    fn interrupt_runs_the_stream_failure_path() {
-        let _guard = ENV_LOCK.lock().unwrap();
-        redirect_data_dir("myte_tui_interrupt_test");
-
-        let harness = Harness::new(Config {
-            provider_choice: ProviderChoice::Ollama,
-            base_url: "http://127.0.0.1:11434".into(),
-            api_key: "unused".into(),
-            master_model_id: "unused".into(),
-            worker_model_id: "unused".into(),
-            scout_model_id: "unused".into(),
-        })
-        .unwrap();
-        let (event_pipe, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
-        let (task_pipe, _task_rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut state =
-            AppState::new(harness, event_pipe, task_pipe, ClientConfig::default()).unwrap();
-
-        // A round in flight with a folded partial response.
-        state.data.streaming.generation = 1;
-        state.data.streaming.status = StreamingStatus::Typing;
+    /// Start a round on a dummy offline harness, with a typed message.
+    fn start_draft(state: &mut AppState) {
+        let prompt = PromptInput::new(
+            GameMode::Edit,
+            Awaiting::Message,
+            Reply::Message {
+                text: "draft".to_string(),
+            },
+            vec![],
+            Campaign::default(),
+        );
         state
             .data
             .streaming
-            .transcript
-            .chat
-            .push(Message::Assistant {
-                content: vec![AssistantContent::Text {
-                    text: "partial".to_string(),
-                }],
-            });
+            .begin_streaming(prompt, state.harness.clone())
+            .unwrap();
+    }
 
-        state.on_action(Action::Global(Global::Interrupt));
+    #[tokio::test]
+    async fn an_aborted_round_commits_nothing_and_keeps_the_error() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_abort_test");
 
-        assert!(state.data.streaming.cancel_token.is_cancelled());
+        let mut state = app();
+        start_draft(&mut state);
+        let generation = state.data.streaming.generation;
 
-        // The main loop drains the pipe; mirror it here.
-        while let Ok(ev) = event_rx.try_recv() {
-            state.data.on_stream_event(ev);
-        }
+        state.on_round_event(TaggedRoundEvent {
+            generation,
+            event: RoundEvent::Abort {
+                message: "no engine".to_string(),
+            },
+        });
 
-        assert!(matches!(
-            state.data.streaming.status,
-            StreamingStatus::Error(ref message) if message == "interrupted by user"
-        ));
+        assert!(!state.data.streaming.is_streaming());
+        assert_eq!(state.pane.chat_input(), "draft");
         let (_, checkpoint) = state.data.session.active_checkpoint();
-        let node = checkpoint.nodes.last().expect("salvage node committed");
-        assert!(matches!(node.author, Author::Engine));
-        let chat = &node
-            .transcript
-            .as_ref()
-            .expect("salvage node has a transcript")
-            .chat;
-        assert!(
-            chat.iter().all(|m| !matches!(m, Message::User { .. })),
-            "the client must not write user messages: {chat:?}"
-        );
-        assert!(matches!(chat.last(), Some(Message::Assistant { content })
-                if matches!(&content[0], AssistantContent::Text { text } if text == "partial")));
+        assert!(checkpoint.nodes.is_empty());
+        assert_eq!(checkpoint.failure(), Some("no engine"));
+    }
+
+    #[tokio::test]
+    async fn events_of_a_stale_round_are_dropped() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_stale_test");
+
+        let mut state = app();
+        start_draft(&mut state);
+        let generation = state.data.streaming.generation;
+        let end = |generation| TaggedRoundEvent {
+            generation,
+            event: RoundEvent::Stream(StreamEvent::End {
+                output: crate::state::streaming::tests::output(
+                    myte_dm::session::RoundEnd::Completed { op: None },
+                    Awaiting::Message,
+                ),
+            }),
+        };
+
+        state.on_round_event(end(generation - 1));
+        assert!(state.data.streaming.is_streaming());
+        assert!(state.data.session.is_empty());
+
+        state.on_round_event(end(generation));
+        assert!(!state.data.streaming.is_streaming());
+        assert!(!state.data.session.is_empty());
     }
 
     fn commit_failed_round(state: &mut AppState) {
@@ -868,20 +873,7 @@ mod tests {
             .session
             .append_node(Author::User, Transcript::new(), None, None, None);
 
-        let prompt = PromptInput::new(
-            GameMode::Edit,
-            Awaiting::Message,
-            Reply::Message {
-                text: "draft".to_string(),
-            },
-            vec![],
-            Campaign::default(),
-        );
-        state
-            .data
-            .streaming
-            .begin_streaming(prompt, state.harness.clone())
-            .unwrap();
+        start_draft(&mut state);
         assert!(state.data.streaming.is_streaming());
 
         state.on_action(Action::Global(Global::Undo));

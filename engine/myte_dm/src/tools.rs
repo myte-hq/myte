@@ -220,6 +220,7 @@ async fn run_worker(
         args.title.clone(),
         args.prompt.clone(),
     );
+    env.ledger.open_worker(&id, &args.prompt);
 
     let mut final_text = String::new();
     let mut stream_error = None;
@@ -235,6 +236,7 @@ async fn run_worker(
             env.ledger.record_worker_transcript(&id, worker_messages);
         }
         if let Some(event) = mapper.map_to_event(item) {
+            env.ledger.feed_worker(&id, &event);
             // A worker stream error is terminal for the worker.
             // Remember it: an empty final text must not reach the
             // master as a silent success.
@@ -245,6 +247,7 @@ async fn run_worker(
         }
     }
 
+    env.ledger.close_worker(&id);
     env.sink.worker_ended(&id);
 
     if let Some(message) = stream_error {

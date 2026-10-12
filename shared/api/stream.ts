@@ -72,9 +72,9 @@ export function accumulatePromptEvent(
       // TODO: Are final responses useful while streaming?
     })
     .with({ type: "error" }, () => {
-      // Informational only. A master error is terminal; the harness-level
-      // "failed" event that follows tells the stream consumer to salvage.
-      // Worker errors surface to their parent agent as failed tool results.
+      // Informational only. A master error is terminal: the "end" event that
+      // follows carries the failed round. Worker errors surface to their
+      // parent agent as failed tool results.
     })
     .exhaustive()
 }
