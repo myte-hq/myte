@@ -89,7 +89,7 @@
 //! | Cause       | Examples                                              | Automatic recoveries |
 //! |-------------|-------------------------------------------------------|----------------------|
 //! | `Transient` | lost connection, 5xx or 429 status, a cut-off reply   | 3                    |
-//! | `Agent`     | max turns, unknown tool, no final response            | 1                    |
+//! | `Agent`     | max turns, unknown tool, no final response, no text   | 1                    |
 //! | `Setup`     | rejected credentials, bad URL, unknown model          | 0                    |
 //!
 //! [`Awaiting::Recover`] counts the failed rounds in a row and sets `auto` from the
@@ -210,8 +210,9 @@ pub enum RoundEnd {
 pub enum FailureCause {
     /// The network or the provider service failed. The same request can work on a retry.
     Transient,
-    /// The agent run failed: too many turns, a call to an unknown tool, or a stream
-    /// that ended with no final response. A retry can work.
+    /// The agent run failed: too many turns, a call to an unknown tool, a stream
+    /// that ended with no final response, or a final response with no message text
+    /// in it, see [`crate::harness`]. A retry can work.
     Agent,
     /// The provider connection is not set up right: the provider rejected the
     /// credentials, the URL, the model or the request. A retry fails the same way.

@@ -16,7 +16,7 @@ use rig::message::Message as RigMessage;
 use crate::config::Config;
 use crate::event::{CallBook, EventSink, HarnessEvent, PromptEvent, StreamEvent, StreamMapper};
 use crate::fold::TranscriptFold;
-use crate::message::{Message, import_rig_messages};
+use crate::message::{AssistantContent, Message, import_rig_messages};
 use crate::persona::Persona;
 use crate::prompt::{PromptInput, PromptOutput, extract_prompt_output};
 use crate::provider::auth::CredentialHandle;
@@ -425,15 +425,14 @@ where
             } => {
                 // Only the master FinalResponse ends the round. Worker final responses pass through.
                 map_completion.note_completed();
+                let end = completion_end(&state, &new_messages);
                 let output = extract_prompt_output(
                     new_messages,
                     usage,
                     &state,
                     &ledger,
                     &end_awaiting,
-                    RoundEnd::Completed {
-                        op: state.take_op(),
-                    },
+                    end,
                 );
                 StreamEvent::End { output }
             }
@@ -466,6 +465,7 @@ async fn prompt_with(
         .await?;
 
     let new_messages = import_rig_messages(response.messages);
+    let end = completion_end(env.factory.state(), &new_messages);
 
     Ok(extract_prompt_output(
         new_messages,
@@ -473,10 +473,44 @@ async fn prompt_with(
         env.factory.state(),
         &env.ledger,
         awaiting,
-        RoundEnd::Completed {
-            op: env.factory.state().take_op(),
-        },
+        end,
     ))
+}
+
+/// The end of a run that produced a final response: [`RoundEnd::Completed`]
+/// with the session op the master set, if any.
+///
+/// A final response can hold no message text: the model can leave its whole
+/// reply in reasoning, which the user never sees. With no session op either,
+/// such a round gives the user nothing to read or act on, so it fails with
+/// [`FailureCause::Agent`] and the backend recovers it, see
+/// [recovery](crate::session#recovery). A round that set an op completes as
+/// before: its choices or its checkpoint give the user the next step.
+fn completion_end(state: &RoundState, new_messages: &[Message]) -> RoundEnd {
+    let op = state.take_op();
+    if op.is_none() && !has_output_text(new_messages) {
+        return RoundEnd::Failed {
+            message: SILENT_ROUND.to_string(),
+            cause: FailureCause::Agent,
+        };
+    }
+    RoundEnd::Completed { op }
+}
+
+/// The failure message of a silent round, see [`completion_end`]. The client
+/// shows it, and the note of the recovery round quotes it.
+const SILENT_ROUND: &str = "the round ended with no message text and no choices: \
+     reasoning never reaches the user";
+
+/// `true` when an assistant message of the round holds text the user can read.
+/// Reasoning and tool calls do not count.
+fn has_output_text(messages: &[Message]) -> bool {
+    messages.iter().any(|message| match message {
+        Message::Assistant { content } => content
+            .iter()
+            .any(|item| matches!(item, AssistantContent::Text { text } if !text.trim().is_empty())),
+        _ => false,
+    })
 }
 
 /// The history a `rig` prompt run starts from: only messages that convert.
@@ -1271,5 +1305,169 @@ mod session_tool_tests {
 
         assert!(output.session_op().is_none());
         assert!(matches!(output.next, Awaiting::Message));
+    }
+}
+
+#[cfg(test)]
+mod silent_round_tests {
+    use rig::agent::AgentBuilder;
+    use rig::test_utils::{MockCompletionModel, MockStreamEvent};
+    use serde_json::json;
+
+    use super::*;
+    use crate::session::{RoundEnd, SessionOp};
+    use crate::tools::{ChoicesTool, SessionToolEnv};
+
+    /// Run a round on the mock model with `offer_choices` on the master.
+    /// No tool sends through the sink: drop the sender so the merged stream
+    /// ends with the master stream.
+    fn run(turns: Vec<Vec<MockStreamEvent>>) -> PromptOutput {
+        let (_dropped, rx) = futures::channel::mpsc::unbounded();
+        drop(_dropped);
+        let state = RoundState::new(Campaign::default());
+        let session_env = SessionToolEnv::new(state.clone());
+        let round = RoundHandles {
+            state,
+            ledger: RoundLedger::new(),
+            calls: CallBook::default(),
+        };
+        let agent = AgentBuilder::new(MockCompletionModel::from_stream_turns(turns))
+            .tool(ChoicesTool::new(&session_env))
+            .build();
+        let input = Message::user_text("go");
+        let master = agent
+            .prompt(RigMessage::from(input.clone()))
+            .max_turns(4)
+            .tool_concurrency(TOOL_CONCURRENCY)
+            .stream();
+        drop(agent);
+
+        let interrupt = Interrupt::new();
+        let stream = round_stream(master, rx, round, input, Awaiting::Message, interrupt);
+        let events = futures::executor::block_on(stream.collect::<Vec<_>>());
+        let Some(StreamEvent::End { output }) = events.last() else {
+            panic!("expected an End event last, got {events:?}");
+        };
+        output.clone()
+    }
+
+    fn reasoning(id: &str, text: &str) -> MockStreamEvent {
+        MockStreamEvent::Reasoning {
+            id: id.to_string(),
+            text: text.to_string(),
+        }
+    }
+
+    fn offer_choices(call_id: &str) -> MockStreamEvent {
+        MockStreamEvent::tool_call(
+            call_id,
+            "offer_choices",
+            json!({ "choices": ["Stay", "Leave"], "multiple_choice": false, "allow_text_input": true }),
+        )
+    }
+
+    /// A round in the horse.json shape: the reply lands in reasoning, sealed
+    /// by stray tokens, and the final response holds no text.
+    #[test]
+    fn a_reasoning_only_round_fails_with_the_agent_cause() {
+        let output = run(vec![vec![
+            reasoning("r0", "The gate creaks open.<|close|>response<|sep|>"),
+            MockStreamEvent::final_response_with_total_tokens(0),
+        ]]);
+
+        assert!(
+            matches!(&output.end, RoundEnd::Failed { message, cause }
+                if message == SILENT_ROUND && matches!(cause, FailureCause::Agent)),
+            "{:?}",
+            output.end
+        );
+        assert!(
+            matches!(&output.next, Awaiting::Recover {
+                auto: true,
+                failures: 1,
+                after,
+                ..
+            } if matches!(**after, Awaiting::Message)),
+            "{:?}",
+            output.next
+        );
+    }
+
+    /// Whitespace is not output text.
+    #[test]
+    fn a_blank_text_round_fails() {
+        let output = run(vec![vec![
+            MockStreamEvent::text("   \n  "),
+            MockStreamEvent::final_response_with_total_tokens(0),
+        ]]);
+
+        assert!(
+            matches!(&output.end, RoundEnd::Failed { message, .. } if message == SILENT_ROUND),
+            "{:?}",
+            output.end
+        );
+    }
+
+    /// The choices exception: a silent round that set an op still completes,
+    /// and the user picks from the choices.
+    #[test]
+    fn a_silent_round_with_a_choices_op_completes() {
+        let output = run(vec![
+            vec![
+                offer_choices("tc_choice"),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+            vec![MockStreamEvent::final_response_with_total_tokens(0)],
+        ]);
+
+        assert!(
+            matches!(output.session_op(), Some(SessionOp::Choices { .. })),
+            "{:?}",
+            output.end
+        );
+        assert!(matches!(output.next, Awaiting::Choice { .. }));
+    }
+
+    /// Text anywhere in the round counts: a round that spoke and then ended on
+    /// a silent tool turn completed its say, so it completes.
+    #[test]
+    fn mid_run_text_counts_as_output() {
+        let output = run(vec![
+            vec![
+                MockStreamEvent::text("on it"),
+                offer_choices("tc_choice"),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+            vec![
+                reasoning("r1", "hmm"),
+                MockStreamEvent::final_response_with_total_tokens(0),
+            ],
+        ]);
+
+        assert!(matches!(output.end, RoundEnd::Completed { .. }), "{:?}", output.end);
+    }
+
+    #[test]
+    fn has_output_text_rules() {
+        let text = |text: &str| Message::Assistant {
+            content: vec![AssistantContent::Text {
+                text: text.to_string(),
+            }],
+        };
+        let thinking = Message::Assistant {
+            content: vec![AssistantContent::Reasoning {
+                reasoning: crate::message::Reasoning {
+                    id: None,
+                    text: "hmm".to_string(),
+                    redacted: false,
+                },
+            }],
+        };
+
+        assert!(!has_output_text(&[]));
+        assert!(!has_output_text(std::slice::from_ref(&thinking)));
+        assert!(!has_output_text(&[text("  \n ")]));
+        assert!(has_output_text(std::slice::from_ref(&text("the gate"))));
+        assert!(has_output_text(&[text("the gate"), thinking]));
     }
 }
