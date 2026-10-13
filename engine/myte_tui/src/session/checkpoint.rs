@@ -49,7 +49,10 @@ impl Default for Checkpoint {
             parent: None,
             mode: GameMode::default(),
             seed: Box::default(),
-            initial: Awaiting::Message,
+            initial: Awaiting::Kickoff {
+                message: "Introduce the user to Myte in this newly created empty session."
+                    .to_string(),
+            },
             nodes: Vec::new(),
             redo: Vec::new(),
             error: None,
