@@ -165,7 +165,7 @@ impl Harness {
         input: PromptInput,
         interrupt: Interrupt,
     ) -> HarnessResult<EventStream> {
-        let input_message = session::input_message(&input.awaiting, &input.reply, &input.history)?;
+        let input_message = session::input_message(&input.awaiting, &input.reply)?;
         let (event_tx, event_rx) = futures::channel::mpsc::unbounded();
         let sink = EventSink::from_sender(event_tx);
         let (persona, env) = self.prepare_round(&input, sink)?;
@@ -184,7 +184,7 @@ impl Harness {
     /// Start prompting the DM by just awaiting the end result without streaming.
     /// Bad UX; but useful for testing, experimentation, summaries
     pub async fn prompt(&self, input: PromptInput) -> HarnessResult<PromptOutput> {
-        let input_message = session::input_message(&input.awaiting, &input.reply, &input.history)?;
+        let input_message = session::input_message(&input.awaiting, &input.reply)?;
         let (persona, env) = self.prepare_round(&input, EventSink::mute())?;
         prompt_with(persona, env, input_message, &input.history, &input.awaiting).await
     }
@@ -1159,8 +1159,8 @@ mod session_tool_tests {
         };
         assert_eq!(stamp, "The party reaches the gate.");
         assert!(game_mode.is_none());
-        assert!(matches!(&output.next, Awaiting::Kickoff { stamp }
-            if stamp == "The party reaches the gate."));
+        assert!(matches!(&output.next, Awaiting::Kickoff { message }
+            if message == "The party reaches the gate."));
         assert_eq!(
             text_of(answer(&output.new_messages, "tc_cp")),
             "Checkpoint set."

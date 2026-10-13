@@ -7,7 +7,7 @@ use crate::state::{Effect, TextInputState};
 
 /// Popup that opens a child checkpoint of the active checkpoint.
 /// An empty stamp opens a plain child. A stamp opens a child whose first round
-/// is a kickoff with the stamp as its input.
+/// is a kickoff with the stamp as its kickoff message.
 pub struct NewCheckpoint {
     mode: GameMode,
     stamp: TextInputState,
@@ -57,7 +57,7 @@ impl NewCheckpoint {
         let note = if self.stamp.text.trim().is_empty() {
             "No stamp: the child starts with an empty chat and waits for a message."
         } else {
-            "The stamp is the input of the first round in the child."
+            "The stamp is the kickoff message of the first round in the child."
         };
 
         let height = frame_area.height.min(stamp_rows + 7);

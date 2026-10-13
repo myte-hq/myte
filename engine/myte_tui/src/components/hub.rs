@@ -320,10 +320,10 @@ fn tree_line(session: &Session, row: &TreeRow, selected: bool) -> Line<'static> 
     Line::from(spans)
 }
 
-/// The stamp of a checkpoint that opened with one.
+/// The kickoff message of a checkpoint that opened with one: its stamp.
 fn tree_label(checkpoint: &Checkpoint) -> Option<&str> {
     match &checkpoint.initial {
-        Awaiting::Kickoff { stamp } => Some(stamp.as_str()),
+        Awaiting::Kickoff { message } => Some(message.as_str()),
         _ => None,
     }
 }

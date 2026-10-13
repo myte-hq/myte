@@ -29,7 +29,7 @@ pub struct Checkpoint {
     /// The campaign snapshot this checkpoint was constructed from.
     pub seed: Box<Campaign>,
     /// What the first round of this checkpoint accepts. A checkpoint opened with a stamp
-    /// holds it here, in `Awaiting::Kickoff`.
+    /// holds it here, as the kickoff message of `Awaiting::Kickoff`.
     pub initial: Awaiting,
     /// A list of nodes, the latest node being active.
     /// Each node is created as a self contained event applied to the checkpoint.
@@ -303,7 +303,7 @@ mod undo_redo_tests {
     fn undo_brings_back_the_earlier_awaiting() {
         let mut checkpoint = Checkpoint {
             initial: Awaiting::Kickoff {
-                stamp: "The gate.".to_string(),
+                message: "The gate.".to_string(),
             },
             ..Default::default()
         };

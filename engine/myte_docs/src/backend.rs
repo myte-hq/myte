@@ -119,7 +119,7 @@
 //! Apply each session op as follows:
 //!
 //! - **Checkpoint.** Append a child checkpoint seeded from the active campaign, with an empty
-//!   chat. Use the next `Awaiting` (a `Kickoff` that holds the stamp) as the initial `Awaiting`
+//!   chat. Use the next `Awaiting` (a `Kickoff` with the stamp as its message) as the initial `Awaiting`
 //!   of the child. Use the `game_mode` of the op, or the parent mode when it is `None`. Move the
 //!   cursor to the child. The round node on the parent stores `Message` as its next `Awaiting`,
 //!   not the `Kickoff`: a return to the parent takes a message, and the parent chat is not empty.
@@ -134,8 +134,8 @@
 //!   is not set, the engine rejects a message reply. The user can still undo.
 //! - **Commit.** The proposed action with a confirm button. A message takes the turn back to
 //!   discussion.
-//! - **Kickoff.** Show the stamp. Start the round with `Continue`, or wait for the user to start
-//!   it. This is a backend choice.
+//! - **Kickoff.** Show the kickoff message. Start the round with `Continue`, or wait for the user
+//!   to start it. This is a backend choice.
 //! - **Recover.** When `auto` is true, start a recovery round at once with `Continue`. When
 //!   `auto` is false, wait for the user to start it. Show the failure message from the
 //!   `RoundEnd`, but do not write it into the chat. The engine sets `auto` from the
@@ -160,7 +160,7 @@
 //! checkpoint that a session op opened. The backend sets it for manual actions:
 //!
 //! - Root checkpoint: `Message`, or `Kickoff` if the DM greets first.
-//! - Manual checkpoint with a stamp: `Kickoff`, which holds the stamp.
+//! - Manual checkpoint with a stamp: `Kickoff`, with the stamp as its message.
 //! - Manual mode switch: `Message`.
 //!
 //! A cancel drops the stream. The engine emits no `End`, and the backend commits nothing.
@@ -187,12 +187,12 @@
 //! - A `seed`: the campaign snapshot the checkpoint opened from.
 //! - An `edited` overlay: the campaign changes accepted while this checkpoint is active.
 //! - One chat history. Exactly one message crosses a checkpoint boundary: the stamp.
-//!   It becomes the input of the first round of the new checkpoint. Everything else
+//!   It becomes the kickoff message of the new checkpoint. Everything else
 //!   that changed between checkpoints travels through the campaign.
 //! - In play mode: the seat attribution.
 //! - Round nodes: one per finished round, each with its `RoundEnd` and next `Awaiting`.
 //! - An initial `Awaiting`, used while the checkpoint has no round nodes. A checkpoint that a
-//!   stamp opened holds the stamp here, in its `Kickoff`.
+//!   stamp opened holds the stamp here, as the message of its `Kickoff`.
 //! - A command log: a user-inspectable record of every campaign command the DM ran in this
 //!   checkpoint.
 //!

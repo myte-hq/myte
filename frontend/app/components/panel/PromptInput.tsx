@@ -61,8 +61,8 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
       ),
       label: typedReply ? "Discuss" : "Confirm",
     }))
-    .with({ type: "kickoff" }, ({ stamp }) => ({
-      header: <Notice title="Kickoff">{stamp}</Notice>,
+    .with({ type: "kickoff" }, ({ message }) => ({
+      header: <Notice title="Kickoff">{message}</Notice>,
       label: "Start",
     }))
     .with({ type: "recover" }, ({ failure }) => ({

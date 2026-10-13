@@ -144,8 +144,8 @@ impl Tool for CheckpointTool {
     fn description(&self) -> String {
         format!(
             "Close the current checkpoint and open its child checkpoint. The stamp is the one \
-             message that crosses: the child starts with an empty chat, and the stamp is the \
-             input of its first round. Set game_mode to switch between edit and play, or omit \
+             message that crosses: the child starts with an empty chat, and the engine hands \
+             the stamp to its first round in a note. Set game_mode to switch between edit and play, or omit \
              it to keep the current mode. {SESSION_TOOLS_NOTE}"
         )
     }

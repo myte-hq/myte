@@ -934,7 +934,7 @@ mod tests {
         assert!(matches!(child.mode, GameMode::Play));
         assert!(matches!(
             state.data.session.awaiting(),
-            Awaiting::Kickoff { stamp } if stamp == "The party reaches the gate."
+            Awaiting::Kickoff { message } if message == "The party reaches the gate."
         ));
     }
 

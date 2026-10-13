@@ -152,10 +152,10 @@ impl Session {
     /// The fresh checkpoint becomes the new active checkpoint for this session.
     ///
     /// With a stamp, the chat of the child stays empty and its first round is
-    /// `Awaiting::Kickoff`: the stamp becomes the input text of that round.
+    /// `Awaiting::Kickoff`: the stamp is the kickoff message of that round.
     pub fn create_checkpoint(&mut self, mode: GameMode, stamp: Option<String>) {
         let initial = match stamp {
-            Some(stamp) => Awaiting::Kickoff { stamp },
+            Some(stamp) => Awaiting::Kickoff { message: stamp },
             None => Awaiting::Message,
         };
         let new_checkpoint = checkpoint::spawn_child(
@@ -206,7 +206,7 @@ mod tests {
         assert!(child.nodes.is_empty());
         assert!(matches!(
             session.awaiting(),
-            Awaiting::Kickoff { stamp } if stamp == "The party reaches the gate."
+            Awaiting::Kickoff { message } if message == "The party reaches the gate."
         ));
     }
 

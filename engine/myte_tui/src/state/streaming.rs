@@ -224,7 +224,7 @@ impl Streaming {
         prompt: PromptInput,
         harness: Arc<Harness>,
     ) -> HarnessResult<()> {
-        let input = session::input_message(&prompt.awaiting, &prompt.reply, &prompt.history)?;
+        let input = session::input_message(&prompt.awaiting, &prompt.reply)?;
         let result_sender = self.pipe.clone();
 
         self.reset();
@@ -676,7 +676,7 @@ pub(crate) mod tests {
         assert!(child.nodes.is_empty());
         assert!(matches!(
             session.awaiting(),
-            Awaiting::Kickoff { stamp } if stamp == "The party reaches the gate."
+            Awaiting::Kickoff { message } if message == "The party reaches the gate."
         ));
     }
 

@@ -255,7 +255,9 @@ fn awaiting_lines(
             vec!["Proposed action".green().bold()],
             Text::from(action.to_string()),
         ),
-        Awaiting::Kickoff { stamp } => (vec!["Kickoff".magenta().bold()], markdown::render(stamp)),
+        Awaiting::Kickoff { message } => {
+            (vec!["Kickoff".magenta().bold()], markdown::render(message))
+        }
         Awaiting::FollowUp => (
             vec!["Interrupted".yellow().bold()],
             Text::from("Your next message reaches the agent with a note about the interrupt."),
@@ -752,7 +754,7 @@ mod reply_tests {
     #[test]
     fn kickoff_and_recover_continue() {
         let kickoff = Awaiting::Kickoff {
-            stamp: "The gate.".into(),
+            message: "The gate.".into(),
         };
         let recover = recover();
         assert!(matches!(typed("x").reply(&kickoff), Some(Reply::Continue)));
@@ -769,7 +771,9 @@ mod reply_tests {
             Awaiting::FollowUp,
             choice(false, false),
             choice(true, true),
-            Awaiting::Kickoff { stamp: "s".into() },
+            Awaiting::Kickoff {
+                message: "s".into(),
+            },
             recover(),
         ];
         for awaiting in &awaitings {

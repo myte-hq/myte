@@ -85,8 +85,11 @@
 //!
 //! ## Kickoff
 //!
-//! The first round of a checkpoint that a stamp opened. The stamp is the input
-//! of this round, and the history is empty. The backend may start it on its own.
+//! A round that the engine starts with no user reply and a fixed kickoff message.
+//! The input of this round is an engine note that holds the kickoff message.
+//! Examples are the first round of a checkpoint that a stamp opened, with the stamp
+//! as its kickoff message, or a round that continues the current checkpoint.
+//! The backend may start it on its own.
 //!
 //! # Campaign
 //!
