@@ -64,6 +64,8 @@ pub struct Streaming {
     /// Interrupts the round in flight. An interrupt takes it, so a second interrupt does nothing.
     pub interrupt: Option<InterruptHandle>,
     /// Increases on each change to the live messages. Views compare it to skip unchanged frames.
+    /// Every method that changes `master` or `workers` must increase it: a missed change
+    /// leaves stale lines in the chat until the next event.
     revision: u64,
 }
 
@@ -684,7 +686,7 @@ pub(crate) mod tests {
         let (_, child) = session.active_checkpoint();
         assert_eq!(child.parent.as_ref(), Some(&root));
         assert!(matches!(child.mode, GameMode::Play));
-        assert!(child.nodes.is_empty());
+        assert!(child.nodes().is_empty());
         assert!(matches!(
             session.awaiting(),
             Awaiting::Kickoff { context, message }

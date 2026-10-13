@@ -57,9 +57,6 @@ pub struct AppData {
     pub session_dir: Vec<SessionListItem>,
     pub session_key: Option<SessionKey>,
     pub session: Session,
-    /// Increases each time `session` is replaced by another session. Node IDs are unique
-    /// only within one session, so views that cache by node ID compare this first.
-    pub session_epoch: u64,
     pub streaming: Streaming,
     /// Provider the harness runs on; picks the token usage display formula.
     pub provider: ProviderChoice,
@@ -96,7 +93,6 @@ impl AppState {
                 session_dir: persistence::find_sessions()?,
                 session_key,
                 session,
-                session_epoch: 0,
                 streaming: Streaming::new(ev_pipe),
                 provider,
                 show_tool_calls: false,
@@ -208,6 +204,9 @@ impl AppState {
 
     /// How often the screen changes with no event: the spinner of a round in flight,
     /// or the age labels of the hub, the timeline and the console. `None` when nothing moves.
+    ///
+    /// The main loop draws only after an event, or when this interval is due. Add each new
+    /// thing that changes on screen with no event, for example a clock: else it stops.
     pub fn redraw_every(&self) -> Option<Duration> {
         if self.data.streaming.is_streaming() {
             Some(Duration::from_millis(100))
@@ -678,7 +677,6 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
 
     state.data.session_key = if is_anon { None } else { Some(key) };
     state.data.session = session;
-    state.data.session_epoch += 1;
     state.data.streaming.reset();
     state.remember_session();
     state.pane.show(Pane::SessionHub);
@@ -817,7 +815,7 @@ mod tests {
         assert!(!state.data.streaming.is_streaming());
         assert_eq!(state.pane.chat_input(), "draft");
         let (_, checkpoint) = state.data.session.active_checkpoint();
-        assert!(checkpoint.nodes.is_empty());
+        assert!(checkpoint.nodes().is_empty());
         assert_eq!(checkpoint.failure(), Some("no engine"));
     }
 
@@ -1020,12 +1018,12 @@ mod tests {
         assert!(!state.data.streaming.is_streaming());
         assert_eq!(state.pane.chat_input(), "draft");
         let (_, checkpoint) = state.data.session.active_checkpoint();
-        assert!(checkpoint.nodes.is_empty());
-        assert_eq!(checkpoint.redo.len(), 1);
+        assert!(checkpoint.nodes().is_empty());
+        assert_eq!(checkpoint.undone().len(), 1);
 
         state.on_action(Action::Global(Global::Redo));
         let (_, checkpoint) = state.data.session.active_checkpoint();
-        assert_eq!(checkpoint.nodes.len(), 1);
-        assert!(checkpoint.redo.is_empty());
+        assert_eq!(checkpoint.nodes().len(), 1);
+        assert!(checkpoint.undone().is_empty());
     }
 }

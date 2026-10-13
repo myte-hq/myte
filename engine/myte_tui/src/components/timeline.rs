@@ -37,13 +37,16 @@ const MIN_CELL_WIDTH: usize = 27;
 /// Left and Right scroll the worker columns. The view follows the bottom until the user
 /// scrolls up.
 ///
-/// The rows of the committed nodes are cached by the node list. The round in flight
-/// and the age labels build at draw time, and only the visible rows become lines.
+/// The rows of the committed nodes are cached by the node list, see [`NodesKey`]. Nodes
+/// never change, so only this key matters. The round in flight and the age labels build at
+/// draw time, and only the visible rows become lines. Keep values that change over time
+/// out of [`Committed`]: store their inputs, as [`Label`] does. Debug builds check the
+/// cache, see [`Memo::get`].
 #[derive(Default)]
 pub struct Timeline {
     scroll: ScrollState,
     first_worker: usize,
-    committed: Memo<(u64, NodesKey), Committed>,
+    committed: Memo<NodesKey, Committed>,
 }
 
 impl Timeline {
@@ -59,7 +62,7 @@ impl Timeline {
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData) {
         let (id, checkpoint) = data.session.active_checkpoint();
-        let key = (data.session_epoch, data.session.nodes_key(id));
+        let key = data.session.nodes_key(id);
         let committed = self.committed.get(key, || Committed::of(checkpoint));
         let table = Table::of(committed, &data.streaming);
 
@@ -110,11 +113,13 @@ fn cell_widths(count: usize, width: usize) -> Vec<usize> {
 }
 
 /// One agent column. The first column is the master.
+#[derive(PartialEq)]
 struct Agent {
     name: String,
     title: String,
 }
 
+#[derive(PartialEq)]
 enum Row {
     /// Spans the full width, at the start of each round.
     Divider(Label, Style),
@@ -155,6 +160,7 @@ impl Row {
 }
 
 /// The text of a divider. The ages in it change over time, so it builds at draw time.
+#[derive(PartialEq)]
 enum Label {
     Round(usize, Timestamp),
     Locked(Timestamp),
@@ -178,6 +184,7 @@ impl Label {
 }
 
 /// The agents and rows of the committed nodes of a checkpoint.
+#[derive(PartialEq)]
 struct Committed {
     /// The master, then the workers in first-seen order.
     agents: Vec<Agent>,
@@ -189,16 +196,16 @@ struct Committed {
 impl Committed {
     fn of(checkpoint: &Checkpoint) -> Self {
         let steps = checkpoint
-            .nodes
+            .nodes()
             .iter()
             .map(|node| {
-                let step = match &node.kind {
+                let step = match node.kind() {
                     NodeKind::Round(round) => {
                         Step::Round(RoundView::committed(&round.transcript, &round.end))
                     }
                     NodeKind::Lock { stamp } => Step::Lock(stamp),
                 };
-                (node.at, step)
+                (node.at(), step)
             })
             .collect::<Vec<_>>();
 
@@ -682,7 +689,6 @@ mod tests {
         check(&mut timeline, &mut data, 160);
 
         data.session = Session::default();
-        data.session_epoch += 1;
         check(&mut timeline, &mut data, 160);
     }
 }

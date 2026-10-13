@@ -23,6 +23,11 @@ const TARGET_WIDTH: usize = 24;
 const LOG_ENTRY_CAP: usize = 5_000;
 
 /// The log, with the message of each entry wrapped once per width.
+///
+/// Entries are private and never change after they arrive, so the width is the only key.
+/// `height` must follow each change to `entries`. The age column changes over time, so it
+/// builds at draw time for the visible rows only. Debug builds check the cache, see
+/// [`ConsoleState::audit`].
 #[derive(Default)]
 pub struct ConsoleState {
     entries: VecDeque<Entry>,
@@ -31,6 +36,9 @@ pub struct ConsoleState {
     width: Option<usize>,
     /// The rows of all entries together.
     height: usize,
+    /// Counts the audits, see [`ConsoleState::audit`].
+    #[cfg(debug_assertions)]
+    audits: usize,
 }
 
 struct Entry {
@@ -128,10 +136,32 @@ impl ConsoleState {
             }
             self.height = self.entries.iter().map(|entry| entry.lines.len()).sum();
         }
+        #[cfg(debug_assertions)]
+        self.audit(width);
 
         // Scroll by wrapped lines, not by entries, so viewport bounds hold.
         self.scroll.readjust(area.height, self.height);
         draw_lines(frame, area, self.rows(self.scroll.offset));
+    }
+
+    /// Debug builds only: wrap the next entry again, and panic when it differs from its
+    /// cached lines. Also check the row count.
+    #[cfg(debug_assertions)]
+    fn audit(&mut self, width: usize) {
+        let height: usize = self.entries.iter().map(|entry| entry.lines.len()).sum();
+        assert_eq!(
+            self.height, height,
+            "stale console cache: the row count is off"
+        );
+        if self.entries.is_empty() {
+            return;
+        }
+        let entry = &self.entries[self.audits % self.entries.len()];
+        self.audits += 1;
+        assert!(
+            wrap(&entry.log, width) == entry.lines,
+            "stale console cache: an entry differs from a fresh wrap"
+        );
     }
 
     /// The rows from `offset` on.

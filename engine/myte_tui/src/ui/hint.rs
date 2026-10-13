@@ -122,11 +122,11 @@ impl<'a> HintLine<'a> {
         }
 
         let locked = state.data.session.active_locked();
-        if !locked && !state.data.session.active_checkpoint().1.nodes.is_empty() {
+        if !locked && !state.data.session.active_checkpoint().1.nodes().is_empty() {
             right.extend(right_keybind("Z", "↩️ "));
         }
 
-        if !locked && !state.data.session.active_checkpoint().1.redo.is_empty() {
+        if !locked && !state.data.session.active_checkpoint().1.undone().is_empty() {
             right.extend(right_keybind("Y", "↪️ "));
         }
 

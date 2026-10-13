@@ -15,7 +15,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::action::{Action, Edit, Select};
 use crate::memo::Memo;
 use crate::pane::Pane;
-use crate::session::{Checkpoint, CheckpointId, NodeId, NodesKey, Session};
+use crate::session::{Checkpoint, CheckpointId, NodeId, NodesKey, Session, SessionIdentity};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::wrap::bordered_lines;
 use crate::ui::{age, draw_lines, fit, markdown};
@@ -32,6 +32,11 @@ const MAX_LEAD: usize = 14;
 
 const SELECTED_BG: Color = Color::Indexed(237);
 
+/// The checkpoint tree and the panels of the selected checkpoint.
+///
+/// The campaign panels and the card counts are cached. Their keys hold every input:
+/// see [`CampaignKey`] and [`NodesKey`]. The keys, the tree and the card text with its
+/// age build at each draw. Debug builds check the cache, see [`Memo::get`].
 pub struct Hub {
     scroll: ScrollState,
     /// The checkpoint under the tree selection. The selection browses the tree.
@@ -41,14 +46,15 @@ pub struct Hub {
     seen_cursor: Option<CheckpointId>,
     /// The campaign stats and overview panels. The overview renders markdown.
     campaign: Memo<CampaignKey, Vec<Line<'static>>>,
-    card: Memo<(u64, NodesKey), CardCounts>,
+    card: Memo<NodesKey, CardCounts>,
 }
 
-/// Identifies the panels of an active campaign: the campaign comes from a round node,
-/// or from the seed of the checkpoint. Rounds and seeds never change.
+/// Identifies the campaign panels of a checkpoint: the campaign comes from a round node,
+/// or from the seed of the checkpoint. Rounds and seeds never change. When the panels
+/// show something new, add its inputs here.
 #[derive(PartialEq)]
 struct CampaignKey {
-    epoch: u64,
+    session: SessionIdentity,
     checkpoint: CheckpointId,
     node: Option<NodeId>,
     width: u16,
@@ -111,8 +117,9 @@ impl Hub {
         let is_cursor = selected == session.cursor;
 
         let keys = render_keys(if is_cursor { "Chat" } else { "Go to selected" });
-        let card_key = (data.session_epoch, session.nodes_key(&selected));
-        let counts = self.card.get(card_key, || CardCounts::of(checkpoint));
+        let counts = self
+            .card
+            .get(session.nodes_key(&selected), || CardCounts::of(checkpoint));
         let card = render_checkpoint(
             vec![
                 if is_cursor { "Active" } else { "Selected" }.bold(),
@@ -153,7 +160,7 @@ impl Hub {
         };
 
         let campaign_key = CampaignKey {
-            epoch: data.session_epoch,
+            session: session.identity(),
             checkpoint: selected.clone(),
             node: checkpoint.active_campaign_node().cloned(),
             width: area.width,
@@ -451,6 +458,7 @@ fn count_line(count: usize, singular: &str, plural: &str, color: Color) -> Line<
 }
 
 /// The counts on a checkpoint card. Each count walks all rounds of the checkpoint.
+#[derive(PartialEq)]
 struct CardCounts {
     edits: usize,
     exchanges: usize,
@@ -620,7 +628,6 @@ mod tests {
         let mut other = Session::default();
         other.append_round(edit("Elsewhere"));
         data.session = other;
-        data.session_epoch += 1;
         assert!(check(&mut hub, &mut data, 120).contains("Elsewhere"));
     }
 }

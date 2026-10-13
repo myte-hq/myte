@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use myte_core::campaign::Campaign;
 use myte_dm::message::Message;
@@ -15,10 +16,25 @@ pub mod transcript;
 /// Session key, plain string.
 pub type SessionKey = String;
 
+/// Identifies one `Session` value in this process. Each new, loaded or cloned session gets
+/// a new identity, and no setter exists. Node and checkpoint IDs are unique only within one
+/// session, so render caches that key by them also compare the identity: when a session
+/// replaces another, the caches see a new identity and drop their content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SessionIdentity(u64);
+
+impl SessionIdentity {
+    fn mint() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// Identifies the node list of one checkpoint in a session. Nodes never change, and a new
 /// node gets a new ID, so the length and the last ID tell apart append, undo and redo.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodesKey {
+    session: SessionIdentity,
     checkpoint: CheckpointId,
     len: usize,
     last: Option<NodeId>,
@@ -29,13 +45,26 @@ pub struct NodesKey {
 /// The session consists of a `tree` of checkpoints and a `cursor` pointing to the active checkpoint.
 /// The active checkpoint selects which checkpoint is displayed in UI and streamed into.
 /// It is an error to change the active checkpoint while streaming is in progress.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Session {
+    #[serde(skip, default = "SessionIdentity::mint")]
+    identity: SessionIdentity,
     /// Checkpoints branching off from the root of this session.
     pub tree: HashMap<CheckpointId, Checkpoint>,
     /// Cursor pointing at the current checkpoint.
     /// UI may view other checkpoints, but streaming only ever hits one at a time.
     pub cursor: CheckpointId,
+}
+
+/// A clone is another session value: it gets its own identity.
+impl Clone for Session {
+    fn clone(&self) -> Self {
+        Self {
+            identity: SessionIdentity::mint(),
+            tree: self.tree.clone(),
+            cursor: self.cursor.clone(),
+        }
+    }
 }
 
 impl Default for Session {
@@ -48,6 +77,7 @@ impl Session {
     pub fn new(seed: Box<Campaign>) -> Self {
         let id = CheckpointId::mint();
         Session {
+            identity: SessionIdentity::mint(),
             tree: {
                 let mut map = HashMap::new();
                 map.insert(id.clone(), Checkpoint::root(seed));
@@ -57,10 +87,15 @@ impl Session {
         }
     }
 
+    /// See [`SessionIdentity`].
+    pub fn identity(&self) -> SessionIdentity {
+        self.identity
+    }
+
     pub fn is_empty(&self) -> bool {
         self.tree
             .values()
-            .all(|c| c.nodes.is_empty() && c.redo.is_empty())
+            .all(|c| c.nodes().is_empty() && c.undone().is_empty())
     }
 
     pub fn active_campaign(&self) -> &Campaign {
@@ -82,14 +117,12 @@ impl Session {
 
     /// See [`NodesKey`]. An unknown ID gives the key of an empty checkpoint.
     pub fn nodes_key(&self, id: &CheckpointId) -> NodesKey {
-        let nodes = self
-            .tree
-            .get(id)
-            .map_or(&[][..], |checkpoint| &checkpoint.nodes);
+        let nodes = self.tree.get(id).map_or(&[][..], Checkpoint::nodes);
         NodesKey {
+            session: self.identity,
             checkpoint: id.clone(),
             len: nodes.len(),
-            last: nodes.last().map(|node| node.id.clone()),
+            last: nodes.last().map(|node| node.id().clone()),
         }
     }
 
@@ -247,7 +280,7 @@ mod tests {
         let (child_id, child) = session.active_checkpoint();
         assert_eq!(child.parent.as_ref(), Some(&root));
         assert!(matches!(child.mode, GameMode::Play));
-        assert!(child.nodes.is_empty());
+        assert!(child.nodes().is_empty());
         assert!(matches!(
             session.awaiting(),
             Awaiting::Kickoff { context, message }

@@ -10,6 +10,21 @@
 //!   When a round commits, its items take their lines from the live round by fingerprint.
 //!
 //! A draw touches only the visible lines: no line is cloned, no paragraph is built.
+//!
+//! # Rules
+//!
+//! A broken rule shows as stale lines on screen, with no error. Debug builds check
+//! the cache against fresh renders, see [`TranscriptView::audit`].
+//!
+//! | Rule | Kept by |
+//! |---|---|
+//! | A node never changes after it is made, and keeps its ID through undo and redo | Private fields of `Node` and `Checkpoint` (compiler) |
+//! | A replaced session clears the cache | [`SessionIdentity`], new for each session value (compiler) |
+//! | [`ViewKey`] holds every setting that changes the lines | [`Item::lines`] gets only a `ViewKey` (compiler) |
+//! | [`Item::fingerprint`] hashes every field that [`Item::lines`] reads | Hand-kept. Change both together. |
+//! | Each change to the live messages increases [`Streaming::revision`] | Hand-kept, in `Streaming` |
+//!
+//! [`Streaming::revision`]: crate::state::streaming::Streaming::revision
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -23,13 +38,17 @@ use ratatui::prelude::*;
 use ratatui::text::ToSpan;
 
 use crate::action::Scroll;
-use crate::session::NodeId;
+use crate::session::{NodeId, Round, SessionIdentity};
 use crate::state::{AppData, ScrollState};
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 use crate::ui::{MID_DOT, draw_lines, markdown};
 
 const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
 const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
+
+/// How often a debug build checks the live round, in syncs. See [`TranscriptView::audit`].
+#[cfg(debug_assertions)]
+const LIVE_AUDIT_EVERY: usize = 4;
 
 /// The separator row between two items.
 static BLANK: Line<'static> = Line {
@@ -40,7 +59,11 @@ static BLANK: Line<'static> = Line {
 
 type Lines = Arc<[Line<'static>]>;
 
+/// Lines of items, by fingerprint, for reuse by the next render.
+type Spare = HashMap<u64, Vec<Line<'static>>>;
+
 /// Everything outside the messages that changes how a transcript renders.
+/// [`Item::lines`] gets only this key, so a new setting must enter it to reach the renderer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct ViewKey {
     width: u16,
@@ -63,12 +86,15 @@ pub struct TranscriptView {
     /// The worker to show. `None` shows the master agent.
     target: Option<WorkerId>,
     scroll: ScrollState,
-    /// The session epoch that `rounds` belongs to.
-    epoch: u64,
+    /// The session that `rounds` belongs to. `None` before the first sync.
+    session: Option<SessionIdentity>,
     /// The lines of each committed round, joined with separators.
     rounds: HashMap<(NodeId, ViewKey), Lines>,
     layout: Layout,
     live: Live,
+    /// Counts the audits, see [`TranscriptView::audit`].
+    #[cfg(debug_assertions)]
+    audits: usize,
 }
 
 /// The committed rounds of the active checkpoint, in order, for one view.
@@ -110,10 +136,12 @@ impl TranscriptView {
         Self {
             target,
             scroll: ScrollState::default(),
-            epoch: 0,
+            session: None,
             rounds: HashMap::new(),
             layout: Layout::default(),
             live: Live::default(),
+            #[cfg(debug_assertions)]
+            audits: 0,
         }
     }
 
@@ -131,8 +159,8 @@ impl TranscriptView {
     /// over the node IDs of the checkpoint.
     fn sync(&mut self, data: &AppData, width: u16) {
         let view = ViewKey::new(data, width);
-        if self.epoch != data.session_epoch {
-            self.epoch = data.session_epoch;
+        if self.session != Some(data.session.identity()) {
+            self.session = Some(data.session.identity());
             self.rounds.clear();
             self.layout = Layout::default();
         }
@@ -142,9 +170,9 @@ impl TranscriptView {
 
         let checkpoint = data.session.active_checkpoint().1;
         let rounds = checkpoint
-            .nodes
+            .nodes()
             .iter()
-            .filter_map(|node| node.round().map(|round| (&node.id, round)));
+            .filter_map(|node| node.round().map(|round| (node.id(), round)));
         let unchanged = self.layout.view == Some(view)
             && self
                 .layout
@@ -165,10 +193,7 @@ impl TranscriptView {
                         if spare.is_empty() {
                             spare = self.live.take_spare(view);
                         }
-                        let messages = round.transcript.messages_of(self.target.as_ref());
-                        let blocks =
-                            build_blocks(messages.map_or(&[], Vec::as_slice), view, &mut spare);
-                        join(blocks.into_iter().map(|block| block.lines)).into()
+                        round_lines(round, self.target.as_ref(), view, &mut spare)
                     })
                     .clone();
                 layout.push(id.clone(), lines);
@@ -179,6 +204,48 @@ impl TranscriptView {
         self.live.sync(data.streaming.revision(), view, || {
             data.streaming.active_chat(self.target.as_ref())
         });
+
+        #[cfg(debug_assertions)]
+        self.audit(data, view);
+    }
+
+    /// Debug builds only: render cached parts again with no cache, and panic when they
+    /// differ. Each sync checks the next committed round of the layout, in turn. Each
+    /// [`LIVE_AUDIT_EVERY`]th sync also checks the live round, which changes most often.
+    /// A difference means that a cache key misses a render input.
+    #[cfg(debug_assertions)]
+    fn audit(&mut self, data: &AppData, view: ViewKey) {
+        let target = self.target.as_ref();
+        let turn = self.audits;
+        self.audits += 1;
+
+        if turn.is_multiple_of(LIVE_AUDIT_EVERY) {
+            let fresh = build_blocks(data.streaming.active_chat(target), view, &mut Spare::new());
+            let fresh = fresh.iter().map(|block| &block.lines);
+            assert!(
+                fresh.eq(self.live.blocks.iter().map(|block| &block.lines)),
+                "stale transcript cache: the live round differs from a fresh render. \
+                 Item::fingerprint or Streaming::revision misses a change."
+            );
+        }
+
+        let nodes = &self.layout.nodes;
+        let Some(id) = (!nodes.is_empty()).then(|| &nodes[turn % nodes.len()]) else {
+            return;
+        };
+        let checkpoint = data.session.active_checkpoint().1;
+        let round = checkpoint
+            .nodes()
+            .iter()
+            .find(|node| node.id() == id)
+            .and_then(|node| node.round())
+            .expect("the layout lists the round nodes of the active checkpoint");
+        let fresh = round_lines(round, target, view, &mut Spare::new());
+        assert!(
+            *fresh == *self.rounds[&(id.clone(), view)],
+            "stale transcript cache: round {id} differs from a fresh render. \
+             ViewKey or the reuse by fingerprint misses a render input."
+        );
     }
 
     fn live_height(&self) -> usize {
@@ -238,7 +305,7 @@ impl Live {
 
     /// Hand the lines of the live round over for reuse, by fingerprint.
     /// The live round renders again at its next sync.
-    fn take_spare(&mut self, view: ViewKey) -> HashMap<u64, Vec<Line<'static>>> {
+    fn take_spare(&mut self, view: ViewKey) -> Spare {
         self.revision = None;
         if self.view != Some(view) {
             self.blocks.clear();
@@ -257,13 +324,21 @@ impl Live {
     }
 }
 
+/// The lines of the items of one agent in `round`, with separators.
+fn round_lines(
+    round: &Round,
+    target: Option<&WorkerId>,
+    view: ViewKey,
+    spare: &mut Spare,
+) -> Lines {
+    let messages = round.transcript.messages_of(target);
+    let blocks = build_blocks(messages.map_or(&[], Vec::as_slice), view, spare);
+    join(blocks.into_iter().map(|block| block.lines)).into()
+}
+
 /// One item of each message content, in order. A paired tool result renders
 /// with its tool call, so it makes no item of its own.
-fn build_blocks(
-    messages: &[Message],
-    view: ViewKey,
-    spare: &mut HashMap<u64, Vec<Line<'static>>>,
-) -> Vec<Block> {
+fn build_blocks(messages: &[Message], view: ViewKey, spare: &mut Spare) -> Vec<Block> {
     items(messages)
         .into_iter()
         .map(|item| {
@@ -359,6 +434,8 @@ fn items(messages: &[Message]) -> Vec<Item<'_>> {
 
 impl Item<'_> {
     /// A hash of everything that the lines of this item depend on, apart from the view.
+    /// When [`Item::lines`] reads a new field, hash it here too: two items with the same
+    /// fingerprint share their lines.
     fn fingerprint(&self) -> u64 {
         let mut hasher = DefaultHasher::new();
         std::mem::discriminant(self).hash(&mut hasher);
@@ -617,7 +694,6 @@ pub(crate) mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::session::checkpoint::NodeKind;
     use crate::session::checkpoint::tests::completed;
     use crate::session::transcript::WorkerRun;
     use crate::session::{Round, Session, Transcript};
@@ -1127,6 +1203,7 @@ pub(crate) mod tests {
         check(&mut view, &data, 60);
     }
 
+    /// A loaded session can reuse a node ID of the session it replaces, with other content.
     #[test]
     fn a_new_session_drops_the_cache() {
         let mut session = Session::default();
@@ -1135,13 +1212,16 @@ pub(crate) mod tests {
         let mut view = TranscriptView::new(None);
         check(&mut view, &data, 60);
 
-        let mut other = data.session.clone();
-        let checkpoint = other.active_checkpoint_mut();
-        if let Some(NodeKind::Round(round)) = checkpoint.nodes.first_mut().map(|n| &mut n.kind) {
-            round.transcript.chat.truncate(2);
-        }
-        data.session = other;
-        data.session_epoch += 1;
+        let mut file = serde_json::to_value(&data.session).unwrap();
+        let text = file
+            .pointer_mut("/tree")
+            .and_then(|tree| tree.as_object_mut()?.values_mut().next())
+            .and_then(|checkpoint| {
+                checkpoint.pointer_mut("/nodes/0/kind/transcript/chat/1/content/0/text")
+            })
+            .unwrap();
+        *text = json!("Another session.");
+        data.session = serde_json::from_value(file).unwrap();
         check(&mut view, &data, 60);
     }
 

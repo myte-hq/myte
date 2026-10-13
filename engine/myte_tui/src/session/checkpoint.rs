@@ -24,6 +24,10 @@ static NOTHING: Awaiting = Awaiting::Nothing;
 /// A node of the session tree. A new checkpoint marks a point to rewind to: before a key
 /// decision, a destructive campaign edit, a mode switch or the next seat turn.
 /// See the backend chapter of `myte_docs`.
+///
+/// The seed and the nodes are private: they never change after they are made.
+/// The render caches key their lines by node ID and rely on this.
+/// Undo and redo move whole nodes, and a new node always gets a new ID.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Checkpoint {
     /// Creation timestamp.
@@ -33,14 +37,14 @@ pub struct Checkpoint {
     /// Game mode enabled for this checkpoint.
     pub mode: GameMode,
     /// The campaign snapshot this checkpoint was constructed from.
-    pub seed: Box<Campaign>,
+    seed: Box<Campaign>,
     /// What the first round of this checkpoint accepts: the kickoff that opened it.
     pub initial: Awaiting,
     /// A list of nodes, the latest node being active.
     /// Each node is created as a self contained event applied to the checkpoint.
-    pub nodes: Vec<Node>,
+    nodes: Vec<Node>,
     /// Nodes removed by undo, in restore order: the last element comes back first.
-    pub redo: Vec<Node>,
+    redo: Vec<Node>,
     /// The error of a round that stopped before the engine could end it: the engine
     /// did not start it, or the client failed. No node holds such a round. Not saved.
     #[serde(skip)]
@@ -75,6 +79,16 @@ impl Checkpoint {
             seed,
             ..Default::default()
         }
+    }
+
+    /// The live nodes of this checkpoint, in order.
+    pub fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+
+    /// The nodes that redo can restore. The last element comes back first.
+    pub fn undone(&self) -> &[Node] {
+        &self.redo
     }
 
     /// The round nodes of this checkpoint, in order.
@@ -244,15 +258,32 @@ pub fn spawn_child(
 
 /// One step on a checkpoint. The chat, campaign and `Awaiting` of a checkpoint
 /// accumulate over its nodes in order.
+///
+/// A node is read-only once made: the fields are private, and the getters lend shared
+/// references only. So a [`Round`] inside a node cannot change either.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Node {
-    pub id: NodeId,
+    id: NodeId,
     /// When this node was created.
-    pub at: jiff::Timestamp,
-    pub kind: NodeKind,
+    at: jiff::Timestamp,
+    kind: NodeKind,
 }
 
 impl Node {
+    /// Unique within a session. The node keeps it through undo and redo.
+    pub fn id(&self) -> &NodeId {
+        &self.id
+    }
+
+    /// When this node was created.
+    pub fn at(&self) -> jiff::Timestamp {
+        self.at
+    }
+
+    pub fn kind(&self) -> &NodeKind {
+        &self.kind
+    }
+
     pub fn round(&self) -> Option<&Round> {
         match &self.kind {
             NodeKind::Round(round) => Some(round),
@@ -312,6 +343,25 @@ impl RoundStats {
 }
 
 #[cfg(test)]
+impl Checkpoint {
+    /// Move each timestamp that is less than an hour old two hours back. Past the first
+    /// minute, age labels leave out the seconds, so two draws in a row show the same ages.
+    /// A timestamp moves only once, so a node keeps its content between two calls.
+    pub fn backdate(&mut self) {
+        let now = Timestamp::now();
+        let shift = |at: &mut Timestamp| {
+            if now.duration_since(*at) < jiff::SignedDuration::from_hours(1) {
+                *at -= jiff::SignedDuration::from_hours(2);
+            }
+        };
+        shift(&mut self.created_at);
+        for node in self.nodes.iter_mut().chain(self.redo.iter_mut()) {
+            shift(&mut node.at);
+        }
+    }
+}
+
+#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
 
@@ -348,10 +398,10 @@ pub(crate) mod tests {
         checkpoint.append_round(failed(&Awaiting::Message));
 
         assert!(checkpoint.undo());
-        assert_eq!(checkpoint.nodes.len(), 1);
+        assert_eq!(checkpoint.nodes().len(), 1);
         assert!(checkpoint.undo());
-        assert!(checkpoint.nodes.is_empty());
-        assert_eq!(checkpoint.redo.len(), 2);
+        assert!(checkpoint.nodes().is_empty());
+        assert_eq!(checkpoint.undone().len(), 2);
 
         assert!(checkpoint.redo());
         assert!(matches!(checkpoint.awaiting(), Awaiting::Message));
@@ -368,8 +418,8 @@ pub(crate) mod tests {
 
         checkpoint.append_round(failed(&Awaiting::Message));
 
-        assert!(checkpoint.redo.is_empty());
-        assert_eq!(checkpoint.nodes.len(), 1);
+        assert!(checkpoint.undone().is_empty());
+        assert_eq!(checkpoint.nodes().len(), 1);
         assert!(matches!(
             checkpoint.rounds().next().map(|round| &round.end),
             Some(RoundEnd::Failed { .. })
@@ -431,7 +481,7 @@ pub(crate) mod tests {
         assert_eq!(checkpoint.stamp(), None);
 
         assert!(checkpoint.lock("At the gate".to_string()));
-        assert!(checkpoint.redo.is_empty());
+        assert!(checkpoint.undone().is_empty());
         assert_eq!(checkpoint.stamp(), Some("At the gate"));
         assert!(matches!(checkpoint.awaiting(), Awaiting::Nothing));
 
@@ -440,6 +490,6 @@ pub(crate) mod tests {
         assert!(!checkpoint.undo());
         assert!(!checkpoint.redo());
         assert_eq!(checkpoint.stamp(), Some("At the gate"));
-        assert_eq!(checkpoint.nodes.len(), 1);
+        assert_eq!(checkpoint.nodes().len(), 1);
     }
 }
