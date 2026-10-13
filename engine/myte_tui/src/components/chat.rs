@@ -7,7 +7,7 @@ use ratatui::prelude::*;
 use ratatui::text::ToSpan;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
-use crate::action::{Action, Select};
+use crate::action::{Action, Edit, Select};
 use crate::state::{AppData, Effect, ScrollState, TextInputState};
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
 use crate::ui::{MID_DOT, fit, markdown};
@@ -55,7 +55,7 @@ impl ChoiceState {
     }
 
     /// Select or deselect the highlighted choice. In a single choice, a new
-    /// selection replaces the old one.
+    /// selection replaces the old one and moves the cursor to the submit row.
     fn toggle(&mut self, count: usize, multiple_choice: bool) {
         let cursor = self.cursor(count);
         if cursor >= count || self.selected.remove(&cursor) {
@@ -63,6 +63,7 @@ impl ChoiceState {
         }
         if !multiple_choice {
             self.selected.clear();
+            self.cursor = count;
         }
         self.selected.insert(cursor);
     }
@@ -90,6 +91,11 @@ impl MainChat {
         }
         match action {
             Action::Submit => self.on_enter(awaiting),
+            Action::Edit(Edit::Type(' '))
+                if self.space_is_enter(awaiting, data.streaming.is_streaming()) =>
+            {
+                self.on_enter(awaiting)
+            }
             Action::Edit(edit) if awaiting.accepts_text() => {
                 self.input.process(edit);
                 None
@@ -127,6 +133,40 @@ impl MainChat {
             return None;
         }
         self.reply(awaiting).map(Effect::SendReply)
+    }
+
+    /// What Enter does to the choice panel, for the hint bar. `None` if Enter
+    /// does nothing to it.
+    pub fn choice_enter(&self, awaiting: &Awaiting) -> Option<&'static str> {
+        let Awaiting::Choice {
+            choices,
+            multiple_choice,
+            ..
+        } = awaiting
+        else {
+            return None;
+        };
+        let count = choices.len();
+        let cursor = self.choice.cursor(count);
+        if self.overrides(awaiting) {
+            None
+        } else if cursor < count {
+            Some(if self.choice.selected.contains(&cursor) {
+                "Clear"
+            } else {
+                "Choose"
+            })
+        } else {
+            self.choice
+                .picked(count, *multiple_choice)
+                .map(|_| "Submit")
+        }
+    }
+
+    /// `true` if Space acts as Enter: the choice panel shows and the input is
+    /// empty.
+    fn space_is_enter(&self, awaiting: &Awaiting, streaming: bool) -> bool {
+        matches!(awaiting, Awaiting::Choice { .. }) && !streaming && self.input.text.is_empty()
     }
 
     /// `true` if the typed text is the reply, in place of the panel.
@@ -172,7 +212,13 @@ impl MainChat {
                 .unwrap_or_default();
             locked_lines(stamp, width)
         } else {
-            awaiting_lines(awaiting, &self.choice, data, width)
+            awaiting_lines(
+                awaiting,
+                &self.choice,
+                self.overrides(awaiting),
+                data,
+                width,
+            )
         };
         let takes_text = !locked && awaiting.accepts_text();
         let input_lines = if takes_text {
@@ -245,6 +291,7 @@ fn locked_lines(stamp: &str, width: usize) -> Vec<Line<'static>> {
 fn awaiting_lines(
     awaiting: &Awaiting,
     choice: &ChoiceState,
+    overridden: bool,
     data: &AppData,
     width: usize,
 ) -> Vec<Line<'static>> {
@@ -258,50 +305,15 @@ fn awaiting_lines(
             multiple_choice,
             ..
         } => {
-            let cursor = choice.cursor(choices.len());
-            let pointer = |here: bool| {
-                Span::styled(if here { "› " } else { "  " }, Style::new().yellow().bold())
-            };
-            let mut lines: Vec<Line> = choices
-                .iter()
-                .enumerate()
-                .map(|(i, text)| {
-                    let here = i == cursor;
-                    let mark = match (*multiple_choice, choice.selected.contains(&i)) {
-                        (true, true) => "[x] ",
-                        (true, false) => "[ ] ",
-                        (false, true) => "(•) ",
-                        (false, false) => "( ) ",
-                    };
-                    let style = if here {
-                        Style::new().bold()
-                    } else {
-                        Style::new()
-                    };
-                    Line::from(vec![
-                        pointer(here),
-                        Span::styled(mark, Style::new().cyan()),
-                        Span::styled(text.clone(), style),
-                    ])
-                })
-                .collect();
-            let ready = choice.picked(choices.len(), *multiple_choice).is_some();
-            let here = choice.on_submit(choices.len());
-            let style = match (ready, here) {
-                (false, _) => Style::new().dark_gray(),
-                (true, true) => Style::new().green().bold(),
-                (true, false) => Style::new().green(),
-            };
-            lines.push(Line::from(vec![
-                pointer(here),
-                Span::styled("Submit", style),
-            ]));
             let label = if *multiple_choice {
                 "Pick any"
             } else {
                 "Pick one"
             };
-            (vec![label.cyan().bold()], Text::from(lines))
+            (
+                vec![label.cyan().bold()],
+                Text::from(choice_lines(choices, *multiple_choice, choice, overridden)),
+            )
         }
         Awaiting::Commit { action } => (
             vec!["Proposed action".green().bold()],
@@ -342,6 +354,64 @@ fn awaiting_lines(
         }
     };
     bordered_lines(body, width, Some(label), border, Style::default())
+}
+
+/// The rows of a choice panel. When typed text overrides the choice, all rows
+/// are gray.
+fn choice_lines(
+    choices: &[String],
+    multiple_choice: bool,
+    choice: &ChoiceState,
+    overridden: bool,
+) -> Vec<Line<'static>> {
+    let count = choices.len();
+    let cursor = choice.cursor(count);
+    let ready = choice.picked(count, multiple_choice).is_some();
+    let pointer =
+        |here: bool| Span::styled(if here { "› " } else { "  " }, Style::new().yellow().bold());
+
+    let mut lines: Vec<Line> = choices
+        .iter()
+        .enumerate()
+        .map(|(i, text)| {
+            let here = i == cursor;
+            let selected = choice.selected.contains(&i);
+            let mark = match (multiple_choice, selected) {
+                (true, true) => "[x] ",
+                (true, false) => "[ ] ",
+                (false, true) => "(•) ",
+                (false, false) => "( ) ",
+            };
+            let style = if here {
+                Style::new().bold()
+            } else {
+                Style::new()
+            };
+            Line::from(vec![
+                pointer(here),
+                Span::styled(mark, Style::new().cyan()),
+                Span::styled(text.clone(), style),
+            ])
+        })
+        .collect();
+
+    let here = cursor == count;
+    let style = match (ready, here) {
+        (false, _) => Style::new().dark_gray(),
+        (true, true) => Style::new().green().bold(),
+        (true, false) => Style::new().green(),
+    };
+    lines.push(Line::from(vec![
+        pointer(here),
+        Span::styled("Submit", style),
+    ]));
+
+    if overridden {
+        for span in lines.iter_mut().flat_map(|line| line.spans.iter_mut()) {
+            span.style = Style::new().dark_gray();
+        }
+    }
+    lines
 }
 
 /// The message of a kickoff, then a one-line preview of its context.
@@ -796,21 +866,36 @@ mod reply_tests {
     }
 
     #[test]
-    fn enter_on_a_choice_selects_and_enter_on_submit_sends() {
+    fn single_choice_picks_with_two_presses() {
         let awaiting = choice(false, false);
         let mut chat = MainChat::default();
         assert!(press(&mut chat, &awaiting, "je").is_none());
-        assert_eq!(sent(press(&mut chat, &awaiting, "jje")), Some(vec![1]));
+        assert_eq!(sent(press(&mut chat, &awaiting, "e")), Some(vec![1]));
     }
 
     #[test]
-    fn single_choice_replaces_and_deselects() {
+    fn single_choice_replaces_the_selection() {
         let awaiting = choice(false, false);
         let mut chat = MainChat::default();
-        press(&mut chat, &awaiting, "ejee");
+        press(&mut chat, &awaiting, "ekke");
+        assert_eq!(sent(press(&mut chat, &awaiting, "e")), Some(vec![1]));
+    }
+
+    #[test]
+    fn single_choice_deselect_keeps_the_cursor() {
+        let awaiting = choice(false, false);
+        let mut chat = MainChat::default();
+        press(&mut chat, &awaiting, "ekkke");
+        assert_eq!(chat.choice.cursor(3), 0);
         assert!(chat.reply(&awaiting).is_none());
-        press(&mut chat, &awaiting, "ke");
-        assert_eq!(sent(press(&mut chat, &awaiting, "jjje")), Some(vec![0]));
+    }
+
+    #[test]
+    fn multiple_choice_select_keeps_the_cursor() {
+        let awaiting = choice(true, false);
+        let mut chat = MainChat::default();
+        press(&mut chat, &awaiting, "je");
+        assert_eq!(chat.choice.cursor(3), 1);
     }
 
     #[test]
@@ -833,6 +918,30 @@ mod reply_tests {
         let awaiting = choice(true, false);
         let mut chat = MainChat::default();
         assert_eq!(sent(press(&mut chat, &awaiting, "jjje")), Some(vec![]));
+    }
+
+    #[test]
+    fn choice_enter_names_what_enter_does() {
+        let awaiting = choice(false, true);
+        let mut chat = MainChat::default();
+        assert_eq!(chat.choice_enter(&awaiting), Some("Choose"));
+        press(&mut chat, &awaiting, "jjj");
+        assert_eq!(chat.choice_enter(&awaiting), None);
+        press(&mut chat, &awaiting, "kke");
+        assert_eq!(chat.choice_enter(&awaiting), Some("Submit"));
+        press(&mut chat, &awaiting, "kk");
+        assert_eq!(chat.choice_enter(&awaiting), Some("Clear"));
+        chat.input.text = "my own idea".into();
+        assert_eq!(chat.choice_enter(&awaiting), None);
+    }
+
+    #[test]
+    fn space_is_enter_only_on_a_shown_panel_with_empty_input() {
+        let awaiting = choice(false, true);
+        assert!(MainChat::default().space_is_enter(&awaiting, false));
+        assert!(!MainChat::default().space_is_enter(&awaiting, true));
+        assert!(!MainChat::default().space_is_enter(&Awaiting::Message, false));
+        assert!(!typed("a").space_is_enter(&awaiting, false));
     }
 
     #[test]

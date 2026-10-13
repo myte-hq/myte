@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use myte_dm::session::Awaiting;
 use myte_dm::tools::WorkerId;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -117,6 +118,11 @@ impl PaneState {
 
     pub fn chat_input(&self) -> &str {
         &self.main_chat.input.text
+    }
+
+    /// What Enter does to the choice panel of the main chat.
+    pub fn choice_enter(&self, awaiting: &Awaiting) -> Option<&'static str> {
+        self.main_chat.choice_enter(awaiting)
     }
 
     #[expect(dead_code, reason = "timeline pane WIP")]

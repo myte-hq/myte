@@ -159,13 +159,23 @@ fn chat_keybinds(state: &AppState) -> Vec<(&'static str, &'static str)> {
         return Vec::new();
     }
     let typed = !state.pane.chat_input().trim().is_empty();
-    match state.data.session.awaiting() {
+    let awaiting = state.data.session.awaiting();
+    match awaiting {
         Awaiting::Message | Awaiting::FollowUp => vec![("Enter", "Send message")],
         Awaiting::Choice {
             allow_text_input: true,
             ..
         } if typed => vec![("Enter", "Send message")],
-        Awaiting::Choice { .. } => vec![("↑/↓", "Move"), ("Enter", "Select or submit")],
+        Awaiting::Choice { .. } => {
+            let mut keys = vec![("↑/↓", "Move")];
+            keys.extend(
+                state
+                    .pane
+                    .choice_enter(awaiting)
+                    .map(|action| ("Enter", action)),
+            );
+            keys
+        }
         Awaiting::Commit { .. } if typed => vec![("Enter", "Discuss")],
         Awaiting::Commit { .. } => vec![("Enter", "Confirm")],
         Awaiting::Kickoff { .. } => vec![("Enter", "Start round")],
