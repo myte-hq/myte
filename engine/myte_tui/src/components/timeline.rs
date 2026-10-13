@@ -12,6 +12,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use unicode_width::UnicodeWidthStr;
 
 use crate::action::{Action, Select};
 use crate::session::{Checkpoint, Transcript};
@@ -19,13 +20,14 @@ use crate::state::streaming::{Streaming, StreamingStatus};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::{age, fit};
 
-/// Display width of one agent column, the separator included.
-const COLUMN_WIDTH: usize = 30;
-
 const SEPARATOR: &str = " ┊ ";
 
-/// Display width of one agent cell, without the separator.
-const CELL_WIDTH: usize = COLUMN_WIDTH - 3;
+/// Display width of the separator between two cells.
+const SEPARATOR_WIDTH: usize = 3;
+
+/// Narrowest agent cell, without the separator. Cells grow to fill the pane
+/// when the agents leave room.
+const MIN_CELL_WIDTH: usize = 27;
 
 /// Read-only table of the rounds of the active checkpoint, the round in flight included.
 /// Each row is an event, each column is an agent. The master column stays pinned,
@@ -52,7 +54,8 @@ impl Timeline {
         let (_, checkpoint) = data.session.active_checkpoint();
         let table = Table::of(checkpoint, &data.streaming);
 
-        let fits = (area.width as usize).saturating_sub(CELL_WIDTH) / COLUMN_WIDTH + 1;
+        let width = area.width as usize;
+        let fits = width.saturating_sub(MIN_CELL_WIDTH) / (MIN_CELL_WIDTH + SEPARATOR_WIDTH) + 1;
         let workers = table.agents.len() - 1;
         self.first_worker = self.first_worker.min(workers.saturating_sub(fits - 1));
         let mut shown = vec![0];
@@ -63,8 +66,12 @@ impl Timeline {
 
         let hidden_left = self.first_worker;
         let hidden_right = workers - hidden_left - (shown.len() - 1);
+        let more = (shown.len() == 1 && hidden_right > 0)
+            .then(|| format!("{SEPARATOR}{hidden_right} workers ›"));
+        let reserved = more.as_deref().map_or(0, UnicodeWidthStr::width);
+        let widths = cell_widths(shown.len(), width.saturating_sub(reserved));
         frame.render_widget(
-            Paragraph::new(table.head(&shown, hidden_left, hidden_right, area.width as usize)),
+            Paragraph::new(table.head(&shown, &widths, hidden_left, hidden_right, more, width)),
             head_area,
         );
 
@@ -76,7 +83,7 @@ impl Timeline {
             table
                 .rows
                 .iter()
-                .map(|row| row.line(&shown, body_area.width as usize))
+                .map(|row| row.line(&shown, &widths, width))
                 .collect()
         };
         self.scroll.readjust(body_area.height, body.len() as u16);
@@ -85,6 +92,15 @@ impl Timeline {
             body_area,
         );
     }
+}
+
+/// Widths of `count` cells that fill `width` columns together with their separators.
+/// The first cells take the remainder of the split, one column each.
+fn cell_widths(count: usize, width: usize) -> Vec<usize> {
+    let room = width.saturating_sub(SEPARATOR_WIDTH * count.saturating_sub(1));
+    let base = (room / count).max(MIN_CELL_WIDTH);
+    let extra = room.saturating_sub(base * count);
+    (0..count).map(|i| base + usize::from(i < extra)).collect()
 }
 
 /// One agent column. The first column is the master.
@@ -101,12 +117,11 @@ enum Row {
 }
 
 impl Row {
-    fn line(&self, shown: &[usize], width: usize) -> Line<'static> {
+    fn line(&self, shown: &[usize], widths: &[usize], width: usize) -> Line<'static> {
         match self {
             Row::Divider(label, style) => {
                 let text = format!("── {label} ");
-                let rest =
-                    width.saturating_sub(unicode_width::UnicodeWidthStr::width(text.as_str()));
+                let rest = width.saturating_sub(text.width());
                 Line::from(vec![
                     Span::styled(text, *style),
                     "─".repeat(rest).dark_gray(),
@@ -114,7 +129,7 @@ impl Row {
             }
             Row::Events(cells) => {
                 let mut spans = Vec::new();
-                for (i, column) in shown.iter().enumerate() {
+                for (i, (column, cell_width)) in shown.iter().zip(widths).enumerate() {
                     if i > 0 {
                         spans.push(SEPARATOR.dark_gray());
                     }
@@ -123,8 +138,8 @@ impl Row {
                         .find(|(c, _)| c == column)
                         .map(|(_, span)| span);
                     spans.push(match cell {
-                        Some(span) => Span::styled(fit(&span.content, CELL_WIDTH), span.style),
-                        None => " ".repeat(CELL_WIDTH).into(),
+                        Some(span) => Span::styled(fit(&span.content, *cell_width), span.style),
+                        None => " ".repeat(*cell_width).into(),
                     });
                 }
                 Line::from(spans)
@@ -199,13 +214,15 @@ impl Table {
     fn head(
         &self,
         shown: &[usize],
+        widths: &[usize],
         hidden_left: usize,
         hidden_right: usize,
+        more: Option<String>,
         width: usize,
     ) -> Vec<Line<'static>> {
         let mut names = Vec::new();
         let mut titles = Vec::new();
-        for (i, column) in shown.iter().enumerate() {
+        for (i, (column, cell_width)) in shown.iter().zip(widths).enumerate() {
             if i > 0 {
                 names.push(SEPARATOR.dark_gray());
                 titles.push(SEPARATOR.dark_gray());
@@ -223,11 +240,11 @@ impl Table {
             } else {
                 Color::Cyan
             };
-            names.push(fit(&name, CELL_WIDTH).fg(color).bold());
-            titles.push(fit(&agent.title, CELL_WIDTH).gray());
+            names.push(fit(&name, *cell_width).fg(color).bold());
+            titles.push(fit(&agent.title, *cell_width).gray());
         }
-        if shown.len() == 1 && hidden_right > 0 {
-            names.push(format!("{SEPARATOR}{hidden_right} workers ›").dark_gray());
+        if let Some(more) = more {
+            names.push(more.dark_gray());
         }
         vec![
             Line::from(names),

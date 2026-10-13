@@ -43,11 +43,17 @@ pub fn fit(text: &str, width: usize) -> String {
     out
 }
 
-/// Time since `at`, for example "3m 12s ago".
+/// Time since `at`, for example "12s ago" or "1h 3m ago".
+/// Past the first minute, the seconds are left out.
 pub fn age(at: jiff::Timestamp) -> String {
-    let elapsed = jiff::Timestamp::now().duration_since(at);
-    let seconds = std::time::Duration::from_secs(elapsed.as_secs().max(0) as u64);
-    format!("{} ago", humantime::format_duration(seconds))
+    let seconds = jiff::Timestamp::now().duration_since(at).as_secs().max(0) as u64;
+    let seconds = if seconds < 60 {
+        seconds
+    } else {
+        seconds - seconds % 60
+    };
+    let elapsed = std::time::Duration::from_secs(seconds);
+    format!("{} ago", humantime::format_duration(elapsed))
 }
 
 /// Calculated layout areas for the interface.
