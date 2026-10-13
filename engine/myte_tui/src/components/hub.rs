@@ -60,10 +60,10 @@ impl Hub {
 
         let mut lines = Vec::new();
         let area = if area.width >= SIDE_WIDTH * 2 {
-            let [main, _, side_area] = Layout::horizontal([
-                Constraint::Fill(1),
-                Constraint::Length(1),
+            let [side_area, _, main] = Layout::horizontal([
                 Constraint::Length(SIDE_WIDTH),
+                Constraint::Length(1),
+                Constraint::Fill(1),
             ])
             .areas(area);
             frame.render_widget(Paragraph::new(side), side_area);

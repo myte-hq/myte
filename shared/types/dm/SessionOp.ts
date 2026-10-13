@@ -12,15 +12,12 @@ export type SessionOp =
        */
       stamp: string
       /**
-       * The gamemode of the new session; None keeps the parent mode.
+       * The game mode of the child checkpoint. `None` keeps the parent mode.
        */
       game_mode: GameMode | null
     }
   | {
       type: "choices"
-      /**
-       * List of choice strings to present in the UI.
-       */
       choices: Array<string>
       /**
        * If true, allow multiple choice selections.

@@ -16,9 +16,6 @@ export type RoundEnd =
     }
   | {
       type: "failed"
-      /**
-       * Error description.
-       */
       message: string
       /**
        * The kind of the error. It sets the automatic recoveries, see [recovery](self#recovery).

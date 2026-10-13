@@ -7,7 +7,7 @@ import type { Table } from "./Table"
  *
  * Each link row stores a source id, a destination id, and edge data.
  * The link table does not own the entries - it only stores their ids.
- * Resolve ids to entries through a `Lorebook` reference using `neighbors`.
+ * Resolve ids to entries with [`LinkTable::outgoing`] and [`LinkTable::incoming`].
  *
  * Generic params:
  * - `Src`: the source key type (usually `Id<A>`)

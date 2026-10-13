@@ -299,6 +299,7 @@ fn unanswered(tool_call: &ToolCall) -> ToolResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_util::text_of;
 
     fn call(key: &str) -> ToolCall {
         ToolCall {
@@ -344,13 +345,6 @@ mod tests {
                 ..settled(key, "ok")
             },
             internal_call_id: key.to_string(),
-        }
-    }
-
-    fn result_text(result: &ToolResult) -> &str {
-        match &result.content[..] {
-            [ToolResultContent::Text { text }] => text,
-            other => panic!("expected one text item, got {other:?}"),
         }
     }
 
@@ -482,9 +476,9 @@ mod tests {
         assert_eq!(last.len(), 2);
         assert_eq!(last[0].internal_call_id, "k1");
         assert!(!last[0].is_error);
-        assert_eq!(result_text(last[0]), "the gate is open");
+        assert_eq!(text_of(last[0]), "the gate is open");
         assert_eq!(last[1].internal_call_id, "k2");
-        assert_eq!(result_text(last[1]), UNANSWERED_CALL);
+        assert_eq!(text_of(last[1]), UNANSWERED_CALL);
     }
 
     #[test]
@@ -493,8 +487,8 @@ mod tests {
             .finish(vec![settled("k2", "second"), settled("k1", "first")]);
 
         let last = results(messages.last().unwrap());
-        assert_eq!(result_text(last[0]), "first");
-        assert_eq!(result_text(last[1]), "second");
+        assert_eq!(text_of(last[0]), "first");
+        assert_eq!(text_of(last[1]), "second");
     }
 
     #[test]
@@ -505,7 +499,7 @@ mod tests {
         assert_eq!(messages.len(), 3);
         let answered = results(&messages[2]);
         assert_eq!(answered.len(), 1);
-        assert_eq!(result_text(answered[0]), "ok");
+        assert_eq!(text_of(answered[0]), "ok");
     }
 
     #[test]

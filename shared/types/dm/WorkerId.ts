@@ -2,6 +2,5 @@
 
 /**
  * Unique identifier of a single worker agent run.
- * Serialized as a plain string in TypeScript bindings.
  */
 export type WorkerId = string

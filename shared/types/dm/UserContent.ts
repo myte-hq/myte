@@ -5,24 +5,6 @@ import type { ToolResult } from "./ToolResult"
  * Describes the content of a message sent by "the user" (= our application)
  */
 export type UserContent =
-  | {
-      type: "text"
-      /**
-       * The text content.
-       */
-      text: string
-    }
-  | {
-      type: "note"
-      /**
-       * The text of the note.
-       */
-      text: string
-    }
-  | {
-      type: "tool_result"
-      /**
-       * The tool result.
-       */
-      result: ToolResult
-    }
+  | { type: "text"; text: string }
+  | { type: "note"; text: string }
+  | { type: "tool_result"; result: ToolResult }

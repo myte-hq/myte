@@ -21,7 +21,7 @@ pub fn render_worker_tree<'a>(
         None,
         Color::Yellow,
         None,
-        &streaming.status,
+        streaming.status_for(None),
         0,
         master_selected,
     ));

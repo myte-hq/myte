@@ -393,10 +393,11 @@ async fn run_worker(
     while let Some(item) = stream.next().await {
         if let Ok(MultiTurnStreamItem::FinalResponse(resp)) = &item {
             final_text = resp.output();
-            env.ledger
-                .record_worker_usage(&id, TokenUsage::from(resp.usage));
-            let worker_messages = import_rig_messages(resp.messages.clone());
-            env.ledger.record_worker_transcript(&id, worker_messages);
+            env.ledger.record_worker_end(
+                &id,
+                import_rig_messages(resp.messages.clone()),
+                TokenUsage::from(resp.usage),
+            );
         }
         if let Some(event) = mapper.map_to_event(item) {
             env.ledger.feed_worker(&id, &event);

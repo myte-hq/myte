@@ -413,12 +413,10 @@ impl StreamMapper {
                     reasoning: text,
                 })
             }
-            RigStreamEvent::Arguments { part, json } => {
-                Some(PromptEvent::ToolCallDelta {
-                    text: json,
-                    internal_call_id: self.tool_key(part),
-                })
-            }
+            RigStreamEvent::Arguments { part, json } => Some(PromptEvent::ToolCallDelta {
+                text: json,
+                internal_call_id: self.tool_key(part),
+            }),
             RigStreamEvent::End { part, content } => self.map_part_end(part, content),
         }
     }

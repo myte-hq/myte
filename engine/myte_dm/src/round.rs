@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 use std::fmt::Display;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use myte_core::campaign::Campaign;
@@ -24,7 +23,7 @@ use ts_rs::TS;
 use crate::config::Config;
 use crate::event::{CallBook, EventSink, PromptEvent};
 use crate::fold::TranscriptFold;
-use crate::message::{Message, ToolResult, stamp_correlation_keys};
+use crate::message::{Message, ToolResult};
 use crate::persona::{Persona, Role};
 use crate::provider::ProviderClient;
 use crate::session::SessionOp;
@@ -32,22 +31,25 @@ use crate::templating;
 use crate::tools::{AgentToolEnv, WorkerId, worker_tool};
 use crate::usage::TokenUsage;
 
-/// Round-lifetime shared state used to let the agent update campaign state.
+/// The campaign and the session op of a round, changed by the tools of all agents.
 #[derive(Debug, Clone)]
-pub struct RoundState {
+pub struct RoundState(Arc<Mutex<StateInner>>);
+
+#[derive(Debug)]
+struct StateInner {
     /// The session op set by the master agent. The last op set wins.
-    session_op: Arc<Mutex<Option<SessionOp>>>,
-    campaign: Arc<Mutex<Campaign>>,
-    mutated: Arc<AtomicBool>,
+    session_op: Option<SessionOp>,
+    campaign: Campaign,
+    mutated: bool,
 }
 
 impl RoundState {
     pub fn new(campaign: Campaign) -> Self {
-        RoundState {
-            session_op: Arc::new(Mutex::new(None)),
-            campaign: Arc::new(Mutex::new(campaign)),
-            mutated: Arc::new(AtomicBool::new(false)),
-        }
+        Self(Arc::new(Mutex::new(StateInner {
+            session_op: None,
+            campaign,
+            mutated: false,
+        })))
     }
 
     /// Invoke a command, potentially modifying the stored campaign.
@@ -61,8 +63,10 @@ impl RoundState {
         worker_id: Option<WorkerId>,
         render: impl for<'c> FnOnce(&T::Output<'c>, &CommandRecord) -> R,
     ) -> (Result<R, T::Error>, CommandRecord) {
-        // A failed command leaves the shared campaign untouched.
-        let mut work = self.campaign.lock().unwrap().clone();
+        // The command runs under the lock, so two tools that run at once never commit
+        // over each other. A failed command leaves the shared campaign untouched.
+        let mut inner = self.0.lock().unwrap();
+        let mut work = inner.campaign.clone();
 
         let cmd_id = nanoid::nanoid!();
         let icon = cmd.icon().to_string();
@@ -83,8 +87,8 @@ impl RoundState {
         let result = result.map(|output| render(&output, &record));
 
         if mutated {
-            *self.campaign.lock().unwrap() = work;
-            self.mutated.store(true, Ordering::Relaxed);
+            inner.campaign = work;
+            inner.mutated = true;
         }
 
         (result, record)
@@ -95,25 +99,24 @@ impl RoundState {
     where
         F: FnOnce(&Campaign) -> T,
     {
-        f(&self.campaign.lock().unwrap())
+        f(&self.0.lock().unwrap().campaign)
     }
 
     /// Set the session op of the round. One op per round, the last one wins:
     /// the op set before is returned, so a session tool can tell the agent.
     pub fn set_op(&self, op: SessionOp) -> Option<SessionOp> {
-        self.session_op.lock().unwrap().replace(op)
+        self.0.lock().unwrap().session_op.replace(op)
     }
 
     /// Take the session op of the round, leaving the slot empty.
     pub fn take_op(&self) -> Option<SessionOp> {
-        self.session_op.lock().unwrap().take()
+        self.0.lock().unwrap().session_op.take()
     }
 
     /// Return a clone of the stored campaign if any command mutated it; `None` otherwise.
     pub fn take_campaign_if_modified(&self) -> Option<Campaign> {
-        self.mutated
-            .load(Ordering::Relaxed)
-            .then(|| self.campaign.lock().unwrap().clone())
+        let inner = self.0.lock().unwrap();
+        inner.mutated.then(|| inner.campaign.clone())
     }
 }
 
@@ -124,36 +127,61 @@ impl RoundState {
 /// final response is the transcript. A worker that ends with no final response leaves its fold.
 ///
 /// The ledger also keeps the settled tool results of each agent, see [`SettledResults`].
-#[derive(Debug, Clone)]
-pub struct RoundLedger {
-    commands: Arc<Mutex<Vec<CommandRecord>>>,
+#[derive(Debug, Clone, Default)]
+pub struct RoundLedger(Arc<Mutex<LedgerInner>>);
+
+#[derive(Debug, Default)]
+struct LedgerInner {
+    commands: Vec<CommandRecord>,
     /// Transcripts of workers that ended.
-    workers: Arc<Mutex<HashMap<WorkerId, Vec<Message>>>>,
+    workers: HashMap<WorkerId, Vec<Message>>,
     /// Token usage of workers that ended.
-    worker_usage: Arc<Mutex<HashMap<WorkerId, TokenUsage>>>,
+    worker_usage: HashMap<WorkerId, TokenUsage>,
     /// Folds of workers that started and did not end yet.
-    open: Arc<Mutex<HashMap<WorkerId, TranscriptFold>>>,
+    open: HashMap<WorkerId, TranscriptFold>,
     /// Results of the tool calls that resolved, per agent (master keyed `None`),
     /// in the order they resolved.
-    settled: Arc<Mutex<HashMap<Option<WorkerId>, Vec<ToolResult>>>>,
+    settled: HashMap<Option<WorkerId>, Vec<ToolResult>>,
+}
+
+impl LedgerInner {
+    fn close_worker(&mut self, worker_id: &WorkerId) {
+        let Some(fold) = self.open.remove(worker_id) else {
+            return;
+        };
+        let settled = self
+            .settled
+            .remove(&Some(worker_id.clone()))
+            .unwrap_or_default();
+        if self.workers.contains_key(worker_id) {
+            return;
+        }
+        let (messages, usage) = fold.finish(settled);
+        self.record_worker_end(worker_id, messages, usage);
+    }
+
+    fn record_worker_end(
+        &mut self,
+        worker_id: &WorkerId,
+        messages: Vec<Message>,
+        usage: TokenUsage,
+    ) {
+        self.workers.insert(worker_id.clone(), messages);
+        self.worker_usage.insert(worker_id.clone(), usage);
+    }
 }
 
 impl RoundLedger {
     pub fn new() -> Self {
-        Self {
-            commands: Arc::new(Mutex::new(Vec::new())),
-            workers: Arc::new(Mutex::new(HashMap::new())),
-            worker_usage: Arc::new(Mutex::new(HashMap::new())),
-            open: Arc::new(Mutex::new(HashMap::new())),
-            settled: Arc::new(Mutex::new(HashMap::new())),
-        }
+        Self::default()
     }
 
     /// Keep the result of a tool call of an agent the moment the call resolves.
     pub fn settle_call(&self, worker_id: Option<&WorkerId>, result: ToolResult) {
-        self.settled
+        self.0
             .lock()
             .unwrap()
+            .settled
             .entry(worker_id.cloned())
             .or_default()
             .push(result);
@@ -161,16 +189,17 @@ impl RoundLedger {
 
     /// Take the settled tool results of an agent. See [`TranscriptFold::finish`].
     pub fn take_settled(&self, worker_id: Option<&WorkerId>) -> Vec<ToolResult> {
-        self.settled
+        self.0
             .lock()
             .unwrap()
+            .settled
             .remove(&worker_id.cloned())
             .unwrap_or_default()
     }
 
     /// Open a fold for a worker that starts to stream. `prompt` is its first message.
     pub fn open_worker(&self, worker_id: &WorkerId, prompt: &str) {
-        self.open.lock().unwrap().insert(
+        self.0.lock().unwrap().open.insert(
             worker_id.clone(),
             TranscriptFold::new(Message::user_text(prompt)),
         );
@@ -178,7 +207,7 @@ impl RoundLedger {
 
     /// Fold one stream event of an open worker.
     pub fn feed_worker(&self, worker_id: &WorkerId, event: &PromptEvent) {
-        if let Some(fold) = self.open.lock().unwrap().get_mut(worker_id) {
+        if let Some(fold) = self.0.lock().unwrap().open.get_mut(worker_id) {
             fold.feed(event);
         }
     }
@@ -186,65 +215,48 @@ impl RoundLedger {
     /// End a worker run. When the worker recorded no transcript, it died before its
     /// final response, and its fold becomes its transcript and usage.
     pub fn close_worker(&self, worker_id: &WorkerId) {
-        let Some(fold) = self.open.lock().unwrap().remove(worker_id) else {
-            return;
-        };
-        let settled = self.take_settled(Some(worker_id));
-        if self.workers.lock().unwrap().contains_key(worker_id) {
-            return;
-        }
-        let (messages, usage) = fold.finish(settled);
-        self.record_worker_transcript(worker_id, messages);
-        self.record_worker_usage(worker_id, usage);
+        self.0.lock().unwrap().close_worker(worker_id);
     }
 
     /// End every worker run that is still open, as [`RoundLedger::close_worker`] does.
     /// Returns the ids of the closed workers.
     pub fn close_open_workers(&self) -> Vec<WorkerId> {
-        let ids: Vec<WorkerId> = self.open.lock().unwrap().keys().cloned().collect();
+        let mut inner = self.0.lock().unwrap();
+        let ids: Vec<WorkerId> = inner.open.keys().cloned().collect();
         for id in &ids {
-            self.close_worker(id);
+            inner.close_worker(id);
         }
         ids
     }
 
     pub fn record_command(&self, cmd: CommandRecord) {
-        self.commands.lock().unwrap().push(cmd);
+        self.0.lock().unwrap().commands.push(cmd);
     }
 
-    /// Record a worker transcript at the end of its prompt run.
-    pub fn record_worker_transcript(&self, worker_id: &WorkerId, mut messages: Vec<Message>) {
-        stamp_correlation_keys(&mut messages);
-        self.workers
+    /// Record the transcript and usage of a worker from its final response.
+    /// The transcript must carry correlation keys, see [`import_rig_messages`](crate::message::import_rig_messages).
+    pub fn record_worker_end(
+        &self,
+        worker_id: &WorkerId,
+        messages: Vec<Message>,
+        usage: TokenUsage,
+    ) {
+        self.0
             .lock()
             .unwrap()
-            .insert(worker_id.clone(), messages);
-    }
-
-    /// Record a worker's aggregated token usage at the end of its prompt run.
-    pub fn record_worker_usage(&self, worker_id: &WorkerId, usage: TokenUsage) {
-        self.worker_usage
-            .lock()
-            .unwrap()
-            .insert(worker_id.clone(), usage);
+            .record_worker_end(worker_id, messages, usage);
     }
 
     pub fn get_command_log(&self) -> Vec<CommandRecord> {
-        self.commands.lock().unwrap().clone()
+        self.0.lock().unwrap().commands.clone()
     }
 
     pub fn get_worker_transcripts(&self) -> HashMap<WorkerId, Vec<Message>> {
-        self.workers.lock().unwrap().clone()
+        self.0.lock().unwrap().workers.clone()
     }
 
     pub fn get_worker_usage(&self) -> HashMap<WorkerId, TokenUsage> {
-        self.worker_usage.lock().unwrap().clone()
-    }
-}
-
-impl Default for RoundLedger {
-    fn default() -> Self {
-        Self::new()
+        self.0.lock().unwrap().worker_usage.clone()
     }
 }
 
@@ -472,25 +484,48 @@ impl CommandRecord {
 }
 
 #[cfg(test)]
+mod state_tests {
+    use myte_core::crud::Create;
+    use myte_core::rule::HouseRule;
+
+    use super::*;
+
+    /// Tools run at once, so each command must commit on top of the commands before it.
+    #[test]
+    fn commands_that_run_at_once_all_commit() {
+        let state = RoundState::new(Campaign::default());
+        let create = HouseRule::build_create_command();
+        std::thread::scope(|scope| {
+            for i in 0..8 {
+                let (state, create) = (&state, &create);
+                scope.spawn(move || {
+                    let args = serde_json::from_value(serde_json::json!({
+                        "name": { "base": format!("Rule {i}"), "alts": [] },
+                        "instructions": "Keep it short.",
+                    }))
+                    .unwrap();
+                    let (result, _) = state.invoke_command(create, args, None, |_, _| ());
+                    result.unwrap();
+                });
+            }
+        });
+        let campaign = state.take_campaign_if_modified().unwrap();
+        assert_eq!(campaign.rules.iter().count(), 8);
+    }
+}
+
+#[cfg(test)]
 mod settled_tests {
     use rig::tool::{ToolExecutionError, ToolOutput, ToolResult as RigToolResult};
 
     use super::*;
-    use crate::message::{
-        AssistantContent, ToolCall, ToolFunction, ToolResultContent, UserContent,
-    };
+    use crate::message::{AssistantContent, ToolCall, ToolFunction, UserContent};
+    use crate::test_util::text_of;
 
     fn tool_call(name: &str) -> EffectKind {
         EffectKind::ToolCall {
             name: name.to_string(),
             args: "{}".to_string(),
-        }
-    }
-
-    fn text_of(result: &ToolResult) -> &str {
-        match &result.content[..] {
-            [ToolResultContent::Text { text }] => text,
-            other => panic!("expected one text item, got {other:?}"),
         }
     }
 

@@ -10,8 +10,8 @@
 //! The harness itself can only prompt. The engine picks the master persona from the game mode of
 //! the active checkpoint and the stored `Awaiting` (see [`myte_dm::session`]):
 //!
-//! - Edit mode: Lore Assistant.
-//! - Play mode, discussion: Action Assistant. Turn discussion, deciding the player action.
+//! - Edit mode: Lore Master.
+//! - Play mode, discussion: Action Master. Turn discussion, deciding the player action.
 //! - Play mode, `Awaiting::Commit`: Dungeon Master. Turn resolution. The DM rolls dice, commits
 //!   consequences and narrates.
 //!
@@ -118,10 +118,11 @@
 //!
 //! Apply each session op as follows:
 //!
-//! - **Checkpoint.** Store the stamp on the active checkpoint. Append a child checkpoint seeded
-//!   from the active campaign, with an empty chat. Use the next `Awaiting` (a `Kickoff` that holds
-//!   the stamp) as the initial `Awaiting` of the child. Use the `game_mode` of the op, or the
-//!   parent mode when it is `None`. Move the cursor to the child.
+//! - **Checkpoint.** Append a child checkpoint seeded from the active campaign, with an empty
+//!   chat. Use the next `Awaiting` (a `Kickoff` that holds the stamp) as the initial `Awaiting`
+//!   of the child. Use the `game_mode` of the op, or the parent mode when it is `None`. Move the
+//!   cursor to the child. The round node on the parent stores `Message` as its next `Awaiting`,
+//!   not the `Kickoff`: a return to the parent takes a message, and the parent chat is not empty.
 //! - **Choices.** Nothing to apply on the tree. The next `Awaiting` carries the choices.
 //!
 //! Show the input for each `Awaiting` as follows:
@@ -188,10 +189,10 @@
 //! - One chat history. Exactly one message crosses a checkpoint boundary: the stamp.
 //!   It becomes the input of the first round of the new checkpoint. Everything else
 //!   that changed between checkpoints travels through the campaign.
-//! - A stamp, once a child checkpoint exists: the message that closed this checkpoint.
 //! - In play mode: the seat attribution.
 //! - Round nodes: one per finished round, each with its `RoundEnd` and next `Awaiting`.
-//! - An initial `Awaiting`, used while the checkpoint has no round nodes.
+//! - An initial `Awaiting`, used while the checkpoint has no round nodes. A checkpoint that a
+//!   stamp opened holds the stamp here, in its `Kickoff`.
 //! - A command log: a user-inspectable record of every campaign command the DM ran in this
 //!   checkpoint.
 //!

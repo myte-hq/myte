@@ -1,6 +1,5 @@
 use indexmap::IndexMap;
 use jiff::Timestamp;
-use myte_core::acting::PlayerAction;
 use myte_core::campaign::Campaign;
 use myte_core::id::Id;
 use myte_dm::message::Message;
@@ -27,20 +26,16 @@ pub struct Checkpoint {
     pub parent: Option<CheckpointId>,
     /// Game mode enabled for this checkpoint.
     pub mode: GameMode,
-    /// The stamp that closed this checkpoint, set when a child with a stamp
-    /// spawns. The child holds it in its `initial` `Awaiting::Kickoff`.
-    pub stamp: Option<String>,
     /// The campaign snapshot this checkpoint was constructed from.
     pub seed: Box<Campaign>,
-    /// What the first round of this checkpoint accepts.
+    /// What the first round of this checkpoint accepts. A checkpoint opened with a stamp
+    /// holds it here, in `Awaiting::Kickoff`.
     pub initial: Awaiting,
     /// A list of nodes, the latest node being active.
     /// Each node is created as a self contained event applied to the checkpoint.
     pub nodes: Vec<Node>,
     /// Nodes removed by undo, in restore order: the last element comes back first.
     pub redo: Vec<Node>,
-    /// Player action decision for this turn if any, used for [`myte_dm::session::Awaiting::Commit`]
-    pub action: Option<PlayerAction>,
     /// The error of a round that stopped before the engine could end it: the engine
     /// did not start it, or the client failed. No node holds such a round. Not saved.
     #[serde(skip)]
@@ -53,12 +48,10 @@ impl Default for Checkpoint {
             created_at: Timestamp::now(),
             parent: None,
             mode: GameMode::default(),
-            stamp: None,
             seed: Box::default(),
             initial: Awaiting::Message,
             nodes: Vec::new(),
             redo: Vec::new(),
-            action: None,
             error: None,
         }
     }
@@ -105,7 +98,6 @@ impl Checkpoint {
     /// Append a new node to this checkpoint, clobbering any redo history.
     pub fn append_node(
         &mut self,
-        author: Author,
         transcript: Option<Transcript>,
         campaign: Option<Box<Campaign>>,
         stats: Option<RoundStats>,
@@ -115,7 +107,6 @@ impl Checkpoint {
         self.redo.clear();
         self.nodes.push(Node {
             at: jiff::Timestamp::now(),
-            author,
             transcript,
             campaign,
             stats,
@@ -209,17 +200,12 @@ pub fn spawn_child(
     }
 }
 
-/// Nodes act as a boundary between actions taken in the session within a single
-/// active checkpoint, storing a timestamp along with authorship, optionally a transcript and/or
-/// campaign snapshot.
-///
-/// Full checkpoint history becomes an accumulator over each node's inner history in order.
+/// One step on a checkpoint: a round, or a manual edit. The chat, campaign and `Awaiting`
+/// of a checkpoint accumulate over its nodes in order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Node {
     /// When this node was created.
     pub at: jiff::Timestamp,
-    /// Author of this node.
-    pub author: Author,
     /// The transcript segment carried by this node, if any.
     pub transcript: Option<Transcript>,
     /// Campaign edit committed by this node, if any.
@@ -227,9 +213,9 @@ pub struct Node {
     /// Token usage reported for this round, if the author talked to an LLM
     /// and the provider reported usage.
     pub stats: Option<RoundStats>,
-    /// What state the last round ended in.
+    /// How the round of this node ended. `None` for a node that is no round.
     pub end: Option<RoundEnd>,
-    /// What the engine expects as input for the next round.
+    /// What the next round accepts. `None` keeps the `Awaiting` of the node before.
     pub next: Option<Awaiting>,
 }
 
@@ -258,17 +244,6 @@ impl RoundStats {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Author {
-    /// Node was authored by a completed agent round.
-    AgentRound,
-    /// Node was authored by the user, as a manual campaign edit.
-    User,
-    /// Node was authored by the engine in response to a stall, for example on stream failure.
-    Engine,
-}
-
 #[cfg(test)]
 mod undo_redo_tests {
     use super::*;
@@ -282,38 +257,45 @@ mod undo_redo_tests {
         (end, next)
     }
 
+    fn completed_round() -> (RoundEnd, Awaiting) {
+        (RoundEnd::Completed { op: None }, Awaiting::Message)
+    }
+
     #[test]
     fn undo_redo_moves_nodes_in_order() {
         let mut checkpoint = Checkpoint::default();
         assert!(!checkpoint.undo());
 
-        checkpoint.append_node(Author::User, None, None, None, None);
-        checkpoint.append_node(Author::AgentRound, None, None, None, None);
+        checkpoint.append_node(None, None, None, None);
+        checkpoint.append_node(None, None, None, Some(completed_round()));
 
         assert!(checkpoint.undo());
-        assert!(matches!(checkpoint.nodes[0].author, Author::User));
+        assert!(checkpoint.nodes[0].end.is_none());
         assert!(checkpoint.undo());
         assert!(checkpoint.nodes.is_empty());
         assert_eq!(checkpoint.redo.len(), 2);
 
         assert!(checkpoint.redo());
-        assert!(matches!(checkpoint.nodes[0].author, Author::User));
+        assert!(checkpoint.nodes[0].end.is_none());
         assert!(checkpoint.redo());
-        assert!(matches!(checkpoint.nodes[1].author, Author::AgentRound));
+        assert!(checkpoint.nodes[1].end.is_some());
         assert!(!checkpoint.redo());
     }
 
     #[test]
     fn append_clobbers_redo_stack() {
         let mut checkpoint = Checkpoint::default();
-        checkpoint.append_node(Author::User, None, None, None, None);
+        checkpoint.append_node(None, None, None, None);
         checkpoint.undo();
 
-        checkpoint.append_node(Author::Engine, None, None, None, None);
+        checkpoint.append_node(None, None, None, Some(failed_round()));
 
         assert!(checkpoint.redo.is_empty());
         assert_eq!(checkpoint.nodes.len(), 1);
-        assert!(matches!(checkpoint.nodes[0].author, Author::Engine));
+        assert!(matches!(
+            checkpoint.nodes[0].end,
+            Some(RoundEnd::Failed { .. })
+        ));
         assert!(!checkpoint.redo());
     }
 
@@ -325,15 +307,9 @@ mod undo_redo_tests {
             },
             ..Default::default()
         };
-        checkpoint.append_node(
-            Author::AgentRound,
-            None,
-            None,
-            None,
-            Some((RoundEnd::Completed { op: None }, Awaiting::Message)),
-        );
-        checkpoint.append_node(Author::User, None, None, None, None);
-        checkpoint.append_node(Author::Engine, None, None, None, Some(failed_round()));
+        checkpoint.append_node(None, None, None, Some(completed_round()));
+        checkpoint.append_node(None, None, None, None);
+        checkpoint.append_node(None, None, None, Some(failed_round()));
         assert!(matches!(checkpoint.awaiting(), Awaiting::Recover { .. }));
 
         checkpoint.undo();
@@ -349,7 +325,7 @@ mod undo_redo_tests {
         let mut checkpoint = Checkpoint::default();
         assert_eq!(checkpoint.failure(), None);
 
-        checkpoint.append_node(Author::Engine, None, None, None, Some(failed_round()));
+        checkpoint.append_node(None, None, None, Some(failed_round()));
         assert_eq!(checkpoint.failure(), Some("boom"));
 
         checkpoint.error = Some("no engine".to_string());
@@ -364,7 +340,7 @@ mod undo_redo_tests {
         let mut checkpoint = Checkpoint::default();
         let seed = checkpoint.active_campaign() as *const Campaign;
 
-        checkpoint.append_node(Author::User, None, Some(Box::default()), None, None);
+        checkpoint.append_node(None, Some(Box::default()), None, None);
         assert!(!std::ptr::eq(checkpoint.active_campaign(), seed));
 
         checkpoint.undo();

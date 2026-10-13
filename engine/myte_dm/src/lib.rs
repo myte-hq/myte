@@ -23,3 +23,6 @@ pub mod session;
 pub mod templating;
 pub mod tools;
 pub mod usage;
+
+#[cfg(test)]
+mod test_util;

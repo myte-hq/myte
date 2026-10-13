@@ -18,33 +18,21 @@ export type PromptOutput = {
    * that did not return has an error result.
    */
   new_messages: Array<Message>
-  /**
-   * Transcripts gathered from each worker run in the round.
-   */
   worker_messages: { [key in WorkerId]: Array<Message> }
   /**
-   * Contains a full campaign object in case the agent modified the campaign in any way.
+   * The full campaign, when a command changed it.
    */
   campaign: Campaign | null
-  /**
-   * List of commands executed during the agent round.
-   */
   command_log: Array<CommandRecord>
   /**
    * Token usage of the master agent run.
    * Zero-valued when the provider reports no usage metrics.
    */
   usage: TokenUsage
-  /**
-   * Token usage per worker run, keyed by worker ID.
-   */
   worker_usage: { [key in WorkerId]: TokenUsage }
   /**
    * What the next round accepts. The session owner stores it and sends it back.
    */
   next: Awaiting
-  /**
-   * How the round ended.
-   */
   end: RoundEnd
 }

@@ -6,27 +6,25 @@ import type { Message } from "./Message"
 import type { Reply } from "./Reply"
 
 /**
- * Collects data required for LLM prompting using the harness's custom agent loop.
+ * Everything a round needs. The engine keeps no session state, so the backend sends it all
+ * each round, see [`crate::session`].
  */
 export type PromptInput = {
   /**
-   * Game mode to use for this prompt.
+   * The game mode of the active checkpoint.
    */
   mode: GameMode
   /**
-   * The [`Awaiting`] this prompt is a response to.
+   * The stored `Awaiting` of the active checkpoint.
    */
   awaiting: Awaiting
   /**
-   * The reply of the prompt.
+   * The answer to `awaiting`.
    */
   reply: Reply
   /**
-   * The message list this prompt should use as its history.
+   * The finished chat of the active checkpoint. Never a partial stream transcript.
    */
   history: Array<Message>
-  /**
-   * Campaign snapshot for all the prompt tools to operate on.
-   */
   campaign: Campaign
 }

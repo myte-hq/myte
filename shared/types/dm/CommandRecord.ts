@@ -2,35 +2,26 @@
 import type { WorkerId } from "./WorkerId"
 
 /**
- * An user-facing info dump of what happened to the campaign after a command invocation.
+ * A user-facing record of one command run by an agent.
  */
 export type CommandRecord = {
   /**
-   * ID of the worker that executed the command
+   * The worker that ran the command. `None` marks the master agent.
    */
   worker_id: WorkerId | null
-  /**
-   * Unique command identifier string
-   */
   cmd_id: string
   /**
    * Command name, snake_case
    */
   name: string
-  /**
-   * Command icon(s)
-   */
   icon: string
   /**
    * Short description of command intent
    */
   summary: string
-  /**
-   * If the command run was successful
-   */
   success: boolean
   /**
-   * If the command modified the campaign
+   * True when the command changed the campaign.
    */
   mutated: boolean
   /**

@@ -70,12 +70,7 @@ impl<'a> StatusLine<'a> {
             right.push(Span::from("sign-in failed, Ctrl+O").fg(Color::Red));
         }
 
-        let worker_count = data
-            .streaming
-            .worker_streams
-            .values()
-            .filter(|w| w.status.is_running())
-            .count();
+        let worker_count = data.streaming.running_workers();
 
         if worker_count > 0 {
             right.push(

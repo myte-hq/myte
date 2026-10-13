@@ -647,7 +647,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
 mod tests {
     use super::*;
     use crate::action::Edit;
-    use crate::session::{Author, Transcript};
+    use crate::session::Transcript;
     use myte_core::campaign::Campaign;
     use myte_dm::config::Config;
     use myte_dm::provider::ProviderChoice;
@@ -805,13 +805,10 @@ mod tests {
             cause,
         };
         let next = state.data.session.awaiting().next(&end);
-        state.data.session.append_node(
-            Author::Engine,
-            Transcript::default(),
-            None,
-            None,
-            Some((end, next)),
-        );
+        state
+            .data
+            .session
+            .append_node(Transcript::default(), None, None, Some((end, next)));
     }
 
     #[tokio::test]
@@ -930,7 +927,7 @@ mod tests {
         state
             .data
             .session
-            .append_node(Author::User, Transcript::default(), None, None, None);
+            .append_node(Transcript::default(), None, None, None);
 
         start_draft(&mut state);
         assert!(state.data.streaming.is_streaming());

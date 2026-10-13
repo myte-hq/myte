@@ -10,9 +10,6 @@ import type { WorkerId } from "./WorkerId"
 export type StreamEvent =
   | {
       type: "prompt"
-      /**
-       * The underlying provider stream event.
-       */
       ev: PromptEvent
       /**
        * The [`WorkerId`] of the worker agent that emitted this event.
@@ -20,17 +17,5 @@ export type StreamEvent =
        */
       worker_id: WorkerId | null
     }
-  | {
-      type: "harness"
-      /**
-       * The harness event payload.
-       */
-      ev: HarnessEvent
-    }
-  | {
-      type: "end"
-      /**
-       * The final, authoritative output of the agent round.
-       */
-      output: PromptOutput
-    }
+  | { type: "harness"; ev: HarnessEvent }
+  | { type: "end"; output: PromptOutput }

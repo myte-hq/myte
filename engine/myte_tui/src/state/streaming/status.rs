@@ -97,20 +97,17 @@ impl Streaming {
         if self.is_delegated(agent) {
             return &StreamingStatus::Paused;
         }
-
-        let base = match agent {
-            None => &self.status,
-            Some(id) => self
-                .worker_streams
-                .get(id)
-                .map(|s| &s.status)
-                .unwrap_or(&StreamingStatus::Waiting),
+        let Some(live) = self.agent(agent) else {
+            return &StreamingStatus::Ready;
         };
 
         const PROVIDER_SILENCE_AFTER: Duration = Duration::from_secs(1);
-        match base {
+        let silent = live
+            .last_event
+            .is_some_and(|at| at.elapsed() > PROVIDER_SILENCE_AFTER);
+        match &live.status {
             StreamingStatus::Typing | StreamingStatus::Thinking | StreamingStatus::Calling
-                if self.last_activity(agent).elapsed() > PROVIDER_SILENCE_AFTER =>
+                if silent =>
             {
                 &StreamingStatus::Waiting
             }

@@ -7,13 +7,7 @@ import type { WorkerId } from "./WorkerId"
  * that would otherwise be lost or hard to parse from the `rig` event stream.
  */
 export type HarnessEvent =
-  | {
-      type: "command"
-      /**
-       * A user-inspectable record of the executed command.
-       */
-      record: CommandRecord
-    }
+  | { type: "command"; record: CommandRecord }
   | {
       type: "worker_start"
       /**

@@ -11,9 +11,6 @@ export type Awaiting =
   | { type: "follow_up" }
   | {
       type: "choice"
-      /**
-       * The choice strings to show.
-       */
       choices: Array<string>
       /**
        * If true, the user can pick more than one choice.
@@ -24,13 +21,7 @@ export type Awaiting =
        */
       allow_text_input: boolean
     }
-  | {
-      type: "commit"
-      /**
-       * The proposed action.
-       */
-      action: CharacterAction
-    }
+  | { type: "commit"; action: CharacterAction }
   | {
       type: "kickoff"
       /**
@@ -41,12 +32,9 @@ export type Awaiting =
   | {
       type: "recover"
       /**
-       * The error of the failed round.
+       * The error of the last failed round.
        */
       failure: string
-      /**
-       * The kind of the error.
-       */
       cause: FailureCause
       /**
        * The failed rounds in a row, the last one included.

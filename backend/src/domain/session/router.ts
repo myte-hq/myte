@@ -162,7 +162,8 @@ app.post("/:id/prompt", async (c) => {
     // The round never started: nothing commits, and the client keeps its input.
     conversation.end()
     const message = err instanceof Error ? err.message : String(err)
-    const status = message.startsWith("input error") ? 400 : 500
+    // The harness marks a reply that the stored `Awaiting` does not accept with `InvalidArg`.
+    const status = (err as { code?: string }).code === "InvalidArg" ? 400 : 500
     return c.json(Api.failure(message), status)
   }
 })

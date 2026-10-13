@@ -7,75 +7,41 @@ import type { ToolCall } from "./ToolCall"
 import type { ToolResult } from "./ToolResult"
 
 /**
- * An union type expressing streaming events coming from `rig`.
+ * The events of one agent run, mapped from the `rig` stream by [`StreamMapper`].
  *
- * The events can be folded together to display agent output on the fly, but do not carry full
- * detail. Because of this, when the End event arrives, it's best practice to drop the
- * accumulated stream transcript and instead append what arrives in `new_messages` to the full history.
+ * Fold them for live display, see [`crate::fold`]. They do not carry full detail:
+ * the `new_messages` of [`StreamEvent::End`] replace the fold.
  */
 export type PromptEvent =
-  | {
-      type: "text_delta"
-      /**
-       * The emitted text fragment.
-       */
-      text: string
-    }
+  | { type: "text_delta"; text: string }
   | {
       type: "reasoning_delta"
       /**
        * Harness-minted reasoning block identifier, correlating deltas of one block.
        */
       id: string | null
-      /**
-       * The reasoning fragment.
-       */
       reasoning: string
     }
-  | {
-      type: "reasoning_block"
-      /**
-       * The full reasoning block.
-       */
-      reasoning: Reasoning
-    }
+  | { type: "reasoning_block"; reasoning: Reasoning }
   | {
       type: "tool_call_begin"
-      /**
-       * Stream correlation key of the call. A provider call ID arrives
-       * only once the call completes, on the following
-       * [`PromptEvent::ToolCall`].
-       */
-      id: string
-      /**
-       * Name of the tool being called.
-       */
       name: string
       /**
-       * Harness-internal ID for correlating tool call events.
+       * Harness-internal ID for correlating tool call events. The provider call ID
+       * arrives only once the call completes, on the following [`PromptEvent::ToolCall`].
        */
       internal_call_id: string
     }
   | {
       type: "tool_call_delta"
       /**
-       * Stream correlation key of the call.
-       */
-      id: string
-      /**
        * The arg JSON fragment.
        */
       text: string
-      /**
-       * Harness-internal ID for correlating tool call events.
-       */
       internal_call_id: string
     }
   | {
       type: "tool_call"
-      /**
-       * The finished tool call.
-       */
       tool_call: ToolCall
       /**
        * Harness-internal ID for correlating tool call events.
@@ -84,9 +50,6 @@ export type PromptEvent =
     }
   | {
       type: "tool_execution"
-      /**
-       * The tool call being executed.
-       */
       tool_call: ToolCall
       /**
        * Harness-internal ID for correlating tool call events.
@@ -95,33 +58,14 @@ export type PromptEvent =
     }
   | {
       type: "tool_result"
-      /**
-       * The result of the tool call.
-       */
       tool_result: ToolResult
       /**
        * Harness-internal ID for correlating tool call events.
        */
       internal_call_id: string
     }
-  | {
-      type: "usage"
-      /**
-       * Token usage of the completed request.
-       */
-      usage: TokenUsage
-    }
-  | {
-      type: "error"
-      /**
-       * Error description.
-       */
-      message: string
-      /**
-       * The kind of the error.
-       */
-      cause: FailureCause
-    }
+  | { type: "usage"; usage: TokenUsage }
+  | { type: "error"; message: string; cause: FailureCause }
   | {
       type: "final_response"
       /**

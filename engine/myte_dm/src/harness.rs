@@ -2,9 +2,7 @@
 //! stream with the events that tools send through the [`EventSink`], and closes the
 //! round with one [`StreamEvent::End`]. The round protocol lives in [`crate::session`].
 
-use std::sync::Arc;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::stream::{AbortHandle, AbortRegistration, Abortable, BoxStream, PollNext};
@@ -224,32 +222,35 @@ impl Harness {
 /// results that the hook sends early through the sink. The tail of [`stream_with`] reads it. It lives
 /// in shared handles, not on the stack of a stream future, so it outlives the stream.
 #[derive(Clone)]
-struct RoundCompletion {
-    completed: Arc<AtomicBool>,
-    failure: Arc<Mutex<Option<(String, FailureCause)>>>,
-    fold: Arc<Mutex<TranscriptFold>>,
+struct RoundCompletion(Arc<Mutex<CompletionInner>>);
+
+struct CompletionInner {
+    completed: bool,
+    failure: Option<(String, FailureCause)>,
+    fold: TranscriptFold,
 }
 
 impl RoundCompletion {
     fn new(input: Message) -> Self {
-        Self {
-            completed: Arc::default(),
-            failure: Arc::default(),
-            fold: Arc::new(Mutex::new(TranscriptFold::new(input))),
-        }
+        Self(Arc::new(Mutex::new(CompletionInner {
+            completed: false,
+            failure: None,
+            fold: TranscriptFold::new(input),
+        })))
     }
 
     /// Fold one master event. `rig` streams end right after an error item,
     /// so the message of an error is the failure of the round.
     fn feed(&self, event: &PromptEvent) {
+        let mut inner = self.0.lock().unwrap();
         if let PromptEvent::Error { message, cause } = event {
-            *self.failure.lock().unwrap() = Some((message.clone(), *cause));
+            inner.failure = Some((message.clone(), *cause));
         }
-        self.fold.lock().unwrap().feed(event);
+        inner.fold.feed(event);
     }
 
     fn note_completed(&self) {
-        self.completed.store(true, Ordering::Relaxed);
+        self.0.lock().unwrap().completed = true;
     }
 }
 
@@ -281,23 +282,19 @@ fn unfinished_events(
     awaiting: &Awaiting,
     interrupt: &AbortHandle,
 ) -> Vec<StreamEvent> {
-    if completion.completed.load(Ordering::Relaxed) {
+    let mut completion = completion.0.lock().unwrap();
+    if completion.completed {
         return Vec::new();
     }
     let end = if interrupt.is_aborted() {
         RoundEnd::Interrupted
     } else {
-        let (message, cause) = completion
-            .failure
-            .lock()
-            .unwrap()
-            .take()
-            .unwrap_or_else(|| {
-                (
-                    "agent stream ended without a final response".to_string(),
-                    FailureCause::Agent,
-                )
-            });
+        let (message, cause) = completion.failure.take().unwrap_or_else(|| {
+            (
+                "agent stream ended without a final response".to_string(),
+                FailureCause::Agent,
+            )
+        });
         RoundEnd::Failed { message, cause }
     };
 
@@ -307,7 +304,7 @@ fn unfinished_events(
         .map(|id| HarnessEvent::WorkerEnd { id }.into())
         .collect();
 
-    let fold = std::mem::take(&mut *completion.fold.lock().unwrap());
+    let fold = std::mem::take(&mut completion.fold);
     let (messages, usage) = fold.finish(ledger.take_settled(None));
     let output = extract_prompt_output(messages, usage, state, ledger, awaiting, end);
     events.push(StreamEvent::End { output });
@@ -407,7 +404,7 @@ where
     // `EventSink` is dropped. Never move a sink into the closures below,
     // or the stream *will* stall on end.
     let (tail_state, tail_ledger) = (state.clone(), ledger.clone());
-    let value = awaiting.clone();
+    let end_awaiting = awaiting.clone();
     let mapped_stream = merged_stream.map(move |event: StreamEvent| {
         if let StreamEvent::Prompt {
             ev,
@@ -432,7 +429,7 @@ where
                     usage,
                     &state,
                     &ledger,
-                    &value,
+                    &end_awaiting,
                     RoundEnd::Completed {
                         op: state.take_op(),
                     },
@@ -766,8 +763,9 @@ mod interrupt_tests {
 
     use super::*;
     use crate::fold::UNANSWERED_CALL;
-    use crate::message::{AssistantContent, ToolResult, ToolResultContent, UserContent};
+    use crate::message::{AssistantContent, UserContent};
     use crate::round::{CommandRecord, SettledResults};
+    use crate::test_util::{answer, text_of};
     use crate::tools::WorkerId;
 
     #[derive(Deserialize)]
@@ -861,6 +859,11 @@ mod interrupt_tests {
         turns: Vec<Vec<MockStreamEvent>>,
         mut stop: impl FnMut(&StreamEvent, &InterruptHandle),
     ) -> Vec<StreamEvent> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let _runtime = runtime.enter();
         let (tx, rx) = futures::channel::mpsc::unbounded();
         let sink = EventSink::from_sender(tx);
         let round = RoundHandles {
@@ -893,31 +896,15 @@ mod interrupt_tests {
         let mut stream = round_stream(master, rx, round, input, Awaiting::Message, interrupt);
 
         let mut events = Vec::new();
-        futures::executor::block_on(async {
-            let run = async {
+        runtime
+            .block_on(tokio::time::timeout(Duration::from_secs(5), async {
                 while let Some(event) = stream.next().await {
                     stop(&event, &handle);
                     events.push(event);
                 }
-            };
-            let limit = futures_timer(Duration::from_secs(5));
-            futures::pin_mut!(run, limit);
-            if let futures::future::Either::Right(_) = futures::future::select(run, limit).await {
-                panic!("the round did not end");
-            }
-        });
+            }))
+            .expect("the round did not end");
         events
-    }
-
-    fn futures_timer(after: Duration) -> impl Future<Output = ()> {
-        let (tx, rx) = futures::channel::oneshot::channel::<()>();
-        std::thread::spawn(move || {
-            std::thread::sleep(after);
-            let _ = tx.send(());
-        });
-        async move {
-            let _ = rx.await;
-        }
     }
 
     fn interrupted_output(events: &[StreamEvent]) -> &PromptOutput {
@@ -931,28 +918,6 @@ mod interrupt_tests {
         );
         assert!(matches!(output.next, Awaiting::FollowUp));
         output
-    }
-
-    fn answer<'m>(messages: &'m [Message], call_id: &str) -> &'m ToolResult {
-        messages
-            .iter()
-            .filter_map(|message| match message {
-                Message::User { content } => Some(content),
-                _ => None,
-            })
-            .flatten()
-            .find_map(|content| match content {
-                UserContent::ToolResult { result } if result.id == call_id => Some(result),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("no answer to {call_id}: {messages:?}"))
-    }
-
-    fn text_of(result: &ToolResult) -> &str {
-        match &result.content[..] {
-            [ToolResultContent::Text { text }] => text,
-            other => panic!("expected one text item, got {other:?}"),
-        }
     }
 
     fn is_result_of(event: &StreamEvent, call_id: &str) -> bool {
@@ -1125,8 +1090,9 @@ mod session_tool_tests {
     use serde_json::json;
 
     use super::*;
-    use crate::message::{Message, ToolResult, ToolResultContent, UserContent};
+    use crate::message::Message;
     use crate::session::SessionOp;
+    use crate::test_util::{answer, text_of};
     use crate::tools::{CheckpointTool, ChoicesTool, SessionToolEnv};
 
     /// Run a round on the mock model, with the two session tools on the master.
@@ -1156,9 +1122,9 @@ mod session_tool_tests {
 
         let interrupt = Interrupt::new();
         let stream = round_stream(master, rx, round, input, Awaiting::Message, interrupt);
-        let mut ends = futures::executor::block_on(stream.collect::<Vec<_>>());
+        let ends = futures::executor::block_on(stream.collect::<Vec<_>>());
         assert!(matches!(ends.last(), Some(StreamEvent::End { .. })));
-        (ends.split_off(0), state)
+        (ends, state)
     }
 
     fn end_output(events: &[StreamEvent]) -> &PromptOutput {
@@ -1166,28 +1132,6 @@ mod session_tool_tests {
             panic!("expected an End event last, got {events:?}");
         };
         output
-    }
-
-    fn answer<'m>(messages: &'m [Message], call_id: &str) -> &'m ToolResult {
-        messages
-            .iter()
-            .filter_map(|message| match message {
-                Message::User { content } => Some(content),
-                _ => None,
-            })
-            .flatten()
-            .find_map(|content| match content {
-                UserContent::ToolResult { result } if result.id == call_id => Some(result),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("no answer to {call_id}: {messages:?}"))
-    }
-
-    fn text_of(result: &ToolResult) -> &str {
-        match &result.content[..] {
-            [ToolResultContent::Text { text }] => text,
-            other => panic!("expected one text item, got {other:?}"),
-        }
     }
 
     #[test]

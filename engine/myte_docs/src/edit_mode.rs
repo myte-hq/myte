@@ -1,7 +1,7 @@
 //! # **Edit Mode** - Myte as a worldbuilding tool
 //!
 //! In edit mode, the harness routes prompts
-//! through the Lore Assistant persona, specialized
+//! through the Lore Master persona, specialized
 //! in being a flexible worldbuilding grunt and "creative" sparring partner.
 //!
 //! Example convo:

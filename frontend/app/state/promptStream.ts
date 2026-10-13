@@ -6,15 +6,23 @@ export type StreamStatus =
   | { type: "working" }
   | { type: "thinking" }
   | { type: "typing" }
+  | { type: "calling" }
   | { type: "waiting" }
   | { type: "error"; message: string }
 
-function statusFromEvent(ev: Dm.PromptEvent): StreamStatus {
+/**
+ * Port of `status_from_event` in the TUI. `null` keeps the status. A master `error`
+ * event keeps it too: the round goes on until its `end` event.
+ */
+function statusFromEvent(ev: Dm.PromptEvent): StreamStatus | null {
   return match(ev)
-    .with({ type: "text_delta" }, () => ({ type: "typing" }) as StreamStatus)
-    .with({ type: "reasoning_delta" }, () => ({ type: "thinking" }) as StreamStatus)
-    .with({ type: "tool_call" }, () => ({ type: "waiting" }) as StreamStatus)
-    .otherwise(() => ({ type: "working" }))
+    .returnType<StreamStatus | null>()
+    .with({ type: "text_delta" }, () => ({ type: "typing" }))
+    .with({ type: "reasoning_delta" }, { type: "reasoning_block" }, () => ({ type: "thinking" }))
+    .with({ type: "tool_call_begin" }, { type: "tool_call_delta" }, () => ({ type: "calling" }))
+    .with({ type: "tool_call" }, { type: "tool_execution" }, () => ({ type: "working" }))
+    .with({ type: "tool_result" }, () => ({ type: "waiting" }))
+    .otherwise(() => null)
 }
 
 export type WorkerInfo = {
@@ -51,6 +59,7 @@ export class PromptStreamState {
       .with({ type: "working" }, () => "Working...")
       .with({ type: "thinking" }, () => "Thinking...")
       .with({ type: "typing" }, () => "Typing...")
+      .with({ type: "calling" }, () => "Calling...")
       .with({ type: "waiting" }, () => "Waiting...")
       .with({ type: "error" }, () => "Error")
       .exhaustive()
@@ -84,7 +93,8 @@ export class PromptStreamState {
     if (gen !== this.generation || !this.isStreaming()) return
     match(event)
       .with({ type: "prompt" }, ({ ev, worker_id }) => {
-        if (worker_id === null) this.status = statusFromEvent(ev)
+        const status = worker_id === null ? statusFromEvent(ev) : null
+        if (status) this.status = status
         let msgs = this.streaming.get(worker_id)
         if (!msgs) this.streaming.set(worker_id, (msgs = []))
         Api.accumulatePromptEvent(ev, msgs, this.pending)

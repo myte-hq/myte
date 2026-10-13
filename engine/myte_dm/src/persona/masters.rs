@@ -20,7 +20,7 @@ use super::Persona;
 pub fn lore_master() -> Persona {
     Persona::new(
         Role::Master,
-        "Lore Assistant",
+        "Lore Master",
         "Assists in worldbuilding and lore creation.",
         TemplateRef::from("preamble/lore-master.md"),
     )
@@ -46,7 +46,7 @@ pub fn lore_master() -> Persona {
 pub fn action_master() -> Persona {
     Persona::new(
         Role::Master,
-        "Action Assistant",
+        "Action Master",
         "Assists in deciding on a player action to use for resolving a turn.",
         TemplateRef::from("preamble/action-master.md"),
     )

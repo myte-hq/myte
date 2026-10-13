@@ -1,28 +1,25 @@
 use std::any::Any;
-use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Instant;
 
 use futures::{FutureExt, StreamExt};
 use indexmap::IndexMap;
-use myte_dm::event::{HarnessEvent, StreamEvent};
+use myte_dm::event::{HarnessEvent, PromptEvent, StreamEvent};
 use myte_dm::fold::TranscriptFold;
 use myte_dm::harness::{Harness, HarnessResult, Interrupt, InterruptHandle};
 use myte_dm::message::Message;
 use myte_dm::prompt::{PromptInput, PromptOutput};
-use myte_dm::session::{self, Reply, RoundEnd};
+use myte_dm::session::{self, Awaiting, Reply, SessionOp};
 use myte_dm::tools::WorkerId;
 use myte_dm::usage::TokenUsage;
 use tokio_util::sync::CancellationToken;
 
 use crate::session::transcript::WorkerRun;
-use crate::session::{Author, RoundStats, Session, Transcript};
+use crate::session::{RoundStats, Session, Transcript};
 use crate::state::EventPipe;
 
 mod status;
-
-// TODO: Motherlode of slop related to stream cancels, interruptions and failure handling in general. Needs careful review
 
 pub use status::StreamingStatus;
 
@@ -50,16 +47,9 @@ pub struct TaggedRoundEvent {
 pub struct Streaming {
     pub pipe: EventPipe,
     pub started_at: Instant,
-    /// Live folds per agent, master keyed `None`. For display only: the
-    /// committed node comes from [`PromptOutput`].
-    pub folds: HashMap<Option<WorkerId>, TranscriptFold>,
-    /// Workers of the round in flight, in start order. Their messages stay
-    /// empty: the folds hold the live messages, the output the committed ones.
-    pub workers: IndexMap<WorkerId, WorkerRun>,
-    pub status: StreamingStatus,
-    pub last_event: Instant,
-    pub worker_streams: HashMap<WorkerId, WorkerStream>,
-    pub live_workers: HashMap<WorkerId, Option<WorkerId>>,
+    master: LiveAgent,
+    /// Workers of the round in flight, in start order.
+    workers: IndexMap<WorkerId, LiveWorker>,
     pub cancel_token: CancellationToken,
     /// Identifies the round in flight. Events tagged with an older
     /// generation belong to a dead round and are dropped on arrival.
@@ -71,17 +61,55 @@ pub struct Streaming {
     pub interrupt: Option<InterruptHandle>,
 }
 
+/// One agent of the round in flight.
+#[derive(Default)]
+struct LiveAgent {
+    /// For display only: the committed node comes from [`PromptOutput`].
+    fold: TranscriptFold,
+    status: StreamingStatus,
+    last_event: Option<Instant>,
+}
+
+impl LiveAgent {
+    fn feed(&mut self, event: &PromptEvent) {
+        if let Some(status) = status::status_from_event(event) {
+            self.status = status;
+        }
+        self.last_event = Some(Instant::now());
+        self.fold.feed(event);
+    }
+}
+
+struct LiveWorker {
+    /// Metadata from `WorkerStart`. The messages stay empty: the fold holds the
+    /// live messages, the output the committed ones.
+    run: WorkerRun,
+    agent: LiveAgent,
+    /// Set by `WorkerEnd`.
+    ended: bool,
+}
+
+impl LiveWorker {
+    fn new(fold: TranscriptFold) -> Self {
+        Self {
+            run: WorkerRun::default(),
+            agent: LiveAgent {
+                fold,
+                status: StreamingStatus::Waiting,
+                last_event: None,
+            },
+            ended: false,
+        }
+    }
+}
+
 impl Streaming {
     pub fn new(pipe: EventPipe) -> Self {
         Self {
             pipe,
             started_at: Instant::now(),
-            folds: HashMap::new(),
+            master: LiveAgent::default(),
             workers: IndexMap::new(),
-            status: StreamingStatus::default(),
-            last_event: Instant::now(),
-            worker_streams: HashMap::new(),
-            live_workers: HashMap::new(),
             cancel_token: CancellationToken::new(),
             generation: 0,
             last_input: None,
@@ -90,35 +118,38 @@ impl Streaming {
     }
 
     pub fn active_chat(&self, worker_id: Option<&WorkerId>) -> &[Message] {
-        self.folds
-            .get(&worker_id.cloned())
-            .map_or(&[], TranscriptFold::messages)
+        self.agent(worker_id)
+            .map_or(&[], |agent| agent.fold.messages())
     }
 
     /// Aggregate token usage folded so far, across master and workers.
     pub fn round_usage(&self) -> TokenUsage {
-        self.folds
+        self.workers
             .values()
-            .map(TranscriptFold::usage)
-            .fold(TokenUsage::default(), |acc, usage| acc + usage)
+            .map(|worker| worker.agent.fold.usage())
+            .fold(self.master.fold.usage(), |acc, usage| acc + usage)
+    }
+
+    /// Workers of the round in flight that still stream.
+    pub fn running_workers(&self) -> usize {
+        self.workers
+            .values()
+            .filter(|worker| worker.agent.status.is_running())
+            .count()
     }
 
     /// Reset streaming state, cancelling any currently active stream.
     pub fn reset(&mut self) {
         self.started_at = Instant::now();
-        self.folds.clear();
+        self.master = LiveAgent::default();
         self.workers.clear();
-        self.status = StreamingStatus::Ready;
-        self.last_event = Instant::now();
-        self.worker_streams.clear();
-        self.live_workers.clear();
         self.cancel_token.cancel();
         self.cancel_token = CancellationToken::new();
         self.interrupt = None;
     }
 
     pub fn is_streaming(&self) -> bool {
-        !matches!(self.status, StreamingStatus::Ready)
+        !matches!(self.master.status, StreamingStatus::Ready)
     }
 
     /// `true` if an event of `generation` belongs to the round in flight.
@@ -126,32 +157,32 @@ impl Streaming {
         generation == self.generation && self.is_streaming()
     }
 
-    fn is_delegated(&self, me: Option<&WorkerId>) -> bool {
-        match me {
-            None => !self.live_workers.is_empty(),
-            Some(me) => self
-                .live_workers
-                .keys()
-                .any(|w| self.has_live_ancestor(w, me)),
+    fn agent(&self, worker_id: Option<&WorkerId>) -> Option<&LiveAgent> {
+        match worker_id {
+            None => Some(&self.master),
+            Some(id) => self.workers.get(id).map(|worker| &worker.agent),
         }
     }
 
-    fn has_live_ancestor(&self, w: &WorkerId, anc: &WorkerId) -> bool {
-        let mut cur = self.live_workers.get(w);
-        while let Some(parent) = cur.and_then(Option::as_ref) {
-            if parent == anc {
+    /// `true` while a worker that `me` spawned, directly or through other workers, streams.
+    fn is_delegated(&self, me: Option<&WorkerId>) -> bool {
+        self.workers
+            .iter()
+            .filter(|(_, worker)| !worker.ended)
+            .any(|(id, _)| self.descends_from(id, me))
+    }
+
+    fn descends_from(&self, id: &WorkerId, ancestor: Option<&WorkerId>) -> bool {
+        let mut parent = self.workers.get(id).and_then(|w| w.run.parent.as_ref());
+        loop {
+            if parent == ancestor {
                 return true;
             }
-            cur = self.live_workers.get(parent);
+            match parent {
+                None => return false,
+                Some(id) => parent = self.workers.get(id).and_then(|w| w.run.parent.as_ref()),
+            }
         }
-        false
-    }
-
-    fn last_activity(&self, agent: Option<&WorkerId>) -> Instant {
-        agent
-            .and_then(|id| self.worker_streams.get(id))
-            .map(|w| w.last_event)
-            .unwrap_or(self.last_event)
     }
 
     /// Start a round. Fails before any state changes when the `Awaiting` of
@@ -171,8 +202,11 @@ impl Streaming {
             Reply::Message { text } => Some(text.clone()),
             _ => None,
         };
-        self.folds.insert(None, TranscriptFold::new(input));
-        self.status = StreamingStatus::Waiting;
+        self.master = LiveAgent {
+            fold: TranscriptFold::new(input),
+            status: StreamingStatus::Waiting,
+            last_event: None,
+        };
         let interrupt = Interrupt::new();
         self.interrupt = Some(interrupt.handle());
 
@@ -229,23 +263,17 @@ impl Streaming {
     pub fn on_stream_event(&mut self, event: StreamEvent, session: &mut Session) {
         match event {
             StreamEvent::Prompt { ev, worker_id } => {
-                if let Some(id) = &worker_id {
-                    let status = status::status_from_event(&ev);
-                    let stream = self
-                        .worker_streams
-                        .entry(id.clone())
-                        .or_insert(WorkerStream {
-                            last_event: Instant::now(),
-                            status: StreamingStatus::Waiting,
-                        });
-                    if let Some(status) = status {
-                        stream.status = status;
+                let agent = match worker_id {
+                    None => &mut self.master,
+                    Some(id) => {
+                        &mut self
+                            .workers
+                            .entry(id)
+                            .or_insert_with(|| LiveWorker::new(TranscriptFold::default()))
+                            .agent
                     }
-                    stream.last_event = Instant::now();
-                } else if let Some(status) = status::status_from_event(&ev) {
-                    self.status = status;
-                }
-                self.folds.entry(worker_id).or_default().feed(&ev);
+                };
+                agent.feed(&ev);
             }
             StreamEvent::Harness { ev } => match ev {
                 HarnessEvent::WorkerStart {
@@ -255,47 +283,34 @@ impl Streaming {
                     title,
                     prompt,
                 } => {
-                    // Feed the delegation tree. The parent's Paused
-                    // state is derived from live_workers in
-                    // status_for, never written directly.
-                    self.live_workers.insert(id.clone(), parent_id.clone());
-                    self.worker_streams.insert(
-                        id.clone(),
-                        WorkerStream {
-                            status: StreamingStatus::Working,
-                            last_event: Instant::now(),
-                        },
-                    );
-                    self.folds
-                        .entry(Some(id.clone()))
-                        .or_insert_with(|| TranscriptFold::new(Message::user_text(&prompt)));
-                    self.workers.insert(
-                        id,
-                        WorkerRun {
-                            name,
-                            title,
-                            prompt,
-                            parent: parent_id,
-                            messages: Vec::new(),
-                        },
-                    );
+                    let fold = TranscriptFold::new(Message::user_text(&prompt));
+                    let worker = self
+                        .workers
+                        .entry(id)
+                        .or_insert_with(|| LiveWorker::new(fold));
+                    worker.run = WorkerRun {
+                        name,
+                        title,
+                        prompt,
+                        parent: parent_id,
+                        messages: Vec::new(),
+                    };
+                    worker.agent.status = StreamingStatus::Working;
+                    worker.agent.last_event = Some(Instant::now());
                 }
                 HarnessEvent::WorkerEnd { id } => {
-                    self.live_workers.remove(&id);
-                    // Keep the entry: "done" must outlive the worker.
-                    // A Failed status must outlive it too; a worker that
-                    // died mid-stream must not read as finished.
-                    if let Some(w) = self.worker_streams.get_mut(&id)
-                        && w.status.is_running()
-                    {
-                        w.status = StreamingStatus::Done;
+                    // A worker that failed keeps Failed: it must not read as finished.
+                    if let Some(worker) = self.workers.get_mut(&id) {
+                        worker.ended = true;
+                        if worker.agent.status.is_running() {
+                            worker.agent.status = StreamingStatus::Done;
+                        }
                     }
                 }
                 HarnessEvent::Command { .. } => {}
             },
             StreamEvent::End { output } => self.on_stream_end(output, session),
         }
-        self.last_event = Instant::now();
     }
 
     /// Commit the round as one node. [`PromptOutput`] is authoritative for
@@ -304,17 +319,19 @@ impl Streaming {
     /// op of a completed round applies, for example spawning a stamped child
     /// checkpoint.
     fn on_stream_end(&mut self, output: PromptOutput, session: &mut Session) {
-        // `worker_streams` persist: the status line shows Done and Failed
-        // workers after the stream ends.
-        self.status = StreamingStatus::Ready;
-        self.folds.clear();
+        self.master = LiveAgent::default();
+        let mut workers: IndexMap<WorkerId, WorkerRun> = std::mem::take(&mut self.workers)
+            .into_iter()
+            .map(|(id, worker)| (id, worker.run))
+            .collect();
 
         let session_op = output.session_op().cloned();
-        let author = match output.end {
-            RoundEnd::Failed { .. } => Author::Engine,
-            _ => Author::AgentRound,
+        // The kickoff belongs to the child that the op opens. The parent node keeps
+        // what a completed round with no op gives, so a return to the parent takes a message.
+        let next = match &session_op {
+            Some(SessionOp::Checkpoint { .. }) => Awaiting::Message,
+            _ => output.next,
         };
-        let mut workers = std::mem::take(&mut self.workers);
         for (id, messages) in output.worker_messages {
             workers.entry(id).or_default().messages = messages;
         }
@@ -330,22 +347,11 @@ impl Streaming {
             workers: output.worker_usage,
         };
         let stats = stats.has_values().then_some(stats);
-        session.append_node(
-            author,
-            transcript,
-            output.campaign,
-            stats,
-            Some((output.end, output.next)),
-        );
+        session.append_node(transcript, output.campaign, stats, Some((output.end, next)));
         if let Some(op) = session_op {
             session.apply_session_op(&op);
         }
     }
-}
-
-pub struct WorkerStream {
-    pub status: StreamingStatus,
-    pub last_event: Instant,
 }
 
 /// Extract a readable message from a caught panic payload.
@@ -360,9 +366,9 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use myte_dm::event::PromptEvent;
     use myte_dm::message::{AssistantContent, UserContent};
-    use myte_dm::session::{Awaiting, GameMode, SessionOp};
+    use myte_dm::session::{GameMode, RoundEnd};
+    use std::collections::HashMap;
 
     pub(crate) fn output(end: RoundEnd, next: Awaiting) -> PromptOutput {
         PromptOutput {
@@ -391,10 +397,11 @@ pub(crate) mod tests {
     fn streaming() -> Streaming {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let mut streaming = Streaming::new(tx);
-        streaming.status = StreamingStatus::Waiting;
-        streaming
-            .folds
-            .insert(None, TranscriptFold::new(Message::user_text("in")));
+        streaming.master = LiveAgent {
+            fold: TranscriptFold::new(Message::user_text("in")),
+            status: StreamingStatus::Waiting,
+            last_event: None,
+        };
         streaming
     }
 
@@ -419,7 +426,7 @@ pub(crate) mod tests {
         assert!(streaming.active_chat(None).is_empty());
         let (_, checkpoint) = session.active_checkpoint();
         let node = checkpoint.nodes.last().unwrap();
-        assert!(matches!(node.author, Author::Engine));
+        assert!(matches!(node.end, Some(RoundEnd::Failed { .. })));
         assert_eq!(node.transcript.as_ref().unwrap().chat.len(), 2);
         assert!(matches!(session.awaiting(), Awaiting::Recover { .. }));
     }
@@ -460,6 +467,97 @@ pub(crate) mod tests {
         assert_eq!(run.name, "scout");
         assert_eq!(run.prompt, "look up");
         assert!(run.messages.is_empty());
+    }
+
+    fn start_worker(
+        streaming: &mut Streaming,
+        session: &mut Session,
+        parent: Option<&WorkerId>,
+    ) -> WorkerId {
+        let id = WorkerId::new();
+        streaming.on_stream_event(
+            StreamEvent::from(HarnessEvent::WorkerStart {
+                id: id.clone(),
+                parent_id: parent.cloned(),
+                name: "worldsmith".to_string(),
+                title: "Build".to_string(),
+                prompt: "build".to_string(),
+            }),
+            session,
+        );
+        id
+    }
+
+    fn end_worker(streaming: &mut Streaming, session: &mut Session, id: &WorkerId) {
+        streaming.on_stream_event(
+            StreamEvent::from(HarnessEvent::WorkerEnd { id: id.clone() }),
+            session,
+        );
+    }
+
+    #[test]
+    fn an_agent_pauses_while_a_worker_below_it_streams() {
+        let mut streaming = streaming();
+        let mut session = Session::default();
+        let outer = start_worker(&mut streaming, &mut session, None);
+        let inner = start_worker(&mut streaming, &mut session, Some(&outer));
+
+        assert!(matches!(
+            streaming.status_for(None),
+            StreamingStatus::Paused
+        ));
+        assert!(matches!(
+            streaming.status_for(Some(&outer)),
+            StreamingStatus::Paused
+        ));
+        assert!(matches!(
+            streaming.status_for(Some(&inner)),
+            StreamingStatus::Working
+        ));
+        assert_eq!(streaming.running_workers(), 2);
+
+        end_worker(&mut streaming, &mut session, &inner);
+        assert!(matches!(
+            streaming.status_for(Some(&outer)),
+            StreamingStatus::Working
+        ));
+        assert!(matches!(
+            streaming.status_for(Some(&inner)),
+            StreamingStatus::Done
+        ));
+        assert!(matches!(
+            streaming.status_for(None),
+            StreamingStatus::Paused
+        ));
+
+        end_worker(&mut streaming, &mut session, &outer);
+        assert!(matches!(
+            streaming.status_for(None),
+            StreamingStatus::Waiting
+        ));
+        assert_eq!(streaming.running_workers(), 0);
+    }
+
+    #[test]
+    fn a_failed_worker_stays_failed_after_its_end() {
+        let mut streaming = streaming();
+        let mut session = Session::default();
+        let worker = start_worker(&mut streaming, &mut session, None);
+        streaming.on_stream_event(
+            StreamEvent::worker_prompt(
+                PromptEvent::Error {
+                    message: "boom".to_string(),
+                    cause: myte_dm::session::FailureCause::Transient,
+                },
+                worker.clone(),
+            ),
+            &mut session,
+        );
+        end_worker(&mut streaming, &mut session, &worker);
+        assert!(matches!(
+            streaming.status_for(Some(&worker)),
+            StreamingStatus::Failed
+        ));
     }
 
     #[test]
@@ -504,10 +602,7 @@ pub(crate) mod tests {
 
         let root_cp = &session.tree[&root];
         assert_eq!(root_cp.nodes.len(), 1);
-        assert_eq!(
-            root_cp.stamp.as_deref(),
-            Some("The party reaches the gate.")
-        );
+        assert!(matches!(root_cp.awaiting(), Awaiting::Message));
         let (_, child) = session.active_checkpoint();
         assert_eq!(child.parent.as_ref(), Some(&root));
         assert!(matches!(child.mode, GameMode::Play));
@@ -557,7 +652,7 @@ pub(crate) mod tests {
         assert!(!streaming.is_current(1));
         assert!(streaming.is_current(2));
 
-        streaming.status = StreamingStatus::Ready;
+        streaming.master.status = StreamingStatus::Ready;
         assert!(!streaming.is_current(2));
     }
 }
