@@ -1,4 +1,4 @@
-//! Input and output types for LLM prompting
+//! The input and output of one round.
 
 use std::collections::HashMap;
 
@@ -12,25 +12,23 @@ use crate::session::{Awaiting, GameMode, Reply, RoundEnd, SessionOp};
 use crate::tools::WorkerId;
 use crate::usage::TokenUsage;
 
-/// Collects data required for LLM prompting using the harness's custom agent loop.
+/// Everything a round needs. The engine keeps no session state, so the backend sends it all
+/// each round, see [`crate::session`].
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export_to = "dm/")]
 pub struct PromptInput {
-    /// Game mode to use for this prompt.
+    /// The game mode of the active checkpoint.
     pub mode: GameMode,
-    /// The [`Awaiting`] this prompt is a response to.
+    /// The stored `Awaiting` of the active checkpoint.
     pub awaiting: Awaiting,
-    /// The reply of the prompt.
+    /// The answer to `awaiting`.
     pub reply: Reply,
-    /// The message list this prompt should use as its history.
+    /// The finished chat of the active checkpoint. Never a partial stream transcript.
     pub history: Vec<Message>,
-    /// Campaign snapshot for all the prompt tools to operate on.
     pub campaign: Campaign,
 }
 
 impl PromptInput {
-    /// New prompt input from a mode, an [`Awaiting`]-[`Reply`] pair, a chat history and a
-    /// campaign snapshot.
     pub fn new(
         mode: GameMode,
         awaiting: Awaiting,
@@ -57,20 +55,16 @@ pub struct PromptOutput {
     /// After a failure, a tool call that resolved has its real result, and a call
     /// that did not return has an error result.
     pub new_messages: Vec<Message>,
-    /// Transcripts gathered from each worker run in the round.
     pub worker_messages: HashMap<WorkerId, Vec<Message>>,
-    /// Contains a full campaign object in case the agent modified the campaign in any way.
+    /// The full campaign, when a command changed it.
     pub campaign: Option<Box<Campaign>>,
-    /// List of commands executed during the agent round.
     pub command_log: Vec<CommandRecord>,
     /// Token usage of the master agent run.
     /// Zero-valued when the provider reports no usage metrics.
     pub usage: TokenUsage,
-    /// Token usage per worker run, keyed by worker ID.
     pub worker_usage: HashMap<WorkerId, TokenUsage>,
     /// What the next round accepts. The session owner stores it and sends it back.
     pub next: Awaiting,
-    /// How the round ended.
     pub end: RoundEnd,
 }
 

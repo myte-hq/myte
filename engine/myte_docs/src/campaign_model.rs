@@ -11,7 +11,7 @@
 //! - A rules table of [`HouseRule`](myte_core::rule::HouseRule) entries - rules beyond the base ruleset.
 //! - [`Lorebook`](myte_core::lore::Lorebook) - the authored world content.
 //! - [`WorldGraph`](myte_core::graph::WorldGraph) - links between lore entries.
-//! - [`Metadata`](myte_core::meta::Metadata) - structured per-entry fields, validated by schema.
+//! - [`Metadata`](myte_core::metadata::Metadata) - structured per-entry fields, validated by schema.
 //!
 //! The whole blob is serde- and TS-compatible. A backend stores and restores it as one value.
 //!
@@ -19,7 +19,7 @@
 //!
 //! [`Brief`](myte_core::brief::Brief) holds four optional fields: `title`,
 //! `premise`, `genre`, `voice`. It is a *singleton* entry: there is exactly one
-//! per campaign, addressed by [`Singleton`](myte_core::campaign::Singleton) instead of an id.
+//! per campaign, addressed by [`Singleton`](myte_core::entry::Singleton) instead of an id.
 //!
 //! ## House rules
 //!
@@ -57,7 +57,7 @@
 //!
 //! ## Metadata
 //!
-//! [`Metadata`](myte_core::meta::Metadata) attaches structured fields to lore entries. Each lore
+//! [`Metadata`](myte_core::metadata::Metadata) attaches structured fields to lore entries. Each lore
 //! kind gets its own schema, and any write to a meta field validates against that schema.
 //!
 //! ## Commands

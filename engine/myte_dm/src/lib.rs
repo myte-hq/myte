@@ -4,10 +4,10 @@
 //! The central type is [`harness::Harness`], a custom built dungeon master "LLM harness".
 //! It handles agent loop, tools, context etc via `rig`.
 //!
-//! It's simple to use - create a `Harness` instance, fill in templates, then call `prompt(..)` or `stream_prompt(..)` and handle the output.
+//! Create a `Harness`, add the templates, then call `prompt(..)` or `stream_prompt(..)`.
 //!
-//! It does not track sessions, turns or anything of that kind, and instead
-//! takes in all nessecary state as arguments in `prompt` and `stream_prompt.
+//! The harness keeps no session state. Each round takes all it needs as a
+//! [`PromptInput`](prompt::PromptInput), see [`session`] for the round protocol.
 
 pub mod config;
 pub mod event;

@@ -4,7 +4,7 @@
 //! a function mapping a model id to a [`DynModel`], the one type the
 //! [`Harness`](crate::harness::Harness) builds agents from. Provider clients
 //! are concrete per-vendor types, so the enum only remains for
-//! [`Config`](crate::config::Config) serialization and display.
+//! [`Config`] serialization and display.
 
 use std::sync::Arc;
 
@@ -116,12 +116,12 @@ impl ProviderChoice {
         Self::ALL.into_iter().find(|choice| choice.id() == key)
     }
 
-    /// True when the provider signs in through [`auth`](crate::provider::auth) instead of an API key.
+    /// True when the provider signs in through [`auth`] instead of an API key.
     pub fn uses_oauth(&self) -> bool {
         matches!(self, ProviderChoice::Chatgpt | ProviderChoice::Copilot)
     }
 
-    /// True when the provider can sign in through [`auth`](crate::auth).
+    /// True when the provider can sign in through [`auth`].
     /// Anthropic is the one provider that also takes an API key.
     pub fn can_sign_in(&self) -> bool {
         self.uses_oauth() || matches!(self, ProviderChoice::Anthropic)

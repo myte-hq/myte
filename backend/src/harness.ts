@@ -39,9 +39,8 @@ const config: Dm.Config = {
 
 export const harness = new MyteHarness(config)
 
-// Dumb test setup: register all template file names from the engine
-// templates directory with placeholder content so Tera does not error
-// on "template not found" during prompt rendering.
+// Dumb test setup: register every template file of the engine templates directory.
+// TODO: Source templates from the database.
 const templatesDir = join(import.meta.dir, "../../engine/templates")
 for (const path of readdirSync(templatesDir, { recursive: true })) {
   if (typeof path !== "string" || !path.endsWith(".md")) continue

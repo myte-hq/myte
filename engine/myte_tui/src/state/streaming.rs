@@ -43,9 +43,7 @@ pub enum RoundEvent {
 /// Round event tagged with the generation of the round that produced it.
 /// An event from a cancelled or superseded round is dropped on arrival.
 pub struct TaggedRoundEvent {
-    /// Generation of the round this event belongs to.
     pub generation: u64,
-    /// The event itself.
     pub event: RoundEvent,
 }
 
@@ -306,8 +304,8 @@ impl Streaming {
     /// op of a completed round applies, for example spawning a stamped child
     /// checkpoint.
     fn on_stream_end(&mut self, output: PromptOutput, session: &mut Session) {
-        // Worker entries persist: WorkerEnd has already marked them Done
-        // and the status line needs them after the stream ends.
+        // `worker_streams` persist: the status line shows Done and Failed
+        // workers after the stream ends.
         self.status = StreamingStatus::Ready;
         self.folds.clear();
 

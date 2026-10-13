@@ -1,4 +1,5 @@
-//! Agent tools for use in personas
+//! The tools that personas hand to their agents: campaign commands ([`CmdTool`]),
+//! session tools ([`CheckpointTool`], [`ChoicesTool`]) and worker agents ([`worker_tool`]).
 
 use derive_more::Display;
 use futures::StreamExt;
@@ -19,8 +20,6 @@ use crate::round::{AgentFactory, RoundLedger, RoundState};
 use crate::session::{GameMode, SessionOp};
 use crate::usage::TokenUsage;
 
-/// Shared, prompt-lifetime environment carried by [`CmdTool`].
-/// Used to apply campaign commands and record results into the ledger and stream.
 #[derive(Clone)]
 pub struct CmdToolEnv {
     worker_id: Option<WorkerId>,
@@ -38,7 +37,6 @@ pub struct CmdTool<T> {
 }
 
 impl<T> CmdTool<T> {
-    /// Wrap a command as a tool.
     pub fn new(cmd: T, env: &CmdToolEnv) -> Self {
         Self {
             inner: cmd,
@@ -87,8 +85,6 @@ impl<T: Command> Tool for CmdTool<T> {
     }
 }
 
-/// Shared, round-lifetime environment carried by the session tools
-/// ([`CheckpointTool`], [`ChoicesTool`]). Used to set the session op of the round.
 /// Only master personas get session tools, see
 /// [`Persona::session_tools`](crate::persona::Persona::session_tools).
 #[derive(Clone)]
@@ -133,7 +129,6 @@ pub struct CheckpointTool {
 }
 
 impl CheckpointTool {
-    /// New checkpoint tool on the given session state.
     pub fn new(env: &SessionToolEnv) -> Self {
         Self { env: env.clone() }
     }
@@ -196,7 +191,6 @@ pub struct ChoicesTool {
 }
 
 impl ChoicesTool {
-    /// New choices tool on the given session state.
     pub fn new(env: &SessionToolEnv) -> Self {
         Self { env: env.clone() }
     }
@@ -251,8 +245,7 @@ impl Tool for ChoicesTool {
     }
 }
 
-/// Shared, round-lifetime environment used to create new
-/// worker agents, as well as record and stream events.
+/// What the tools of one agent share. Each worker gets a child env, see [`AgentToolEnv::child_env`].
 #[derive(Clone)]
 pub struct AgentToolEnv {
     pub worker_id: Option<WorkerId>,
@@ -289,14 +282,12 @@ impl AgentToolEnv {
 }
 
 /// Unique identifier of a single worker agent run.
-/// Serialized as a plain string in TypeScript bindings.
 #[derive(Debug, Display, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(export_to = "dm/")]
 #[serde(transparent)]
 #[ts(type = "string")]
 pub struct WorkerId(String);
 impl WorkerId {
-    /// Produce a new unique worker ID.
     pub fn new() -> Self {
         Self(nanoid::nanoid!(6))
     }
@@ -317,14 +308,13 @@ pub struct WorkerToolArgs {
     prompt: String,
 }
 
-/// Rig tool representing a callable worker agent.
+/// A tool that runs a worker agent of `persona_builder`.
 ///
-/// Stores enough context to be able to construct a new agent from a persona at tool call time,
-/// so that the context docs are ensured up-to-date. Stale campaign context = bad agent decisions.
+/// The agent is built at call time, so its context docs show the campaign as it is then.
+/// Stale campaign context = bad agent decisions.
 ///
-/// Worker personas become one tool each, so the tool carries the persona's
-/// name; `rig` derives a tool's registration name from its type, so a worker
-/// tool is defined at runtime as a [`DynamicTool`] rather than a [`Tool`] impl.
+/// Each worker persona is its own tool, named after the persona. `rig` takes the name of a
+/// [`Tool`] impl from its type, so a worker tool is a [`DynamicTool`] instead.
 pub fn worker_tool(persona_builder: fn() -> Persona, env: AgentToolEnv) -> DynamicTool {
     let persona = persona_builder();
     let name = persona.name.to_lowercase();
@@ -378,7 +368,7 @@ async fn run_worker(
         .map_err(|error| ToolExecutionError::other(error.to_string()))?;
 
     if !env.sink.is_live() {
-        // Non-streaming fallback
+        // A muted sink means a non-streaming `Harness::prompt`: nothing to fold or send.
         let response = agent
             .prompt(args.prompt)
             .await

@@ -1,4 +1,6 @@
-//! Agent persona system
+//! Personas: what an agent of a round is. A persona names its templates, its tools
+//! and the workers it can delegate to. [`AgentFactory`](crate::round::AgentFactory)
+//! turns a persona into an agent.
 
 use myte_core::command::Command;
 use rig::prelude::Tool;
@@ -10,9 +12,9 @@ pub mod masters;
 pub mod scouts;
 pub mod workers;
 
-/// A static text slice interpreted as a template reference path.
-/// An external tool cal walk all TemplateRef::from(..) calls in the codebase
-/// and build a list of templates the harness expects, so one doesn't have to guess or rely on a central registy.
+/// The name of a template that the harness must hold.
+/// `scripts/list-templates.ts` collects every `TemplateRef::from(..)` call in `persona/`,
+/// so the list of expected templates needs no central registry.
 pub struct TemplateRef(&'static str);
 
 impl From<&'static str> for TemplateRef {
@@ -33,30 +35,24 @@ pub type CmdSpec = Box<dyn FnOnce(&CmdToolEnv) -> RegisteredTool + Send>;
 /// the tool sets the session op of the whole round, see [`crate::session`].
 pub type SessionSpec = Box<dyn FnOnce(&SessionToolEnv) -> RegisteredTool + Send>;
 
-/// Configuration for an agent persona.
-/// Context and preamble are template names must be rendered in a tera context to be useful.
-/// ---
-/// Personas are built on-demand and consumed whenever an agent is created; prefer storing `fn() -> Persona` instead of storing Personas directly.
+/// Building an agent consumes its persona: store `fn() -> Persona`, not a `Persona`.
 pub struct Persona {
-    /// Role of this persona; master, worker or scout. Determines the model used on prompt.
     pub role: Role,
     /// Display name of the persona. Also used as the worker tool name.
     pub name: &'static str,
     /// Short description of what the persona does. Shown when delegating to workers.
     pub description: &'static str,
 
-    /// Preamble (system prompt) template reference.
+    /// System prompt template.
     pub preamble: TemplateRef,
-    /// Context document template references, rendered into the knowledge of the agent.
+    /// Context document templates.
     pub docs: Vec<TemplateRef>,
 
     /// Raw `rig` tools with no engine access.
     pub tools: Vec<RegisteredTool>,
-    /// Campaign command specs, builders to create command tools with access to shared state.
+    /// Campaign command tools. Built per agent, since they need the round env.
     pub cmd_specs: Vec<CmdSpec>,
-    /// Session tool specs, builders to create session tools with access to the
-    /// session op of the round. Only master personas fill this; workers never
-    /// steer the session.
+    /// Only master personas fill this. Workers never steer the session.
     pub session_tools: Vec<SessionSpec>,
     /// Worker and scout personas this persona can delegate to, exposed as tools.
     pub workers: Vec<fn() -> Persona>,
@@ -64,7 +60,7 @@ pub struct Persona {
     pub max_turns: usize,
 }
 
-/// Persona role; determines model used.
+/// Picks the model of the agent, see [`Config`](crate::config::Config).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Role {
     /// Player-facing, prose-writing, engine knowledge,
@@ -80,8 +76,7 @@ pub enum Role {
 }
 
 impl Persona {
-    /// New persona with a name, description and preamble template.
-    /// Starts with no context docs, no tools, no workers and a default of 10 max turns.
+    /// Starts with no context docs, no tools, no workers and 10 max turns.
     pub fn new(
         role: Role,
         name: &'static str,
@@ -102,13 +97,11 @@ impl Persona {
         }
     }
 
-    /// Add a context document template.
     pub fn with_doc(mut self, doc: TemplateRef) -> Self {
         self.docs.push(doc);
         self
     }
 
-    /// Add a raw `rig` tool.
     pub fn with_tool<T: Tool + 'static>(mut self, tool: T) -> Self {
         self.tools.push(RegisteredTool::from_tool(tool));
         self

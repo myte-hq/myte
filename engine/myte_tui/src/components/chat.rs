@@ -519,7 +519,6 @@ fn render_transcript<'a>(
     lines
 }
 
-/// Bordered rendering of a tool result.
 /// An engine note: a bordered box with the `engine` label, apart from the text of the user.
 fn note_lines(text: &str, width: usize) -> Vec<Line<'static>> {
     let border = Style::new().fg(Color::Magenta);
@@ -532,6 +531,7 @@ fn note_lines(text: &str, width: usize) -> Vec<Line<'static>> {
     )
 }
 
+/// Bordered rendering of a tool result.
 fn result_lines(result: &ToolResult, width: usize) -> Vec<Line<'static>> {
     let style = if result.is_error {
         Style::new().fg(Color::Red)

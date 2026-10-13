@@ -2,44 +2,32 @@ import { match } from "ts-pattern"
 import type { Dm } from ".."
 import type { AssistantContent, Message, Reasoning, ToolCall, ToolResult } from "../types/dm"
 
-/**
- * Scratch state for one in-flight streamed tool call.
- * Correlates the tool_call_begin / tool_call_delta / tool_call event triple.
- */
+/** A tool call between its tool_call_begin and its tool_call event. */
 type PendingToolCall = {
-  /** Index into the assistant message's content array. */
+  /** Index into the content array of the assistant message. */
   contentIndex: number
-  /** Raw accumulated argument text. */
   argBuffer: string
 }
 
 /**
- * Per-stream scratch state for streamed tool calls, keyed by internal call id.
- *
- * The caller owns this state. Create one per stream, pass it to every
- * accumulatePromptEvent call of that stream, and drop it (or call .clear())
- * when the stream ends.
+ * Streamed tool calls by internal call id. Create one per stream and clear it when the stream ends.
  */
 export type PendingToolState = Map<string, PendingToolCall>
 
-/**
- * Creates the per-stream state for accumulatePromptEvent.
- */
 export function createPendingToolState(): PendingToolState {
   return new Map()
 }
 
 /**
- * Helper function that appends streaming content from a PromptEvent to a chat message history.
+ * Fold one PromptEvent into `target`, for live display. TS port of `TranscriptFold` in
+ * `myte_dm::fold`. The `end` event output replaces the folded messages.
  */
 export function accumulatePromptEvent(
   event: Dm.PromptEvent,
   target: Message[],
   pending: PendingToolState,
 ) {
-  // NOTE: like the Rust original, this runs for every event type, so an event
-  // arriving when the last message is not Assistant implicitly starts a new
-  // (possibly empty) assistant message.
+  // NOTE: Unlike the Rust fold, every event opens an assistant message, also one with no content.
   const content = lastAssistantMessageContent(target)
 
   match(event)
@@ -60,7 +48,6 @@ export function accumulatePromptEvent(
       if (call) updatePendingToolCall(text, call, content)
     })
     .with({ type: "tool_call" }, ({ tool_call, internal_call_id }) => {
-      // Map has no `take`; get + delete mirrors Option::remove.
       const call = pending.get(internal_call_id)
       pending.delete(internal_call_id)
       pushToolCall(call, tool_call, content)
@@ -68,21 +55,13 @@ export function accumulatePromptEvent(
     .with({ type: "tool_execution" }, () => {})
     .with({ type: "tool_result" }, ({ tool_result }) => pushToolResult(tool_result, target))
     .with({ type: "usage" }, () => {})
-    .with({ type: "final_response" }, () => {
-      // TODO: Are final responses useful while streaming?
-    })
-    .with({ type: "error" }, () => {
-      // Informational only. A master error is terminal: the "end" event that
-      // follows carries the failed round. Worker errors surface to their
-      // parent agent as failed tool results.
-    })
+    .with({ type: "final_response" }, () => {})
+    // A master error ends the round: the "end" event that follows carries it.
+    // A worker error reaches its parent agent as a failed tool result.
+    .with({ type: "error" }, () => {})
     .exhaustive()
 }
 
-/**
- * Returns the content array of the last message, first appending an empty
- * assistant message if the last message is not Assistant.
- */
 function lastAssistantMessageContent(messages: Message[]): AssistantContent[] {
   const last = messages.at(-1)
   if (last?.type === "assistant") return last.content
@@ -102,7 +81,6 @@ function pushTextDelta(delta: string, content: AssistantContent[]) {
 
 function pushReasoningDelta(id: string | null, delta: string, content: AssistantContent[]) {
   const last = content.at(-1)
-  // NOTE: Reasoning looks for a block with matching reasoning ID, otherwise creates new block.
   if (last?.type === "reasoning" && last.reasoning.id === id) {
     last.reasoning.text += delta
   } else {
@@ -113,7 +91,6 @@ function pushReasoningDelta(id: string | null, delta: string, content: Assistant
 function pushReasoningBlock(block: Reasoning, content: AssistantContent[]) {
   const last = content.at(-1)
   if (last?.type === "reasoning" && last.reasoning.id === block.id) {
-    // Rust clones the block here; sharing the event payload is sufficient.
     last.reasoning = block
   } else {
     content.push({ type: "reasoning", reasoning: block })
@@ -144,8 +121,7 @@ function updatePendingToolCall(
   pending.argBuffer += text
   const item = content[pending.contentIndex]
   if (item?.type !== "tool_call") return
-  // Mid-stream argument text is usually not valid JSON yet;
-  // keep the raw text until it parses.
+  // Mid-stream argument text is usually not valid JSON yet: keep the raw text until it parses.
   try {
     item.tool_call.function.arguments = JSON.parse(pending.argBuffer)
   } catch {
@@ -162,7 +138,7 @@ function pushToolCall(
     const item = content[pendingCall.contentIndex]
     if (item?.type === "tool_call") item.tool_call = finalToolCall
   } else {
-    // No pending tool call, we can safely assume tool streaming is unsupported.
+    // No tool_call_begin: the provider did not stream this call.
     content.push({ type: "tool_call", tool_call: finalToolCall })
   }
 }

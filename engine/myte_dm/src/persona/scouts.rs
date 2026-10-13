@@ -1,7 +1,7 @@
 //! Scout personas: fast, cheap, read-only agents for scoped lookups and summaries.
 //!
 //! Scouts run on the scout model. Masters and workers delegate to them the same way
-//! as to workers, through [`WorkerTool`](crate::tools::WorkerTool).
+//! as to workers, through [`worker_tool`](crate::tools::worker_tool).
 //! Scouts get no mutating commands and no workers of their own.
 
 use myte_core::inspect::Inspect;

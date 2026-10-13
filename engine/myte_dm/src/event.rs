@@ -19,19 +19,16 @@ use crate::usage::TokenUsage;
 /// Union of stream events sent by the backing LLM provider and events sent by the harness.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[ts(export_to = "dm/")]
-#[serde(tag = "type", rename_all = "snake_case")] // Collapses into a single `PromptEvent | HarnessEvent` typedef in TS
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum StreamEvent {
     /// An event from an LLM agent, tagged with the agent it came from.
     Prompt {
-        /// The underlying provider stream event.
         ev: PromptEvent,
         /// The [`WorkerId`] of the worker agent that emitted this event.
         /// `None` marks the master agent.
         worker_id: Option<WorkerId>,
     },
-    /// An event emitted by the harness itself. See [`HarnessEvent`].
     Harness {
-        /// The harness event payload.
         ev: HarnessEvent,
     },
     /// Marks the end of the stream; carries the authoritative output of the round.
@@ -41,7 +38,6 @@ pub enum StreamEvent {
     /// the same way: `output.end` says how the round ended, and `output.new_messages`
     /// holds the transcript that the engine folded before the failure.
     End {
-        /// The final, authoritative output of the agent round.
         output: PromptOutput,
     },
 }
@@ -88,11 +84,7 @@ impl StreamEvent {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HarnessEvent {
     /// The harness has executed a campaign command.
-    Command {
-        /// A user-inspectable record of the executed command.
-        record: CommandRecord,
-        // internal_call_id: String,
-    },
+    Command { record: CommandRecord },
     /// A worker agent has started streaming due to a tool call by its parent agent.
     WorkerStart {
         /// Unique id of the worker agent that started.
@@ -106,7 +98,6 @@ pub enum HarnessEvent {
         title: String,
         /// Instruction text given to the worker.
         prompt: String,
-        // internal_call_id: String,
     },
     /// A worker agent is done streaming.
     WorkerEnd {
@@ -115,33 +106,25 @@ pub enum HarnessEvent {
     },
 }
 
-/// An union type expressing streaming events coming from `rig`.
+/// The events of one agent run, mapped from the `rig` stream by [`StreamMapper`].
 ///
-/// The events can be folded together to display agent output on the fly, but do not carry full
-/// detail. Because of this, when the End event arrives, it's best practice to drop the
-/// accumulated stream transcript and instead append what arrives in `new_messages` to the full history.
+/// Fold them for live display, see [`crate::fold`]. They do not carry full detail:
+/// the `new_messages` of [`StreamEvent::End`] replace the fold.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[ts(export_to = "dm/")]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PromptEvent {
     /// The agent has emitted normal text tokens.
-    TextDelta {
-        /// The emitted text fragment.
-        text: String,
-    },
+    TextDelta { text: String },
     /// The agent has emitted reasoning tokens, i.e. "thinking".
     ReasoningDelta {
         /// Harness-minted reasoning block identifier, correlating deltas of one block.
         id: Option<String>,
-        /// The reasoning fragment.
         reasoning: String,
     },
     /// The agent has emitted a full reasoning block, carrying the complete
     /// structured reasoning content that deltas can't reconstruct.
-    ReasoningBlock {
-        /// The full reasoning block.
-        reasoning: Reasoning,
-    },
+    ReasoningBlock { reasoning: Reasoning },
     /// The agent has started constructing a tool call.
     ToolCallBegin {
         /// Stream correlation key of the call. A provider call ID arrives
@@ -164,14 +147,12 @@ pub enum PromptEvent {
     },
     /// The agent is done constructing a tool call.
     ToolCall {
-        /// The finished tool call.
         tool_call: ToolCall,
         /// Harness-internal ID for correlating tool call events.
         internal_call_id: String,
     },
     /// The agent loop has routed a tool call of a committed model turn to execution.
     ToolExecution {
-        /// The tool call being executed.
         tool_call: ToolCall,
         /// Harness-internal ID for correlating tool call events.
         internal_call_id: String,
@@ -180,22 +161,17 @@ pub enum PromptEvent {
     /// resolves, so the results of one turn come in the order they resolve, not in
     /// call order. Each call has at most one `ToolResult` event.
     ToolResult {
-        /// The result of the tool call.
         tool_result: ToolResult,
         /// Harness-internal ID for correlating tool call events.
         internal_call_id: String,
     },
     /// A completion request finished; the provider reported token usage for it.
     /// Fires once per provider call, so one agent run emits one per turn.
-    Usage {
-        /// Token usage of the completed request.
-        usage: TokenUsage,
-    },
-    /// The provider or the agent loop reported an error.
+    Usage { usage: TokenUsage },
+    /// The provider or the agent loop reported an error. A master error ends the round,
+    /// see [`RoundEnd::Failed`](crate::session::RoundEnd::Failed).
     Error {
-        /// Error description.
         message: String,
-        /// The kind of the error.
         cause: FailureCause,
     },
     /// The agent is done streaming.
@@ -209,8 +185,9 @@ pub enum PromptEvent {
     },
 }
 
-/// Stream-lifetime event pipe. Clones of this value may only life inside
-/// the master stream's ownership tree, to avoid stalling the harness.
+/// Sends harness and tool events into the round stream. A live clone keeps the round
+/// stream open, so clones may only live inside the ownership tree of the master stream:
+/// its agent, tools and hooks. A muted sink means a non-streaming prompt.
 #[derive(Clone)]
 pub struct EventSink(Option<futures::channel::mpsc::UnboundedSender<StreamEvent>>);
 
@@ -420,8 +397,7 @@ impl StreamMapper {
                 new_messages: import_rig_messages(fin.messages),
                 usage: TokenUsage::from(fin.usage),
             }),
-            // Non-exhaustive enum: the match handles all current existing cases,
-            // but for future rig updates, a panic is appropirate on unknown variants.
+            // Non-exhaustive enum: panic on variants that a future `rig` adds.
             _ => todo!(),
         }
     }

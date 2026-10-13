@@ -1,6 +1,6 @@
 //! Worker personas: specialist agents that master personas delegate tasks to.
 //!
-//! Workers are exposed to masters as tools through [`WorkerTool`](crate::tools::WorkerTool).
+//! Workers are exposed to masters as tools through [`worker_tool`](crate::tools::worker_tool).
 
 use myte_core::inspect::Inspect;
 use myte_core::metadata::SetMetaField;

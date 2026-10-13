@@ -1,4 +1,6 @@
-//! DM harness instance
+//! The harness runs one round per prompt. It builds the master agent, merges its
+//! stream with the events that tools send through the [`EventSink`], and closes the
+//! round with one [`StreamEvent::End`]. The round protocol lives in [`crate::session`].
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -67,20 +69,16 @@ impl InterruptHandle {
     }
 }
 
-/// Error type for [`Harness`](crate::harness::Harness) operations.
 #[derive(Debug, thiserror::Error)]
 pub enum HarnessError {
-    /// JSON (de)serialization failure.
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
-    /// Template rendering failure.
     #[error("template engine error: {0}")]
     Template(#[from] tera::Error),
     /// The input of a prompt is not valid, for example a `Reply` that the `Awaiting` does not accept.
     #[error("input error: {0}")]
     Input(String),
-    /// Prompt failure from the agent loop.
-    /// Boxed: the agent error carries the run's whole chat history.
+    /// Boxed: the agent error carries the whole chat history of the run.
     #[error("prompt error: {0}")]
     Prompt(Box<rig::completion::PromptError>),
 }
@@ -91,26 +89,17 @@ impl From<rig::completion::PromptError> for HarnessError {
     }
 }
 
-/// Result type for [`Harness`](crate::harness::Harness) operations.
 pub type HarnessResult<T> = std::result::Result<T, HarnessError>;
 
-/// Persistent harness state carrying a configuration for using a LLM provider
-/// and a set of models for streaming Myte prompts.
+/// A provider connection, plus the templates and commands that rounds use.
 ///
-/// To use a Harness it must be populated with templates for agent context generation,
-/// matching what the dungeon master setup expects; see [`crate::persona`];
-/// all templates are part of this collection of persona configurations.
-///
-/// Configuring templates lets you customize how Myte reacts to user input, by tweaking the instructions
-/// of each persona and changing how campaign/session details are pulled into the context.
+/// Personas render their preamble and context documents from templates, see
+/// [`crate::persona`]. Add every template that the personas name before the first prompt.
 pub struct Harness {
-    /// Shared harness configuration.
+    /// Shared with the [`AgentFactory`] of each round.
     config: Arc<Config>,
-    /// A live connection to an LLM provider.
     client: ProviderClient,
-    /// Registry for running commands on campaigns.
     commands: CommandRegistry,
-    /// Cache of templates used to render agent context documents.
     templates: Templates,
 }
 
@@ -170,7 +159,7 @@ impl Harness {
     }
 
     /// Start prompting the DM, streaming events incrementally.
-    /// `PromptEvent::End` marks the end of the stream.
+    /// `StreamEvent::End` marks the end of the stream.
     /// The handle of `interrupt` stops the round, see [`InterruptHandle`].
     /// Fails with [`HarnessError::Input`] when the `Awaiting` of the input does not accept its `Reply`.
     pub async fn stream_prompt(
@@ -202,8 +191,8 @@ impl Harness {
         prompt_with(persona, env, input_message, &input.history, &input.awaiting).await
     }
 
-    /// Prepare a persona and environment for running the agent loop.
-    /// May fail if creating a tera instance the from current list of templates fails.
+    /// The master persona of the round, and the env that its agent and tools share.
+    /// Fails when the templates do not compile into a tera instance.
     fn prepare_round(
         &self,
         input: &PromptInput,
@@ -325,10 +314,7 @@ fn unfinished_events(
     events
 }
 
-/// Run a prompt through the configured provider, streaming events incrementally.
-///
-/// Shared machinery behind [`ProviderClient::stream_prompt`].
-/// Builds the master agent and hands its stream to [`round_stream`].
+/// Build the master agent and hand its stream to [`round_stream`].
 async fn stream_with(
     persona: Persona,
     env: AgentToolEnv,
@@ -344,7 +330,9 @@ async fn stream_with(
         ledger: env.ledger.clone(),
         calls: env.calls.clone(),
     };
-    drop(env); // Avoids the stream ever capturing env by mistake (would stall the stream)
+    // `env` holds an `EventSink`. A sink that lives in the round stream keeps
+    // `event_rx` open, and the stream never ends.
+    drop(env);
 
     let master = agent
         .prompt(RigMessage::from(input.clone()))
@@ -415,10 +403,9 @@ where
     )
     .filter_map(future::ready);
 
-    // NOTE: The prompt stream is ended only when both of its inner streams are dropped,
-    // which means this closure must never own a shared handle to any of them,
-    // otherwise the stream *will* stall on end.
-    // Clones for the unfinished tail; the map closure above owns the originals.
+    // NOTE: The merged stream ends only when the master stream ends and every
+    // `EventSink` is dropped. Never move a sink into the closures below,
+    // or the stream *will* stall on end.
     let (tail_state, tail_ledger) = (state.clone(), ledger.clone());
     let value = awaiting.clone();
     let mapped_stream = merged_stream.map(move |event: StreamEvent| {
@@ -438,7 +425,7 @@ where
                     },
                 worker_id: None,
             } => {
-                // Map the Master Final Response (tm) to a richer type carrying full end-of-round details.
+                // Only the master FinalResponse ends the round. Worker final responses pass through.
                 map_completion.note_completed();
                 let output = extract_prompt_output(
                     new_messages,
@@ -465,9 +452,7 @@ where
     )))
 }
 
-/// Run a prompt through the configured provider, awaiting only the final output.
-///
-/// Shared machinery behind [`ProviderClient::prompt`].
+/// Build the master agent and await only the final output.
 async fn prompt_with(
     persona: Persona,
     env: AgentToolEnv,
@@ -1172,7 +1157,6 @@ mod session_tool_tests {
         let interrupt = Interrupt::new();
         let stream = round_stream(master, rx, round, input, Awaiting::Message, interrupt);
         let mut ends = futures::executor::block_on(stream.collect::<Vec<_>>());
-        // The End must be last; keep it, plus any event order checks to the caller.
         assert!(matches!(ends.last(), Some(StreamEvent::End { .. })));
         (ends.split_off(0), state)
     }

@@ -1,8 +1,6 @@
-//! Templating utilities for rendering agent context from campaign views
-//!
-//! - Campaign views that can be printed as documents, for use
-//!   as structured agent context.
-//!
+//! Tera setup for agent context. Templates call campaign views as tera functions,
+//! and read the raw campaign JSON from the tera context.
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -32,9 +30,7 @@ pub fn create_tera_instance(templates: &Templates, state: &RoundState) -> tera::
 /// Tera context is serialized, so the context is only fresh for the duration of a single agent
 /// prompt, where it is used to render preamble + context docs.
 pub fn create_tera_context(state: &RoundState) -> tera::Context {
-    // Always insert full campaign JSON for use in templates.
-    // This allows templates to look up any field in the JSON output;
-    // simple templating does not need to make use of the campaign view machinery.
+    // Simple templates read campaign fields directly, with no campaign view.
     state.with_campaign(|c| {
         let mut tera_cx = tera::Context::new();
         tera_cx.insert("campaign", c);
@@ -42,8 +38,8 @@ pub fn create_tera_context(state: &RoundState) -> tera::Context {
     })
 }
 
-/// Holder of raw template contents loaded by the harness.
-/// The template strings are stored as [`Arc<str>`] so that cloning the [`Templates`] object is cheap.
+/// Raw template sources. Each round compiles them into a fresh tera instance,
+/// since the view functions capture the [`RoundState`] of the round.
 #[derive(Clone)]
 pub struct Templates(HashMap<String, Arc<str>>);
 
@@ -81,7 +77,7 @@ where
 {
     let state = state.clone();
     move |_, _: &tera::State| {
-        // View rendered as markdown with depth 1: Root sections become ## headers.
+        // Depth 1: root sections become ## headers, under the # header of the template.
         state.with_campaign(|campaign| {
             let mut doc = Document::new();
             view.campaign_view(campaign, &mut doc);

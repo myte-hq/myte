@@ -66,7 +66,7 @@ macro_rules! print {
 }
 pub(crate) use print;
 
-/// Implement [`Mentions`](crate::search::Mentions) for an entry; true if any field mentions the needle.
+/// Implement [`Mentions`](crate::text::Mentions) for an entry; true if any field mentions the needle.
 macro_rules! searchable {
     ($entry:ty, $($field:ident),* $(,)?) => {
         impl crate::text::Mentions for $entry {

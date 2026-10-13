@@ -68,7 +68,7 @@ export class PromptStreamState {
 
     this.pending.clear()
     this.streaming.clear()
-    // Local echo of a typed message - replaced with the backend's authorative copy on end.
+    // Local echo of a typed message - replaced with the backend's authoritative copy on end.
     // Other replies get no echo: the engine writes their input text.
     this.streaming.set(
       null,

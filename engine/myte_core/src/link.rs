@@ -27,7 +27,7 @@ pub use {adjacency::Adjacency, one_to_many::OneToMany, one_to_one::OneToOne, rel
 ///
 /// Each link row stores a source id, a destination id, and edge data.
 /// The link table does not own the entries - it only stores their ids.
-/// Resolve ids to entries through a `Lorebook` reference using `neighbors`.
+/// Resolve ids to entries with [`LinkTable::outgoing`] and [`LinkTable::incoming`].
 ///
 /// Generic params:
 /// - `Src`: the source key type (usually `Id<A>`)
@@ -80,11 +80,7 @@ pub type SymLinkEntry<A, E> = Link<Id<A>, Id<A>, E>;
 /// A vector of SymLinkId-SymLinkEntry pairs.
 pub type SymLinkVec<A, E> = Vec<(SymLinkId<A, E>, SymLinkEntry<A, E>)>;
 
-/// Query methods for `LinkTable` keyed by `Id<A>` and `Id<B>`.
-///
-/// These are linear scans over the flat `Table` storage.
-/// All three methods borrow only `&self`, so you can call them
-/// without moving or cloning the table.
+/// Query and write methods. Queries are linear scans over the flat `Table` storage.
 impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
     /// Iterate all links as `(link_id, link_entry)` pairs.
     /// Use this when you need the link's own `Id` (for deletion, etc.).
@@ -101,9 +97,8 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
 
     /// All outgoing links from `src`: yields `(destination_id, edge_data)`.
     ///
-    /// For symmetric links (e.g. location adjacency), insert both directions
-    /// on creation so this method returns all neighbors.
-    /// For directed links, this returns only the outgoing direction.
+    /// Only the outgoing direction: [`Adjacency`] stores one row per connection,
+    /// so it reads both directions itself.
     ///
     /// For one-to-many links (e.g. location→region), this returns
     /// at most one entry — the write layer should enforce that.
@@ -236,26 +231,14 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
     }
 }
 
-/// Resolution layer: bridge from link ids to lore entries.
-///
-/// These methods require both endpoint types to implement `LoreEntry`,
-/// which gives access to the backing table through `LoreEntry::table`.
+/// Resolution layer: bridge from link ids to the entries in a [`Store`].
 impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E>
 where
     A: Stored<Address = Id<A>>,
     B: Stored<Address = Id<B>>,
 {
     /// Resolve all outgoing links from `src` into `(destination_entry, edge_data)`.
-    ///
-    /// Looks up each destination id in the lorebook through `B::table`.
-    /// Skips links whose destination has been removed from the lorebook.
-    ///
-    /// Example: get all adjacent locations with their distance data:
-    /// ```ignore
-    /// for (neighbor, edge) in world.location_links.outgoing(&lore, &loc_id) {
-    ///     println!("{} is {} away", neighbor.name(), edge.distance);
-    /// }
-    /// ```
+    /// Skips links whose destination is not in `store`.
     pub fn outgoing<'a>(
         &'a self,
         store: &'a impl Store<<B as Stored>::Address, B>,
@@ -265,11 +248,8 @@ where
             .filter_map(move |(dst_id, edge)| store.get(dst_id).map(|b| (b, edge)))
     }
 
-    /// Resolve all incoming links to `dst` from `(source_entry, edge_data)`.
-    /// AKA backlinks.
-    ///
-    /// Looks up each source id in the lorebook through `B::table`.
-    /// Skips links whose source has been removed from the lorebook.
+    /// Resolve all incoming links to `dst` into `(source_entry, edge_data)`. AKA backlinks.
+    /// Skips links whose source is not in `store`.
     pub fn incoming<'a>(
         &'a self,
         store: &'a impl Store<<A as Stored>::Address, A>,

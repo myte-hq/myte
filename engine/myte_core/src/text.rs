@@ -44,7 +44,7 @@ impl<T: Label> Label for Option<T> {
 /// Capacity to match a case-insensitive substring search.
 ///
 /// The `needle` argument must already be lowercase.
-/// [`Search`] lowercases the needle once, so implementors only lowercase their own text.
+/// [`Search`](crate::search::Search) lowercases the needle once, so implementors only lowercase their own text.
 pub trait Mentions {
     /// Returns `true` if `needle` is a substring of any text in `self`.
     fn mentions(&self, needle: &str) -> bool;

@@ -1,5 +1,5 @@
-//! Agent-round infrastructure. This is what exposes the game engine to the agent's toolset
-//! and collects for the final [`PromptOutput`](crate::prompt::PromptOutput).
+//! Round-shared state. [`RoundState`] is what the tools of all agents change,
+//! [`RoundLedger`] is what they record. Both feed the [`PromptOutput`](crate::prompt::PromptOutput).
 
 use std::collections::HashMap;
 use std::fmt::Display;
@@ -37,9 +37,7 @@ use crate::usage::TokenUsage;
 pub struct RoundState {
     /// The session op set by the master agent. The last op set wins.
     session_op: Arc<Mutex<Option<SessionOp>>>,
-    /// The campaign that agent command tools are allowed to modify.
     campaign: Arc<Mutex<Campaign>>,
-    /// Flag flipped to true on campaign mutation.
     mutated: Arc<AtomicBool>,
 }
 
@@ -63,7 +61,7 @@ impl RoundState {
         worker_id: Option<WorkerId>,
         render: impl for<'c> FnOnce(&T::Output<'c>, &CommandRecord) -> R,
     ) -> (Result<R, T::Error>, CommandRecord) {
-        // Take a working copy, avoiding accidental invalid campaign states.
+        // A failed command leaves the shared campaign untouched.
         let mut work = self.campaign.lock().unwrap().clone();
 
         let cmd_id = nanoid::nanoid!();
@@ -119,8 +117,7 @@ impl RoundState {
     }
 }
 
-/// Round-lifetime accumulative ledger.
-/// Records actions taken by all agents, and the transcripts + usage counts of worker agents.
+/// Records the commands of all agents, and the transcripts and usage of worker agents.
 ///
 /// A worker that streams has an open fold here. The fold lives in the ledger, not on the stack
 /// of the worker future, so it survives when the future is dropped. When the worker ends, its
@@ -129,7 +126,6 @@ impl RoundState {
 /// The ledger also keeps the settled tool results of each agent, see [`SettledResults`].
 #[derive(Debug, Clone)]
 pub struct RoundLedger {
-    /// Command log accumulator for final prompt output.
     commands: Arc<Mutex<Vec<CommandRecord>>>,
     /// Transcripts of workers that ended.
     workers: Arc<Mutex<HashMap<WorkerId, Vec<Message>>>>,
@@ -212,7 +208,6 @@ impl RoundLedger {
         ids
     }
 
-    /// Record a campaign command invocation.
     pub fn record_command(&self, cmd: CommandRecord) {
         self.commands.lock().unwrap().push(cmd);
     }
@@ -234,17 +229,14 @@ impl RoundLedger {
             .insert(worker_id.clone(), usage);
     }
 
-    /// Get an owned clone of the stored command log.
     pub fn get_command_log(&self) -> Vec<CommandRecord> {
         self.commands.lock().unwrap().clone()
     }
 
-    /// Get an owned clone of the stored worker message output.
     pub fn get_worker_transcripts(&self) -> HashMap<WorkerId, Vec<Message>> {
         self.workers.lock().unwrap().clone()
     }
 
-    /// Get an owned clone of the stored worker token usage.
     pub fn get_worker_usage(&self) -> HashMap<WorkerId, TokenUsage> {
         self.worker_usage.lock().unwrap().clone()
     }
@@ -321,26 +313,20 @@ fn settled_result(
     }
 }
 
-/// Round-lifetime bundle used to build worker agents mid-round with fresh campaign context.
+/// Builds the agents of a round. Each agent renders its context when it is built,
+/// so a worker that starts mid-round sees the campaign as the round has changed it.
 #[derive(Clone)]
 pub struct AgentFactory {
-    /// Tera instance used to generate fresh agent context on-demand.
     tera: Arc<Tera>,
-    /// Harness config used to start this prompt.
     config: Arc<Config>,
-    /// Live connection to the LLM provider.
     provider: ProviderClient,
-    /// Round state references.
     state: RoundState,
 }
 
 #[derive(Clone, Debug)]
 struct AgentContext {
-    /// Model to run this agent on.
     pub model_id: String,
-    /// Rendered preamble (system prompt) text.
     pub preamble: String,
-    /// Rendered context documents.
     pub docs: Vec<String>,
 }
 
@@ -428,7 +414,6 @@ impl AgentFactory {
         if let Some(params) = self.config.provider_choice.agent_params(&agent_cx.model_id) {
             builder = builder.additional_params(params);
         }
-        // Submit each context document by folding the builder
         Ok(agent_cx
             .docs
             .into_iter()
@@ -437,31 +422,26 @@ impl AgentFactory {
     }
 }
 
-/// An user-facing info dump of what happened to the campaign after a command invocation.
+/// A user-facing record of one command run by an agent.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export_to = "dm/")]
 pub struct CommandRecord {
-    /// ID of the worker that executed the command
+    /// The worker that ran the command. `None` marks the master agent.
     pub worker_id: Option<WorkerId>,
-    /// Unique command identifier string
     pub cmd_id: String,
     /// Command name, snake_case
     pub name: String,
-    /// Command icon(s)
     pub icon: String,
     /// Short description of command intent
     pub summary: String,
-    /// If the command run was successful
     pub success: bool,
-    /// If the command modified the campaign
+    /// True when the command changed the campaign.
     pub mutated: bool,
     /// Rendered markdown of the output document, or the error text on failure.
     pub message: String,
 }
 
 impl CommandRecord {
-    /// Build a record from the name, icon and summary of a command
-    /// and the result of its invocation.
     pub fn new<O, E>(
         worker_id: Option<WorkerId>,
         cmd_id: String,

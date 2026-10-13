@@ -34,7 +34,6 @@ pub fn lore_master() -> Persona {
     .with_cmd(Search)
     .with_cmd_group(brief::commands)
     .with_cmd_group(rule::commands)
-    // Lore master
     .with_cmd_group(metadata::commands)
     .with_worker(workers::worldsmith)
     .with_worker(scouts::insight)

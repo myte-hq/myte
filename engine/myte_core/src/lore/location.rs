@@ -1,8 +1,8 @@
 //! Location lore entries: the places of a campaign world.
 //!
-//! Locations connect to each other through the
-//! [`LocationLinks`](crate::graph::LocationLinks) and to regions through the
-//! [`RegionMapTable`](crate::graph::RegionMapTable).
+//! Locations connect to each other through
+//! [`LocationLinks`](crate::graph::location_links::LocationLinks) and to regions through
+//! [`LocationMap`](crate::graph::location_map::LocationMap).
 
 use crate::command::Register;
 use crate::crud::{Create, Edit};

@@ -6,9 +6,8 @@
 //! what the next round accepts.
 //! The [backend chapter](../myte_docs/backend/index.html) describes how to store and apply it.
 //!
-//! **Naming.** In this module, a *round* is one prompt run: one input, one `End`.
-//! The [vocab chapter](../myte_docs/vocab/index.html) keeps the game term apart as
-//! *initiative pass*: one unbroken pass through the initiative order.
+//! A *round* is one prompt run: one input, one `End`. It is not a game term, see the
+//! [vocab chapter](../myte_docs/vocab/index.html) for *initiative pass*.
 //!
 //! # Layers
 //!
@@ -118,6 +117,8 @@
 //! | [`SessionOp::Choices`]    | agent | agent              |
 //! | Propose action            | -     | action master only |
 //!
+//! Not built yet: the op that proposes an action. Nothing produces `Awaiting::Commit` so far.
+//!
 //! # The chat shape
 //!
 //! Only the engine writes user messages into the chat. Each round writes exactly one:
@@ -125,7 +126,7 @@
 //! failure markers or other notes to the chat. They render a failure from [`RoundEnd`].
 //!
 //! The input message holds the text of the user, engine notes
-//! ([`UserContent::Note`](crate::message::UserContent::Note)), or both. A note tells the model
+//! ([`UserContent::Note`]), or both. A note tells the model
 //! what the engine knows and the user did not write: the input of a recovery round is a note
 //! about the failure. The model reads a note as a code block with the `engine` label.
 //!
@@ -158,20 +159,6 @@
 //! `stream_prompt`. The interrupt stops the running tools and workers. Calls that resolved
 //! keep their results. Calls that did not resolve get a placeholder result.
 //! An interrupt wins over a failure: a round that failed and got an interrupt ends interrupted.
-//!
-//! # Status
-//!
-//! Built: [`Awaiting`], [`Reply`], [`GameMode::Play`], the flat
-//! [`PromptInput`](crate::prompt::PromptInput), and the `end` and `next` fields of
-//! [`PromptOutput`](crate::prompt::PromptOutput). Master personas carry session tools
-//! ([`CheckpointTool`](crate::tools::CheckpointTool), [`ChoicesTool`](crate::tools::ChoicesTool))
-//! that set the session op of the round, and a completed round carries it.
-//!
-//! The master and worker stream folds ([`crate::fold`]) live in round-shared state.
-//! A failed or interrupted round ends with an `End` that holds the folded transcript.
-//! A failed round drops the session op of the master; the recovery round can set it again.
-//!
-//! Not built yet: a session op that proposes an action, for `Awaiting::Commit`.
 
 use myte_core::acting::CharacterAction;
 use serde::{Deserialize, Serialize};
@@ -192,11 +179,8 @@ pub enum RoundEnd {
         /// in the same checkpoint and game mode.
         op: Option<SessionOp>,
     },
-    /// The stream failed. Instead of letting the user respond,
-    /// the backend starts a recovery round on `Awaiting::Recover`.
-    /// The user can also use undo, or do something else to remedy the failure manually.
+    /// The stream failed. The next `Awaiting` is a `Recover`, see [recovery](self#recovery).
     Failed {
-        /// Error description.
         message: String,
         /// The kind of the error. It sets the automatic recoveries, see [recovery](self#recovery).
         cause: FailureCause,
@@ -233,7 +217,7 @@ impl FailureCause {
     }
 }
 
-/// Enumerates game modes known by the engine. A checkpoint locks its game mode at creation.
+/// A checkpoint locks its game mode at creation.
 /// The agent picks the mode of a new checkpoint through [`SessionOp::Checkpoint`].
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS, schemars::JsonSchema)]
 #[ts(export_to = "dm/")]
@@ -255,13 +239,12 @@ pub enum SessionOp {
     Checkpoint {
         /// The one message that crosses into the child checkpoint.
         stamp: String,
-        /// The gamemode of the new session; None keeps the parent mode.
+        /// The game mode of the child checkpoint. `None` keeps the parent mode.
         game_mode: Option<GameMode>,
     },
     /// Instead of letting the user input text, present them with a list of choices and let
     /// them pick one or multiple.
     Choices {
-        /// List of choice strings to present in the UI.
         choices: Vec<String>,
         /// If true, allow multiple choice selections.
         multiple_choice: bool,
@@ -283,7 +266,6 @@ pub enum Awaiting {
     FollowUp,
     /// A pick from a list of choices, set by [`SessionOp::Choices`].
     Choice {
-        /// The choice strings to show.
         choices: Vec<String>,
         /// If true, the user can pick more than one choice.
         multiple_choice: bool,
@@ -291,10 +273,7 @@ pub enum Awaiting {
         allow_text_input: bool,
     },
     /// A confirmation of a proposed character action (play mode).
-    Commit {
-        /// The proposed action.
-        action: CharacterAction,
-    },
+    Commit { action: CharacterAction },
     /// The first round of a new checkpoint. The history is empty.
     Kickoff {
         /// The stamp of [`SessionOp::Checkpoint`]. It is the input text of the kickoff round.
@@ -302,9 +281,8 @@ pub enum Awaiting {
     },
     /// A recovery round after a failed round. See [recovery](self#recovery).
     Recover {
-        /// The error of the failed round.
+        /// The error of the last failed round.
         failure: String,
-        /// The kind of the error.
         cause: FailureCause,
         /// The failed rounds in a row, the last one included.
         failures: u32,
@@ -443,9 +421,8 @@ pub fn input_message(
     Ok(Message::User { content })
 }
 
-/// Check the end of `history` against what `awaiting` expects.
-/// `Message` and `Recover` accept any history: an interrupted or failed round can end
-/// with a user message, or with no assistant message at all.
+/// Check the end of `history` against what `awaiting` expects,
+/// see the history table in [the chat shape](self#the-chat-shape).
 fn check_history(awaiting: &Awaiting, history: &[Message]) -> HarnessResult<()> {
     let last = history.iter().rev().find(|message| message.has_content());
     match (awaiting, last) {

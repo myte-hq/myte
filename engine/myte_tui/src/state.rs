@@ -51,7 +51,7 @@ pub struct AppState {
     oauth_session: Option<AbortOnDrop>,
 }
 
-/// Subset of app state that is often given as argument in component methods as a mutable borrow.
+/// The part of app state that components read.
 pub struct AppData {
     pub session_dir: Vec<SessionListItem>,
     pub session_key: Option<SessionKey>,
@@ -471,10 +471,8 @@ fn save_and_quit(state: &mut AppState) {
     state.quit = true;
 }
 
-/// True cancel: forget the in-flight round entirely and roll back. The
-/// round state dies with the stream and the fold dies with `reset`, so
-/// nothing commits; the only surviving artifact is the prompt itself,
-/// restored to the input field for editing and resubmitting.
+/// True cancel: forget the round in flight. `reset` drops the task and the folds,
+/// so nothing commits. A typed prompt goes back into the input field.
 fn cancel_streaming(state: &mut AppState) {
     if !state.data.streaming.is_streaming() {
         return;
@@ -644,40 +642,6 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
             .map_or("<anonymous session>", |v| v)
     );
 }
-
-// fn on_pick_checkpoint(&mut self, focus: FocusMode) {
-//     if self.pane.focused_pane() != &Pane::SessionHub {
-//         return;
-//     }
-//
-//     let selection = &mut self.pane.focused_state_mut().selection;
-//     let LoadedSession {
-//         session, streaming, ..
-//     } = &mut self.loaded;
-//
-//     let Some(checkpoint_id) = checkpoints::selected_checkpoint(session, selection) else {
-//         return;
-//     };
-//
-//     // Streaming writes into the cursor checkpoint, so rewinding
-//     // mid-stream would reroute harness output into the wrong tree node.
-//     // Entering the cursor checkpoint itself moves nothing: safe.
-//     if streaming.is_streaming() && checkpoint_id != session.cursor {
-//         return;
-//     }
-//
-//     // Chat renders the cursor checkpoint: moving the cursor is the rewind.
-//     session.cursor = checkpoint_id;
-//     self.pane.focus_pane(Pane::Chat, focus);
-// }
-//
-// fn on_submit_chat(&mut self) {
-//     let input_text = self.pane.focused_state_mut().input.text.trim().to_string();
-//
-//     if self.loaded.submit_input_text(input_text, &self.harness) {
-//         self.pane.focused_state_mut().input.clear();
-//     }
-// }
 
 #[cfg(test)]
 mod tests {

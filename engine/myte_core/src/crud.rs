@@ -1,7 +1,7 @@
 //! Utilities to edit campaign data.
 //!
 //! Create and edit commands validate their args before mutating anything;
-//! see [`Validate`] and [`Issues`].
+//! see [`Validate`](crate::validate::Validate) and [`Issues`](crate::validate::Issues).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

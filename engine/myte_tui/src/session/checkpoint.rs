@@ -16,10 +16,9 @@ use crate::session::transcript::{Transcript, WorkerRun};
 /// Checkpoint identifier, unique within a session.
 pub type CheckpointId = Id<Checkpoint>;
 
-/// A checkpoint is a discrete step in the session where an user prompt or action triggers
-/// a new checkpoint to be child of the current, allowing to rewind to before key decisions or
-/// creative/descructive campaign commands.
-/// A checkpoint represents either a gameplay seat turn or an edit-mode point of undo.
+/// A node of the session tree. A new checkpoint marks a point to rewind to: before a key
+/// decision, a destructive campaign edit, a mode switch or the next seat turn.
+/// See the backend chapter of `myte_docs`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Checkpoint {
     /// Creation timestamp.

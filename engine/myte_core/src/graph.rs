@@ -24,9 +24,9 @@ pub fn commands<T: Register>(reg: &mut T) {
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
 #[ts(export_to = "core/")]
 pub struct WorldGraph {
-    /// Adjacency links between locations, carrying travel distance. Uses [`Adjacency`](link::Adjacency).
+    /// Adjacency links between locations, carrying travel distance. Uses [`Adjacency`](crate::link::Adjacency).
     pub location_links: LocationLinks,
-    /// Assignment of locations to regions, carrying map marker data. Uses [`OneToMany`](link::OneToMany).
+    /// Assignment of locations to regions, carrying map marker data. Uses [`OneToMany`](crate::link::OneToMany).
     pub location_map: LocationMap,
 }
 

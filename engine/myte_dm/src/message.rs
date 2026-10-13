@@ -1,8 +1,7 @@
-//! LLM message history types mirrored from `rig`
+//! Owned, TS-exported mirror of the `rig` message types. Sessions store these, and the
+//! harness converts them to and from `rig` at the edges of each round.
 //!
-//! ---
-//! Mirror of `rig` message module types with minor tweaks and TS export.
-//! Converting from `rig` messages is lossy. Only text content is kept - for simplicity, can be implemented later.
+//! The import from `rig` is lossy: images, audio, video and documents are dropped.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -64,28 +63,14 @@ pub fn stamp_correlation_keys(messages: &mut [Message]) {
 
 // ------- TYPE DEFINITIONS -------
 
-// Owned, TS-compatible mirror of Rig's provider-agonistic Message type.
-
 /// A provider-agnostic chat message.
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[ts(export_to = "dm/")]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Message {
-    /// System message containing instruction text.
-    System {
-        /// The instruction text.
-        content: String,
-    },
-    /// User message containing one or more content types defined by `UserContent`.
-    User {
-        /// The user content items.
-        content: Vec<UserContent>,
-    },
-    /// Assistant message containing one or more content types defined by `AssistantContent`.
-    Assistant {
-        /// The assistant content items.
-        content: Vec<AssistantContent>,
-    },
+    System { content: String },
+    User { content: Vec<UserContent> },
+    Assistant { content: Vec<AssistantContent> },
 }
 
 /// Describes the content of a message sent by "the user" (= our application)
@@ -93,21 +78,17 @@ pub enum Message {
 #[ts(export_to = "dm/")]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum UserContent {
-    /// Plain text user content.
+    /// Text that the user wrote.
     Text {
-        /// The text content.
         text: String,
     },
     /// A note from the engine to the model, for example about an interrupt or a failure.
     /// The model reads it as a fenced code block with the `engine` label, see [`note_block`].
     /// Clients show it apart from the text of the user.
     Note {
-        /// The text of the note.
         text: String,
     },
-    /// Result of a tool call returned as user-visible context to the model.
     ToolResult {
-        /// The tool result.
         result: ToolResult,
     },
 }
@@ -117,21 +98,9 @@ pub enum UserContent {
 #[ts(export_to = "dm/")]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AssistantContent {
-    /// Plain assistant text.
-    Text {
-        /// The text content.
-        text: String,
-    },
-    /// Tool call requested by the assistant.
-    ToolCall {
-        /// The requested tool call.
-        tool_call: ToolCall,
-    },
-    /// Structured reasoning emitted by the assistant.
-    Reasoning {
-        /// The reasoning content.
-        reasoning: Reasoning,
-    },
+    Text { text: String },
+    ToolCall { tool_call: ToolCall },
+    Reasoning { reasoning: Reasoning },
 }
 
 /// Structured reasoning ("thinking") emitted by a model, as a single text block.
@@ -200,11 +169,7 @@ pub struct ToolResult {
 #[ts(export_to = "dm/")]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToolResultContent {
-    /// Plain text tool output.
-    Text {
-        /// The text content.
-        text: String,
-    },
+    Text { text: String },
 }
 
 impl Message {
@@ -248,9 +213,8 @@ fn parse_note_block(text: &str) -> Option<&str> {
 
 // ------- INBOUND: Rig to Myte --------
 
-// Conversion to our message format is lossy; we drop content we don't care about to keep the model
-// as simple as possible. Our model must still contain all data nessecary to feed the message back
-// into rig for a follow-up prompt.
+// Drop what myte does not use, but keep all that a follow-up prompt needs to send the
+// message back through rig.
 
 impl From<rig::Message> for Message {
     fn from(value: rig::Message) -> Self {
@@ -309,8 +273,7 @@ impl From<rig::ToolCall> for ToolCall {
     fn from(value: rig::ToolCall) -> Self {
         ToolCall {
             id: value.id.to_string(),
-            // NOTE: internal ID is empty until stamped,
-            // see stamp_correlation_keys.
+            // Stamped later by `stamp_correlation_keys`.
             internal_call_id: String::new(),
             function: ToolFunction {
                 name: value.function.name.to_string(),
