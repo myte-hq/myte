@@ -8,7 +8,7 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 use crate::action::{Action, Edit, Select};
 use crate::components::transcript::TranscriptView;
 use crate::state::{AppData, Effect, TextInputState};
-use crate::ui::wrap::{bordered_lines, wrap_and_tint};
+use crate::ui::wrap::{bordered_inner, bordered_lines, wrap_and_tint};
 use crate::ui::{fit, markdown};
 
 #[derive(Default)]
@@ -407,7 +407,9 @@ fn choice_lines(
 
 /// The message of a kickoff, then a one-line preview of its context.
 fn kickoff_body<'a>(context: &str, message: Option<&'a str>, width: usize) -> Text<'a> {
-    let mut body = message.map(markdown::render).unwrap_or_default();
+    let mut body = message
+        .map(|message| markdown::render(message, bordered_inner(width)))
+        .unwrap_or_default();
     let context = context.trim();
     if !context.is_empty() {
         if !body.lines.is_empty() {

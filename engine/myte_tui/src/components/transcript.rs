@@ -40,7 +40,7 @@ use ratatui::text::ToSpan;
 use crate::action::Scroll;
 use crate::session::{NodeId, Round, SessionIdentity};
 use crate::state::{AppData, ScrollState};
-use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
+use crate::ui::wrap::{bordered_inner, bordered_lines, box_inner, box_lines, wrap_and_tint};
 use crate::ui::{MID_DOT, draw_lines, markdown};
 
 const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
@@ -464,10 +464,10 @@ impl Item<'_> {
         let width = view.width.into();
         match self {
             Item::System(text) | Item::Text(text) => {
-                wrap_and_tint(markdown::render(text), width, Style::default())
+                wrap_and_tint(markdown::render(text, width), width, Style::default())
             }
             Item::UserText(text) => box_lines(
-                markdown::render(text),
+                markdown::render(text, box_inner(width)),
                 width,
                 Style::default().bg(Color::Black),
             ),
@@ -492,7 +492,7 @@ impl Item<'_> {
                 ]
             }
             Item::Reasoning(reasoning) => wrap_and_tint(
-                markdown::render(&reasoning.text),
+                markdown::render(&reasoning.text, width),
                 width,
                 Style::default().fg(Color::Gray).italic(),
             ),
@@ -575,7 +575,7 @@ fn tool_call_lines(
 fn note_lines(text: &str, width: usize) -> Vec<Line<'static>> {
     let border = Style::new().fg(Color::Magenta);
     bordered_lines(
-        markdown::render(text),
+        markdown::render(text, bordered_inner(width)),
         width,
         Some(vec![Span::styled("engine", border.bold())]),
         border,
@@ -595,7 +595,7 @@ fn result_lines(result: &ToolResult, width: usize) -> Vec<Line<'static>> {
         match item {
             ToolResultContent::Text { text } => {
                 lines.extend(bordered_lines(
-                    markdown::render(text),
+                    markdown::render(text, bordered_inner(width)),
                     width,
                     Some(vec![Span::styled("Result", style.bold())]),
                     style,
@@ -754,7 +754,7 @@ pub(crate) mod tests {
                         lines.push(Line::default());
                     }
                     lines.extend(wrap_and_tint(
-                        markdown::render(content),
+                        markdown::render(content, width),
                         width,
                         Style::default(),
                     ));
@@ -776,7 +776,7 @@ pub(crate) mod tests {
                         match item {
                             UserContent::Text { text } => {
                                 lines.extend(box_lines(
-                                    markdown::render(text),
+                                    markdown::render(text, box_inner(width)),
                                     width,
                                     Style::default().bg(Color::Black),
                                 ));
@@ -798,7 +798,7 @@ pub(crate) mod tests {
                         match item {
                             AssistantContent::Text { text } => {
                                 lines.extend(wrap_and_tint(
-                                    markdown::render(text),
+                                    markdown::render(text, width),
                                     width,
                                     Style::default(),
                                 ));
@@ -819,7 +819,7 @@ pub(crate) mod tests {
                                         );
                                     } else {
                                         lines.extend(wrap_and_tint(
-                                            markdown::render(&reasoning.text),
+                                            markdown::render(&reasoning.text, width),
                                             width,
                                             Style::default().fg(Color::Gray).italic(),
                                         ));
@@ -972,7 +972,9 @@ pub(crate) mod tests {
             },
             results(vec![result(&b, "Blocked.", true)]),
             Message::Assistant {
-                content: vec![text("- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |")],
+                content: vec![text(
+                    "- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```mermaid\ngraph LR\n    A[Gate] --> B[Old mill]\n```",
+                )],
             },
         ]
     }
@@ -1077,7 +1079,16 @@ pub(crate) mod tests {
             tool_result: result("live", "An old mill.", false),
             internal_call_id: "live".to_string(),
         });
-        events.extend(["After", " the call."].map(delta));
+        events.extend(
+            [
+                "After",
+                " the call.\n\n```mer",
+                "maid\ngraph TD\n    A[Gate] -",
+                "-> B[Mill]\n``",
+                "`\n\nDone.",
+            ]
+            .map(delta),
+        );
         events
     }
 

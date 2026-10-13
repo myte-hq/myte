@@ -14,6 +14,7 @@ humantime = "2.4.0"
 indexmap.workspace = true
 itertools = "0.15.0"
 jiff.workspace = true
+mermaid-text = "0.57.0"
 myte_core = { path = "../myte_core" }
 myte_dm = { path = "../myte_dm" }
 pollster = "1.0.0"

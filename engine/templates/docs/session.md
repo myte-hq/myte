@@ -68,7 +68,15 @@ The user plays in a terminal app. Point the user to these screens when it helps:
 
 The user cannot browse lore entries, the world graph or metadata. When the user asks, show them with tables and prose. Otherwise, keep details vague. Do not list your tool calls in prose, unless the user asks.
 
-Your reply renders as markdown in a terminal. Headings, lists, tables and code blocks work. Images and diagram languages such as mermaid do not. Draw graphs and maps as ASCII art in code blocks.
+Your reply renders as markdown in a terminal. Headings, lists, tables and code blocks work. Images do not.
+
+A `mermaid` code block renders as a diagram in box-drawing characters. Use diagrams for relations, hierarchies and flows:
+
+- `graph TD` for links between places, factions or people.
+- `mindmap` for a hierarchy, such as the regions of a realm.
+- `stateDiagram-v2`, `sequenceDiagram` and `pie` also work.
+
+The chat is narrow. Keep a diagram to about ten nodes, with short labels and few edge labels. Put the block at the left margin, not in a list or a quote. A diagram that does not fit the chat shows as its source. For a spatial map, draw ASCII art in a plain code block.
 
 ## Current checkpoint
 

@@ -17,7 +17,7 @@ use crate::memo::Memo;
 use crate::pane::Pane;
 use crate::session::{Checkpoint, CheckpointId, NodeId, NodesKey, Session, SessionIdentity};
 use crate::state::{AppData, Effect, ScrollState};
-use crate::ui::wrap::bordered_lines;
+use crate::ui::wrap::{bordered_inner, bordered_lines};
 use crate::ui::{age, draw_lines, fit, markdown};
 
 /// Width of the side column: the key panel, the checkpoint tree and the checkpoint card,
@@ -431,7 +431,7 @@ fn render_overview(
     view::brief(campaign, &mut doc);
     view::house_rules(campaign, &mut doc);
     let md = doc.render_markdown(0);
-    let text = markdown::render(&md);
+    let text = markdown::render(&md, bordered_inner(width.into()));
     bordered_lines(
         text,
         width as usize,

@@ -595,6 +595,16 @@ impl ParsedTable {
     }
 }
 
+/// The content width of [`bordered_lines`] at `width`.
+pub fn bordered_inner(width: usize) -> usize {
+    width.saturating_sub(4)
+}
+
+/// The content width of [`box_lines`] at `width`.
+pub fn box_inner(width: usize) -> usize {
+    width.saturating_sub(2)
+}
+
 /// Surround wrapped text with single-line box-drawing borders.
 /// `border` styles the frame, `base` styles the padded interior.
 /// `label`, when given, is drawn into the top border as
@@ -609,7 +619,7 @@ pub fn bordered_lines(
     base: Style,
 ) -> Vec<Line<'static>> {
     // "│ " + content + " │" consumes 4 columns.
-    let inner = width.saturating_sub(4);
+    let inner = bordered_inner(width);
     let wrapped = wrap_and_tint(text, inner, base);
 
     let bar = "─".repeat(width.saturating_sub(2));
@@ -660,7 +670,7 @@ pub fn bordered_lines(
 
 /// Draw the background of a Text / base style as a rectangular box.
 pub fn box_lines(text: Text<'_>, width: usize, base: Style) -> Vec<Line<'static>> {
-    let inner = width.saturating_sub(2);
+    let inner = box_inner(width);
     let wrapped = wrap_and_tint(text, inner, base);
 
     let padded: Vec<Line<'static>> = wrapped
