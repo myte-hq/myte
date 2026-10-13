@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import type { Dm } from "@myte/shared"
+import { Api, type Dm } from "@myte/shared"
 import { match } from "ts-pattern"
 import Panel from "~/components/container/Panel"
 import ActionButton from "~/components/button/ActionButton"
@@ -23,19 +23,22 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
   useEffect(() => setPicked([]), [awaiting])
 
   const typed = value.trim()
-  const message: Dm.Reply = { type: "message", text: typed }
+  const takesText = Api.acceptsText(awaiting)
+  const typedReply: Dm.Reply | null = takesText && typed ? { type: "message", text: typed } : null
+  const defaultReply = match(awaiting)
+    .returnType<Dm.Reply | null>()
+    .with({ type: "message" }, { type: "follow_up" }, () => null)
+    .with({ type: "choice" }, () => ({ type: "choice", picked }))
+    .with({ type: "commit" }, () => ({ type: "confirm" }))
+    .with({ type: "kickoff" }, { type: "recover" }, () => ({ type: "continue" }))
+    .exhaustive()
+  const candidate = typedReply ?? defaultReply
+  const reply = candidate && Api.accepts(awaiting, candidate) ? candidate : null
 
   const view = match(awaiting)
-    .with({ type: "message" }, () => ({
-      header: null,
-      takesText: true,
-      reply: typed ? message : null,
-      label: "Send",
-    }))
+    .with({ type: "message" }, () => ({ header: null, label: "Send" }))
     .with({ type: "follow_up" }, () => ({
       header: <Notice title="Interrupted">Your next message reaches the agent with a note about the interrupt.</Notice>,
-      takesText: true,
-      reply: typed ? message : null,
       label: "Send",
     }))
     .with({ type: "choice" }, (choice) => ({
@@ -48,14 +51,7 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
           disabled={isStreaming}
         />
       ),
-      takesText: choice.allow_text_input,
-      reply:
-        choice.allow_text_input && typed
-          ? message
-          : choice.multiple_choice || picked.length === 1
-            ? ({ type: "choice", picked } as Dm.Reply)
-            : null,
-      label: choice.allow_text_input && typed ? "Send" : "Pick",
+      label: typedReply ? "Send" : "Pick",
     }))
     .with({ type: "commit" }, ({ action }) => ({
       header: (
@@ -63,26 +59,20 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
           {action.character}: {JSON.stringify(action.action)}
         </Notice>
       ),
-      takesText: true,
-      reply: typed ? message : ({ type: "confirm" } as Dm.Reply),
-      label: typed ? "Discuss" : "Confirm",
+      label: typedReply ? "Discuss" : "Confirm",
     }))
     .with({ type: "kickoff" }, ({ stamp }) => ({
       header: <Notice title="Kickoff">{stamp}</Notice>,
-      takesText: false,
-      reply: { type: "continue" } as Dm.Reply,
       label: "Start",
     }))
     .with({ type: "recover" }, ({ failure }) => ({
       header: <Notice title="The last round failed">{failure}</Notice>,
-      takesText: false,
-      reply: { type: "continue" } as Dm.Reply,
       label: "Retry",
     }))
     .exhaustive()
 
   function send() {
-    if (!isStreaming && view.reply) onSend(view.reply)
+    if (!isStreaming && reply) onSend(reply)
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLElement>) {
@@ -106,7 +96,7 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
       <div onKeyDown={handleKeyDown} tabIndex={-1} className="flex min-w-0 flex-col gap-2 focus:outline-none">
         {view.header}
         <div className="relative flex min-h-12 min-w-0 justify-end">
-          {view.takesText ? (
+          {takesText ? (
             <textarea
               value={value}
               onChange={(e) => onChange(e.target.value)}
@@ -118,7 +108,7 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
             <ActionButton
               type="button"
               onClick={onInterrupt}
-              className={view.takesText ? "absolute bottom-2 right-2" : ""}
+              className={takesText ? "absolute bottom-2 right-2" : ""}
             >
               <span className="font-bold">Interrupt</span>
               <span className="text-xs text-muted-foreground">Esc</span>
@@ -126,9 +116,9 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
           ) : (
             <ActionButton
               type="button"
-              disabled={!view.reply}
+              disabled={!reply}
               onClick={send}
-              className={view.takesText ? "absolute bottom-2 right-2" : ""}
+              className={takesText ? "absolute bottom-2 right-2" : ""}
             >
               <span className="font-bold">{view.label}</span>
               <span className="text-xs text-muted-foreground">Ctrl+Enter</span>

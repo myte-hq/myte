@@ -44,22 +44,11 @@ pub enum StreamEvent {
 
 impl From<HarnessEvent> for StreamEvent {
     fn from(ev: HarnessEvent) -> Self {
-        Self::harness(ev)
-    }
-}
-
-impl From<PromptOutput> for StreamEvent {
-    fn from(output: PromptOutput) -> Self {
-        Self::End { output }
+        Self::Harness { ev }
     }
 }
 
 impl StreamEvent {
-    /// Wrap a [`HarnessEvent`] as a stream event.
-    pub fn harness(ev: HarnessEvent) -> Self {
-        Self::Harness { ev }
-    }
-
     /// Wrap a [`PromptEvent`] emitted by the master agent.
     pub fn master_prompt(ev: PromptEvent) -> Self {
         Self::Prompt {
@@ -127,22 +116,15 @@ pub enum PromptEvent {
     ReasoningBlock { reasoning: Reasoning },
     /// The agent has started constructing a tool call.
     ToolCallBegin {
-        /// Stream correlation key of the call. A provider call ID arrives
-        /// only once the call completes, on the following
-        /// [`PromptEvent::ToolCall`].
-        id: String,
-        /// Name of the tool being called.
         name: String,
-        /// Harness-internal ID for correlating tool call events.
+        /// Harness-internal ID for correlating tool call events. The provider call ID
+        /// arrives only once the call completes, on the following [`PromptEvent::ToolCall`].
         internal_call_id: String,
     },
     /// The agent is filling in tool call args.
     ToolCallDelta {
-        /// Stream correlation key of the call.
-        id: String,
         /// The arg JSON fragment.
         text: String,
-        /// Harness-internal ID for correlating tool call events.
         internal_call_id: String,
     },
     /// The agent is done constructing a tool call.
@@ -397,8 +379,8 @@ impl StreamMapper {
                 new_messages: import_rig_messages(fin.messages),
                 usage: TokenUsage::from(fin.usage),
             }),
-            // Non-exhaustive enum: panic on variants that a future `rig` adds.
-            _ => todo!(),
+            // Non-exhaustive enum: a variant that a future `rig` adds maps to no event.
+            _ => None,
         }
     }
 
@@ -418,7 +400,6 @@ impl StreamMapper {
                 let key = nanoid::nanoid!();
                 self.parts.insert(part, key.clone());
                 Some(PromptEvent::ToolCallBegin {
-                    id: key.clone(),
                     name: name.to_string(),
                     internal_call_id: key,
                 })
@@ -433,11 +414,9 @@ impl StreamMapper {
                 })
             }
             RigStreamEvent::Arguments { part, json } => {
-                let key = self.tool_key(part);
                 Some(PromptEvent::ToolCallDelta {
-                    id: key.clone(),
                     text: json,
-                    internal_call_id: key,
+                    internal_call_id: self.tool_key(part),
                 })
             }
             RigStreamEvent::End { part, content } => self.map_part_end(part, content),

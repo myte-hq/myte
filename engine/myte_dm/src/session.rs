@@ -297,17 +297,7 @@ impl Awaiting {
     /// `true` if this `Awaiting` accepts the given [`Reply`].
     pub fn accepts(&self, reply: &Reply) -> bool {
         match reply {
-            Reply::Message { .. } => matches!(
-                self,
-                Awaiting::Message
-                    | Awaiting::FollowUp
-                    | Awaiting::Choice {
-                        allow_text_input: true,
-                        ..
-                    }
-                    // A message about a proposed action does not confirm it. `Reply::Confirm` does.
-                    | Awaiting::Commit { .. }
-            ),
+            Reply::Message { .. } => self.accepts_text(),
             Reply::Choice { picked } => match self {
                 Awaiting::Choice {
                     choices,
@@ -323,6 +313,21 @@ impl Awaiting {
             Reply::Confirm => matches!(self, Awaiting::Commit { .. }),
             Reply::Continue => matches!(self, Awaiting::Kickoff { .. } | Awaiting::Recover { .. }),
         }
+    }
+
+    /// `true` if this `Awaiting` accepts a [`Reply::Message`]: the client shows a text input.
+    pub fn accepts_text(&self) -> bool {
+        matches!(
+            self,
+            Awaiting::Message
+                | Awaiting::FollowUp
+                | Awaiting::Choice {
+                    allow_text_input: true,
+                    ..
+                }
+                // A message about a proposed action does not confirm it. `Reply::Confirm` does.
+                | Awaiting::Commit { .. }
+        )
     }
 
     /// The `Awaiting` of the next round, from the end of the round that answered `self`.

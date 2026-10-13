@@ -1,6 +1,13 @@
 //! Worker personas: specialist agents that master personas delegate tasks to.
 //!
 //! Workers are exposed to masters as tools through [`worker_tool`](crate::tools::worker_tool).
+//!
+//! Planned workers:
+//! - Bookkeeper: edits entry metadata and metadata schemas.
+//! - Director: scene direction.
+//! - Judge: judges the legality of player actions.
+//! - Porter: moves entities between locations.
+//! - Storywriter: chapter, scene and combat log tasks.
 
 use myte_core::inspect::Inspect;
 use myte_core::metadata::SetMetaField;
@@ -28,29 +35,4 @@ pub fn worldsmith() -> Persona {
     .with_cmd_group(lore::commands)
     .with_cmd_group(graph::commands)
     .with_worker(scouts::insight)
-}
-
-/// Worker persona for modifying entry metadata or metadata layout schemas. Planned; not implemented yet.
-pub fn bookkeeper() -> Persona {
-    todo!()
-}
-
-/// Worker persona for scene direction. Planned; not implemented yet.
-pub fn director() -> Persona {
-    todo!()
-}
-
-/// Worker persona for judging the legality of player actions. Planned; not implemented yet.
-pub fn judge() -> Persona {
-    todo!()
-}
-
-/// Worker persona for moving entities between locations. Planned; not implemented yet.
-pub fn porter() -> Persona {
-    todo!()
-}
-
-/// Worker persona for chapter, scene and combat log tasks. Planned; not implemented yet.
-pub fn storywriter() -> Persona {
-    todo!()
 }

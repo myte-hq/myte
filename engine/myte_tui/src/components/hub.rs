@@ -26,8 +26,8 @@ use crate::ui::wrap::bordered_lines;
 /// open a menu that acts on the active checkpoint.
 const HUB_KEYS: &[(&str, &str)] = &[("Enter", "Chat"), ("c", "New checkpoint")];
 
-/// Width of the key panel, borders included.
-const KEY_PANEL_WIDTH: u16 = 26;
+/// Width of the side column: the key panel and the checkpoint cards, borders included.
+const SIDE_WIDTH: u16 = 38;
 
 pub struct Hub {
     scroll: ScrollState,
@@ -55,56 +55,58 @@ impl Hub {
     }
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, _focused: bool) {
-        let keys = render_keys();
-        let area = if area.width >= KEY_PANEL_WIDTH * 3 {
-            let [main, _, side] = Layout::horizontal([
-                Constraint::Fill(1),
-                Constraint::Length(1),
-                Constraint::Length(KEY_PANEL_WIDTH),
-            ])
-            .areas(area);
-            frame.render_widget(Paragraph::new(keys), side);
-            main
-        } else {
-            let [top, main] =
-                Layout::vertical([Constraint::Length(keys.len() as u16), Constraint::Fill(1)])
-                    .areas(area);
-            frame.render_widget(Paragraph::new(keys), top);
-            main
-        };
+        let mut side = render_keys();
+        side.extend(render_checkpoints(data));
 
         let mut lines = Vec::new();
+        let area = if area.width >= SIDE_WIDTH * 2 {
+            let [main, _, side_area] = Layout::horizontal([
+                Constraint::Fill(1),
+                Constraint::Length(1),
+                Constraint::Length(SIDE_WIDTH),
+            ])
+            .areas(area);
+            frame.render_widget(Paragraph::new(side), side_area);
+            main
+        } else {
+            lines.extend(side);
+            lines.push(Line::default());
+            area
+        };
 
-        if let Some((parent_id, parent)) = data.session.active_checkpoint_parent() {
-            lines.extend(render_checkpoint(
-                Some(vec![
-                    "Parent Checkpoint".bold(),
-                    " ".to_span(),
-                    parent_id.as_str().magenta(),
-                ]),
-                parent,
-                area.width.min(38),
-            ));
-        }
-
-        let (active_id, active) = data.session.active_checkpoint();
-        lines.extend(render_checkpoint(
-            Some(vec![
-                "Active Checkpoint".bold(),
-                " ".to_span(),
-                active_id.as_str().magenta(),
-            ]),
-            active,
-            area.width.min(38),
-        ));
-
-        lines.push(Line::default());
         lines.extend(render_stats(data.session.active_campaign(), area.width));
         lines.push(Line::default());
         lines.extend(render_overview(data.session.active_campaign(), area.width));
         self.scroll.readjust(area.height, lines.len() as u16);
         frame.render_widget(Paragraph::new(lines).scroll((self.scroll.offset, 0)), area);
     }
+}
+
+/// The parent checkpoint, when there is one, and the active checkpoint.
+fn render_checkpoints(data: &AppData) -> Vec<Line<'_>> {
+    let mut lines = Vec::new();
+    if let Some((parent_id, parent)) = data.session.active_checkpoint_parent() {
+        lines.extend(render_checkpoint(
+            Some(vec![
+                "Parent Checkpoint".bold(),
+                " ".to_span(),
+                parent_id.as_str().magenta(),
+            ]),
+            parent,
+            SIDE_WIDTH,
+        ));
+    }
+    let (active_id, active) = data.session.active_checkpoint();
+    lines.extend(render_checkpoint(
+        Some(vec![
+            "Active Checkpoint".bold(),
+            " ".to_span(),
+            active_id.as_str().magenta(),
+        ]),
+        active,
+        SIDE_WIDTH,
+    ));
+    lines
 }
 
 fn render_keys() -> Vec<Line<'static>> {
@@ -121,7 +123,7 @@ fn render_keys() -> Vec<Line<'static>> {
         .collect::<Vec<_>>();
     bordered_lines(
         Text::from(lines),
-        KEY_PANEL_WIDTH as usize,
+        SIDE_WIDTH as usize,
         Some(vec!["Keys".bold()]),
         Style::default().gray(),
         Style::default(),

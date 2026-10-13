@@ -431,7 +431,7 @@ pub(crate) mod tests {
         let worker = WorkerId::new();
 
         streaming.on_stream_event(
-            StreamEvent::harness(HarnessEvent::WorkerStart {
+            StreamEvent::from(HarnessEvent::WorkerStart {
                 id: worker.clone(),
                 parent_id: None,
                 name: "scout".to_string(),

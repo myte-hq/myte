@@ -65,19 +65,12 @@ impl ChoiceState {
     }
 }
 
-/// `true` if the user can type a message: the `Awaiting` accepts `Reply::Message`.
-fn takes_text(awaiting: &Awaiting) -> bool {
-    awaiting.accepts(&Reply::Message {
-        text: String::new(),
-    })
-}
-
 impl MainChat {
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         let awaiting = data.session.awaiting();
         match action {
             Action::Submit => self.reply(awaiting).map(Effect::SendReply),
-            Action::Edit(edit) if takes_text(awaiting) => {
+            Action::Edit(edit) if awaiting.accepts_text() => {
                 self.input.process(edit);
                 None
             }
@@ -111,7 +104,7 @@ impl MainChat {
     /// the `Awaiting` accepts it.
     fn reply(&self, awaiting: &Awaiting) -> Option<Reply> {
         let text = self.input.text.trim();
-        if !text.is_empty() && takes_text(awaiting) {
+        if !text.is_empty() && awaiting.accepts_text() {
             return Some(Reply::Message {
                 text: text.to_string(),
             });
@@ -135,12 +128,13 @@ impl MainChat {
         let width = area.width as usize;
 
         let panel = awaiting_lines(awaiting, &self.choice, data, width);
-        let input_lines = if takes_text(awaiting) {
+        let takes_text = awaiting.accepts_text();
+        let input_lines = if takes_text {
             render_input_lines(&self.input.text, width)
         } else {
             Vec::new()
         };
-        let input_height = if takes_text(awaiting) {
+        let input_height = if takes_text {
             input_lines.len() as u16 + 1
         } else {
             0
@@ -158,7 +152,7 @@ impl MainChat {
 
         frame.render_widget(Paragraph::new(Text::from(panel)), panel_area);
 
-        if takes_text(awaiting) {
+        if takes_text {
             if focused {
                 update_cursor_pos(frame, input_area, &input_lines);
             }

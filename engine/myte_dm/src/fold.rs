@@ -67,13 +67,13 @@ impl TranscriptFold {
                 push_reasoning_block(reasoning, self.assistant_content())
             }
             PromptEvent::ToolCallBegin {
-                id,
                 name,
                 internal_call_id,
             } => {
+                // The provider id arrives with the finished call. Until then the key stands in.
                 self.assistant_content().push(AssistantContent::ToolCall {
                     tool_call: ToolCall {
-                        id: id.clone(),
+                        id: internal_call_id.clone(),
                         internal_call_id: internal_call_id.clone(),
                         function: ToolFunction {
                             name: name.clone(),
@@ -86,7 +86,6 @@ impl TranscriptFold {
             PromptEvent::ToolCallDelta {
                 text,
                 internal_call_id,
-                ..
             } => {
                 let Some(buffer) = self.pending.get_mut(internal_call_id) else {
                     return;
@@ -314,7 +313,6 @@ mod tests {
 
     fn begin(key: &str) -> PromptEvent {
         PromptEvent::ToolCallBegin {
-            id: key.to_string(),
             name: "worldsmith".to_string(),
             internal_call_id: key.to_string(),
         }
@@ -433,12 +431,10 @@ mod tests {
         let fold = fold(&[
             begin("k1"),
             PromptEvent::ToolCallDelta {
-                id: "k1".to_string(),
                 text: "{\"title\":".to_string(),
                 internal_call_id: "k1".to_string(),
             },
             PromptEvent::ToolCallDelta {
-                id: "k1".to_string(),
                 text: "\"t\"}".to_string(),
                 internal_call_id: "k1".to_string(),
             },

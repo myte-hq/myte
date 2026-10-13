@@ -17,12 +17,6 @@ pub fn import_rig_messages(messages: Vec<rig::Message>) -> Vec<Message> {
     messages
 }
 
-/// Convert myte [`Message`]s back into `rig` messages,
-/// ready to feed into a follow-up prompt.
-pub fn export_rig_messages(messages: Vec<Message>) -> Vec<rig::Message> {
-    messages.into_iter().map(rig::Message::from).collect()
-}
-
 /// Stamp matching `internal_call_id`s onto all [`ToolCall`] and [`ToolResult`] in the message list.
 /// Rig's built in IDs are *not* unique for parallel tool calls and their results; this is a workaround.
 /// The use case is to display results next to their origin tool calls in frontend.
