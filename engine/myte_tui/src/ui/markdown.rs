@@ -209,14 +209,26 @@ fn diagram(source: &str, width: usize) -> Option<Text<'static>> {
     };
     let drawn = render_with_options(source, &options).ok()?;
     let style = Styles.diagram();
+    let mut rows: Vec<&str> = Vec::new();
+    for row in drawn.trim_start_matches('\n').trim_end().lines() {
+        let row = row.trim_end();
+        if is_rail(row) && rows.last() == Some(&row) {
+            continue;
+        }
+        rows.push(row);
+    }
     Some(
-        drawn
-            .trim_start_matches('\n')
-            .trim_end()
-            .lines()
-            .map(|line| Line::styled(line.trim_end().to_owned(), style))
+        rows.into_iter()
+            .map(|row| Line::styled(row.to_owned(), style))
             .collect(),
     )
+}
+
+/// A row with only vertical strokes. mermaid-text spaces layers with runs of
+/// such rows. One row of a run shows the same edges as the whole run.
+fn is_rail(row: &str) -> bool {
+    row.chars()
+        .all(|c| matches!(c, ' ' | '│' | '┆' | '┃' | '║'))
 }
 
 /// A closed `mermaid` fence. `start..end` spans the fence lines too.
@@ -332,6 +344,18 @@ mod tests {
             narrow
                 .iter()
                 .any(|line| line.contains("A[Gate] --> B[Mill]"))
+        );
+    }
+
+    #[test]
+    fn a_diagram_has_no_repeated_rail_rows() {
+        let text = "```mermaid\ngraph TD\n    R[Realm] --> N[North]\n    R --> S[South]\n    N --> K[Keep]\n```\n";
+        let lines = plain(&render(text, 80));
+        assert!(lines.iter().any(|line| line.contains("│ Keep │")));
+        assert!(
+            lines
+                .windows(2)
+                .all(|pair| !(is_rail(&pair[0]) && pair[0] == pair[1]))
         );
     }
 
