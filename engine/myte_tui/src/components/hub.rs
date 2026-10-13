@@ -430,6 +430,7 @@ fn render_overview(
     let mut doc = Document::new();
     view::brief(campaign, &mut doc);
     view::house_rules(campaign, &mut doc);
+    view::metadata(campaign, &mut doc);
     let md = doc.render_markdown(0);
     let text = markdown::render(&md, bordered_inner(width.into()));
     bordered_lines(

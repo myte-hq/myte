@@ -100,6 +100,11 @@ impl Metadata {
         self.schemas.get(kind)
     }
 
+    /// List schemas in lore kind order. Includes schemas whose fields were all dropped.
+    pub fn schemas(&self) -> impl Iterator<Item = (LoreKind, &Schema)> {
+        self.schemas.iter().map(|(kind, schema)| (*kind, schema))
+    }
+
     /// Insert a schema field into the schema of `kind`.
     pub fn create_schema_field(
         &mut self,

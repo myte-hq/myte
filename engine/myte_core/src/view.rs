@@ -87,6 +87,30 @@ pub fn stats<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
     });
 }
 
+/// View of the metadata schemas, with kind and summary for each field.
+pub fn metadata<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
+    doc.section("Metadata", |doc| {
+        let mut schemas = c
+            .meta
+            .schemas()
+            .filter(|(_, schema)| !schema.is_empty())
+            .peekable();
+        if schemas.peek().is_none() {
+            doc.paragraph("No metadata schemas.");
+        }
+        for (kind, schema) in schemas {
+            let header = kind.category().name().title_case().plural().to_string();
+            doc.section(header, |doc| {
+                doc.fields(
+                    schema.fields().map(|(name, field)| {
+                        (name, format!("`{}` · {}", field.kind, field.summary))
+                    }),
+                );
+            });
+        }
+    });
+}
+
 /// View of the campaign house rules, with full instructions for each rule.
 pub fn house_rules<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
     doc.section("House Rules", |doc| {

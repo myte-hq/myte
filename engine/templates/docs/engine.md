@@ -30,3 +30,9 @@ The schemas are unique to each campaign, and the user can change them.
 The engine checks each metadata field that you set against the schema of the lore kind.
 Metadata is optional, and no gameplay system uses it. It holds narrative flavor and context for the DM and the user.
 Name schema fields in snake_case.
+
+## Limitations
+
+The Myte version you are driving is in development and may contain bugs and missing features.
+
+**The entire play mode is a stub**. You are able to drive the player into play mode, but so far it is of no use; you are only good as a worldbuilding tool until the real game systems are built.

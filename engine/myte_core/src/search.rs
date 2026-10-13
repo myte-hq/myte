@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::convert::Infallible;
 
@@ -110,10 +111,10 @@ impl Print for SearchResults<'_> {
                 group.len()
             );
             doc.section(header, |doc| {
-                doc.fields(
+                doc.pairs(
                     group
                         .iter()
-                        .map(|(id, entry)| (id.as_plain_str(), entry.short_label())),
+                        .map(|(id, entry)| (Cow::from(id.as_plain_str()), entry.short_label())),
                 );
             });
         }

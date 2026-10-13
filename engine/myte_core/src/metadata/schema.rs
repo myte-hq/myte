@@ -21,6 +21,17 @@ impl Schema {
         Self::default()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.fields.is_empty()
+    }
+
+    /// List schema fields in name order.
+    pub fn fields(&self) -> impl Iterator<Item = (&str, &SchemaField)> {
+        self.fields
+            .iter()
+            .map(|(name, field)| (name.as_str(), field))
+    }
+
     /// Create a schema field. Rejects if the name is taken.
     pub fn create_field(&mut self, name: &str, field: SchemaField) -> CreateField {
         if self.fields.contains_key(name) {
