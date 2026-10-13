@@ -16,14 +16,6 @@ pub struct Transcript {
 }
 
 impl Transcript {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.chat.is_empty() && self.workers.values().all(|run| run.messages.is_empty())
-    }
-
     pub fn messages_of(&self, worker_id: Option<&WorkerId>) -> Option<&Vec<Message>> {
         match worker_id {
             Some(id) => self.workers.get(id).map(|w| &w.messages),

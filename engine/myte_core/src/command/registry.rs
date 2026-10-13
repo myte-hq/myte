@@ -104,7 +104,8 @@ pub struct CommandEntry {
 
 /// Output of a command invoked through the registry.
 pub struct CommandOutput {
-    message: String,
+    /// Markdown rendering of the command output.
+    pub message: String,
 }
 
 impl CommandEntry {
@@ -115,6 +116,16 @@ impl CommandEntry {
         campaign: &mut Campaign,
     ) -> Result<CommandOutput, CommandError> {
         self.handler.invoke(args, campaign)
+    }
+
+    /// Summarize an invocation of the inner command, deserializes args
+    pub fn summary(&self, args: &Value, campaign: &Campaign) -> Result<String, CommandError> {
+        self.handler.summary(args, campaign)
+    }
+
+    /// True when the inner command changes the campaign.
+    pub fn mutates(&self) -> bool {
+        self.handler.mutates()
     }
 }
 

@@ -73,10 +73,6 @@ fn takes_text(awaiting: &Awaiting) -> bool {
 }
 
 impl MainChat {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         let awaiting = data.session.awaiting();
         match action {
@@ -670,7 +666,7 @@ mod reply_tests {
     }
 
     fn typed(text: &str) -> MainChat {
-        let mut chat = MainChat::new();
+        let mut chat = MainChat::default();
         chat.input.text = text.to_string();
         chat
     }
@@ -684,7 +680,7 @@ mod reply_tests {
 
     #[test]
     fn single_choice_picks_the_cursor() {
-        let mut chat = MainChat::new();
+        let mut chat = MainChat::default();
         chat.choice.step(3, true);
         chat.choice.step(3, true);
         chat.choice.step(3, true);
@@ -696,7 +692,7 @@ mod reply_tests {
 
     #[test]
     fn multiple_choice_picks_the_marks_in_order() {
-        let mut chat = MainChat::new();
+        let mut chat = MainChat::default();
         chat.choice.step(3, true);
         chat.choice.step(3, true);
         chat.choice.toggle(3);
@@ -712,7 +708,7 @@ mod reply_tests {
     #[test]
     fn multiple_choice_with_no_marks_sends_an_empty_pick() {
         assert!(matches!(
-            MainChat::new().reply(&choice(true, false)),
+            MainChat::default().reply(&choice(true, false)),
             Some(Reply::Choice { picked }) if picked.is_empty()
         ));
     }
@@ -731,7 +727,7 @@ mod reply_tests {
 
     #[test]
     fn message_needs_text() {
-        assert!(MainChat::new().reply(&Awaiting::Message).is_none());
+        assert!(MainChat::default().reply(&Awaiting::Message).is_none());
         assert!(typed("   ").reply(&Awaiting::Message).is_none());
     }
 
@@ -743,7 +739,7 @@ mod reply_tests {
         let recover = recover();
         assert!(matches!(typed("x").reply(&kickoff), Some(Reply::Continue)));
         assert!(matches!(
-            MainChat::new().reply(&recover),
+            MainChat::default().reply(&recover),
             Some(Reply::Continue)
         ));
     }
@@ -759,7 +755,7 @@ mod reply_tests {
             recover(),
         ];
         for awaiting in &awaitings {
-            for chat in [MainChat::new(), typed("text")] {
+            for chat in [MainChat::default(), typed("text")] {
                 if let Some(reply) = chat.reply(awaiting) {
                     assert!(awaiting.accepts(&reply), "{awaiting:?} rejects {reply:?}");
                 }

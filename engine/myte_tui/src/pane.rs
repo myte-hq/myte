@@ -23,12 +23,14 @@ pub enum Pane {
     /// Session hub view - shows session stats and lists checkpoints.
     SessionHub,
     /// Browse campaign state
+    #[expect(dead_code, reason = "campaign pane WIP")]
     Campaign,
     /// Browse worker and command timeline
     Timeline,
     /// Master agent chat
     Chat,
     /// View full worker chat history
+    #[expect(dead_code, reason = "timeline pane WIP")]
     Worker(WorkerId),
 }
 
@@ -114,6 +116,7 @@ impl PaneState {
         &self.main_chat.input.text
     }
 
+    #[expect(dead_code, reason = "timeline pane WIP")]
     fn get_worker_chat(&mut self, worker_id: &WorkerId) -> &mut WorkerChat {
         self.worker_chat
             .entry(worker_id.clone())

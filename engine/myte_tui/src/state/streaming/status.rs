@@ -63,20 +63,6 @@ impl StreamingStatus {
         )
     }
 
-    pub fn is_active(&self) -> bool {
-        matches!(
-            self,
-            StreamingStatus::Working
-                | StreamingStatus::Thinking
-                | StreamingStatus::Typing
-                | StreamingStatus::Waiting
-        )
-    }
-
-    pub fn is_paused(&self) -> bool {
-        matches!(self, StreamingStatus::Paused)
-    }
-
     pub fn short_label(&self) -> Option<&str> {
         match self {
             StreamingStatus::Ready => None,

@@ -4,6 +4,9 @@ use unicode_width::UnicodeWidthStr;
 // ! AI Generated territory mostly. thread carefully
 // (accomplishes text wrapping with markdown formatting, pure magic)
 
+/// A table line split into its non-table prefix and its frame.
+type SplitLine = (Vec<(String, Style)>, Vec<(String, Style)>);
+
 /// Box-drawing chars tui-markdown draws table frames with.
 const BOX_CHARS: &[char] = &['─', '│', '┌', '┐', '├', '┤', '└', '┴', '┘', '┬', '┼'];
 
@@ -258,8 +261,7 @@ fn parse_table(run: &[Vec<(String, Style)>]) -> Option<ParsedTable> {
     // "> ", continuation indent) and the frame. The prefix must have the
     // same display width on every line, or the boundaries drift.
     let (_, prefix_width) = table_start(&run[0])?;
-    let mut parts: Vec<(Vec<(String, Style)>, Vec<(String, Style)>)> =
-        Vec::with_capacity(run.len());
+    let mut parts: Vec<SplitLine> = Vec::with_capacity(run.len());
     for line in run {
         let (idx, width) = table_start(line)?;
         if width != prefix_width {
@@ -289,7 +291,7 @@ fn parse_table(run: &[Vec<(String, Style)>]) -> Option<ParsedTable> {
         .iter()
         .position(|(_, part)| border_bounds(part, '├', '┼', '┤') == Some(bounds.clone()))?;
 
-    let parse_rows = |slice: &[(Vec<(String, Style)>, Vec<(String, Style)>)]| {
+    let parse_rows = |slice: &[SplitLine]| {
         slice
             .iter()
             .map(|(_, part)| {

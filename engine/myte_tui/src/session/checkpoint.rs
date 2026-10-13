@@ -234,16 +234,6 @@ pub struct Node {
     pub next: Option<Awaiting>,
 }
 
-impl Node {
-    pub fn message(&self) -> &'static str {
-        match &self.author {
-            Author::AgentRound => "Agent round",
-            Author::User => "User edit",
-            Author::Engine => "Engine stall",
-        }
-    }
-}
-
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct RoundStats {
     /// Token usage of the master agent run.

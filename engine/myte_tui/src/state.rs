@@ -27,8 +27,6 @@ use crate::tasks::{self, AbortOnDrop, TaskEvent};
 pub mod input;
 /// Text scrolling state
 pub mod scroll;
-/// UI element selection
-pub mod select;
 /// LLM output streaming
 pub mod streaming;
 
@@ -264,6 +262,7 @@ impl AppData {
 /// Elm-inspired app effects created by UI components in response to user actions.
 /// This allows components to run code that affect other parts of app state, without closures or pointer aliasing.
 pub enum Effect {
+    #[expect(dead_code, reason = "no component quits through an effect yet")]
     Quit,
     /// Start a round that answers the current `Awaiting` of the session.
     SendReply(Reply),
@@ -276,6 +275,7 @@ pub enum Effect {
     EnterSession(SessionKey),
     SaveSessionAs(SessionKey),
     ContinueActiveSession,
+    #[expect(dead_code, reason = "checkpoint rewind is not implemented yet")]
     RewindTo(CheckpointId),
     ClosePopup,
     /// Save the settings and switch the harness to the active provider in them.
@@ -843,7 +843,7 @@ mod tests {
         let next = state.data.session.awaiting().next(&end);
         state.data.session.append_node(
             Author::Engine,
-            Transcript::new(),
+            Transcript::default(),
             None,
             None,
             Some((end, next)),
@@ -869,6 +869,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::await_holding_lock,
+        reason = "ENV_LOCK serializes environment access across test threads, each test has its own runtime"
+    )]
     async fn an_interrupted_round_commits_and_awaits_a_follow_up() {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_interrupt_test");
@@ -962,7 +966,7 @@ mod tests {
         state
             .data
             .session
-            .append_node(Author::User, Transcript::new(), None, None, None);
+            .append_node(Author::User, Transcript::default(), None, None, None);
 
         start_draft(&mut state);
         assert!(state.data.streaming.is_streaming());

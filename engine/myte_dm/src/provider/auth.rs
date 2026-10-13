@@ -50,13 +50,19 @@ pub enum AuthError {
     BrowserOnly(&'static str),
     /// The provider rejected the sign-in or the token exchange.
     #[error("{0}")]
-    Provider(#[from] copilot_auth::AuthError),
+    Provider(Box<copilot_auth::AuthError>),
     /// Anthropic rejected the sign-in or the token exchange, or the stored login is unusable.
     #[error("{0}")]
     Anthropic(String),
     /// The token directory could not be read or written.
     #[error("token storage: {0}")]
     Io(#[from] std::io::Error),
+}
+
+impl From<copilot_auth::AuthError> for AuthError {
+    fn from(err: copilot_auth::AuthError) -> Self {
+        Self::Provider(Box::new(err))
+    }
 }
 
 /// What a provider client sends with each request.

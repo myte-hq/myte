@@ -27,6 +27,10 @@ mod status;
 pub use status::StreamingStatus;
 
 /// An event from the task that runs a round.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "almost every event is `Stream`, boxing it costs an allocation per event"
+)]
 pub enum RoundEvent {
     /// An event of the engine stream.
     Stream(StreamEvent),

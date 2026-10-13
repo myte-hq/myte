@@ -64,6 +64,6 @@ pub enum Scroll {
     JumpDown,
     LineUp,
     LineDown,
-    ScrollUp,
-    ScrollDown,
+    WheelUp,
+    WheelDown,
 }

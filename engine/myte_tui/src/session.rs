@@ -160,7 +160,7 @@ mod tests {
     fn a_stamped_checkpoint_awaits_its_kickoff() {
         let mut session = Session::default();
         let root = session.cursor.clone();
-        session.append_node(Author::User, Transcript::new(), None, None, None);
+        session.append_node(Author::User, Transcript::default(), None, None, None);
 
         session.create_checkpoint(
             GameMode::Play,

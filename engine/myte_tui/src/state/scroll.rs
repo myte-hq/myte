@@ -41,8 +41,8 @@ impl ScrollState {
             Scroll::JumpDown => self.jump_down(),
             Scroll::LineUp => self.line_up(),
             Scroll::LineDown => self.line_down(),
-            Scroll::ScrollUp => self.scroll_up(),
-            Scroll::ScrollDown => self.scroll_down(),
+            Scroll::WheelUp => self.scroll_up(),
+            Scroll::WheelDown => self.scroll_down(),
         }
     }
 
