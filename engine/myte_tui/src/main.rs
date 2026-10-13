@@ -40,6 +40,8 @@ mod config;
 mod input;
 /// Structured trace records and the tracing layer that produces them
 mod log;
+/// Single-value render caches
+mod memo;
 /// Interface panes
 mod pane;
 /// Save and load sessions
@@ -50,6 +52,8 @@ mod session;
 mod state;
 /// Background tasks and their events
 mod tasks;
+#[cfg(test)]
+mod testing;
 /// Terminal ui - layout and design
 mod ui;
 

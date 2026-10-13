@@ -13,11 +13,12 @@ use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use crate::action::{Action, Edit, Select};
+use crate::memo::Memo;
 use crate::pane::Pane;
-use crate::session::{Checkpoint, CheckpointId, Session};
+use crate::session::{Checkpoint, CheckpointId, NodeId, NodesKey, Session};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::wrap::bordered_lines;
-use crate::ui::{age, fit, markdown};
+use crate::ui::{age, draw_lines, fit, markdown};
 
 /// Width of the side column: the key panel, the checkpoint tree and the checkpoint card,
 /// borders included.
@@ -38,6 +39,20 @@ pub struct Hub {
     selected: Option<CheckpointId>,
     /// The session cursor at the last sync. When the cursor moves, the selection follows it.
     seen_cursor: Option<CheckpointId>,
+    /// The campaign stats and overview panels. The overview renders markdown.
+    campaign: Memo<CampaignKey, Vec<Line<'static>>>,
+    card: Memo<(u64, NodesKey), CardCounts>,
+}
+
+/// Identifies the panels of an active campaign: the campaign comes from a round node,
+/// or from the seed of the checkpoint. Rounds and seeds never change.
+#[derive(PartialEq)]
+struct CampaignKey {
+    epoch: u64,
+    checkpoint: CheckpointId,
+    node: Option<NodeId>,
+    width: u16,
+    is_cursor: bool,
 }
 
 impl Default for Hub {
@@ -46,6 +61,8 @@ impl Default for Hub {
             scroll: ScrollState::pager(),
             selected: None,
             seen_cursor: None,
+            campaign: Memo::default(),
+            card: Memo::default(),
         }
     }
 }
@@ -94,6 +111,8 @@ impl Hub {
         let is_cursor = selected == session.cursor;
 
         let keys = render_keys(if is_cursor { "Chat" } else { "Go to selected" });
+        let card_key = (data.session_epoch, session.nodes_key(&selected));
+        let counts = self.card.get(card_key, || CardCounts::of(checkpoint));
         let card = render_checkpoint(
             vec![
                 if is_cursor { "Active" } else { "Selected" }.bold(),
@@ -101,6 +120,7 @@ impl Hub {
                 selected.as_str().magenta(),
             ],
             checkpoint,
+            counts,
             session.is_locked(&selected),
         );
 
@@ -116,7 +136,7 @@ impl Hub {
         side.extend(render_tree(session, &selected, max_rows));
         side.extend(card);
 
-        let mut lines = Vec::new();
+        let mut lead = Vec::new();
         let area = if wide {
             let [side_area, _, main] = Layout::horizontal([
                 Constraint::Length(SIDE_WIDTH),
@@ -127,21 +147,30 @@ impl Hub {
             frame.render_widget(Paragraph::new(side), side_area);
             main
         } else {
-            lines.extend(side);
-            lines.push(Line::default());
+            lead = side;
+            lead.push(Line::default());
             area
         };
 
-        let note = (!is_cursor).then(|| " (selected checkpoint)".gray());
-        let campaign = checkpoint.active_campaign();
-        lines.extend(render_stats(campaign, area.width, note.clone()));
-        lines.push(Line::default());
-        lines.extend(render_overview(campaign, area.width, note));
-        self.scroll.readjust(area.height, lines.len());
-        frame.render_widget(
-            Paragraph::new(lines).scroll(self.scroll.paragraph_scroll()),
-            area,
-        );
+        let campaign_key = CampaignKey {
+            epoch: data.session_epoch,
+            checkpoint: selected.clone(),
+            node: checkpoint.active_campaign_node().cloned(),
+            width: area.width,
+            is_cursor,
+        };
+        let campaign = self.campaign.get(campaign_key, || {
+            let note = (!is_cursor).then(|| " (selected checkpoint)".gray());
+            let campaign = checkpoint.active_campaign();
+            let mut lines = render_stats(campaign, area.width, note.clone());
+            lines.push(Line::default());
+            lines.extend(render_overview(campaign, area.width, note));
+            lines
+        });
+        self.scroll
+            .readjust(area.height, lead.len() + campaign.len());
+        let rows = lead.iter().chain(campaign).skip(self.scroll.offset);
+        draw_lines(frame, area, rows);
     }
 }
 
@@ -421,9 +450,42 @@ fn count_line(count: usize, singular: &str, plural: &str, color: Color) -> Line<
     ])
 }
 
+/// The counts on a checkpoint card. Each count walks all rounds of the checkpoint.
+struct CardCounts {
+    edits: usize,
+    exchanges: usize,
+    commands: usize,
+    workers: usize,
+}
+
+impl CardCounts {
+    fn of(checkpoint: &Checkpoint) -> Self {
+        let exchanges = checkpoint
+            .chat(None)
+            .iter()
+            .filter(|msg| match msg {
+                Message::User { content } => content
+                    .iter()
+                    .any(|c| matches!(c, UserContent::Text { .. })),
+                _ => false,
+            })
+            .count();
+        Self {
+            edits: checkpoint
+                .rounds()
+                .filter(|round| round.campaign.is_some())
+                .count(),
+            exchanges,
+            commands: checkpoint.commands().len(),
+            workers: checkpoint.workers().len(),
+        }
+    }
+}
+
 fn render_checkpoint(
     label: Vec<Span<'_>>,
     checkpoint: &Checkpoint,
+    counts: &CardCounts,
     locked: bool,
 ) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
@@ -454,40 +516,31 @@ fn render_checkpoint(
         ])
     });
 
-    let num_edits = checkpoint
-        .rounds()
-        .filter(|round| round.campaign.is_some())
-        .count();
-    lines.push(if num_edits == 0 {
+    lines.push(if counts.edits == 0 {
         Line::from("No campaign edits".green())
     } else {
-        count_line(num_edits, "campaign edit", "campaign edits", Color::Green)
+        count_line(
+            counts.edits,
+            "campaign edit",
+            "campaign edits",
+            Color::Green,
+        )
     });
 
-    let num_exchanges = checkpoint
-        .chat(None)
-        .iter()
-        .filter(|msg| match msg {
-            Message::User { content } => content
-                .iter()
-                .any(|c| matches!(c, UserContent::Text { .. })),
-            _ => false,
-        })
-        .count();
     lines.push(count_line(
-        num_exchanges,
+        counts.exchanges,
         "chat exchange",
         "chat exchanges",
         Color::Blue,
     ));
     lines.push(count_line(
-        checkpoint.commands().len(),
+        counts.commands,
         "command invoked",
         "commands invoked",
         Color::Yellow,
     ));
     lines.push(count_line(
-        checkpoint.workers().len(),
+        counts.workers,
         "worker executed",
         "workers executed",
         Color::Magenta,
@@ -500,4 +553,74 @@ fn render_checkpoint(
         Style::default().gray(),
         Style::default(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use myte_core::campaign::Campaign;
+    use myte_dm::session::GameMode;
+
+    use super::*;
+    use crate::components::transcript::tests::round;
+    use crate::session::Round;
+    use crate::testing::{app_data, draw, text};
+
+    /// Draw the hub, then a fresh hub with no cache, and compare the two.
+    fn check(hub: &mut Hub, data: &mut AppData, width: u16) -> String {
+        crate::testing::age(&mut data.session);
+        let cached = draw(width, 40, |frame| {
+            hub.render(frame, frame.area(), data, true)
+        });
+        let fresh = draw(width, 40, |frame| {
+            Hub::default().render(frame, frame.area(), data, true)
+        });
+        assert_eq!(text(&cached), text(&fresh));
+        assert_eq!(cached, fresh);
+        text(&cached)
+    }
+
+    fn edit(title: &str) -> Round {
+        let mut campaign = Campaign::default();
+        campaign.brief.title = Some(title.into());
+        Round {
+            campaign: Some(Box::new(campaign)),
+            ..round(0, None)
+        }
+    }
+
+    #[test]
+    fn the_cached_hub_matches_a_fresh_hub_through_session_changes() {
+        let mut session = Session::default();
+        session.append_round(round(0, None));
+        let mut data = app_data(session);
+        let mut hub = Hub::default();
+        for width in [120, 60, 120] {
+            check(&mut hub, &mut data, width);
+        }
+
+        data.session.append_round(edit("The Gate Keep"));
+        assert!(check(&mut hub, &mut data, 120).contains("The Gate Keep"));
+        data.session.append_round(round(1, None));
+        assert!(check(&mut hub, &mut data, 120).contains("The Gate Keep"));
+
+        data.session.undo();
+        data.session.undo();
+        assert!(!check(&mut hub, &mut data, 120).contains("The Gate Keep"));
+        data.session.redo();
+        assert!(check(&mut hub, &mut data, 120).contains("The Gate Keep"));
+
+        let root = data.session.cursor.clone();
+        data.session
+            .create_checkpoint(GameMode::Play, "At the gate".to_string(), None);
+        data.session.append_round(edit("The Mill"));
+        assert!(check(&mut hub, &mut data, 120).contains("The Mill"));
+        data.session.move_cursor(&root);
+        assert!(check(&mut hub, &mut data, 120).contains("The Gate Keep"));
+
+        let mut other = Session::default();
+        other.append_round(edit("Elsewhere"));
+        data.session = other;
+        data.session_epoch += 1;
+        assert!(check(&mut hub, &mut data, 120).contains("Elsewhere"));
+    }
 }

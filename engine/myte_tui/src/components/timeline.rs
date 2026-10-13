@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use indexmap::IndexMap;
+use jiff::Timestamp;
 
 use myte_dm::message::{AssistantContent, Message, UserContent};
 use myte_dm::round::CommandRecord;
@@ -15,11 +16,12 @@ use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use crate::action::{Action, Select};
+use crate::memo::Memo;
 use crate::session::checkpoint::NodeKind;
-use crate::session::{Checkpoint, Transcript};
+use crate::session::{Checkpoint, NodesKey, Transcript};
 use crate::state::streaming::{Streaming, StreamingStatus};
 use crate::state::{AppData, Effect, ScrollState};
-use crate::ui::{age, fit};
+use crate::ui::{age, draw_lines, fit};
 
 const SEPARATOR: &str = " ┊ ";
 
@@ -34,10 +36,14 @@ const MIN_CELL_WIDTH: usize = 27;
 /// Each row is an event, each column is an agent. The master column stays pinned,
 /// Left and Right scroll the worker columns. The view follows the bottom until the user
 /// scrolls up.
+///
+/// The rows of the committed nodes are cached by the node list. The round in flight
+/// and the age labels build at draw time, and only the visible rows become lines.
 #[derive(Default)]
 pub struct Timeline {
     scroll: ScrollState,
     first_worker: usize,
+    committed: Memo<(u64, NodesKey), Committed>,
 }
 
 impl Timeline {
@@ -52,12 +58,14 @@ impl Timeline {
     }
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData) {
-        let (_, checkpoint) = data.session.active_checkpoint();
-        let table = Table::of(checkpoint, &data.streaming);
+        let (id, checkpoint) = data.session.active_checkpoint();
+        let key = (data.session_epoch, data.session.nodes_key(id));
+        let committed = self.committed.get(key, || Committed::of(checkpoint));
+        let table = Table::of(committed, &data.streaming);
 
         let width = area.width as usize;
         let fits = width.saturating_sub(MIN_CELL_WIDTH) / (MIN_CELL_WIDTH + SEPARATOR_WIDTH) + 1;
-        let workers = table.agents.len() - 1;
+        let workers = table.agent_count() - 1;
         self.first_worker = self.first_worker.min(workers.saturating_sub(fits - 1));
         let mut shown = vec![0];
         shown.extend((1..=workers).skip(self.first_worker).take(fits - 1));
@@ -76,22 +84,19 @@ impl Timeline {
             head_area,
         );
 
-        let body = if table.rows.is_empty() {
-            vec![Line::from(
-                "No rounds in this checkpoint yet.".dark_gray().italic(),
-            )]
-        } else {
-            table
-                .rows
-                .iter()
-                .map(|row| row.line(&shown, &widths, width))
-                .collect()
-        };
-        self.scroll.readjust(body_area.height, body.len());
-        frame.render_widget(
-            Paragraph::new(body).scroll(self.scroll.paragraph_scroll()),
-            body_area,
-        );
+        let count = table.row_count();
+        if count == 0 {
+            self.scroll.readjust(body_area.height, 1);
+            let empty = Line::from("No rounds in this checkpoint yet.".dark_gray().italic());
+            draw_lines(frame, body_area, [empty]);
+            return;
+        }
+        self.scroll.readjust(body_area.height, count);
+        let rows = table
+            .rows()
+            .skip(self.scroll.offset)
+            .map(|row| row.line(&shown, &widths, width));
+        draw_lines(frame, body_area, rows);
     }
 }
 
@@ -112,7 +117,7 @@ struct Agent {
 
 enum Row {
     /// Spans the full width, at the start of each round.
-    Divider(String, Style),
+    Divider(Label, Style),
     /// Events of one moment, at most one per column.
     Events(Vec<(usize, Span<'static>)>),
 }
@@ -121,7 +126,7 @@ impl Row {
     fn line(&self, shown: &[usize], widths: &[usize], width: usize) -> Line<'static> {
         match self {
             Row::Divider(label, style) => {
-                let text = format!("── {label} ");
+                let text = format!("── {} ", label.text());
                 let rest = width.saturating_sub(text.width());
                 Line::from(vec![
                     Span::styled(text, *style),
@@ -149,15 +154,41 @@ impl Row {
     }
 }
 
-struct Table {
-    agents: Vec<Agent>,
-    rows: Vec<Row>,
+/// The text of a divider. The ages in it change over time, so it builds at draw time.
+enum Label {
+    Round(usize, Timestamp),
+    Locked(Timestamp),
+    Live(usize, Instant),
 }
 
-impl Table {
-    /// The nodes of `checkpoint`, then the round in flight, when there is one.
-    fn of(checkpoint: &Checkpoint, streaming: &Streaming) -> Self {
-        let committed = checkpoint
+impl Label {
+    fn text(&self) -> String {
+        match self {
+            Label::Round(n, at) => format!("Round {n} · {}", age(*at)),
+            Label::Locked(at) => format!("Locked · {}", age(*at)),
+            Label::Live(n, started) => {
+                let elapsed = Duration::from_secs(started.elapsed().as_secs());
+                format!(
+                    "Round {n} · live for {}",
+                    humantime::format_duration(elapsed)
+                )
+            }
+        }
+    }
+}
+
+/// The agents and rows of the committed nodes of a checkpoint.
+struct Committed {
+    /// The master, then the workers in first-seen order.
+    agents: Vec<Agent>,
+    columns: HashMap<WorkerId, usize>,
+    rows: Vec<Row>,
+    rounds: usize,
+}
+
+impl Committed {
+    fn of(checkpoint: &Checkpoint) -> Self {
+        let steps = checkpoint
             .nodes
             .iter()
             .map(|node| {
@@ -170,59 +201,117 @@ impl Table {
                 (node.at, step)
             })
             .collect::<Vec<_>>();
-        let live = streaming.is_streaming().then(|| RoundView::live(streaming));
 
         let mut agents = vec![Agent {
             name: "Master".to_string(),
             title: String::new(),
         }];
         let mut columns = HashMap::new();
-        let views = committed.iter().filter_map(|(_, step)| match step {
-            Step::Round(view) => Some(view),
-            Step::Lock(_) => None,
-        });
-        for view in views.chain(live.as_ref()) {
-            for (id, worker) in &view.workers {
-                if columns.contains_key(*id) {
-                    continue;
-                }
-                columns.insert((*id).clone(), agents.len());
-                agents.push(Agent {
-                    name: worker.name.to_string(),
-                    title: format!("{} [{id}]", worker.title),
-                });
+        for (_, step) in &steps {
+            if let Step::Round(view) = step {
+                add_workers(view, &mut columns, &mut agents, 0);
             }
         }
 
         let mut rows = Vec::new();
         let mut rounds = 0;
-        for (at, step) in &committed {
+        for (at, step) in &steps {
             match step {
                 Step::Round(view) => {
                     rounds += 1;
-                    let label = format!("Round {rounds} · {}", age(*at));
+                    let label = Label::Round(rounds, *at);
                     rows.push(Row::Divider(label, Style::new().gray().bold()));
                     RoundWalk::new(view, &columns, &mut rows).run();
                 }
                 Step::Lock(stamp) => {
-                    let label = format!("Locked · {}", age(*at));
-                    rows.push(Row::Divider(label, Style::new().magenta().bold()));
+                    rows.push(Row::Divider(
+                        Label::Locked(*at),
+                        Style::new().magenta().bold(),
+                    ));
                     rows.push(Row::Events(vec![(0, stamp.to_string().magenta())]));
                 }
             }
         }
-        if let Some(view) = &live {
-            let elapsed = Duration::from_secs(streaming.started_at.elapsed().as_secs());
-            let label = format!(
-                "Round {} · live for {}",
-                rounds + 1,
-                humantime::format_duration(elapsed)
-            );
-            rows.push(Row::Divider(label, Style::new().yellow().bold()));
-            RoundWalk::new(view, &columns, &mut rows).run();
+        Self {
+            agents,
+            columns,
+            rows,
+            rounds,
         }
+    }
+}
 
-        Self { agents, rows }
+/// Give each worker of `view` that has no column yet the next column.
+/// `first` is the column of the first entry of `agents`.
+fn add_workers(
+    view: &RoundView,
+    columns: &mut HashMap<WorkerId, usize>,
+    agents: &mut Vec<Agent>,
+    first: usize,
+) {
+    for (id, worker) in &view.workers {
+        if columns.contains_key(*id) {
+            continue;
+        }
+        columns.insert((*id).clone(), first + agents.len());
+        agents.push(Agent {
+            name: worker.name.to_string(),
+            title: format!("{} [{id}]", worker.title),
+        });
+    }
+}
+
+/// The committed part, then the round in flight, when there is one.
+struct Table<'a> {
+    committed: &'a Committed,
+    /// The workers of the round in flight that no committed node has.
+    agents: Vec<Agent>,
+    rows: Vec<Row>,
+}
+
+impl<'a> Table<'a> {
+    fn of(committed: &'a Committed, streaming: &Streaming) -> Self {
+        let mut table = Self {
+            committed,
+            agents: Vec::new(),
+            rows: Vec::new(),
+        };
+        if !streaming.is_streaming() {
+            return table;
+        }
+        let view = RoundView::live(streaming);
+        let mut columns = committed.columns.clone();
+        add_workers(
+            &view,
+            &mut columns,
+            &mut table.agents,
+            committed.agents.len(),
+        );
+        let label = Label::Live(committed.rounds + 1, streaming.started_at);
+        table
+            .rows
+            .push(Row::Divider(label, Style::new().yellow().bold()));
+        RoundWalk::new(&view, &columns, &mut table.rows).run();
+        table
+    }
+
+    fn agent_count(&self) -> usize {
+        self.committed.agents.len() + self.agents.len()
+    }
+
+    fn agent(&self, column: usize) -> &Agent {
+        let committed = &self.committed.agents;
+        committed
+            .get(column)
+            .unwrap_or_else(|| &self.agents[column - committed.len()])
+    }
+
+    fn row_count(&self) -> usize {
+        self.committed.rows.len() + self.rows.len()
+    }
+
+    fn rows(&self) -> impl Iterator<Item = &Row> {
+        self.committed.rows.iter().chain(&self.rows)
     }
 
     fn head(
@@ -241,7 +330,7 @@ impl Table {
                 names.push(SEPARATOR.dark_gray());
                 titles.push(SEPARATOR.dark_gray());
             }
-            let agent = &self.agents[*column];
+            let agent = self.agent(*column);
             let mut name = agent.name.clone();
             if i == 1 && hidden_left > 0 {
                 name = format!("‹{hidden_left} {name}");
@@ -515,5 +604,85 @@ fn end_span(end: &RoundEnd) -> Span<'static> {
         } => "✓ offered choices".cyan(),
         RoundEnd::Failed { message, .. } => format!("✗ {message}").red(),
         RoundEnd::Interrupted => "⏸ interrupted".yellow(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use myte_dm::event::{HarnessEvent, StreamEvent};
+    use myte_dm::session::{Awaiting, GameMode, RoundEnd};
+
+    use super::*;
+    use crate::components::transcript::tests::{feed, live_events, round};
+    use crate::session::Session;
+    use crate::testing::{app_data, draw, text};
+
+    /// Draw the timeline, then a fresh timeline with no cache, and compare the two.
+    fn check(timeline: &mut Timeline, data: &mut AppData, width: u16) {
+        crate::testing::age(&mut data.session);
+        let cached = draw(width, 30, |frame| {
+            timeline.render(frame, frame.area(), data)
+        });
+        let fresh = draw(width, 30, |frame| {
+            Timeline::default().render(frame, frame.area(), data)
+        });
+        assert_eq!(text(&cached), text(&fresh));
+        assert_eq!(cached, fresh);
+    }
+
+    #[test]
+    fn the_cached_timeline_matches_a_fresh_timeline_through_rounds() {
+        let worker = WorkerId::new();
+        let mut session = Session::default();
+        session.append_round(round(0, Some(&worker)));
+        session.append_round(round(1, None));
+        let mut data = app_data(session);
+        let mut timeline = Timeline::default();
+        for width in [80, 160, 80] {
+            check(&mut timeline, &mut data, width);
+        }
+
+        let live = WorkerId::new();
+        let start = StreamEvent::Harness {
+            ev: HarnessEvent::WorkerStart {
+                id: live.clone(),
+                parent_id: None,
+                name: "scout".to_string(),
+                title: "Scout".to_string(),
+                prompt: "Find the mill.".to_string(),
+            },
+        };
+        feed(&mut data, None, live_events()[0].clone());
+        data.streaming.on_stream_event(start, &mut data.session);
+        check(&mut timeline, &mut data, 160);
+        for event in live_events() {
+            feed(&mut data, Some(&live), event);
+            check(&mut timeline, &mut data, 160);
+        }
+
+        let end = StreamEvent::End {
+            output: crate::state::streaming::tests::output(
+                RoundEnd::Completed { op: None },
+                Awaiting::Message,
+            ),
+        };
+        data.streaming.on_stream_event(end, &mut data.session);
+        check(&mut timeline, &mut data, 160);
+
+        data.session.undo();
+        check(&mut timeline, &mut data, 160);
+        data.session.redo();
+        check(&mut timeline, &mut data, 160);
+
+        let root = data.session.cursor.clone();
+        data.session
+            .create_checkpoint(GameMode::Edit, "At the gate".to_string(), None);
+        check(&mut timeline, &mut data, 160);
+        data.session.move_cursor(&root);
+        check(&mut timeline, &mut data, 160);
+
+        data.session = Session::default();
+        data.session_epoch += 1;
+        check(&mut timeline, &mut data, 160);
     }
 }

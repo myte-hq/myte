@@ -15,6 +15,15 @@ pub mod transcript;
 /// Session key, plain string.
 pub type SessionKey = String;
 
+/// Identifies the node list of one checkpoint in a session. Nodes never change, and a new
+/// node gets a new ID, so the length and the last ID tell apart append, undo and redo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NodesKey {
+    checkpoint: CheckpointId,
+    len: usize,
+    last: Option<NodeId>,
+}
+
 /// Persistent session state.
 ///
 /// The session consists of a `tree` of checkpoints and a `cursor` pointing to the active checkpoint.
@@ -69,6 +78,19 @@ impl Session {
     /// What the next round on the active checkpoint accepts.
     pub fn awaiting(&self) -> &Awaiting {
         self.active_checkpoint().1.awaiting()
+    }
+
+    /// See [`NodesKey`]. An unknown ID gives the key of an empty checkpoint.
+    pub fn nodes_key(&self, id: &CheckpointId) -> NodesKey {
+        let nodes = self
+            .tree
+            .get(id)
+            .map_or(&[][..], |checkpoint| &checkpoint.nodes);
+        NodesKey {
+            checkpoint: id.clone(),
+            len: nodes.len(),
+            last: nodes.last().map(|node| node.id.clone()),
+        }
     }
 
     pub fn active_checkpoint_mut(&mut self) -> &mut Checkpoint {

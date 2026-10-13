@@ -56,6 +56,21 @@ pub fn age(at: jiff::Timestamp) -> String {
     format!("{} ago", humantime::format_duration(elapsed))
 }
 
+/// Draw one line per row of `area`, from the top. Lines past the bottom are not read,
+/// so `lines` can be a lazy window into a long cached list.
+pub fn draw_lines<W: Widget>(frame: &mut Frame, area: Rect, lines: impl IntoIterator<Item = W>) {
+    for (y, line) in (area.y..area.bottom()).zip(lines) {
+        frame.render_widget(
+            line,
+            Rect {
+                y,
+                height: 1,
+                ..area
+            },
+        );
+    }
+}
+
 /// Calculated layout areas for the interface.
 struct UiLayout {
     /// Top bar

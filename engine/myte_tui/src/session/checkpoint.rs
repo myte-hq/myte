@@ -91,6 +91,16 @@ impl Checkpoint {
             .unwrap_or(&self.seed)
     }
 
+    /// The node of the round whose campaign [`Checkpoint::active_campaign`] returns.
+    /// `None` when it returns the seed.
+    pub fn active_campaign_node(&self) -> Option<&NodeId> {
+        self.nodes
+            .iter()
+            .rev()
+            .find(|node| node.round().is_some_and(|round| round.campaign.is_some()))
+            .map(|node| &node.id)
+    }
+
     /// What the engine currently expects as its input format for the next round.
     /// A locked checkpoint awaits nothing.
     pub fn awaiting(&self) -> &Awaiting {

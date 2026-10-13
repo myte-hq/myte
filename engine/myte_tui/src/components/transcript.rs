@@ -26,7 +26,7 @@ use crate::action::Scroll;
 use crate::session::NodeId;
 use crate::state::{AppData, ScrollState};
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
-use crate::ui::{MID_DOT, markdown};
+use crate::ui::{MID_DOT, draw_lines, markdown};
 
 const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
 const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
@@ -124,17 +124,7 @@ impl TranscriptView {
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData) {
         self.sync(data, area.width);
         self.scroll.readjust(area.height, self.height());
-        let rows = self.rows(self.scroll.offset).take(area.height.into());
-        for (y, line) in (area.y..).zip(rows) {
-            frame.render_widget(
-                line,
-                Rect {
-                    y,
-                    height: 1,
-                    ..area
-                },
-            );
-        }
+        draw_lines(frame, area, self.rows(self.scroll.offset));
     }
 
     /// Bring the cache up to date with `data`. Without a change, this costs one walk
@@ -620,10 +610,9 @@ fn scalar_span(value: &serde_json::Value) -> Span<'static> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use myte_dm::event::{HarnessEvent, PromptEvent, StreamEvent};
     use myte_dm::message::ToolFunction;
-    use myte_dm::provider::ProviderChoice;
     use myte_dm::session::{Awaiting, GameMode, RoundEnd};
     use serde_json::json;
 
@@ -632,7 +621,7 @@ mod tests {
     use crate::session::checkpoint::tests::completed;
     use crate::session::transcript::WorkerRun;
     use crate::session::{Round, Session, Transcript};
-    use crate::state::streaming::Streaming;
+    use crate::testing::app_data;
 
     /// The renderer from before the cache: one pass over all messages.
     fn render_transcript<'a>(
@@ -820,22 +809,6 @@ mod tests {
         lines
     }
 
-    fn app_data(session: Session) -> AppData {
-        let (pipe, _) = tokio::sync::mpsc::unbounded_channel();
-        AppData {
-            session_dir: Vec::new(),
-            session_key: None,
-            session,
-            session_epoch: 0,
-            streaming: Streaming::new(pipe),
-            provider: ProviderChoice::Ollama,
-            show_tool_calls: false,
-            show_reasoning: false,
-            show_console: false,
-            auth_error: None,
-        }
-    }
-
     fn call(id: &str, name: &str, arguments: serde_json::Value) -> AssistantContent {
         AssistantContent::ToolCall {
             tool_call: ToolCall {
@@ -928,7 +901,7 @@ mod tests {
         ]
     }
 
-    fn round(n: usize, worker: Option<&WorkerId>) -> Round {
+    pub(crate) fn round(n: usize, worker: Option<&WorkerId>) -> Round {
         let mut transcript = Transcript {
             chat: chat(n),
             ..Default::default()
@@ -982,7 +955,7 @@ mod tests {
         a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b))
     }
 
-    fn feed(data: &mut AppData, worker_id: Option<&WorkerId>, ev: PromptEvent) {
+    pub(crate) fn feed(data: &mut AppData, worker_id: Option<&WorkerId>, ev: PromptEvent) {
         let event = StreamEvent::Prompt {
             ev,
             worker_id: worker_id.cloned(),
@@ -990,7 +963,7 @@ mod tests {
         data.streaming.on_stream_event(event, &mut data.session);
     }
 
-    fn live_events() -> Vec<PromptEvent> {
+    pub(crate) fn live_events() -> Vec<PromptEvent> {
         let delta = |text: &str| PromptEvent::TextDelta {
             text: text.to_string(),
         };

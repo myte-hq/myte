@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::sync::mpsc;
+use std::time::Duration;
 
 use color_eyre::eyre::Result;
 use myte_dm::event::StreamEvent;
@@ -200,8 +201,23 @@ impl AppState {
     }
 
     /// Pull pending trace records into the console log.
-    pub fn drain_logs(&mut self, log_rx: &mpsc::Receiver<LogEntry>) {
-        self.console.push(log_rx.try_iter());
+    /// Returns true when new records show on screen.
+    pub fn drain_logs(&mut self, log_rx: &mpsc::Receiver<LogEntry>) -> bool {
+        self.console.push(log_rx.try_iter()) && self.data.show_console
+    }
+
+    /// How often the screen changes with no event: the spinner of a round in flight,
+    /// or the age labels of the hub, the timeline and the console. `None` when nothing moves.
+    pub fn redraw_every(&self) -> Option<Duration> {
+        if self.data.streaming.is_streaming() {
+            Some(Duration::from_millis(100))
+        } else if self.data.show_console
+            || matches!(self.pane.shown(), Pane::SessionHub | Pane::Timeline)
+        {
+            Some(Duration::from_secs(1))
+        } else {
+            None
+        }
     }
 
     /// Store the current session as the one to open at the next start.
