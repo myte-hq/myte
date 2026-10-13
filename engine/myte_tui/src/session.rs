@@ -170,8 +170,6 @@ impl Session {
     }
 
     /// Apply the session op of a completed round, see [`SessionOp`].
-    /// A checkpoint op spawns a stamped child and moves the cursor to it. A choices op touches no session state:
-    /// the next `Awaiting` of the round already carries the choices.
     pub fn apply_session_op(&mut self, op: &SessionOp) {
         match op {
             SessionOp::Checkpoint { stamp, game_mode } => {

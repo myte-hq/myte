@@ -236,8 +236,8 @@ pub enum SessionOp {
         /// The game mode of the child checkpoint. `None` keeps the parent mode.
         game_mode: Option<GameMode>,
     },
-    /// Instead of letting the user input text, present them with a list of choices and let
-    /// them pick one or multiple.
+    /// Present the user with a list of choices and let them pick one or multiple.
+    /// Optionally also let them enter text instead of restricting input to the given choices.
     Choices {
         choices: Vec<String>,
         /// If true, allow multiple choice selections.

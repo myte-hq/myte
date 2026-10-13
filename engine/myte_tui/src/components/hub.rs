@@ -299,8 +299,8 @@ fn tree_line(session: &Session, row: &TreeRow, selected: bool) -> Line<'static> 
     };
     let room = SIDE_INNER.saturating_sub(lead.width() + 4);
     let label = match tree_label(checkpoint) {
-        Some(stamp) => {
-            let text = fit(stamp, room);
+        Some(msg) => {
+            let text = fit(msg, room);
             if locked {
                 text.dark_gray()
             } else {
@@ -320,7 +320,6 @@ fn tree_line(session: &Session, row: &TreeRow, selected: bool) -> Line<'static> 
     Line::from(spans)
 }
 
-/// The kickoff message of a checkpoint that opened with one: its stamp.
 fn tree_label(checkpoint: &Checkpoint) -> Option<&str> {
     match &checkpoint.initial {
         Awaiting::Kickoff { message } => Some(message.as_str()),
