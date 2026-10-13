@@ -15,6 +15,9 @@ use crate::session::transcript::{Transcript, WorkerRun};
 /// Checkpoint identifier, unique within a session.
 pub type CheckpointId = Id<Checkpoint>;
 
+/// Node identifier, unique within a session. A node keeps its ID through undo and redo.
+pub type NodeId = Id<Node>;
+
 /// What a locked checkpoint awaits.
 static NOTHING: Awaiting = Awaiting::Nothing;
 
@@ -139,6 +142,7 @@ impl Checkpoint {
         }
         self.redo.clear();
         self.nodes.push(Node {
+            id: NodeId::mint(),
             at: Timestamp::now(),
             kind,
         });
@@ -232,6 +236,7 @@ pub fn spawn_child(
 /// accumulate over its nodes in order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Node {
+    pub id: NodeId,
     /// When this node was created.
     pub at: jiff::Timestamp,
     pub kind: NodeKind,

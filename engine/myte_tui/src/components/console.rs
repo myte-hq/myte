@@ -109,11 +109,11 @@ fn render_log(
     }
 
     // Scroll by wrapped lines, not by entries, so viewport bounds hold.
-    scroll.readjust(area.height, lines.len() as u16);
+    scroll.readjust(area.height, lines.len());
 
     let visible: Vec<Line> = lines
         .into_iter()
-        .skip(scroll.offset as usize)
+        .skip(scroll.offset)
         .take(area.height as usize)
         .collect();
     frame.render_widget(Paragraph::new(visible), area);

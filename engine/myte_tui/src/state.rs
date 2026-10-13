@@ -56,6 +56,9 @@ pub struct AppData {
     pub session_dir: Vec<SessionListItem>,
     pub session_key: Option<SessionKey>,
     pub session: Session,
+    /// Increases each time `session` is replaced by another session. Node IDs are unique
+    /// only within one session, so views that cache by node ID compare this first.
+    pub session_epoch: u64,
     pub streaming: Streaming,
     /// Provider the harness runs on; picks the token usage display formula.
     pub provider: ProviderChoice,
@@ -92,6 +95,7 @@ impl AppState {
                 session_dir: persistence::find_sessions()?,
                 session_key,
                 session,
+                session_epoch: 0,
                 streaming: Streaming::new(ev_pipe),
                 provider,
                 show_tool_calls: false,
@@ -658,6 +662,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
 
     state.data.session_key = if is_anon { None } else { Some(key) };
     state.data.session = session;
+    state.data.session_epoch += 1;
     state.data.streaming.reset();
     state.remember_session();
     state.pane.show(Pane::SessionHub);

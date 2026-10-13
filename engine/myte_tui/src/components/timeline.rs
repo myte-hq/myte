@@ -87,9 +87,9 @@ impl Timeline {
                 .map(|row| row.line(&shown, &widths, width))
                 .collect()
         };
-        self.scroll.readjust(body_area.height, body.len() as u16);
+        self.scroll.readjust(body_area.height, body.len());
         frame.render_widget(
-            Paragraph::new(body).scroll((self.scroll.offset, 0)),
+            Paragraph::new(body).scroll(self.scroll.paragraph_scroll()),
             body_area,
         );
     }

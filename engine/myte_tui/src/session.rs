@@ -6,7 +6,7 @@ use myte_dm::session::{Awaiting, GameMode, SessionOp, kickoff_context};
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
 
-pub use crate::session::checkpoint::{Checkpoint, CheckpointId, Round, RoundStats};
+pub use crate::session::checkpoint::{Checkpoint, CheckpointId, NodeId, Round, RoundStats};
 pub use crate::session::transcript::Transcript;
 
 pub mod checkpoint;

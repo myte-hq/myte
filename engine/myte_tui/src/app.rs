@@ -53,6 +53,10 @@ where
             }
             Some(ev) = streaming_pipe_rx.recv() => {
                 state.on_round_event(ev);
+                // Fold the whole backlog before the next draw: one draw per batch, not per token.
+                while let Ok(ev) = streaming_pipe_rx.try_recv() {
+                    state.on_round_event(ev);
+                }
             }
             Some(ev) = task_pipe_rx.recv() => {
                 state.on_task_event(ev);

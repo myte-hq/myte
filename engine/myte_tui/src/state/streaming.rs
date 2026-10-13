@@ -63,6 +63,8 @@ pub struct Streaming {
     pub last_input: Option<String>,
     /// Interrupts the round in flight. An interrupt takes it, so a second interrupt does nothing.
     pub interrupt: Option<InterruptHandle>,
+    /// Increases on each change to the live messages. Views compare it to skip unchanged frames.
+    revision: u64,
 }
 
 /// One agent of the round in flight.
@@ -130,7 +132,13 @@ impl Streaming {
             generation: 0,
             last_input: None,
             interrupt: None,
+            revision: 0,
         }
+    }
+
+    /// See [`Streaming::revision`]. A different value can mean different live messages.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub fn active_chat(&self, worker_id: Option<&WorkerId>) -> &[Message] {
@@ -178,6 +186,7 @@ impl Streaming {
         self.cancel_token.cancel();
         self.cancel_token = CancellationToken::new();
         self.interrupt = None;
+        self.revision += 1;
     }
 
     pub fn is_streaming(&self) -> bool {
@@ -239,6 +248,7 @@ impl Streaming {
             status: StreamingStatus::Waiting,
             last_event: None,
         };
+        self.revision += 1;
         let interrupt = Interrupt::new();
         self.interrupt = Some(interrupt.handle());
 
@@ -293,6 +303,7 @@ impl Streaming {
     /// Fold an engine event into the round in flight. The caller checks the
     /// generation first, see [`Streaming::is_current`].
     pub fn on_stream_event(&mut self, event: StreamEvent, session: &mut Session) {
+        self.revision += 1;
         match event {
             StreamEvent::Prompt { ev, worker_id } => {
                 let agent = match worker_id {

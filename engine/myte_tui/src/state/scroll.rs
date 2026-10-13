@@ -2,7 +2,7 @@ use crate::action::Scroll;
 
 #[derive(Debug, Clone)]
 pub struct ScrollState {
-    pub offset: u16,
+    pub offset: usize,
     pub sticky: bool,
     /// Pager mode = `sticky` is always ignored.
     pub pager: bool,
@@ -65,23 +65,23 @@ impl ScrollState {
     }
 
     pub fn page_up(&mut self) {
-        self.offset = self.offset.saturating_sub(self.viewport_height);
+        self.offset = self.offset.saturating_sub(self.viewport_height.into());
         self.sticky = false;
     }
 
     pub fn page_down(&mut self) {
-        self.offset = self.offset.saturating_add(self.viewport_height);
+        self.offset = self.offset.saturating_add(self.viewport_height.into());
     }
 
     pub fn jump_up(&mut self) {
         let step = (self.viewport_height / 2).max(Self::JUMP_FLOOR);
-        self.offset = self.offset.saturating_sub(step);
+        self.offset = self.offset.saturating_sub(step.into());
         self.sticky = false;
     }
 
     pub fn jump_down(&mut self) {
         let step = (self.viewport_height / 2).max(Self::JUMP_FLOOR);
-        self.offset = self.offset.saturating_add(step);
+        self.offset = self.offset.saturating_add(step.into());
     }
 
     pub fn top(&mut self) {
@@ -91,13 +91,13 @@ impl ScrollState {
 
     pub fn bottom(&mut self) {
         self.sticky = true;
-        self.offset = u16::MAX; // readjust clamps to max_scroll
+        self.offset = usize::MAX; // readjust clamps to max_scroll
     }
 
     /// Readjust the scroll state to fit within `[ 0..(max(0, total-height - viewport_height)) ]`.
     /// Call to ensure scrolling stays within bounds and that jump actions use the most recent viewport height.
-    pub fn readjust(&mut self, viewport_height: u16, total_height: u16) {
-        let max_scroll = total_height.saturating_sub(viewport_height);
+    pub fn readjust(&mut self, viewport_height: u16, total_height: usize) {
+        let max_scroll = total_height.saturating_sub(viewport_height.into());
         if self.sticky && !self.pager {
             self.offset = max_scroll;
         } else if self.offset >= max_scroll {
@@ -107,5 +107,10 @@ impl ScrollState {
             self.offset = self.offset.min(max_scroll);
         }
         self.viewport_height = viewport_height;
+    }
+
+    /// The offset for [`ratatui::widgets::Paragraph::scroll`], which counts rows in `u16`.
+    pub fn paragraph_scroll(&self) -> (u16, u16) {
+        (u16::try_from(self.offset).unwrap_or(u16::MAX), 0)
     }
 }

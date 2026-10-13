@@ -1,25 +1,21 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
-use myte_dm::message::{AssistantContent, Message, ToolResult, ToolResultContent, UserContent};
 use myte_dm::session::{Awaiting, FailureCause, Reply};
 use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
-use ratatui::text::ToSpan;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::action::{Action, Edit, Select};
-use crate::state::{AppData, Effect, ScrollState, TextInputState};
-use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
-use crate::ui::{MID_DOT, fit, markdown};
-
-const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
-const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
+use crate::components::transcript::TranscriptView;
+use crate::state::{AppData, Effect, TextInputState};
+use crate::ui::wrap::{bordered_lines, wrap_and_tint};
+use crate::ui::{fit, markdown};
 
 #[derive(Default)]
 pub struct MainChat {
     pub input: TextInputState,
     pub choice: ChoiceState,
-    pub scroll: ScrollState,
+    transcript: TranscriptView,
 }
 
 /// Selection state for [`Awaiting::Choice`]. The rows are the choices,
@@ -85,7 +81,7 @@ impl MainChat {
         let awaiting = data.session.awaiting();
         if data.session.active_locked() {
             if let Action::Scroll(scroll) = action {
-                self.scroll.process(scroll);
+                self.transcript.on_scroll(scroll);
             }
             return None;
         }
@@ -111,7 +107,7 @@ impl MainChat {
                 None
             }
             Action::Scroll(scroll) => {
-                self.scroll.process(scroll);
+                self.transcript.on_scroll(scroll);
                 None
             }
             _ => None,
@@ -259,13 +255,8 @@ impl MainChat {
             );
         }
 
-        render_chat(
-            &mut self.scroll,
-            frame,
-            chat_area.inner(Margin::new(1, 0)),
-            data,
-            None,
-        )
+        self.transcript
+            .render(frame, chat_area.inner(Margin::new(1, 0)), data)
     }
 }
 
@@ -446,357 +437,25 @@ fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_
 }
 
 pub struct WorkerChat {
-    pub target: WorkerId,
-    pub scroll: ScrollState,
+    transcript: TranscriptView,
 }
 
 impl WorkerChat {
     pub fn new(target: WorkerId) -> Self {
         Self {
-            target,
-            scroll: ScrollState::default(),
+            transcript: TranscriptView::new(Some(target)),
         }
     }
 
     pub fn on_action(&mut self, action: Action) -> Option<Effect> {
-        match action {
-            Action::Scroll(scroll) => {
-                self.scroll.process(scroll);
-                None
-            }
-            _ => None,
+        if let Action::Scroll(scroll) = action {
+            self.transcript.on_scroll(scroll);
         }
+        None
     }
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData) {
-        render_chat(&mut self.scroll, frame, area, data, Some(&self.target))
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_chat(
-    scroll: &mut ScrollState,
-    frame: &mut Frame,
-    area: Rect,
-    data: &AppData,
-    target: Option<&WorkerId>,
-) {
-    let stable_msgs = data.session.active_chat(target);
-    let streaming_msgs = data.streaming.active_chat(target);
-
-    let messages = stable_msgs.into_iter().chain(streaming_msgs.iter());
-    let transcript = render_transcript(
-        messages,
-        data.show_tool_calls,
-        data.show_reasoning,
-        area.width.into(),
-    );
-
-    scroll.readjust(area.height, transcript.len() as u16);
-
-    frame.render_widget(build_pane(transcript, scroll), area);
-}
-
-fn build_pane<'a>(transcript: Vec<Line<'a>>, scroll: &ScrollState) -> impl Widget {
-    Paragraph::new(Text::from(transcript)).scroll((scroll.offset, 0))
-}
-
-fn render_transcript<'a>(
-    messages: impl IntoIterator<Item = &'a Message>,
-    show_tool_calls: bool,
-    show_reasoning: bool,
-    width: usize,
-) -> Vec<Line<'a>> {
-    let messages: Vec<&'a Message> = messages.into_iter().collect();
-
-    struct CallView<'a> {
-        result: Option<&'a ToolResult>,
-    }
-
-    let mut index: HashMap<&'a str, usize> = HashMap::new();
-    let mut calls: Vec<CallView<'a>> = Vec::new();
-
-    // Pass 1a: find and mark tool calls
-    for &message in &messages {
-        let Message::Assistant { content, .. } = message else {
-            continue;
-        };
-        for item in content {
-            let AssistantContent::ToolCall { tool_call } = item else {
-                continue;
-            };
-            let slot = calls.len();
-            index.insert(&tool_call.internal_call_id, slot);
-            calls.push(CallView { result: None });
-        }
-    }
-
-    // Pass 1b: find and mark tool results
-    for &message in &messages {
-        let Message::User { content, .. } = message else {
-            continue;
-        };
-        for item in content {
-            let UserContent::ToolResult { result } = item else {
-                continue;
-            };
-            if let Some(&slot) = index.get(result.internal_call_id.as_str()) {
-                calls[slot].result = Some(result);
-            }
-        }
-    }
-
-    // Pass 2: render messages
-    let mut lines = Vec::new();
-    for message in messages.into_iter() {
-        match message {
-            Message::System { content } => {
-                if !lines.is_empty() {
-                    lines.push(Line::default());
-                }
-                lines.extend(wrap_and_tint(
-                    markdown::render(content),
-                    width,
-                    Style::default(),
-                ));
-            }
-            Message::User { content } => {
-                for item in content {
-                    // A paired result renders next to its tool call.
-                    // Only orphans (no call in this transcript) render here.
-                    if let UserContent::ToolResult { result } = item
-                        && index.contains_key(result.internal_call_id.as_str())
-                    {
-                        continue;
-                    }
-
-                    if !lines.is_empty() {
-                        lines.push(Line::default());
-                    }
-
-                    match item {
-                        UserContent::Text { text } => {
-                            lines.extend(box_lines(
-                                markdown::render(text),
-                                width,
-                                Style::default().bg(Color::Black),
-                            ));
-                        }
-                        UserContent::Note { text } => lines.extend(note_lines(text, width)),
-                        UserContent::ToolResult { result } => {
-                            if show_tool_calls {
-                                lines.extend(result_lines(result, width));
-                            }
-                        }
-                    }
-                }
-            }
-            Message::Assistant { content } => {
-                for item in content {
-                    if !lines.is_empty() {
-                        lines.push(Line::default());
-                    }
-                    match item {
-                        AssistantContent::Text { text } => {
-                            lines.extend(wrap_and_tint(
-                                markdown::render(text),
-                                width,
-                                Style::default(),
-                            ));
-                        }
-                        AssistantContent::Reasoning { reasoning } => {
-                            if show_reasoning {
-                                if reasoning.redacted {
-                                    lines.push(
-                                        Line::from("<Redacted thinking>")
-                                            .fg(Color::Magenta)
-                                            .italic(),
-                                    );
-                                } else if reasoning.text.trim().is_empty() {
-                                    lines.push(
-                                        Line::from("<Empty thinking block>")
-                                            .fg(Color::DarkGray)
-                                            .italic(),
-                                    );
-                                } else {
-                                    lines.extend(wrap_and_tint(
-                                        markdown::render(&reasoning.text),
-                                        width,
-                                        Style::default().fg(Color::Gray).italic(),
-                                    ));
-                                }
-                            } else {
-                                lines.push(Line::from("Thinking…").fg(Color::DarkGray).italic());
-                            }
-                        }
-                        AssistantContent::ToolCall { tool_call } => {
-                            let result = index
-                                .get(tool_call.internal_call_id.as_str())
-                                .and_then(|&s| calls[s].result);
-
-                            let errored = result.is_some_and(|r| r.is_error);
-                            let status = if result.is_some() {
-                                if errored {
-                                    Span::styled("Failed", Color::Red).bold()
-                                } else {
-                                    Span::styled("Done", Color::DarkGray)
-                                }
-                            } else {
-                                Span::styled("Running…", Color::Yellow).bold()
-                            };
-
-                            let name_style = if errored {
-                                Style::new().fg(Color::Red).add_modifier(Modifier::BOLD)
-                            } else {
-                                Style::new().fg(Color::Green).add_modifier(Modifier::BOLD)
-                            };
-
-                            let label = vec![
-                                "Tool call: ".gray().bold(),
-                                Span::styled(tool_call.function.name.as_str(), name_style),
-                                MID_DOT.to_span(),
-                                status,
-                            ];
-
-                            if show_tool_calls {
-                                lines.extend(bordered_lines(
-                                    argument_text(&tool_call.function.arguments),
-                                    width,
-                                    Some(label),
-                                    TOOL_BORDER,
-                                    TOOL_CONTENT,
-                                ));
-
-                                // The result hugs its call: no blank line
-                                // between the two frames.
-                                if let Some(result) = result {
-                                    lines.extend(result_lines(result, width));
-                                }
-                            } else {
-                                // Keep showing a one-liner when show_tool_calls is off.
-                                lines.push(Line::from(label))
-                            }
-                        }
-                    }
-                }
-            }
-        };
-    }
-    lines
-}
-
-/// An engine note: a bordered box with the `engine` label, apart from the text of the user.
-fn note_lines(text: &str, width: usize) -> Vec<Line<'static>> {
-    let border = Style::new().fg(Color::Magenta);
-    bordered_lines(
-        markdown::render(text),
-        width,
-        Some(vec![Span::styled("engine", border.bold())]),
-        border,
-        Style::new().italic().fg(Color::Gray),
-    )
-}
-
-/// Bordered rendering of a tool result.
-fn result_lines(result: &ToolResult, width: usize) -> Vec<Line<'static>> {
-    let style = if result.is_error {
-        Style::new().fg(Color::Red)
-    } else {
-        TOOL_BORDER
-    };
-    let mut lines = Vec::new();
-    for item in &result.content {
-        match item {
-            ToolResultContent::Text { text } => {
-                lines.extend(bordered_lines(
-                    markdown::render(text),
-                    width,
-                    Some(vec![Span::styled("Result", style.bold())]),
-                    style,
-                    TOOL_CONTENT,
-                ));
-            }
-        }
-    }
-    lines
-}
-
-/// Tool-call arguments as display text.
-fn argument_text(args: &serde_json::Value) -> Text<'static> {
-    match args {
-        // Streaming case: arguments is the raw partial buffer wrapped as a
-        // JSON string. Try to parse it as real JSON; if it parses, render
-        // the parsed form. If not (partial), show the raw text so the user
-        // sees live progress instead of an empty/escaped blob.
-        serde_json::Value::String(s) => match serde_json::from_str::<serde_json::Value>(s) {
-            Ok(parsed) => argument_text(&parsed),
-            Err(_) => Text::raw(s.replace("\\n", "\n")),
-        },
-        serde_json::Value::Null => Text::default(),
-        serde_json::Value::Object(map) if !map.is_empty() => Text::from(record_lines(map, 0)),
-        // Scalars, arrays, and the empty object render as pretty JSON,
-        // matching the frontend's top-level fallback.
-        other => {
-            Text::raw(serde_json::to_string_pretty(other).unwrap_or_else(|_| other.to_string()))
-        }
-    }
-}
-
-/// One `key:` row per entry, two columns of indent per nesting level
-/// (the frontend's `pl-4`). Scalars ride on the key line; nested
-/// records and multiline strings break to indented lines below.
-fn record_lines(
-    map: &serde_json::Map<String, serde_json::Value>,
-    indent: usize,
-) -> Vec<Line<'static>> {
-    const KEY: Style = Style::new().add_modifier(Modifier::BOLD);
-    let pad = "  ".repeat(indent);
-    let mut out = Vec::new();
-
-    for (key, value) in map {
-        match value {
-            serde_json::Value::Object(inner) => {
-                out.push(Line::from(vec![
-                    Span::raw(pad.clone()),
-                    Span::styled(format!("{key}:"), KEY),
-                ]));
-                out.extend(record_lines(inner, indent + 1));
-            }
-            // A Line cannot hold '\n', so a multiline string splits:
-            // head rides on the key row, body lines indent one level so
-            // wrapped prose does not collide visually with sibling keys.
-            serde_json::Value::String(s) if s.contains('\n') => {
-                let mut parts = s.lines();
-                out.push(Line::from(vec![
-                    Span::raw(pad.clone()),
-                    Span::styled(format!("{key}: "), KEY),
-                    Span::raw(parts.next().unwrap_or_default().to_owned()),
-                ]));
-                let body_pad = "  ".repeat(indent + 1);
-                out.extend(parts.map(|part| Line::from(format!("{body_pad}{part}"))));
-            }
-            scalar => out.push(Line::from(vec![
-                Span::raw(pad.clone()),
-                Span::styled(format!("{key}: "), KEY),
-                scalar_span(scalar),
-            ])),
-        }
-    }
-    out
-}
-
-/// Scalar mapping of the frontend's `renderValue`: string -> raw,
-/// number/bool -> String(v), null -> italic `null` (the `<em>`),
-/// arrays and anything else -> compact JSON (the `.otherwise` arm).
-fn scalar_span(value: &serde_json::Value) -> Span<'static> {
-    match value {
-        serde_json::Value::String(s) => Span::raw(s.clone()),
-        serde_json::Value::Number(n) => Span::raw(n.to_string()),
-        serde_json::Value::Bool(b) => Span::raw(b.to_string()),
-        serde_json::Value::Null => {
-            Span::styled("null", Style::new().add_modifier(Modifier::ITALIC))
-        }
-        other => Span::raw(serde_json::to_string(other).unwrap_or_else(|_| other.to_string())),
+        self.transcript.render(frame, area, data)
     }
 }
 

@@ -90,9 +90,12 @@ impl Help {
 
         let text_width = width.saturating_sub(4); // 2 border cols + 2 margin cols
         let help_lines = wrap_and_tint(Text::from(help), text_width.into(), Style::default());
-        let total_height = help_lines.len() as u16;
+        let total_height = help_lines.len();
 
-        let viewport_height = frame_area.height.saturating_sub(2).min(total_height);
+        let viewport_height = frame_area
+            .height
+            .saturating_sub(2)
+            .min(u16::try_from(total_height).unwrap_or(u16::MAX));
         self.scroll.readjust(viewport_height, total_height);
 
         let area = Rect {
@@ -112,7 +115,7 @@ impl Help {
         frame.render_widget(Clear, area);
         frame.render_widget(block, area);
         frame.render_widget(
-            Paragraph::new(Text::from(help_lines)).scroll((self.scroll.offset, 0)),
+            Paragraph::new(Text::from(help_lines)).scroll(self.scroll.paragraph_scroll()),
             inner.inner(Margin::new(1, 0)),
         );
     }

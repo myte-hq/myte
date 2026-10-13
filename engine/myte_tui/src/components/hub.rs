@@ -137,8 +137,11 @@ impl Hub {
         lines.extend(render_stats(campaign, area.width, note.clone()));
         lines.push(Line::default());
         lines.extend(render_overview(campaign, area.width, note));
-        self.scroll.readjust(area.height, lines.len() as u16);
-        frame.render_widget(Paragraph::new(lines).scroll((self.scroll.offset, 0)), area);
+        self.scroll.readjust(area.height, lines.len());
+        frame.render_widget(
+            Paragraph::new(lines).scroll(self.scroll.paragraph_scroll()),
+            area,
+        );
     }
 }
 
