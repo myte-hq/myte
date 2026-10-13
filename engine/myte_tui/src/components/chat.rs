@@ -22,13 +22,14 @@ pub struct MainChat {
     pub scroll: ScrollState,
 }
 
-/// Selection state for [`Awaiting::Choice`].
+/// Selection state for [`Awaiting::Choice`]. The rows are the choices,
+/// then one submit row at index `count`.
 #[derive(Debug, Default)]
 pub struct ChoiceState {
-    /// The highlighted choice.
+    /// The highlighted row.
     cursor: usize,
-    /// The marked choices of a multiple choice.
-    marked: BTreeSet<usize>,
+    /// The selected choices. A single choice holds at most one.
+    selected: BTreeSet<usize>,
 }
 
 impl ChoiceState {
@@ -37,31 +38,44 @@ impl ChoiceState {
     }
 
     fn cursor(&self, count: usize) -> usize {
-        self.cursor.min(count.saturating_sub(1))
+        self.cursor.min(count)
+    }
+
+    fn on_submit(&self, count: usize) -> bool {
+        self.cursor(count) == count
     }
 
     fn step(&mut self, count: usize, down: bool) {
         let cursor = self.cursor(count);
         self.cursor = if down {
-            (cursor + 1).min(count.saturating_sub(1))
+            (cursor + 1).min(count)
         } else {
             cursor.saturating_sub(1)
         };
     }
 
-    fn toggle(&mut self, count: usize) {
+    /// Select or deselect the highlighted choice. In a single choice, a new
+    /// selection replaces the old one.
+    fn toggle(&mut self, count: usize, multiple_choice: bool) {
         let cursor = self.cursor(count);
-        if !self.marked.remove(&cursor) && cursor < count {
-            self.marked.insert(cursor);
+        if cursor >= count || self.selected.remove(&cursor) {
+            return;
         }
+        if !multiple_choice {
+            self.selected.clear();
+        }
+        self.selected.insert(cursor);
     }
 
-    fn picked(&self, count: usize, multiple_choice: bool) -> Vec<usize> {
-        if multiple_choice {
-            self.marked.iter().copied().filter(|i| *i < count).collect()
-        } else {
-            vec![self.cursor(count)]
-        }
+    /// The selection, if it is a valid pick.
+    fn picked(&self, count: usize, multiple_choice: bool) -> Option<Vec<usize>> {
+        let picked: Vec<usize> = self
+            .selected
+            .iter()
+            .copied()
+            .filter(|i| *i < count)
+            .collect();
+        (multiple_choice || picked.len() == 1).then_some(picked)
     }
 }
 
@@ -75,25 +89,17 @@ impl MainChat {
             return None;
         }
         match action {
-            Action::Submit => self.reply(awaiting).map(Effect::SendReply),
+            Action::Submit => self.on_enter(awaiting),
             Action::Edit(edit) if awaiting.accepts_text() => {
                 self.input.process(edit);
                 None
             }
             Action::Select(select) => {
-                if let Awaiting::Choice {
-                    choices,
-                    multiple_choice,
-                    ..
-                } = awaiting
-                {
+                if let Awaiting::Choice { choices, .. } = awaiting {
                     match select {
                         Select::Up | Select::Prev => self.choice.step(choices.len(), false),
                         Select::Down | Select::Next => self.choice.step(choices.len(), true),
-                        Select::Left | Select::Right if *multiple_choice => {
-                            self.choice.toggle(choices.len())
-                        }
-                        _ => {}
+                        Select::Left | Select::Right => {}
                     }
                 }
                 None
@@ -106,13 +112,34 @@ impl MainChat {
         }
     }
 
-    /// The reply that Enter sends. Typed text is the manual override, where
+    /// Typed text overrides the choice. Otherwise, Enter on a choice row
+    /// toggles that choice, and Enter on the submit row sends the selection.
+    fn on_enter(&mut self, awaiting: &Awaiting) -> Option<Effect> {
+        if let Awaiting::Choice {
+            choices,
+            multiple_choice,
+            ..
+        } = awaiting
+            && !self.overrides(awaiting)
+            && !self.choice.on_submit(choices.len())
+        {
+            self.choice.toggle(choices.len(), *multiple_choice);
+            return None;
+        }
+        self.reply(awaiting).map(Effect::SendReply)
+    }
+
+    /// `true` if the typed text is the reply, in place of the panel.
+    fn overrides(&self, awaiting: &Awaiting) -> bool {
+        !self.input.text.trim().is_empty() && awaiting.accepts_text()
+    }
+
+    /// The reply that a submit sends. Typed text is the manual override, where
     /// the `Awaiting` accepts it.
     fn reply(&self, awaiting: &Awaiting) -> Option<Reply> {
-        let text = self.input.text.trim();
-        if !text.is_empty() && awaiting.accepts_text() {
+        if self.overrides(awaiting) {
             return Some(Reply::Message {
-                text: text.to_string(),
+                text: self.input.text.trim().to_string(),
             });
         }
         match awaiting {
@@ -121,9 +148,11 @@ impl MainChat {
                 choices,
                 multiple_choice,
                 ..
-            } => (!choices.is_empty()).then(|| Reply::Choice {
-                picked: self.choice.picked(choices.len(), *multiple_choice),
-            }),
+            } if !choices.is_empty() => self
+                .choice
+                .picked(choices.len(), *multiple_choice)
+                .map(|picked| Reply::Choice { picked }),
+            Awaiting::Choice { .. } => None,
             Awaiting::Commit { .. } => Some(Reply::Confirm),
             Awaiting::Kickoff { .. } | Awaiting::Recover { .. } => Some(Reply::Continue),
         }
@@ -230,35 +259,49 @@ fn awaiting_lines(
             ..
         } => {
             let cursor = choice.cursor(choices.len());
-            let lines = choices.iter().enumerate().map(|(i, text)| {
-                let here = i == cursor;
-                let pointer = if here { "› " } else { "  " };
-                let mut spans = vec![Span::styled(pointer, Style::new().yellow().bold())];
-                if *multiple_choice {
-                    let mark = if choice.marked.contains(&i) {
-                        "[x] "
-                    } else {
-                        "[ ] "
+            let pointer = |here: bool| {
+                Span::styled(if here { "› " } else { "  " }, Style::new().yellow().bold())
+            };
+            let mut lines: Vec<Line> = choices
+                .iter()
+                .enumerate()
+                .map(|(i, text)| {
+                    let here = i == cursor;
+                    let mark = match (*multiple_choice, choice.selected.contains(&i)) {
+                        (true, true) => "[x] ",
+                        (true, false) => "[ ] ",
+                        (false, true) => "(•) ",
+                        (false, false) => "( ) ",
                     };
-                    spans.push(Span::styled(mark, Style::new().cyan()));
-                }
-                let style = if here {
-                    Style::new().bold()
-                } else {
-                    Style::new()
-                };
-                spans.push(Span::styled(text.clone(), style));
-                Line::from(spans)
-            });
+                    let style = if here {
+                        Style::new().bold()
+                    } else {
+                        Style::new()
+                    };
+                    Line::from(vec![
+                        pointer(here),
+                        Span::styled(mark, Style::new().cyan()),
+                        Span::styled(text.clone(), style),
+                    ])
+                })
+                .collect();
+            let ready = choice.picked(choices.len(), *multiple_choice).is_some();
+            let here = choice.on_submit(choices.len());
+            let style = match (ready, here) {
+                (false, _) => Style::new().dark_gray(),
+                (true, true) => Style::new().green().bold(),
+                (true, false) => Style::new().green(),
+            };
+            lines.push(Line::from(vec![
+                pointer(here),
+                Span::styled("Submit", style),
+            ]));
             let label = if *multiple_choice {
                 "Pick any"
             } else {
                 "Pick one"
             };
-            (
-                vec![label.cyan().bold()],
-                Text::from(lines.collect::<Vec<_>>()),
-            )
+            (vec![label.cyan().bold()], Text::from(lines))
         }
         Awaiting::Commit { action } => (
             vec!["Proposed action".green().bold()],
@@ -731,38 +774,74 @@ mod reply_tests {
         })
     }
 
-    #[test]
-    fn single_choice_picks_the_cursor() {
-        let mut chat = MainChat::default();
-        chat.choice.step(3, true);
-        chat.choice.step(3, true);
-        chat.choice.step(3, true);
-        assert!(matches!(
-            chat.reply(&choice(false, false)),
-            Some(Reply::Choice { picked }) if picked == [2]
-        ));
+    fn press(chat: &mut MainChat, awaiting: &Awaiting, keys: &str) -> Option<Effect> {
+        let mut effect = None;
+        for key in keys.chars() {
+            effect = None;
+            match key {
+                'j' => chat.choice.step(3, true),
+                'k' => chat.choice.step(3, false),
+                'e' => effect = chat.on_enter(awaiting),
+                _ => unreachable!(),
+            }
+        }
+        effect
+    }
+
+    fn sent(effect: Option<Effect>) -> Option<Vec<usize>> {
+        match effect {
+            Some(Effect::SendReply(Reply::Choice { picked })) => Some(picked),
+            _ => None,
+        }
     }
 
     #[test]
-    fn multiple_choice_picks_the_marks_in_order() {
+    fn enter_on_a_choice_selects_and_enter_on_submit_sends() {
+        let awaiting = choice(false, false);
         let mut chat = MainChat::default();
-        chat.choice.step(3, true);
-        chat.choice.step(3, true);
-        chat.choice.toggle(3);
-        chat.choice.step(3, false);
-        chat.choice.step(3, false);
-        chat.choice.toggle(3);
-        assert!(matches!(
-            chat.reply(&choice(true, false)),
-            Some(Reply::Choice { picked }) if picked == [0, 2]
-        ));
+        assert!(press(&mut chat, &awaiting, "je").is_none());
+        assert_eq!(sent(press(&mut chat, &awaiting, "jje")), Some(vec![1]));
     }
 
     #[test]
-    fn multiple_choice_with_no_marks_sends_an_empty_pick() {
+    fn single_choice_replaces_and_deselects() {
+        let awaiting = choice(false, false);
+        let mut chat = MainChat::default();
+        press(&mut chat, &awaiting, "ejee");
+        assert!(chat.reply(&awaiting).is_none());
+        press(&mut chat, &awaiting, "ke");
+        assert_eq!(sent(press(&mut chat, &awaiting, "jjje")), Some(vec![0]));
+    }
+
+    #[test]
+    fn single_choice_submit_without_a_selection_sends_nothing() {
+        let awaiting = choice(false, false);
+        let mut chat = MainChat::default();
+        assert!(press(&mut chat, &awaiting, "jjje").is_none());
+    }
+
+    #[test]
+    fn multiple_choice_sends_the_selection_in_order() {
+        let awaiting = choice(true, false);
+        let mut chat = MainChat::default();
+        press(&mut chat, &awaiting, "jjekke");
+        assert_eq!(sent(press(&mut chat, &awaiting, "jjje")), Some(vec![0, 2]));
+    }
+
+    #[test]
+    fn multiple_choice_with_no_selection_sends_an_empty_pick() {
+        let awaiting = choice(true, false);
+        let mut chat = MainChat::default();
+        assert_eq!(sent(press(&mut chat, &awaiting, "jjje")), Some(vec![]));
+    }
+
+    #[test]
+    fn typed_text_sends_from_any_row() {
+        let awaiting = choice(true, true);
+        let mut chat = typed("my own idea");
         assert!(matches!(
-            MainChat::default().reply(&choice(true, false)),
-            Some(Reply::Choice { picked }) if picked.is_empty()
+            press(&mut chat, &awaiting, "e"),
+            Some(Effect::SendReply(Reply::Message { .. }))
         ));
     }
 
@@ -772,10 +851,7 @@ mod reply_tests {
             typed("my own idea").reply(&choice(false, true)),
             Some(Reply::Message { .. })
         ));
-        assert!(matches!(
-            typed("my own idea").reply(&choice(false, false)),
-            Some(Reply::Choice { .. })
-        ));
+        assert!(typed("my own idea").reply(&choice(false, false)).is_none());
     }
 
     #[test]

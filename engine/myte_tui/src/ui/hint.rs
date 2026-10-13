@@ -165,11 +165,7 @@ fn chat_keybinds(state: &AppState) -> Vec<(&'static str, &'static str)> {
             allow_text_input: true,
             ..
         } if typed => vec![("Enter", "Send message")],
-        Awaiting::Choice {
-            multiple_choice: true,
-            ..
-        } => vec![("↑/↓", "Move"), ("←/→", "Mark"), ("Enter", "Pick marked")],
-        Awaiting::Choice { .. } => vec![("↑/↓", "Move"), ("Enter", "Pick")],
+        Awaiting::Choice { .. } => vec![("↑/↓", "Move"), ("Enter", "Select or submit")],
         Awaiting::Commit { .. } if typed => vec![("Enter", "Discuss")],
         Awaiting::Commit { .. } => vec![("Enter", "Confirm")],
         Awaiting::Kickoff { .. } => vec![("Enter", "Start round")],
