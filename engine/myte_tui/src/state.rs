@@ -598,6 +598,7 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
         reply,
         session.active_chat(None).into_iter().cloned().collect(),
         session.active_campaign().clone(),
+        serde_json::to_value(session.prompt_facts()).expect("prompt facts serialize to JSON"),
     );
     let result = state
         .data
@@ -788,6 +789,7 @@ mod tests {
             },
             vec![],
             Campaign::default(),
+            serde_json::Value::Null,
         );
         state
             .data

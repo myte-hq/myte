@@ -41,6 +41,7 @@ export const harness = new MyteHarness(config)
 
 // Dumb test setup: register every template file of the engine templates directory.
 // TODO: Source templates from the database.
+// TODO: docs/session.md describes the TUI. Register a backend version over it.
 const templatesDir = join(import.meta.dir, "../../engine/templates")
 for (const path of readdirSync(templatesDir, { recursive: true })) {
   if (typeof path !== "string" || !path.endsWith(".md")) continue

@@ -16,6 +16,30 @@ pub mod transcript;
 /// Session key, plain string.
 pub type SessionKey = String;
 
+/// The session facts that each prompt carries, see `PromptInput::session`.
+/// The template `docs/session.md` renders them for master agents.
+///
+/// Each change of these facts changes the context docs, which come before the chat
+/// in a request. That drops the prompt cache of the chat, so keep the facts stable
+/// from round to round.
+#[derive(Debug, Serialize)]
+pub struct PromptFacts<'a> {
+    pub checkpoint: CheckpointFacts<'a>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CheckpointFacts<'a> {
+    /// The stamps of the ancestors of the active checkpoint, root first.
+    pub path: Vec<&'a str>,
+    /// The 1-based position of the active checkpoint among its siblings, oldest first.
+    pub branch: usize,
+    /// The count of children of the parent. 1 for the root.
+    pub branches: usize,
+    /// The rounds that undo removed from the active checkpoint and redo can restore.
+    /// The next round clears them.
+    pub undone: usize,
+}
+
 /// Identifies one `Session` value in this process. Each new, loaded or cloned session gets
 /// a new identity, and no setter exists. Node and checkpoint IDs are unique only within one
 /// session, so render caches that key by them also compare the identity: when a session
@@ -178,6 +202,43 @@ impl Session {
         children.into_iter().map(|(id, _)| id).collect()
     }
 
+    /// See [`PromptFacts`].
+    pub fn prompt_facts(&self) -> PromptFacts<'_> {
+        let (id, active) = self.active_checkpoint();
+        let mut path = Vec::new();
+        let mut parent = active.parent.as_ref();
+        while let Some(parent_id) = parent {
+            let Some(checkpoint) = self.tree.get(parent_id) else {
+                break;
+            };
+            path.extend(checkpoint.stamp());
+            parent = checkpoint.parent.as_ref();
+        }
+        path.reverse();
+
+        let (branch, branches) = match &active.parent {
+            Some(parent_id) => {
+                let siblings = self.children(parent_id);
+                let position = siblings.iter().position(|sibling| *sibling == id);
+                (position.map_or(1, |p| p + 1), siblings.len())
+            }
+            None => (1, 1),
+        };
+
+        PromptFacts {
+            checkpoint: CheckpointFacts {
+                path,
+                branch,
+                branches,
+                undone: active
+                    .undone()
+                    .iter()
+                    .filter(|node| node.round().is_some())
+                    .count(),
+            },
+        }
+    }
+
     /// See [`Checkpoint::is_locked`]. An unknown ID is not locked.
     pub fn is_locked(&self, id: &CheckpointId) -> bool {
         self.tree.get(id).is_some_and(Checkpoint::is_locked)
@@ -243,10 +304,51 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use myte_dm::message::AssistantContent;
-    use myte_dm::session::RoundEnd;
+    use myte_dm::prompt::PromptInput;
+    use myte_dm::round::RoundState;
+    use myte_dm::session::{Reply, RoundEnd};
+    use myte_dm::templating::{self, Templates};
 
     use super::*;
     use crate::session::checkpoint::tests::completed;
+
+    /// Render `docs/session.md` the way the harness renders it for a master agent.
+    fn session_doc(mode: GameMode, session: serde_json::Value) -> String {
+        let mut templates = Templates::new();
+        templates.insert(
+            "docs/session.md",
+            include_str!("../../templates/docs/session.md"),
+        );
+        let input = PromptInput::new(
+            mode,
+            Awaiting::Message,
+            Reply::Message {
+                text: String::new(),
+            },
+            vec![],
+            Campaign::default(),
+            session,
+        );
+        let state = RoundState::new(Campaign::default());
+        let tera = templating::create_tera_instance(&templates, &state).unwrap();
+        let round_cx = templating::create_round_context(&input);
+        tera.render(
+            "docs/session.md",
+            &templating::create_tera_context(&round_cx, &state),
+        )
+        .unwrap()
+    }
+
+    fn facts_doc(session: &Session) -> String {
+        session_doc(
+            session.active_game_mode().clone(),
+            serde_json::to_value(session.prompt_facts()).unwrap(),
+        )
+    }
+
+    fn current(doc: &str) -> &str {
+        doc.split("## Current checkpoint").nth(1).unwrap().trim()
+    }
 
     fn said(text: &str) -> Round {
         Round {
@@ -263,6 +365,59 @@ mod tests {
             },
             ..completed()
         }
+    }
+
+    #[test]
+    fn the_session_doc_renders_with_no_session_facts() {
+        let doc = session_doc(GameMode::Play, serde_json::Value::Null);
+        assert_eq!(current(&doc), "- Game mode: play.");
+    }
+
+    #[test]
+    fn the_session_doc_shows_the_root() {
+        let doc = facts_doc(&Session::default());
+        assert_eq!(
+            current(&doc),
+            "- Game mode: edit.\n- This is the root checkpoint of the session."
+        );
+    }
+
+    #[test]
+    fn the_session_doc_shows_the_path_and_the_branches() {
+        let mut session = Session::default();
+        let root = session.cursor.clone();
+        session.append_round(said("The gate opens."));
+        session.create_checkpoint(GameMode::Edit, "At the gate".to_string(), None);
+        session.append_round(said("The hall is dark."));
+        session.create_checkpoint(GameMode::Play, "In the hall".to_string(), None);
+        session.move_cursor(&root);
+        session.create_checkpoint(GameMode::Edit, "At the gate".to_string(), None);
+
+        let doc = facts_doc(&session);
+        assert_eq!(
+            current(&doc),
+            "- Game mode: edit.\n\
+             - Path from the root: At the gate > (this checkpoint)\n\
+             - The parent has 2 branches. This is branch 2, by age."
+        );
+    }
+
+    #[test]
+    fn the_session_doc_shows_undone_rounds_until_the_next_round() {
+        let mut session = Session::default();
+        session.append_round(said("The gate opens."));
+        session.append_round(said("The gate closes."));
+        session.undo();
+        session.undo();
+
+        let doc = facts_doc(&session);
+        assert!(current(&doc).ends_with(
+            "- Just before this round, the user undid 2 round(s) of this checkpoint. \
+             The user may want a different result."
+        ));
+
+        session.append_round(said("The gate stays shut."));
+        assert!(!facts_doc(&session).contains("undid"));
     }
 
     #[test]

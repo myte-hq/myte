@@ -200,6 +200,7 @@ impl Harness {
         let ledger = RoundLedger::new();
         let factory = AgentFactory::new(
             Arc::new(templating::create_tera_instance(&self.templates, &state)?),
+            Arc::new(templating::create_round_context(input)),
             self.config.clone(),
             self.client.clone(),
             state,

@@ -26,6 +26,10 @@ pub struct PromptInput {
     /// The finished chat of the active checkpoint. Never a partial stream transcript.
     pub history: Vec<Message>,
     pub campaign: Campaign,
+    /// Session facts from the session owner, in any JSON shape. The engine does not read them.
+    /// Templates read them as `session`, see [`crate::templating`]. `null` when there are none.
+    #[ts(type = "unknown")]
+    pub session: serde_json::Value,
 }
 
 impl PromptInput {
@@ -35,6 +39,7 @@ impl PromptInput {
         reply: Reply,
         history: Vec<Message>,
         campaign: Campaign,
+        session: serde_json::Value,
     ) -> Self {
         Self {
             mode,
@@ -42,6 +47,7 @@ impl PromptInput {
             reply,
             history,
             campaign,
+            session,
         }
     }
 }

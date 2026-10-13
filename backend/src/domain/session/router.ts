@@ -129,6 +129,7 @@ app.post("/:id/prompt", async (c) => {
     reply,
     history: conversation.history(),
     campaign: conversation.campaign(),
+    session: null,
   }
   try {
     const stream = await harness.streamPrompt(input)

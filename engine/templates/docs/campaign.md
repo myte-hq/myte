@@ -1,6 +1,7 @@
 # Campaign: {{ campaign.brief.title }}
 
-The campaign state below reflects the current state, as of the most recent exchange. Earlier messages may describe changes that are already applied here.
+This is the campaign as your run starts. Earlier messages may describe changes that it holds already.
+Changes made during your run show in tool results, not here.
 
 {{ brief() }}
 {{ stats() }}

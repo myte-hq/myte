@@ -27,4 +27,9 @@ export type PromptInput = {
    */
   history: Array<Message>
   campaign: Campaign
+  /**
+   * Session facts from the session owner, in any JSON shape. The engine does not read them.
+   * Templates read them as `session`, see [`crate::templating`]. `null` when there are none.
+   */
+  session: unknown
 }

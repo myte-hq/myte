@@ -27,9 +27,10 @@ pub fn lore_master() -> Persona {
     // Often-changing templates go last, to improve caching.
     .with_doc(TemplateRef::from("docs/engine.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
-    .with_doc(TemplateRef::from("docs/visible.md"))
+    .with_doc(TemplateRef::from("docs/delegation.md"))
     .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
+    .with_doc(TemplateRef::from("docs/session.md"))
     .with_cmd(Inspect)
     .with_cmd(Search)
     .with_cmd_group(brief::commands)
@@ -54,6 +55,7 @@ pub fn action_master() -> Persona {
     .with_doc(TemplateRef::from("docs/masters.md"))
     .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
+    .with_doc(TemplateRef::from("docs/session.md"))
     .with_session_tool(CheckpointTool::new)
     .with_session_tool(ChoicesTool::new)
 }
@@ -71,6 +73,7 @@ pub fn dungeon_master() -> Persona {
     .with_doc(TemplateRef::from("docs/masters.md"))
     .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
+    .with_doc(TemplateRef::from("docs/session.md"))
     .with_session_tool(CheckpointTool::new)
     .with_session_tool(ChoicesTool::new)
 }

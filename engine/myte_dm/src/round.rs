@@ -330,6 +330,8 @@ fn settled_result(
 #[derive(Clone)]
 pub struct AgentFactory {
     tera: Arc<Tera>,
+    /// See [`templating::create_round_context`].
+    round_cx: Arc<tera::Context>,
     config: Arc<Config>,
     provider: ProviderClient,
     state: RoundState,
@@ -345,12 +347,14 @@ struct AgentContext {
 impl AgentFactory {
     pub fn new(
         tera: Arc<Tera>,
+        round_cx: Arc<tera::Context>,
         config: Arc<Config>,
         provider: ProviderClient,
         state: RoundState,
     ) -> Self {
         Self {
             tera,
+            round_cx,
             config,
             provider,
             state,
@@ -361,10 +365,11 @@ impl AgentFactory {
         &self.state
     }
 
-    /// Render the preamble and context documents of a persona against the current campaign.
+    /// Render the preamble and context documents of a persona against the current campaign
+    /// and the session JSON of the round.
     /// Picks `master_model_id`, `worker_model_id` or `scout_model_id` from the config based on the persona.
     fn render_agent_context(&self, persona: &Persona) -> Result<AgentContext, tera::Error> {
-        let tera_cx = templating::create_tera_context(&self.state);
+        let tera_cx = templating::create_tera_context(&self.round_cx, &self.state);
 
         let model_id = match persona.role {
             Role::Master => &self.config.master_model_id,

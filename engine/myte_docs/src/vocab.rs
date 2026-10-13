@@ -32,8 +32,9 @@
 //! No engine type yet. A per-prompt projection of session state, built by the
 //! backend and sent with the prompt input: the rotation policy, the seats in
 //! initiative order with their character links, the active seat, the next seat
-//! in structured sessions, and the derived initiative pass counter. Templates render it
-//! into agent context next to the campaign. Edit mode prompts leave it out.
+//! in structured sessions, and the derived initiative pass counter. It is part of the
+//! session facts of the prompt input, which templates read as `session`.
+//! Edit mode prompts leave it out.
 //! The table view carries references, such as character ids, never world data.
 //! It is rebuilt from scratch on every prompt. This keeps the campaign blind:
 //! session facts ride the prompt pipeline and never enter the campaign.

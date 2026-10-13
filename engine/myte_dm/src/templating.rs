@@ -1,5 +1,10 @@
 //! Tera setup for agent context. Templates call campaign views as tera functions,
-//! and read the raw campaign JSON from the tera context.
+//! and read two values from the tera context:
+//!
+//! - `campaign`: the raw campaign JSON, as the agent starts.
+//! - `mode`: the game mode of the round, `edit` or `play`.
+//! - `session`: the session JSON of the [`PromptInput`],
+//!   the same for each agent of the round. `null` when the session owner sends none.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -8,6 +13,7 @@ use myte_core::document::Document;
 use myte_core::view::{self, CampaignView};
 use tera::Tera;
 
+use crate::prompt::PromptInput;
 use crate::round::RoundState;
 
 /// Create a new tera instance, providing view functions using [`RoundState`] as data source.
@@ -26,13 +32,22 @@ pub fn create_tera_instance(templates: &Templates, state: &RoundState) -> tera::
     Ok(tera)
 }
 
-/// Create a new [`tera::Context`] object from current round state.
+/// Create the [`tera::Context`] that all agents of a round share:
+/// the game mode and the session JSON of the input.
+pub fn create_round_context(input: &PromptInput) -> tera::Context {
+    let mut tera_cx = tera::Context::new();
+    tera_cx.insert("mode", &input.mode);
+    tera_cx.insert("session", &input.session);
+    tera_cx
+}
+
+/// Create the [`tera::Context`] of one agent: the round context plus the current campaign.
 /// Tera context is serialized, so the context is only fresh for the duration of a single agent
 /// prompt, where it is used to render preamble + context docs.
-pub fn create_tera_context(state: &RoundState) -> tera::Context {
+pub fn create_tera_context(round_cx: &tera::Context, state: &RoundState) -> tera::Context {
     // Simple templates read campaign fields directly, with no campaign view.
     state.with_campaign(|c| {
-        let mut tera_cx = tera::Context::new();
+        let mut tera_cx = round_cx.clone();
         tera_cx.insert("campaign", c);
         tera_cx
     })

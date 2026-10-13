@@ -32,6 +32,9 @@
 //!   register every template at startup, while it still has sole ownership of the harness. Context
 //!   rendering fails on a missing template. The reference walks a `templates/` directory; a web
 //!   backend would source templates from a database instead.
+//!   `docs/session.md` belongs to the backend: it tells master agents about the session tree,
+//!   the user interface and the session JSON. The file in `templates/` describes the reference
+//!   backend. Every other backend registers its own version.
 //! - The prompt loop. The backend builds each [`PromptInput`](myte_dm::prompt::PromptInput),
 //!   harness gives back [`EventStream`](myte_dm::harness::EventStream). Drop the stream to cancel the
 //!   prompt (and save tokens).
@@ -39,9 +42,14 @@
 //!   [`PromptOutput`](myte_dm::prompt::PromptOutput), carrying everything the DM did and emitted, and use it to
 //!   update session state: append new checkpoints, or run entire workflows in reaction to certain
 //!   campaign events.
-//! - The table view. The backend projects roster, initiative and turn position into every play
-//!   mode prompt input, so agents can address turn order and tell PCs from NPCs. The view carries
-//!   character ids only, is rebuilt per prompt, and stays out of edit mode prompts.
+//! - Session facts. The backend puts any JSON into the `session` field of each prompt input.
+//!   Templates read it as `session`. The reference sends the checkpoint path, the branch position
+//!   and the undone rounds. Facts that change every round change the context documents, which
+//!   come before the chat in a request. This drops the prompt cache of the chat, so keep them stable.
+//! - The table view. The backend projects roster, initiative and turn position into the session
+//!   facts of every play mode prompt input, so agents can address turn order and tell PCs from
+//!   NPCs. The view carries character ids only, is rebuilt per prompt, and stays out of edit mode
+//!   prompts.
 //!
 //! ## Multiple harnesses running at once
 //!
@@ -60,7 +68,7 @@
 //! - A `Reply` to that `Awaiting`: the user input, or `Continue` for a round the backend starts.
 //! - The active checkpoint's completed chat history.
 //! - The active campaign snapshot.
-//! - A fresh table view, for play mode prompts.
+//! - The session facts, as JSON. Include a fresh table view in play mode prompts.
 //!
 //! Pass only finished messages. The harness never receives a partial stream transcript.
 //! The engine rejects a reply that the `Awaiting` does not accept.
