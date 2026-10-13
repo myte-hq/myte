@@ -10,6 +10,7 @@ use myte_dm::fold::TranscriptFold;
 use myte_dm::harness::{Harness, HarnessResult, Interrupt, InterruptHandle};
 use myte_dm::message::Message;
 use myte_dm::prompt::{PromptInput, PromptOutput};
+use myte_dm::round::CommandRecord;
 use myte_dm::session::{self, Awaiting, Reply, SessionOp};
 use myte_dm::tools::WorkerId;
 use myte_dm::usage::TokenUsage;
@@ -50,6 +51,9 @@ pub struct Streaming {
     master: LiveAgent,
     /// Workers of the round in flight, in start order.
     workers: IndexMap<WorkerId, LiveWorker>,
+    /// Commands of the round in flight, in arrival order. For display only:
+    /// the committed log comes from [`PromptOutput`].
+    commands: Vec<CommandRecord>,
     pub cancel_token: CancellationToken,
     /// Identifies the round in flight. Events tagged with an older
     /// generation belong to a dead round and are dropped on arrival.
@@ -103,6 +107,17 @@ impl LiveWorker {
     }
 }
 
+/// Read-only view of one worker of the round in flight.
+pub struct LiveWorkerView<'a> {
+    pub id: &'a WorkerId,
+    /// Metadata from `WorkerStart`. Its `messages` stay empty, see `messages` instead.
+    pub run: &'a WorkerRun,
+    /// The messages folded so far.
+    pub messages: &'a [Message],
+    /// Set by `WorkerEnd`.
+    pub ended: bool,
+}
+
 impl Streaming {
     pub fn new(pipe: EventPipe) -> Self {
         Self {
@@ -110,6 +125,7 @@ impl Streaming {
             started_at: Instant::now(),
             master: LiveAgent::default(),
             workers: IndexMap::new(),
+            commands: Vec::new(),
             cancel_token: CancellationToken::new(),
             generation: 0,
             last_input: None,
@@ -120,6 +136,21 @@ impl Streaming {
     pub fn active_chat(&self, worker_id: Option<&WorkerId>) -> &[Message] {
         self.agent(worker_id)
             .map_or(&[], |agent| agent.fold.messages())
+    }
+
+    /// Workers of the round in flight, in start order.
+    pub fn workers(&self) -> impl Iterator<Item = LiveWorkerView<'_>> {
+        self.workers.iter().map(|(id, worker)| LiveWorkerView {
+            id,
+            run: &worker.run,
+            messages: worker.agent.fold.messages(),
+            ended: worker.ended,
+        })
+    }
+
+    /// Commands of the round in flight, in arrival order.
+    pub fn commands(&self) -> &[CommandRecord] {
+        &self.commands
     }
 
     /// Aggregate token usage folded so far, across master and workers.
@@ -143,6 +174,7 @@ impl Streaming {
         self.started_at = Instant::now();
         self.master = LiveAgent::default();
         self.workers.clear();
+        self.commands.clear();
         self.cancel_token.cancel();
         self.cancel_token = CancellationToken::new();
         self.interrupt = None;
@@ -307,7 +339,7 @@ impl Streaming {
                         }
                     }
                 }
-                HarnessEvent::Command { .. } => {}
+                HarnessEvent::Command { record } => self.commands.push(record),
             },
             StreamEvent::End { output } => self.on_stream_end(output, session),
         }
@@ -320,6 +352,7 @@ impl Streaming {
     /// checkpoint.
     fn on_stream_end(&mut self, output: PromptOutput, session: &mut Session) {
         self.master = LiveAgent::default();
+        self.commands.clear();
         let mut workers: IndexMap<WorkerId, WorkerRun> = std::mem::take(&mut self.workers)
             .into_iter()
             .map(|(id, worker)| (id, worker.run))
@@ -467,6 +500,40 @@ pub(crate) mod tests {
         assert_eq!(run.name, "scout");
         assert_eq!(run.prompt, "look up");
         assert!(run.messages.is_empty());
+    }
+
+    #[test]
+    fn the_round_in_flight_shows_its_commands_and_live_workers() {
+        let mut streaming = streaming();
+        let mut session = Session::default();
+        let worker = start_worker(&mut streaming, &mut session, None);
+        let record = CommandRecord {
+            worker_id: Some(worker.clone()),
+            cmd_id: "c1".to_string(),
+            name: "inspect".to_string(),
+            icon: String::new(),
+            summary: "Inspect".to_string(),
+            success: true,
+            mutated: false,
+            message: String::new(),
+        };
+        streaming.on_stream_event(
+            StreamEvent::from(HarnessEvent::Command { record }),
+            &mut session,
+        );
+
+        assert_eq!(streaming.commands().len(), 1);
+        let live = streaming.workers().collect::<Vec<_>>();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].id, &worker);
+        assert_eq!(live[0].run.name, "worldsmith");
+        assert_eq!(live[0].messages.len(), 1);
+        assert!(!live[0].ended);
+
+        let done = output(RoundEnd::Completed { op: None }, Awaiting::Message);
+        streaming.on_stream_event(StreamEvent::End { output: done }, &mut session);
+        assert!(streaming.commands().is_empty());
+        assert_eq!(streaming.workers().count(), 0);
     }
 
     fn start_worker(

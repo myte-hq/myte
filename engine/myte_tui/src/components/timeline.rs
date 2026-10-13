@@ -1,4 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::time::Duration;
+
+use indexmap::IndexMap;
 
 use myte_dm::message::{AssistantContent, Message, UserContent};
 use myte_dm::round::CommandRecord;
@@ -11,8 +14,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use crate::action::{Action, Select};
-use crate::session::checkpoint::Node;
 use crate::session::{Checkpoint, Transcript};
+use crate::state::streaming::{Streaming, StreamingStatus};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::{age, fit};
 
@@ -24,21 +27,14 @@ const SEPARATOR: &str = " ┊ ";
 /// Display width of one agent cell, without the separator.
 const CELL_WIDTH: usize = COLUMN_WIDTH - 3;
 
-/// Read-only table of the committed rounds of the active checkpoint.
+/// Read-only table of the rounds of the active checkpoint, the round in flight included.
 /// Each row is an event, each column is an agent. The master column stays pinned,
-/// Left and Right scroll the worker columns.
+/// Left and Right scroll the worker columns. The view follows the bottom until the user
+/// scrolls up.
+#[derive(Default)]
 pub struct Timeline {
     scroll: ScrollState,
     first_worker: usize,
-}
-
-impl Default for Timeline {
-    fn default() -> Self {
-        Self {
-            scroll: ScrollState::pager(),
-            first_worker: 0,
-        }
-    }
 }
 
 impl Timeline {
@@ -54,7 +50,7 @@ impl Timeline {
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData) {
         let (_, checkpoint) = data.session.active_checkpoint();
-        let table = Table::of(checkpoint);
+        let table = Table::of(checkpoint, &data.streaming);
 
         let fits = (area.width as usize).saturating_sub(CELL_WIDTH) / COLUMN_WIDTH + 1;
         let workers = table.agents.len() - 1;
@@ -74,9 +70,7 @@ impl Timeline {
 
         let body = if table.rows.is_empty() {
             vec![Line::from(
-                "No committed rounds in this checkpoint yet."
-                    .dark_gray()
-                    .italic(),
+                "No rounds in this checkpoint yet.".dark_gray().italic(),
             )]
         } else {
             table
@@ -100,8 +94,8 @@ struct Agent {
 }
 
 enum Row {
-    /// Spans the full width, at the start of each node.
-    Divider(String),
+    /// Spans the full width, at the start of each round.
+    Divider(String, Style),
     /// Events of one moment, at most one per column.
     Events(Vec<(usize, Span<'static>)>),
 }
@@ -109,11 +103,14 @@ enum Row {
 impl Row {
     fn line(&self, shown: &[usize], width: usize) -> Line<'static> {
         match self {
-            Row::Divider(label) => {
+            Row::Divider(label, style) => {
                 let text = format!("── {label} ");
                 let rest =
                     width.saturating_sub(unicode_width::UnicodeWidthStr::width(text.as_str()));
-                Line::from(vec![text.gray().bold(), "─".repeat(rest).dark_gray()])
+                Line::from(vec![
+                    Span::styled(text, *style),
+                    "─".repeat(rest).dark_gray(),
+                ])
             }
             Row::Events(cells) => {
                 let mut spans = Vec::new();
@@ -142,31 +139,58 @@ struct Table {
 }
 
 impl Table {
-    fn of(checkpoint: &Checkpoint) -> Self {
+    /// The committed rounds of `checkpoint`, then the round in flight, when there is one.
+    fn of(checkpoint: &Checkpoint, streaming: &Streaming) -> Self {
+        let committed = checkpoint
+            .nodes
+            .iter()
+            .map(|node| {
+                let view = node
+                    .transcript
+                    .as_ref()
+                    .map(|transcript| RoundView::committed(transcript, node.end.as_ref()));
+                (node.at, view)
+            })
+            .collect::<Vec<_>>();
+        let live = streaming.is_streaming().then(|| RoundView::live(streaming));
+
         let mut agents = vec![Agent {
             name: "Master".to_string(),
             title: String::new(),
         }];
         let mut columns = HashMap::new();
-        for (id, run) in checkpoint.workers() {
-            columns.insert(id.clone(), agents.len());
-            agents.push(Agent {
-                name: run.name.clone(),
-                title: format!("{} [{id}]", run.title),
-            });
+        let views = committed.iter().filter_map(|(_, view)| view.as_ref());
+        for view in views.chain(live.as_ref()) {
+            for (id, worker) in &view.workers {
+                if columns.contains_key(*id) {
+                    continue;
+                }
+                columns.insert((*id).clone(), agents.len());
+                agents.push(Agent {
+                    name: worker.name.to_string(),
+                    title: format!("{} [{id}]", worker.title),
+                });
+            }
         }
 
         let mut rows = Vec::new();
-        for (index, node) in checkpoint.nodes.iter().enumerate() {
-            rows.push(Row::Divider(format!(
-                "Round {} · {}",
-                index + 1,
-                age(node.at)
-            )));
-            match &node.transcript {
-                Some(transcript) => RoundWalk::new(transcript, &columns, &mut rows).run(node),
+        for (index, (at, view)) in committed.iter().enumerate() {
+            let label = format!("Round {} · {}", index + 1, age(*at));
+            rows.push(Row::Divider(label, Style::new().gray().bold()));
+            match view {
+                Some(view) => RoundWalk::new(view, &columns, &mut rows).run(),
                 None => rows.push(Row::Events(vec![(0, "✎ manual edit".blue())])),
             }
+        }
+        if let Some(view) = &live {
+            let elapsed = Duration::from_secs(streaming.started_at.elapsed().as_secs());
+            let label = format!(
+                "Round {} · live for {}",
+                committed.len() + 1,
+                humantime::format_duration(elapsed)
+            );
+            rows.push(Row::Divider(label, Style::new().yellow().bold()));
+            RoundWalk::new(view, &columns, &mut rows).run();
         }
 
         Self { agents, rows }
@@ -213,11 +237,78 @@ impl Table {
     }
 }
 
+/// One round as the walk reads it: a committed transcript, or the round in flight.
+struct RoundView<'a> {
+    chat: &'a [Message],
+    workers: IndexMap<&'a WorkerId, WorkerView<'a>>,
+    commands: &'a [CommandRecord],
+    /// The last master cell: how the round ended, or the live master status.
+    tail: Option<Span<'static>>,
+}
+
+struct WorkerView<'a> {
+    name: &'a str,
+    title: &'a str,
+    parent: Option<&'a WorkerId>,
+    messages: &'a [Message],
+    /// The last cell of the worker: its end, or its live status.
+    tail: Span<'static>,
+}
+
+impl<'a> RoundView<'a> {
+    fn committed(transcript: &'a Transcript, end: Option<&RoundEnd>) -> Self {
+        let workers = transcript.workers.iter().map(|(id, run)| {
+            let view = WorkerView {
+                name: &run.name,
+                title: &run.title,
+                parent: run.parent.as_ref(),
+                messages: &run.messages,
+                tail: "■ end".dark_gray(),
+            };
+            (id, view)
+        });
+        Self {
+            chat: &transcript.chat,
+            workers: workers.collect(),
+            commands: &transcript.commands,
+            tail: end.map(end_span),
+        }
+    }
+
+    fn live(streaming: &'a Streaming) -> Self {
+        let workers = streaming.workers().map(|worker| {
+            let tail = if worker.ended {
+                "■ end".dark_gray()
+            } else {
+                status_span(streaming.status_for(Some(worker.id)))
+            };
+            let name = match worker.run.name.as_str() {
+                "" => "worker",
+                name => name,
+            };
+            let view = WorkerView {
+                name,
+                title: &worker.run.title,
+                parent: worker.run.parent.as_ref(),
+                messages: worker.messages,
+                tail,
+            };
+            (worker.id, view)
+        });
+        Self {
+            chat: streaming.active_chat(None),
+            workers: workers.collect(),
+            commands: streaming.commands(),
+            tail: Some(status_span(streaming.status_for(None))),
+        }
+    }
+}
+
 /// Builds the rows of one round. The transcript keeps no timestamps for events, so the walk
 /// follows the tool calls of each agent in chat order. A worker call nests the rows of the
 /// worker in place: the calling agent waits while its worker runs.
 struct RoundWalk<'a> {
-    transcript: &'a Transcript,
+    round: &'a RoundView<'a>,
     columns: &'a HashMap<WorkerId, usize>,
     rows: &'a mut Vec<Row>,
     commands: HashMap<Option<WorkerId>, VecDeque<&'a CommandRecord>>,
@@ -226,19 +317,19 @@ struct RoundWalk<'a> {
 
 impl<'a> RoundWalk<'a> {
     fn new(
-        transcript: &'a Transcript,
+        round: &'a RoundView<'a>,
         columns: &'a HashMap<WorkerId, usize>,
         rows: &'a mut Vec<Row>,
     ) -> Self {
         let mut commands: HashMap<_, VecDeque<_>> = HashMap::new();
-        for record in &transcript.commands {
+        for record in round.commands {
             commands
                 .entry(record.worker_id.clone())
                 .or_default()
                 .push_back(record);
         }
         Self {
-            transcript,
+            round,
             columns,
             rows,
             commands,
@@ -246,13 +337,13 @@ impl<'a> RoundWalk<'a> {
         }
     }
 
-    fn run(mut self, node: &Node) {
-        let transcript = self.transcript;
-        self.push(0, start_span(&transcript.chat));
-        self.walk(None, &transcript.chat);
+    fn run(mut self) {
+        let round = self.round;
+        self.push(0, start_span(round.chat));
+        self.walk(None, round.chat);
 
-        for id in transcript.workers.keys() {
-            if !self.visited.contains(id) {
+        for id in round.workers.keys() {
+            if !self.visited.contains(*id) {
                 self.visit(id);
             }
         }
@@ -262,7 +353,7 @@ impl<'a> RoundWalk<'a> {
             .flatten()
             .map(|record| record.cmd_id.as_str())
             .collect::<HashSet<_>>();
-        for record in transcript
+        for record in round
             .commands
             .iter()
             .filter(|r| left.contains(r.cmd_id.as_str()))
@@ -271,8 +362,8 @@ impl<'a> RoundWalk<'a> {
             self.push(column, command_span(record));
         }
 
-        if let Some(end) = &node.end {
-            self.push(0, end_span(end));
+        if let Some(tail) = &round.tail {
+            self.push(0, tail.clone());
         }
     }
 
@@ -287,7 +378,7 @@ impl<'a> RoundWalk<'a> {
     }
 
     fn walk(&mut self, agent: Option<&WorkerId>, messages: &'a [Message]) {
-        let transcript = self.transcript;
+        let round = self.round;
         let column = self.column(agent);
         let calls = messages.iter().flat_map(|message| match message {
             Message::Assistant { content } => content
@@ -305,12 +396,12 @@ impl<'a> RoundWalk<'a> {
                 self.push(column, command_span(record));
                 continue;
             }
-            let worker = transcript.workers.iter().find(|(id, run)| {
-                !self.visited.contains(*id) && run.parent.as_ref() == agent && &run.name == name
+            let worker = round.workers.iter().find(|(id, worker)| {
+                !self.visited.contains(**id) && worker.parent == agent && worker.name == name
             });
             match worker {
                 Some((id, _)) => {
-                    let id = id.clone();
+                    let id = (*id).clone();
                     self.rows.push(Row::Events(vec![
                         (column, format!("⤷ {name}").cyan()),
                         (self.column(Some(&id)), "▶ start".cyan().bold()),
@@ -329,11 +420,20 @@ impl<'a> RoundWalk<'a> {
 
     fn walk_worker(&mut self, id: &WorkerId) {
         self.visited.insert(id.clone());
-        let transcript = self.transcript;
-        if let Some(run) = transcript.workers.get(id) {
-            self.walk(Some(id), &run.messages);
-        }
-        self.push(self.column(Some(id)), "■ end".dark_gray());
+        let round = self.round;
+        let Some(worker) = round.workers.get(id) else {
+            return;
+        };
+        self.walk(Some(id), worker.messages);
+        self.push(self.column(Some(id)), worker.tail.clone());
+    }
+}
+
+/// A live status as a cell, for example "◌ Typing…".
+fn status_span(status: &StreamingStatus) -> Span<'static> {
+    match status.displayed_message() {
+        Some(span) => Span::styled(format!("◌ {}", span.content), span.style),
+        None => Span::raw(""),
     }
 }
 
