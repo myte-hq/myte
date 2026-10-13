@@ -298,17 +298,9 @@ fn tree_line(session: &Session, row: &TreeRow, selected: bool) -> Line<'static> 
         row.lead.clone()
     };
     let room = SIDE_INNER.saturating_sub(lead.width() + 4);
-    let label = match tree_label(checkpoint) {
-        Some(msg) => {
-            let text = fit(msg, room);
-            if locked {
-                text.dark_gray()
-            } else {
-                text.into()
-            }
-        }
-        None if checkpoint.parent.is_none() => fit("session root", room).dark_gray().italic(),
-        None => fit("no stamp", room).dark_gray().italic(),
+    let label = match checkpoint.stamp() {
+        Some(stamp) => fit(stamp, room).magenta(),
+        None => fit("Active", room).green(),
     };
 
     let spans = vec![lead.dark_gray(), glyph, " ".into(), mode, " ".into(), label];
@@ -320,13 +312,6 @@ fn tree_line(session: &Session, row: &TreeRow, selected: bool) -> Line<'static> 
     Line::from(spans)
 }
 
-fn tree_label(checkpoint: &Checkpoint) -> Option<&str> {
-    match &checkpoint.initial {
-        Awaiting::Kickoff { message } => Some(message.as_str()),
-        _ => None,
-    }
-}
-
 fn awaiting_label(awaiting: &Awaiting) -> Span<'static> {
     match awaiting {
         Awaiting::Message => "a message".gray(),
@@ -335,6 +320,7 @@ fn awaiting_label(awaiting: &Awaiting) -> Span<'static> {
         Awaiting::Commit { .. } => "a confirm".green(),
         Awaiting::Kickoff { .. } => "the kickoff".magenta(),
         Awaiting::Recover { .. } => "a recovery".red(),
+        Awaiting::Nothing => "nothing".dark_gray(),
     }
 }
 
@@ -441,10 +427,10 @@ fn render_checkpoint(
 
     lines.push(Line::from(age(checkpoint.created_at).gray()));
 
-    if let Some(stamp) = tree_label(checkpoint) {
+    if let Some(stamp) = checkpoint.stamp() {
         lines.push(Line::from(vec![
             "Stamp: ".gray(),
-            stamp.to_string().italic(),
+            stamp.to_string().magenta(),
         ]));
     }
 
@@ -466,9 +452,8 @@ fn render_checkpoint(
     });
 
     let num_edits = checkpoint
-        .nodes
-        .iter()
-        .filter(|n| n.campaign.is_some())
+        .rounds()
+        .filter(|round| round.campaign.is_some())
         .count();
     lines.push(if num_edits == 0 {
         Line::from("No campaign edits".green())

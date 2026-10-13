@@ -27,7 +27,7 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
   const typedReply: Dm.Reply | null = takesText && typed ? { type: "message", text: typed } : null
   const defaultReply = match(awaiting)
     .returnType<Dm.Reply | null>()
-    .with({ type: "message" }, { type: "follow_up" }, () => null)
+    .with({ type: "message" }, { type: "follow_up" }, { type: "nothing" }, () => null)
     .with({ type: "choice" }, () => ({ type: "choice", picked }))
     .with({ type: "commit" }, () => ({ type: "confirm" }))
     .with({ type: "kickoff" }, { type: "recover" }, () => ({ type: "continue" }))
@@ -61,13 +61,19 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
       ),
       label: typedReply ? "Discuss" : "Confirm",
     }))
-    .with({ type: "kickoff" }, ({ message }) => ({
-      header: <Notice title="Kickoff">{message}</Notice>,
+    .with({ type: "kickoff" }, ({ context, message }) => ({
+      header: (
+        <Notice title="Kickoff">{message ?? (context || "No message and no context.")}</Notice>
+      ),
       label: "Start",
     }))
     .with({ type: "recover" }, ({ failure }) => ({
       header: <Notice title="The last round failed">{failure}</Notice>,
       label: "Retry",
+    }))
+    .with({ type: "nothing" }, () => ({
+      header: <Notice title="Closed">This checkpoint is closed. It takes no more rounds.</Notice>,
+      label: "Send",
     }))
     .exhaustive()
 

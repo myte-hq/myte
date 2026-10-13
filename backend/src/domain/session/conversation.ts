@@ -1,4 +1,4 @@
-import { buildDefaultCampaign, type MyteStream } from "@myte/harness"
+import { buildDefaultCampaign, kickoffContext, type MyteStream } from "@myte/harness"
 import { Dm } from "@myte/shared"
 
 let history: Dm.Message[] = []
@@ -37,14 +37,16 @@ export const conversation = {
     active = null
   },
   commit(output: Dm.PromptOutput) {
-    // A checkpoint op spawns the child right away: it has an empty chat and
-    // awaits the kickoff stamped by the agent. The round's campaign moves over.
+    // A checkpoint op closes the checkpoint and opens the child right away: the child
+    // has an empty chat and awaits a kickoff with the context of the closed chat and
+    // the message of the op. The round's campaign moves over. No tree here, so the stamp is dropped.
     const op = output.end.type === "completed" ? output.end.op : null
     if (op?.type === "checkpoint") {
+      const context = kickoffContext([...history, ...output.new_messages])
       history = []
       if (output.campaign) campaign = output.campaign
       if (op.game_mode) mode = op.game_mode
-      awaiting = output.next
+      awaiting = { type: "kickoff", context, message: op.message }
       return
     }
     history.push(...output.new_messages)

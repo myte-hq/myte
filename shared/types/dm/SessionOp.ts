@@ -8,9 +8,13 @@ export type SessionOp =
   | {
       type: "checkpoint"
       /**
-       * The one message that crosses into the child checkpoint.
+       * The label of the closed checkpoint. It stays on the parent.
        */
       stamp: string
+      /**
+       * Instructions for the first round of the child, see [`Awaiting::Kickoff`].
+       */
+      message: string | null
       /**
        * The game mode of the child checkpoint. `None` keeps the parent mode.
        */

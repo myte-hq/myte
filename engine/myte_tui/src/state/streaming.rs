@@ -11,13 +11,13 @@ use myte_dm::harness::{Harness, HarnessResult, Interrupt, InterruptHandle};
 use myte_dm::message::Message;
 use myte_dm::prompt::{PromptInput, PromptOutput};
 use myte_dm::round::CommandRecord;
-use myte_dm::session::{self, Awaiting, Reply, SessionOp};
+use myte_dm::session::{self, Awaiting, Reply};
 use myte_dm::tools::WorkerId;
 use myte_dm::usage::TokenUsage;
 use tokio_util::sync::CancellationToken;
 
 use crate::session::transcript::WorkerRun;
-use crate::session::{RoundStats, Session, Transcript};
+use crate::session::{Round, RoundStats, Session, Transcript};
 use crate::state::EventPipe;
 
 mod status;
@@ -348,8 +348,8 @@ impl Streaming {
     /// Commit the round as one node. [`PromptOutput`] is authoritative for
     /// the transcript, also for a failed round. The client adds only the
     /// worker metadata from `WorkerStart`. After the node lands, the session
-    /// op of a completed round applies, for example spawning a stamped child
-    /// checkpoint.
+    /// op of a completed round applies, for example a checkpoint op that locks
+    /// the checkpoint and opens a child.
     fn on_stream_end(&mut self, output: PromptOutput, session: &mut Session) {
         self.master = LiveAgent::default();
         self.commands.clear();
@@ -359,12 +359,6 @@ impl Streaming {
             .collect();
 
         let session_op = output.session_op().cloned();
-        // The kickoff belongs to the child that the op opens. The parent node keeps
-        // what a completed round with no op gives, so a return to the parent takes a message.
-        let next = match &session_op {
-            Some(SessionOp::Checkpoint { .. }) => Awaiting::Message,
-            _ => output.next,
-        };
         for (id, messages) in output.worker_messages {
             workers.entry(id).or_default().messages = messages;
         }
@@ -380,7 +374,13 @@ impl Streaming {
             workers: output.worker_usage,
         };
         let stats = stats.has_values().then_some(stats);
-        session.append_node(transcript, output.campaign, stats, Some((output.end, next)));
+        session.append_round(Round {
+            transcript,
+            campaign: output.campaign,
+            stats,
+            end: output.end,
+            next: output.next,
+        });
         if let Some(op) = session_op {
             session.apply_session_op(&op);
         }
@@ -400,7 +400,7 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
 pub(crate) mod tests {
     use super::*;
     use myte_dm::message::{AssistantContent, UserContent};
-    use myte_dm::session::{GameMode, RoundEnd};
+    use myte_dm::session::{GameMode, RoundEnd, SessionOp};
     use std::collections::HashMap;
 
     pub(crate) fn output(end: RoundEnd, next: Awaiting) -> PromptOutput {
@@ -458,9 +458,9 @@ pub(crate) mod tests {
         assert!(!streaming.is_streaming());
         assert!(streaming.active_chat(None).is_empty());
         let (_, checkpoint) = session.active_checkpoint();
-        let node = checkpoint.nodes.last().unwrap();
-        assert!(matches!(node.end, Some(RoundEnd::Failed { .. })));
-        assert_eq!(node.transcript.as_ref().unwrap().chat.len(), 2);
+        let round = checkpoint.rounds().last().unwrap();
+        assert!(matches!(round.end, RoundEnd::Failed { .. }));
+        assert_eq!(round.transcript.chat.len(), 2);
         assert!(matches!(session.awaiting(), Awaiting::Recover { .. }));
     }
 
@@ -647,17 +647,16 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_checkpoint_op_spawns_the_stamped_child() {
+    fn a_checkpoint_op_locks_the_parent_and_kicks_off_the_child() {
         let mut streaming = streaming();
         let mut session = Session::default();
         let root = session.cursor.clone();
-        let op = |stamp: &str| SessionOp::Checkpoint {
-            stamp: stamp.to_string(),
+        let op = SessionOp::Checkpoint {
+            stamp: "At the gate".to_string(),
+            message: Some("Open with the guards.".to_string()),
             game_mode: Some(GameMode::Play),
         };
-        let end = RoundEnd::Completed {
-            op: Some(op("The party reaches the gate.")),
-        };
+        let end = RoundEnd::Completed { op: Some(op) };
         let next = Awaiting::Message.next(&end);
 
         streaming.on_stream_event(
@@ -668,15 +667,17 @@ pub(crate) mod tests {
         );
 
         let root_cp = &session.tree[&root];
-        assert_eq!(root_cp.nodes.len(), 1);
-        assert!(matches!(root_cp.awaiting(), Awaiting::Message));
+        assert_eq!(root_cp.rounds().count(), 1);
+        assert_eq!(root_cp.stamp(), Some("At the gate"));
+        assert!(matches!(root_cp.awaiting(), Awaiting::Nothing));
         let (_, child) = session.active_checkpoint();
         assert_eq!(child.parent.as_ref(), Some(&root));
         assert!(matches!(child.mode, GameMode::Play));
         assert!(child.nodes.is_empty());
         assert!(matches!(
             session.awaiting(),
-            Awaiting::Kickoff { message } if message == "The party reaches the gate."
+            Awaiting::Kickoff { context, message }
+                if context == "partial" && message.as_deref() == Some("Open with the guards.")
         ));
     }
 

@@ -9,6 +9,7 @@ use futures::lock::Mutex;
 use futures::stream::{AbortHandle, Abortable};
 use myte_core::campaign::Campaign;
 use myte_dm::harness::{EventStream, HarnessError, Interrupt, InterruptHandle};
+use myte_dm::message::Message;
 use myte_dm::prompt::PromptInput;
 use myte_dm::{config::Config, harness::Harness};
 use napi::bindgen_prelude::AsyncGenerator;
@@ -161,4 +162,14 @@ impl MyteStream {
 /// Build a campaign object using default values.
 pub fn build_default_campaign() -> napi::Result<serde_json::Value> {
     to_value(Campaign::default())
+}
+
+#[napi(ts_return_type = "string")]
+/// The context of a kickoff, built from the chat of a checkpoint: the text of the last
+/// assistant message. See the checkpoints chapter of `myte_dm::session`.
+pub fn kickoff_context(
+    #[napi(ts_arg_type = "Message[]")] chat: serde_json::Value,
+) -> napi::Result<String> {
+    let chat: Vec<Message> = from_value(chat)?;
+    Ok(myte_dm::session::kickoff_context(&chat))
 }

@@ -267,9 +267,11 @@ pub enum Effect {
     /// Start a round that answers the current `Awaiting` of the session.
     SendReply(Reply),
     OpenNewCheckpoint,
+    /// Stamp and lock the active checkpoint, and open a child of it.
     CreateCheckpoint {
         mode: GameMode,
-        stamp: Option<String>,
+        stamp: String,
+        message: Option<String>,
     },
     Show(Pane),
     EnterSession(SessionKey),
@@ -288,7 +290,11 @@ impl Effect {
             Effect::Quit => save_and_quit(state),
             Effect::SendReply(reply) => submit_reply(state, reply),
             Effect::OpenNewCheckpoint => open_new_checkpoint(state),
-            Effect::CreateCheckpoint { mode, stamp } => create_checkpoint(state, mode, stamp),
+            Effect::CreateCheckpoint {
+                mode,
+                stamp,
+                message,
+            } => create_checkpoint(state, mode, stamp, message),
             Effect::Show(pane) => init_and_show(state, pane),
             Effect::EnterSession(key) => enter_session(state, key),
             Effect::ContinueActiveSession => state.pane.show(Pane::SessionHub),
@@ -420,18 +426,20 @@ fn open_new_checkpoint(state: &mut AppState) {
         tracing::warn!("cannot create a checkpoint while streaming");
         return;
     }
+    let (_, active) = state.data.session.active_checkpoint();
     state.popup = Some(Popup::NewCheckpoint(NewCheckpoint::new(
-        state.data.session.active_game_mode().clone(),
+        active.mode.clone(),
+        active.stamp(),
     )));
 }
 
-fn create_checkpoint(state: &mut AppState, mode: GameMode, stamp: Option<String>) {
+fn create_checkpoint(state: &mut AppState, mode: GameMode, stamp: String, message: Option<String>) {
     state.popup = None;
     if state.data.streaming.is_streaming() {
         tracing::warn!("cannot create a checkpoint while streaming");
         return;
     }
-    state.data.session.create_checkpoint(mode, stamp);
+    state.data.session.create_checkpoint(mode, stamp, message);
     state.data.streaming.reset();
     state.pane.clear_chat_input();
     state.data.autosave_session();
@@ -667,7 +675,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
 mod tests {
     use super::*;
     use crate::action::Edit;
-    use crate::session::Transcript;
+    use crate::session::checkpoint::tests::{completed, round};
     use myte_core::campaign::Campaign;
     use myte_dm::config::Config;
     use myte_dm::provider::ProviderChoice;
@@ -825,10 +833,7 @@ mod tests {
             cause,
         };
         let next = state.data.session.awaiting().next(&end);
-        state
-            .data
-            .session
-            .append_node(Transcript::default(), None, None, Some((end, next)));
+        state.data.session.append_round(round(end, next));
     }
 
     #[tokio::test]
@@ -859,12 +864,7 @@ mod tests {
         redirect_data_dir("myte_tui_interrupt_test");
 
         let (mut state, mut rx) = app_with_events();
-        assert!(start_round(
-            &mut state,
-            Reply::Message {
-                text: "go".to_string()
-            }
-        ));
+        assert!(start_round(&mut state, Reply::Continue));
         // The test runtime has one thread: the round task has not run yet.
         interrupt_streaming(&mut state);
         assert!(state.data.streaming.interrupt.is_none());
@@ -911,7 +911,7 @@ mod tests {
     }
 
     #[test]
-    fn hub_key_opens_a_stamped_checkpoint() {
+    fn hub_key_stamps_the_checkpoint_and_opens_a_child() {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_checkpoint_test");
 
@@ -922,19 +922,29 @@ mod tests {
         state.on_action(Action::Edit(Edit::Type('c')));
         assert!(matches!(state.popup, Some(Popup::NewCheckpoint(..))));
 
+        let type_text = |state: &mut AppState, text: &str| {
+            for ch in text.chars() {
+                state.on_action(Action::Edit(Edit::Type(ch)));
+            }
+        };
         state.on_action(Action::Select(crate::action::Select::Right));
-        for ch in "The party reaches the gate.".chars() {
-            state.on_action(Action::Edit(Edit::Type(ch)));
-        }
+        state.on_action(Action::Select(crate::action::Select::Down));
+        type_text(&mut state, "Open with the guards.");
+        state.on_action(Action::Submit);
+        assert!(state.popup.is_some(), "a stamp is required");
+
+        type_text(&mut state, "At the gate");
         state.on_action(Action::Submit);
 
         assert!(state.popup.is_none());
+        assert_eq!(state.data.session.tree[&root].stamp(), Some("At the gate"));
         let (_, child) = state.data.session.active_checkpoint();
         assert_eq!(child.parent.as_ref(), Some(&root));
         assert!(matches!(child.mode, GameMode::Play));
         assert!(matches!(
             state.data.session.awaiting(),
-            Awaiting::Kickoff { message } if message == "The party reaches the gate."
+            Awaiting::Kickoff { context, message }
+                if context.is_empty() && message.as_deref() == Some("Open with the guards.")
         ));
     }
 
@@ -945,7 +955,10 @@ mod tests {
 
         let mut state = app();
         let root = state.data.session.cursor.clone();
-        state.data.session.create_checkpoint(GameMode::Edit, None);
+        state
+            .data
+            .session
+            .create_checkpoint(GameMode::Edit, "Done".to_string(), None);
         let child = state.data.session.cursor.clone();
 
         state.on_action(Action::Select(crate::action::Select::Up));
@@ -976,10 +989,7 @@ mod tests {
         redirect_data_dir("myte_tui_undo_test");
 
         let mut state = app();
-        state
-            .data
-            .session
-            .append_node(Transcript::default(), None, None, None);
+        state.data.session.append_round(completed());
 
         start_draft(&mut state);
         assert!(state.data.streaming.is_streaming());

@@ -15,6 +15,7 @@ use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use crate::action::{Action, Select};
+use crate::session::checkpoint::NodeKind;
 use crate::session::{Checkpoint, Transcript};
 use crate::state::streaming::{Streaming, StreamingStatus};
 use crate::state::{AppData, Effect, ScrollState};
@@ -154,17 +155,19 @@ struct Table {
 }
 
 impl Table {
-    /// The committed rounds of `checkpoint`, then the round in flight, when there is one.
+    /// The nodes of `checkpoint`, then the round in flight, when there is one.
     fn of(checkpoint: &Checkpoint, streaming: &Streaming) -> Self {
         let committed = checkpoint
             .nodes
             .iter()
             .map(|node| {
-                let view = node
-                    .transcript
-                    .as_ref()
-                    .map(|transcript| RoundView::committed(transcript, node.end.as_ref()));
-                (node.at, view)
+                let step = match &node.kind {
+                    NodeKind::Round(round) => {
+                        Step::Round(RoundView::committed(&round.transcript, &round.end))
+                    }
+                    NodeKind::Lock { stamp } => Step::Lock(stamp),
+                };
+                (node.at, step)
             })
             .collect::<Vec<_>>();
         let live = streaming.is_streaming().then(|| RoundView::live(streaming));
@@ -174,7 +177,10 @@ impl Table {
             title: String::new(),
         }];
         let mut columns = HashMap::new();
-        let views = committed.iter().filter_map(|(_, view)| view.as_ref());
+        let views = committed.iter().filter_map(|(_, step)| match step {
+            Step::Round(view) => Some(view),
+            Step::Lock(_) => None,
+        });
         for view in views.chain(live.as_ref()) {
             for (id, worker) in &view.workers {
                 if columns.contains_key(*id) {
@@ -189,19 +195,27 @@ impl Table {
         }
 
         let mut rows = Vec::new();
-        for (index, (at, view)) in committed.iter().enumerate() {
-            let label = format!("Round {} · {}", index + 1, age(*at));
-            rows.push(Row::Divider(label, Style::new().gray().bold()));
-            match view {
-                Some(view) => RoundWalk::new(view, &columns, &mut rows).run(),
-                None => rows.push(Row::Events(vec![(0, "✎ manual edit".blue())])),
+        let mut rounds = 0;
+        for (at, step) in &committed {
+            match step {
+                Step::Round(view) => {
+                    rounds += 1;
+                    let label = format!("Round {rounds} · {}", age(*at));
+                    rows.push(Row::Divider(label, Style::new().gray().bold()));
+                    RoundWalk::new(view, &columns, &mut rows).run();
+                }
+                Step::Lock(stamp) => {
+                    let label = format!("Locked · {}", age(*at));
+                    rows.push(Row::Divider(label, Style::new().magenta().bold()));
+                    rows.push(Row::Events(vec![(0, stamp.to_string().magenta())]));
+                }
             }
         }
         if let Some(view) = &live {
             let elapsed = Duration::from_secs(streaming.started_at.elapsed().as_secs());
             let label = format!(
                 "Round {} · live for {}",
-                committed.len() + 1,
+                rounds + 1,
                 humantime::format_duration(elapsed)
             );
             rows.push(Row::Divider(label, Style::new().yellow().bold()));
@@ -254,6 +268,12 @@ impl Table {
     }
 }
 
+/// One committed node as the table reads it.
+enum Step<'a> {
+    Round(RoundView<'a>),
+    Lock(&'a str),
+}
+
 /// One round as the walk reads it: a committed transcript, or the round in flight.
 struct RoundView<'a> {
     chat: &'a [Message],
@@ -273,7 +293,7 @@ struct WorkerView<'a> {
 }
 
 impl<'a> RoundView<'a> {
-    fn committed(transcript: &'a Transcript, end: Option<&RoundEnd>) -> Self {
+    fn committed(transcript: &'a Transcript, end: &RoundEnd) -> Self {
         let workers = transcript.workers.iter().map(|(id, run)| {
             let view = WorkerView {
                 name: &run.name,
@@ -288,7 +308,7 @@ impl<'a> RoundView<'a> {
             chat: &transcript.chat,
             workers: workers.collect(),
             commands: &transcript.commands,
-            tail: end.map(end_span),
+            tail: Some(end_span(end)),
         }
     }
 

@@ -36,7 +36,11 @@ impl<'a> HintLine<'a> {
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind("Enter", "Confirm"));
                     }
-                    Popup::NewCheckpoint(..) => {
+                    Popup::NewCheckpoint(popup) => {
+                        if popup.switches_fields() {
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("↑/↓", "Field"));
+                        }
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind("←/→", "Mode"));
                         left.push(Span::from(MID_DOT));
@@ -173,6 +177,7 @@ fn chat_keybinds(state: &AppState) -> Vec<(&'static str, &'static str)> {
             vec![("Enter", "Retry"), ("Ctrl+Z", "Undo")]
         }
         Awaiting::Recover { .. } => vec![("Enter", "Retry")],
+        Awaiting::Nothing => Vec::new(),
     }
 }
 

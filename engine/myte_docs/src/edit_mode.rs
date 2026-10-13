@@ -13,7 +13,7 @@
 //!
 //! In this mode the checkpoint tree serves purely as rewind points. The user can manually
 //! create new checkpoints when they want, each starting with a fresh chat history.
-//! The user creates a checkpoint by hand with a stamp message, or the lore master
+//! The user creates a checkpoint by hand with a stamp, or the lore master
 //! creates one through a session tool.
 //! The purpose of checkpoints is to be able to undo campaign changes. Each checkpoint stores a
 //! command log, so the user can inspect how the campaign was changed there.

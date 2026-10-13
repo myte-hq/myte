@@ -113,17 +113,19 @@ const SESSION_TOOLS_NOTE: &str = "One session op per round: this replaces an op 
 /// Args of [`CheckpointTool`], written by the calling master agent.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CheckpointToolArgs {
-    /// The one message that crosses into the child checkpoint. It is the input of the
-    /// child's first round. Write it as the opening line of the next chapter, and keep it
-    /// to one message: everything else from this chat stays behind.
+    /// A short label for the current checkpoint, which this call closes. The checkpoint
+    /// tree shows it. Name what happened in this checkpoint in a few words.
     pub stamp: String,
+    /// Optional instructions for the first round of the child checkpoint. Do not repeat
+    /// your final reply here: the child gets it as context.
+    pub message: Option<String>,
     /// The game mode of the child checkpoint: "edit" or "play". Omit it to keep the
     /// current mode.
     pub game_mode: Option<GameMode>,
 }
 
-/// Session tool that sets [`SessionOp::Checkpoint`]: close the current checkpoint
-/// and open its child, stamped with the given message.
+/// Session tool that sets [`SessionOp::Checkpoint`]: stamp and close the current
+/// checkpoint, and open its child.
 pub struct CheckpointTool {
     env: SessionToolEnv,
 }
@@ -143,10 +145,12 @@ impl Tool for CheckpointTool {
 
     fn description(&self) -> String {
         format!(
-            "Close the current checkpoint and open its child checkpoint. The stamp is the one \
-             message that crosses: the child starts with an empty chat, and the engine hands \
-             the stamp to its first round in a note. Set game_mode to switch between edit and play, or omit \
-             it to keep the current mode. {SESSION_TOOLS_NOTE}"
+            "Close the current checkpoint and open its child checkpoint. The stamp labels the \
+             closed checkpoint. The child starts with an empty chat. Its first round gets an \
+             engine note with the text of your final reply in this round as context, and the \
+             optional message. So end your reply with what the child must know. Set game_mode \
+             to switch between edit and play, or omit it to keep the current mode. \
+             {SESSION_TOOLS_NOTE}"
         )
     }
 
@@ -162,11 +166,16 @@ impl Tool for CheckpointTool {
         let stamp = args.stamp.trim();
         if stamp.is_empty() {
             return Err(ToolExecutionError::invalid_args(
-                "the stamp is empty: write the opening line of the new checkpoint",
+                "the stamp is empty: write a short label for the current checkpoint",
             ));
         }
+        let message = args
+            .message
+            .map(|message| message.trim().to_string())
+            .filter(|message| !message.is_empty());
         let replaced = self.env.state.set_op(SessionOp::Checkpoint {
             stamp: stamp.to_string(),
+            message,
             game_mode: args.game_mode,
         });
         Ok(set_op_result("Checkpoint", replaced.is_some()))
@@ -449,16 +458,23 @@ mod session_tool_tests {
         let result = call_args(
             &tool,
             CheckpointToolArgs {
-                stamp: " The party reaches the gate. ".to_string(),
+                stamp: " At the gate ".to_string(),
+                message: Some(" Open with the guards. ".to_string()),
                 game_mode: Some(GameMode::Play),
             },
         );
 
         assert_eq!(result.unwrap(), "Checkpoint set.");
-        let Some(SessionOp::Checkpoint { stamp, game_mode }) = state.take_op() else {
+        let Some(SessionOp::Checkpoint {
+            stamp,
+            message,
+            game_mode,
+        }) = state.take_op()
+        else {
             panic!("expected a checkpoint op");
         };
-        assert_eq!(stamp, "The party reaches the gate.");
+        assert_eq!(stamp, "At the gate");
+        assert_eq!(message.as_deref(), Some("Open with the guards."));
         assert!(matches!(game_mode, Some(GameMode::Play)));
         assert!(state.take_op().is_none());
     }
@@ -478,7 +494,8 @@ mod session_tool_tests {
         let second = call_args(
             &CheckpointTool::new(&env),
             CheckpointToolArgs {
-                stamp: "The party reaches the gate.".to_string(),
+                stamp: "At the gate".to_string(),
+                message: None,
                 game_mode: None,
             },
         )
@@ -502,12 +519,32 @@ mod session_tool_tests {
             &CheckpointTool::new(&env),
             CheckpointToolArgs {
                 stamp: "   ".to_string(),
+                message: None,
                 game_mode: None,
             },
         );
 
         assert!(result.is_err());
         assert!(state.take_op().is_none());
+    }
+
+    #[test]
+    fn a_blank_message_is_no_message() {
+        let (state, env) = bench();
+        call_args(
+            &CheckpointTool::new(&env),
+            CheckpointToolArgs {
+                stamp: "At the gate".to_string(),
+                message: Some("  ".to_string()),
+                game_mode: None,
+            },
+        )
+        .unwrap();
+
+        assert!(matches!(
+            state.take_op(),
+            Some(SessionOp::Checkpoint { message: None, .. })
+        ));
     }
 
     #[test]

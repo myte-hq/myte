@@ -118,11 +118,12 @@
 //!
 //! Apply each session op as follows:
 //!
-//! - **Checkpoint.** Append a child checkpoint seeded from the active campaign, with an empty
-//!   chat. Use the next `Awaiting` (a `Kickoff` with the stamp as its message) as the initial `Awaiting`
-//!   of the child. Use the `game_mode` of the op, or the parent mode when it is `None`. Move the
-//!   cursor to the child. The round node on the parent stores `Message` as its next `Awaiting`,
-//!   not the `Kickoff`: a return to the parent takes a message, and the parent chat is not empty.
+//! - **Checkpoint.** The round node keeps its next `Awaiting`, which is `Nothing`. Lock the active
+//!   checkpoint with the stamp of the op. Build the context from the chat of the active checkpoint
+//!   with [`kickoff_context`](myte_dm::session::kickoff_context). Append a child checkpoint seeded
+//!   from the active campaign, with an empty chat. Its initial `Awaiting` is a `Kickoff` with the
+//!   context and the message of the op. Use the `game_mode` of the op, or the parent mode when it
+//!   is `None`. Move the cursor to the child.
 //! - **Choices.** Nothing to apply on the tree. The next `Awaiting` carries the choices.
 //!
 //! Show the input for each `Awaiting` as follows:
@@ -134,8 +135,9 @@
 //!   is not set, the engine rejects a message reply. The user can still undo.
 //! - **Commit.** The proposed action with a confirm button. A message takes the turn back to
 //!   discussion.
-//! - **Kickoff.** Show the kickoff message. Start the round with `Continue`, or wait for the user
-//!   to start it. This is a backend choice.
+//! - **Kickoff.** Show the message and the context. Start the round with `Continue`, or wait for
+//!   the user to start it. This is a backend choice.
+//! - **Nothing.** No input: the checkpoint is locked. Show its stamp, and offer a branch.
 //! - **Recover.** When `auto` is true, start a recovery round at once with `Continue`. When
 //!   `auto` is false, wait for the user to start it. Show the failure message from the
 //!   `RoundEnd`, but do not write it into the chat. The engine sets `auto` from the
@@ -153,15 +155,16 @@
 //! ### The current Awaiting
 //!
 //! Do not store the `Awaiting` as a separate checkpoint field. Derive it: the current `Awaiting`
-//! is the next `Awaiting` of the last round node in the active checkpoint. Undo removes a node, so
-//! the previous `Awaiting` comes back with no extra state.
+//! is the next `Awaiting` of the last round node in the active checkpoint, or `Nothing` after a
+//! lock. Undo removes a node, so the previous `Awaiting` comes back with no extra state.
 //!
-//! A checkpoint with no round nodes uses its initial `Awaiting`. The engine sets it for a
-//! checkpoint that a session op opened. The backend sets it for manual actions:
+//! A checkpoint with no nodes uses its initial `Awaiting`. The backend sets it:
 //!
 //! - Root checkpoint: `Message`, or `Kickoff` if the DM greets first.
-//! - Manual checkpoint with a stamp: `Kickoff`, with the stamp as its message.
-//! - Manual mode switch: `Message`.
+//! - Child checkpoint, from a session op or by hand: `Kickoff`, with the context of the parent
+//!   chat and the message of the op or the user. A mode switch is a child checkpoint too.
+//!
+//! See [checkpoints](myte_dm::session#checkpoints) for the stamp, the context and the message.
 //!
 //! A cancel drops the stream. The engine emits no `End`, and the backend commits nothing.
 //! To stop a round and keep its results, interrupt it instead.
@@ -186,13 +189,16 @@
 //!
 //! - A `seed`: the campaign snapshot the checkpoint opened from.
 //! - An `edited` overlay: the campaign changes accepted while this checkpoint is active.
-//! - One chat history. Exactly one message crosses a checkpoint boundary: the stamp.
-//!   It becomes the kickoff message of the new checkpoint. Everything else
-//!   that changed between checkpoints travels through the campaign.
+//! - One chat history. Only the kickoff crosses a checkpoint boundary: the context from the
+//!   parent chat and the message. Everything else that changed between checkpoints travels
+//!   through the campaign.
 //! - In play mode: the seat attribution.
 //! - Round nodes: one per finished round, each with its `RoundEnd` and next `Awaiting`.
-//! - An initial `Awaiting`, used while the checkpoint has no round nodes. A checkpoint that a
-//!   stamp opened holds the stamp here, as the message of its `Kickoff`.
+//! - A lock with a stamp, after the checkpoint gets its first child. The stamp labels the
+//!   checkpoint in the tree. A locked checkpoint takes no more rounds, and undo cannot remove
+//!   the lock: that keeps each child true to its parent. Further children are branches with the
+//!   same stamp and context.
+//! - An initial `Awaiting`, used while the checkpoint has no nodes. For a child, it is the kickoff.
 //! - A command log: a user-inspectable record of every campaign command the DM ran in this
 //!   checkpoint.
 //!

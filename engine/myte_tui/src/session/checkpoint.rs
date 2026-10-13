@@ -15,6 +15,9 @@ use crate::session::transcript::{Transcript, WorkerRun};
 /// Checkpoint identifier, unique within a session.
 pub type CheckpointId = Id<Checkpoint>;
 
+/// What a locked checkpoint awaits.
+static NOTHING: Awaiting = Awaiting::Nothing;
+
 /// A node of the session tree. A new checkpoint marks a point to rewind to: before a key
 /// decision, a destructive campaign edit, a mode switch or the next seat turn.
 /// See the backend chapter of `myte_docs`.
@@ -28,8 +31,7 @@ pub struct Checkpoint {
     pub mode: GameMode,
     /// The campaign snapshot this checkpoint was constructed from.
     pub seed: Box<Campaign>,
-    /// What the first round of this checkpoint accepts. A checkpoint opened with a stamp
-    /// holds it here, as the kickoff message of `Awaiting::Kickoff`.
+    /// What the first round of this checkpoint accepts: the kickoff that opened it.
     pub initial: Awaiting,
     /// A list of nodes, the latest node being active.
     /// Each node is created as a self contained event applied to the checkpoint.
@@ -50,8 +52,10 @@ impl Default for Checkpoint {
             mode: GameMode::default(),
             seed: Box::default(),
             initial: Awaiting::Kickoff {
-                message: "Introduce the user to Myte in this newly created empty session."
-                    .to_string(),
+                context: String::new(),
+                message: Some(
+                    "Introduce the user to Myte in this newly created empty session.".to_string(),
+                ),
             },
             nodes: Vec::new(),
             redo: Vec::new(),
@@ -70,23 +74,42 @@ impl Checkpoint {
         }
     }
 
+    /// The round nodes of this checkpoint, in order.
+    pub fn rounds(&self) -> impl DoubleEndedIterator<Item = &Round> {
+        self.nodes.iter().filter_map(Node::round)
+    }
+
     /// Returns the the campaign snapshot this checkpoint will use
     /// as input for agent prompts and user commands.
     pub fn active_campaign(&self) -> &Campaign {
-        self.nodes
-            .iter()
+        self.rounds()
             .rev()
-            .find_map(|n| n.campaign.as_ref())
+            .find_map(|round| round.campaign.as_deref())
             .unwrap_or(&self.seed)
     }
 
     /// What the engine currently expects as its input format for the next round.
+    /// A locked checkpoint awaits nothing.
     pub fn awaiting(&self) -> &Awaiting {
-        self.nodes
-            .iter()
-            .rev()
-            .find_map(|n| n.next.as_ref())
-            .unwrap_or(&self.initial)
+        match self.nodes.last().map(|node| &node.kind) {
+            None => &self.initial,
+            Some(NodeKind::Round(round)) => &round.next,
+            Some(NodeKind::Lock { .. }) => &NOTHING,
+        }
+    }
+
+    /// The stamp of a locked checkpoint. `None` while the checkpoint is open.
+    pub fn stamp(&self) -> Option<&str> {
+        match self.nodes.last().map(|node| &node.kind) {
+            Some(NodeKind::Lock { stamp }) => Some(stamp),
+            _ => None,
+        }
+    }
+
+    /// A locked checkpoint ends with a lock node. Its outcome is the seed of each child,
+    /// so no round, undo or redo can change it. Branch from it instead.
+    pub fn is_locked(&self) -> bool {
+        self.stamp().is_some()
     }
 
     /// The error to show for this checkpoint: a round that stopped, or the
@@ -98,29 +121,36 @@ impl Checkpoint {
         })
     }
 
-    /// Append a new node to this checkpoint, clobbering any redo history.
-    pub fn append_node(
-        &mut self,
-        transcript: Option<Transcript>,
-        campaign: Option<Box<Campaign>>,
-        stats: Option<RoundStats>,
-        round: Option<(RoundEnd, Awaiting)>,
-    ) {
-        let (end, next) = round.unzip();
-        self.redo.clear();
-        self.nodes.push(Node {
-            at: jiff::Timestamp::now(),
-            transcript,
-            campaign,
-            stats,
-            end,
-            next,
-        });
+    /// Append a round node, clobbering any redo history.
+    /// Returns false on a locked checkpoint.
+    pub fn append_round(&mut self, round: Round) -> bool {
+        self.push(NodeKind::Round(Box::new(round)))
     }
 
-    /// Rewind the latest live node onto the redo stack. Returns false at the checkpoint root.
-    /// Clears the error: it belongs to the state before the move.
+    /// Lock this checkpoint with a stamp. Returns false when it is locked already:
+    /// a checkpoint keeps its first stamp.
+    pub fn lock(&mut self, stamp: String) -> bool {
+        self.push(NodeKind::Lock { stamp })
+    }
+
+    fn push(&mut self, kind: NodeKind) -> bool {
+        if self.is_locked() {
+            return false;
+        }
+        self.redo.clear();
+        self.nodes.push(Node {
+            at: Timestamp::now(),
+            kind,
+        });
+        true
+    }
+
+    /// Rewind the latest live node onto the redo stack. Returns false at the checkpoint root
+    /// and on a locked checkpoint. Clears the error: it belongs to the state before the move.
     pub fn undo(&mut self) -> bool {
+        if self.is_locked() {
+            return false;
+        }
         self.error = None;
         match self.nodes.pop() {
             Some(node) => {
@@ -134,6 +164,9 @@ impl Checkpoint {
     /// Restore the most recently undone node. Returns false when the redo stack is empty.
     /// Clears the error, as undo does.
     pub fn redo(&mut self) -> bool {
+        if self.is_locked() {
+            return false;
+        }
         self.error = None;
         match self.redo.pop() {
             Some(node) => {
@@ -144,44 +177,36 @@ impl Checkpoint {
         }
     }
 
-    /// Master or worker chat, accumulated over every node transcript in
-    /// node order. Nodes without a transcript contribute nothing.
+    /// Master or worker chat, accumulated over every round transcript in node order.
     pub fn chat(&self, worker_id: Option<&WorkerId>) -> Vec<&Message> {
-        self.nodes
-            .iter()
-            .filter_map(|node| node.transcript.as_ref())
-            .filter_map(|transcript| transcript.messages_of(worker_id))
+        self.rounds()
+            .filter_map(|round| round.transcript.messages_of(worker_id))
             .flatten()
             .collect()
     }
 
-    /// Worker runs accumulated over every node transcript, in first-seen
-    /// order. A later node replaces the entry for the same worker ID.
+    /// Worker runs accumulated over every round transcript, in first-seen
+    /// order. A later round replaces the entry for the same worker ID.
     pub fn workers(&self) -> IndexMap<WorkerId, &WorkerRun> {
         let mut workers = IndexMap::new();
-        for node in &self.nodes {
-            let Some(transcript) = node.transcript.as_ref() else {
-                continue;
-            };
-            for (id, run) in &transcript.workers {
+        for round in self.rounds() {
+            for (id, run) in &round.transcript.workers {
                 workers.insert(id.clone(), run);
             }
         }
         workers
     }
 
-    /// Command records accumulated over every node transcript, in order.
+    /// Command records accumulated over every round transcript, in order.
     pub fn commands(&self) -> Vec<&CommandRecord> {
-        self.nodes
-            .iter()
-            .filter_map(|node| node.transcript.as_ref())
-            .flat_map(|transcript| transcript.commands.iter())
+        self.rounds()
+            .flat_map(|round| round.transcript.commands.iter())
             .collect()
     }
 
-    /// Token stats of the most recent node that reported any, if any.
+    /// Token stats of the most recent round that reported any, if any.
     pub fn last_stats(&self) -> Option<&RoundStats> {
-        self.nodes.iter().rev().find_map(|node| node.stats.as_ref())
+        self.rounds().rev().find_map(|round| round.stats.as_ref())
     }
 }
 
@@ -203,23 +228,47 @@ pub fn spawn_child(
     }
 }
 
-/// One step on a checkpoint: a round, or a manual edit. The chat, campaign and `Awaiting`
-/// of a checkpoint accumulate over its nodes in order.
+/// One step on a checkpoint. The chat, campaign and `Awaiting` of a checkpoint
+/// accumulate over its nodes in order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Node {
     /// When this node was created.
     pub at: jiff::Timestamp,
-    /// The transcript segment carried by this node, if any.
-    pub transcript: Option<Transcript>,
-    /// Campaign edit committed by this node, if any.
+    pub kind: NodeKind,
+}
+
+impl Node {
+    pub fn round(&self) -> Option<&Round> {
+        match &self.kind {
+            NodeKind::Round(round) => Some(round),
+            NodeKind::Lock { .. } => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum NodeKind {
+    /// A round that the engine ended.
+    Round(Box<Round>),
+    /// The stamp that closed the checkpoint. Always the last node: nothing
+    /// appends after it, and undo cannot remove it.
+    Lock { stamp: String },
+}
+
+/// One round on a checkpoint, as the engine ended it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Round {
+    /// Everything the round gathered.
+    pub transcript: Transcript,
+    /// The campaign edit the round committed, if any.
     pub campaign: Option<Box<Campaign>>,
-    /// Token usage reported for this round, if the author talked to an LLM
-    /// and the provider reported usage.
+    /// Token usage reported for this round, if the provider reported usage.
     pub stats: Option<RoundStats>,
-    /// How the round of this node ended. `None` for a node that is no round.
-    pub end: Option<RoundEnd>,
-    /// What the next round accepts. `None` keeps the `Awaiting` of the node before.
-    pub next: Option<Awaiting>,
+    /// How the round ended.
+    pub end: RoundEnd,
+    /// What the next round accepts.
+    pub next: Awaiting,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -248,20 +297,31 @@ impl RoundStats {
 }
 
 #[cfg(test)]
-mod undo_redo_tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn failed_round() -> (RoundEnd, Awaiting) {
+    /// A round with an empty transcript and no campaign edit.
+    pub(crate) fn round(end: RoundEnd, next: Awaiting) -> Round {
+        Round {
+            transcript: Transcript::default(),
+            campaign: None,
+            stats: None,
+            end,
+            next,
+        }
+    }
+
+    pub(crate) fn completed() -> Round {
+        round(RoundEnd::Completed { op: None }, Awaiting::Message)
+    }
+
+    fn failed(after: &Awaiting) -> Round {
         let end = RoundEnd::Failed {
             message: "boom".to_string(),
             cause: myte_dm::session::FailureCause::Transient,
         };
-        let next = Awaiting::Message.next(&end);
-        (end, next)
-    }
-
-    fn completed_round() -> (RoundEnd, Awaiting) {
-        (RoundEnd::Completed { op: None }, Awaiting::Message)
+        let next = after.next(&end);
+        round(end, next)
     }
 
     #[test]
@@ -269,34 +329,34 @@ mod undo_redo_tests {
         let mut checkpoint = Checkpoint::default();
         assert!(!checkpoint.undo());
 
-        checkpoint.append_node(None, None, None, None);
-        checkpoint.append_node(None, None, None, Some(completed_round()));
+        checkpoint.append_round(completed());
+        checkpoint.append_round(failed(&Awaiting::Message));
 
         assert!(checkpoint.undo());
-        assert!(checkpoint.nodes[0].end.is_none());
+        assert_eq!(checkpoint.nodes.len(), 1);
         assert!(checkpoint.undo());
         assert!(checkpoint.nodes.is_empty());
         assert_eq!(checkpoint.redo.len(), 2);
 
         assert!(checkpoint.redo());
-        assert!(checkpoint.nodes[0].end.is_none());
+        assert!(matches!(checkpoint.awaiting(), Awaiting::Message));
         assert!(checkpoint.redo());
-        assert!(checkpoint.nodes[1].end.is_some());
+        assert!(matches!(checkpoint.awaiting(), Awaiting::Recover { .. }));
         assert!(!checkpoint.redo());
     }
 
     #[test]
     fn append_clobbers_redo_stack() {
         let mut checkpoint = Checkpoint::default();
-        checkpoint.append_node(None, None, None, None);
+        checkpoint.append_round(completed());
         checkpoint.undo();
 
-        checkpoint.append_node(None, None, None, Some(failed_round()));
+        checkpoint.append_round(failed(&Awaiting::Message));
 
         assert!(checkpoint.redo.is_empty());
         assert_eq!(checkpoint.nodes.len(), 1);
         assert!(matches!(
-            checkpoint.nodes[0].end,
+            checkpoint.rounds().next().map(|round| &round.end),
             Some(RoundEnd::Failed { .. })
         ));
         assert!(!checkpoint.redo());
@@ -304,15 +364,10 @@ mod undo_redo_tests {
 
     #[test]
     fn undo_brings_back_the_earlier_awaiting() {
-        let mut checkpoint = Checkpoint {
-            initial: Awaiting::Kickoff {
-                message: "The gate.".to_string(),
-            },
-            ..Default::default()
-        };
-        checkpoint.append_node(None, None, None, Some(completed_round()));
-        checkpoint.append_node(None, None, None, None);
-        checkpoint.append_node(None, None, None, Some(failed_round()));
+        let mut checkpoint = Checkpoint::default();
+        checkpoint.append_round(completed());
+        checkpoint.append_round(completed());
+        checkpoint.append_round(failed(&Awaiting::Message));
         assert!(matches!(checkpoint.awaiting(), Awaiting::Recover { .. }));
 
         checkpoint.undo();
@@ -328,7 +383,7 @@ mod undo_redo_tests {
         let mut checkpoint = Checkpoint::default();
         assert_eq!(checkpoint.failure(), None);
 
-        checkpoint.append_node(None, None, None, Some(failed_round()));
+        checkpoint.append_round(failed(&Awaiting::Message));
         assert_eq!(checkpoint.failure(), Some("boom"));
 
         checkpoint.error = Some("no engine".to_string());
@@ -343,10 +398,33 @@ mod undo_redo_tests {
         let mut checkpoint = Checkpoint::default();
         let seed = checkpoint.active_campaign() as *const Campaign;
 
-        checkpoint.append_node(None, Some(Box::default()), None, None);
+        checkpoint.append_round(Round {
+            campaign: Some(Box::default()),
+            ..completed()
+        });
         assert!(!std::ptr::eq(checkpoint.active_campaign(), seed));
 
         checkpoint.undo();
         assert!(std::ptr::eq(checkpoint.active_campaign(), seed));
+    }
+
+    #[test]
+    fn a_lock_closes_the_checkpoint_for_good() {
+        let mut checkpoint = Checkpoint::default();
+        checkpoint.append_round(completed());
+        checkpoint.undo();
+        assert_eq!(checkpoint.stamp(), None);
+
+        assert!(checkpoint.lock("At the gate".to_string()));
+        assert!(checkpoint.redo.is_empty());
+        assert_eq!(checkpoint.stamp(), Some("At the gate"));
+        assert!(matches!(checkpoint.awaiting(), Awaiting::Nothing));
+
+        assert!(!checkpoint.lock("Elsewhere".to_string()));
+        assert!(!checkpoint.append_round(completed()));
+        assert!(!checkpoint.undo());
+        assert!(!checkpoint.redo());
+        assert_eq!(checkpoint.stamp(), Some("At the gate"));
+        assert_eq!(checkpoint.nodes.len(), 1);
     }
 }

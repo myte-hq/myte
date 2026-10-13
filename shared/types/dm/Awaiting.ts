@@ -25,10 +25,13 @@ export type Awaiting =
   | {
       type: "kickoff"
       /**
-       * The engine-determined message of the round. It goes into the note of the round.
-       * For a new checkpoint, it is the stamp of [`SessionOp::Checkpoint`].
+       * Built by the engine, see [`kickoff_context`]. Can be empty.
        */
-      message: string
+      context: string
+      /**
+       * Supplied by the caller.
+       */
+      message: string | null
     }
   | {
       type: "recover"
@@ -50,3 +53,4 @@ export type Awaiting =
        */
       after: Awaiting
     }
+  | { type: "nothing" }

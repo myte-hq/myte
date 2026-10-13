@@ -10,7 +10,7 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 use crate::action::{Action, Select};
 use crate::state::{AppData, Effect, ScrollState, TextInputState};
 use crate::ui::wrap::{bordered_lines, box_lines, wrap_and_tint};
-use crate::ui::{MID_DOT, markdown};
+use crate::ui::{MID_DOT, fit, markdown};
 
 const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
 const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
@@ -116,7 +116,7 @@ impl MainChat {
             });
         }
         match awaiting {
-            Awaiting::Message | Awaiting::FollowUp => None,
+            Awaiting::Message | Awaiting::FollowUp | Awaiting::Nothing => None,
             Awaiting::Choice {
                 choices,
                 multiple_choice,
@@ -135,7 +135,13 @@ impl MainChat {
         let locked = data.session.active_locked();
 
         let panel = if locked {
-            locked_lines(width)
+            let stamp = data
+                .session
+                .active_checkpoint()
+                .1
+                .stamp()
+                .unwrap_or_default();
+            locked_lines(stamp, width)
         } else {
             awaiting_lines(awaiting, &self.choice, data, width)
         };
@@ -189,11 +195,14 @@ impl MainChat {
 }
 
 /// The panel that takes the place of the input on a locked checkpoint.
-fn locked_lines(width: usize) -> Vec<Line<'static>> {
+fn locked_lines(stamp: &str, width: usize) -> Vec<Line<'static>> {
     bordered_lines(
-        Text::from(
-            "This checkpoint has children. Its chat is read-only. Branch from it in the hub.",
-        ),
+        Text::from(vec![
+            Line::from(stamp.to_string().magenta()),
+            Line::from(
+                "This checkpoint is stamped. Its chat is read-only. Branch from it in the hub.",
+            ),
+        ]),
         width,
         Some(vec!["Locked".yellow().bold()]),
         Style::new().fg(Color::Gray),
@@ -213,7 +222,7 @@ fn awaiting_lines(
     let streaming = data.streaming.is_streaming();
     let border = Style::new().fg(Color::Gray);
     let (label, body): (Vec<Span>, Text) = match awaiting {
-        Awaiting::Message => return Vec::new(),
+        Awaiting::Message | Awaiting::Nothing => return Vec::new(),
         _ if streaming && !matches!(awaiting, Awaiting::Recover { .. }) => return Vec::new(),
         Awaiting::Choice {
             choices,
@@ -255,9 +264,10 @@ fn awaiting_lines(
             vec!["Proposed action".green().bold()],
             Text::from(action.to_string()),
         ),
-        Awaiting::Kickoff { message } => {
-            (vec!["Kickoff".magenta().bold()], markdown::render(message))
-        }
+        Awaiting::Kickoff { context, message } => (
+            vec!["Kickoff".magenta().bold()],
+            kickoff_body(context, message.as_deref(), width),
+        ),
         Awaiting::FollowUp => (
             vec!["Interrupted".yellow().bold()],
             Text::from("Your next message reaches the agent with a note about the interrupt."),
@@ -289,6 +299,29 @@ fn awaiting_lines(
         }
     };
     bordered_lines(body, width, Some(label), border, Style::default())
+}
+
+/// The message of a kickoff, then a one-line preview of its context.
+fn kickoff_body<'a>(context: &str, message: Option<&'a str>, width: usize) -> Text<'a> {
+    let mut body = message.map(markdown::render).unwrap_or_default();
+    let context = context.trim();
+    if !context.is_empty() {
+        if !body.lines.is_empty() {
+            body.lines.push(Line::default());
+        }
+        let label = "Context: ";
+        let room = width.saturating_sub(label.len() + 4);
+        body.lines.push(Line::from(vec![
+            label.gray().bold(),
+            fit(context, room).dark_gray().italic(),
+        ]));
+    }
+    if body.lines.is_empty() {
+        body.lines.push(Line::from(
+            "No message and no context.".dark_gray().italic(),
+        ));
+    }
+    body
 }
 
 fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_>]) {
@@ -754,7 +787,8 @@ mod reply_tests {
     #[test]
     fn kickoff_and_recover_continue() {
         let kickoff = Awaiting::Kickoff {
-            message: "The gate.".into(),
+            context: String::new(),
+            message: Some("The gate.".into()),
         };
         let recover = recover();
         assert!(matches!(typed("x").reply(&kickoff), Some(Reply::Continue)));
@@ -772,9 +806,11 @@ mod reply_tests {
             choice(false, false),
             choice(true, true),
             Awaiting::Kickoff {
-                message: "s".into(),
+                context: "c".into(),
+                message: None,
             },
             recover(),
+            Awaiting::Nothing,
         ];
         for awaiting in &awaitings {
             for chat in [MainChat::default(), typed("text")] {

@@ -1135,13 +1135,13 @@ mod session_tool_tests {
     }
 
     #[test]
-    fn a_checkpoint_op_rides_the_end_and_kicks_off() {
+    fn a_checkpoint_op_rides_the_end_and_closes_the_checkpoint() {
         let turns = vec![
             vec![
                 MockStreamEvent::tool_call(
                     "tc_cp",
                     "open_checkpoint",
-                    json!({ "stamp": "The party reaches the gate." }),
+                    json!({ "stamp": "At the gate", "message": "Open with the guards." }),
                 ),
                 MockStreamEvent::final_response_with_total_tokens(0),
             ],
@@ -1154,13 +1154,22 @@ mod session_tool_tests {
         let (events, _) = run_ops(turns);
         let output = end_output(&events);
 
-        let Some(SessionOp::Checkpoint { stamp, game_mode }) = output.session_op() else {
+        let Some(SessionOp::Checkpoint {
+            stamp,
+            message,
+            game_mode,
+        }) = output.session_op()
+        else {
             panic!("expected a checkpoint op, got {:?}", output.end);
         };
-        assert_eq!(stamp, "The party reaches the gate.");
+        assert_eq!(stamp, "At the gate");
+        assert_eq!(message.as_deref(), Some("Open with the guards."));
         assert!(game_mode.is_none());
-        assert!(matches!(&output.next, Awaiting::Kickoff { message }
-            if message == "The party reaches the gate."));
+        assert!(matches!(&output.next, Awaiting::Nothing));
+        assert_eq!(
+            crate::session::kickoff_context(&output.new_messages),
+            "The checkpoint is open."
+        );
         assert_eq!(
             text_of(answer(&output.new_messages, "tc_cp")),
             "Checkpoint set."
@@ -1184,7 +1193,7 @@ mod session_tool_tests {
                 MockStreamEvent::tool_call(
                     "tc_cp",
                     "open_checkpoint",
-                    json!({ "stamp": "The party reaches the gate.", "game_mode": "play" }),
+                    json!({ "stamp": "At the gate", "game_mode": "play" }),
                 ),
                 MockStreamEvent::final_response_with_total_tokens(0),
             ],

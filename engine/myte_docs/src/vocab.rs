@@ -73,7 +73,8 @@
 //! ## Awaiting
 //!
 //! What the next prompt accepts: a message, a choice, a commit
-//! confirmation, a kickoff or a recovery. The engine computes it at the end of
+//! confirmation, a kickoff, a recovery, or nothing on a locked checkpoint.
+//! The engine computes it at the end of
 //! each round. The backend stores it on the round node and sends it back with
 //! the next prompt input. See [`myte_dm::session::Awaiting`].
 //!
@@ -85,10 +86,10 @@
 //!
 //! ## Kickoff
 //!
-//! A round that the engine starts with no user reply and a fixed kickoff message.
-//! The input of this round is an engine note that holds the kickoff message.
-//! Examples are the first round of a checkpoint that a stamp opened, with the stamp
-//! as its kickoff message, or a round that continues the current checkpoint.
+//! A round that the engine starts with no user reply. The input of this round is
+//! one engine note with two parts: a context that the engine builds, and an
+//! optional message that the caller writes. The first round of a child checkpoint
+//! is a kickoff: its context is the last assistant text of the parent chat.
 //! The backend may start it on its own.
 //!
 //! # Campaign
@@ -160,10 +161,9 @@
 //!
 //! ## Stamp
 //!
-//! The one message that crosses a checkpoint boundary. It closes the parent
-//! checkpoint. The child holds it in its initial kickoff awaiting, and the
-//! kickoff round sends it as its input. The user writes it for a manual
-//! checkpoint. A master agent writes it through a session tool.
+//! The label that locks a checkpoint when it gets its first child. It stays on
+//! that checkpoint and does not go to the child. The user writes it for a
+//! manual checkpoint. A master agent writes it through a session tool.
 //!
 //! ## Seed
 //!

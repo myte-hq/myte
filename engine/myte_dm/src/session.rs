@@ -45,7 +45,7 @@
 //! |---------------------------------|-----------------------------------------------------|
 //! | Completed, no op                | `Message`                                           |
 //! | Completed, `Choices`            | `Choice`                                            |
-//! | Completed, `Checkpoint`         | `Kickoff`, in the child checkpoint                  |
+//! | Completed, `Checkpoint`         | `Nothing`, see [checkpoints](self#checkpoints)      |
 //! | Completed, proposed action      | `Commit` (play mode)                                |
 //! | Failed                          | `Recover`, which holds the `Awaiting` that failed   |
 //! | Interrupted                     | `FollowUp`                                          |
@@ -62,6 +62,7 @@
 //! | `Commit`   | `Confirm`, `Message` (back to discussion) | no                                    |
 //! | `Kickoff`  | `Continue`                                | yes, or wait. A backend choice.       |
 //! | `Recover`  | `Continue`                                | only when its `auto` is true          |
+//! | `Nothing`  | none                                      | no                                    |
 //!
 //! The engine picks the master persona from the game mode and the `Awaiting`:
 //!
@@ -130,11 +131,9 @@
 //! what the engine knows and the user did not write: the input of a recovery round is a note
 //! about the failure. The model reads a note as a code block with the `engine` label.
 //!
-//! A kickoff message never goes into the chat by itself. It travels in [`Awaiting::Kickoff`]
+//! A kickoff never goes into the chat by itself. It travels in [`Awaiting::Kickoff`]
 //! and becomes the note of the kickoff round, so it shows up once, like any other input.
 //! The user did not write it, so the kickoff input is a note and holds no user text.
-//! The stamp of a checkpoint op is one kickoff message: the kickoff of the child
-//! checkpoint carries it.
 //!
 //! The engine does not check the shape of the history, and no history shape blocks a round.
 //! The chat records what happened, and rig makes a valid request from it each time:
@@ -142,6 +141,24 @@
 //! results that no call asked for. So a round can end with tool results and no final
 //! text (rig drops an empty final turn), and an interrupted or failed round can end with
 //! a user message. The next input message then follows a user message.
+//!
+//! # Checkpoints
+//!
+//! A [`SessionOp::Checkpoint`] closes the active checkpoint and opens its child.
+//! Three texts take part:
+//!
+//! - The *stamp* labels the closed parent, for example in a checkpoint tree.
+//!   It stays on the parent and does not go to the child.
+//! - The *context* is what the child gets from the chat of the parent.
+//!   The engine rule [`kickoff_context`] builds it: the text of the last assistant message.
+//! - The *message* holds instructions for the first round of the child.
+//!   The caller writes it: the agent through the op, or the user. It is optional.
+//!
+//! The round that sets the op ends with [`Awaiting::Nothing`]: the parent takes no more rounds.
+//! The session owner stores the stamp on the parent, builds the context from the parent chat,
+//! and opens the child with [`Awaiting::Kickoff`]. The kickoff round turns the context
+//! and the message into one engine note. A manual checkpoint works the same way,
+//! with no round before it.
 //!
 //! # Cancel and interrupt
 //!
@@ -160,7 +177,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::harness::{HarnessError, HarnessResult};
-use crate::message::{Message, UserContent};
+use crate::message::{AssistantContent, Message, UserContent};
 use crate::persona::{Persona, masters};
 
 /// How a round ended. Set by the engine. See the [module docs](self).
@@ -228,11 +245,13 @@ pub enum GameMode {
 #[ts(export_to = "dm/")]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SessionOp {
-    /// Stamp the current checkpoint and create a child checkpoint.
-    /// The stamp becomes the kickoff message of the child checkpoint, see [`Awaiting::Kickoff`].
+    /// Stamp and close the current checkpoint, and create a child checkpoint.
+    /// See [checkpoints](self#checkpoints).
     Checkpoint {
-        /// The one message that crosses into the child checkpoint.
+        /// The label of the closed checkpoint. It stays on the parent.
         stamp: String,
+        /// Instructions for the first round of the child, see [`Awaiting::Kickoff`].
+        message: Option<String>,
         /// The game mode of the child checkpoint. `None` keeps the parent mode.
         game_mode: Option<GameMode>,
     },
@@ -268,12 +287,14 @@ pub enum Awaiting {
     },
     /// A confirmation of a proposed character action (play mode).
     Commit { action: CharacterAction },
-    /// A round that the engine starts with no user reply and a fixed message, for example
-    /// the first round of a new checkpoint.
+    /// A round that the engine starts with no user reply, for example the first round
+    /// of a new checkpoint. The input of the round is one engine note that holds
+    /// the context and the message. See [checkpoints](self#checkpoints).
     Kickoff {
-        /// The engine-determined message of the round. It goes into the note of the round.
-        /// For a new checkpoint, it is the stamp of [`SessionOp::Checkpoint`].
-        message: String,
+        /// Built by the engine, see [`kickoff_context`]. Can be empty.
+        context: String,
+        /// Supplied by the caller.
+        message: Option<String>,
     },
     /// A recovery round after a failed round. See [recovery](self#recovery).
     Recover {
@@ -287,6 +308,9 @@ pub enum Awaiting {
         /// The `Awaiting` of the round that failed. Never a `Recover`.
         after: Box<Awaiting>,
     },
+    /// No round. The checkpoint is closed, and its children continue from it.
+    /// See [checkpoints](self#checkpoints).
+    Nothing,
 }
 
 impl Awaiting {
@@ -341,9 +365,7 @@ impl Awaiting {
                     multiple_choice: *multiple_choice,
                     allow_text_input: *allow_text_input,
                 },
-                Some(SessionOp::Checkpoint { stamp, .. }) => Awaiting::Kickoff {
-                    message: stamp.clone(),
-                },
+                Some(SessionOp::Checkpoint { .. }) => Awaiting::Nothing,
             },
             RoundEnd::Failed { message, cause } => {
                 let (after, failures) = match self {
@@ -409,7 +431,9 @@ pub fn input_message(awaiting: &Awaiting, reply: &Reply) -> HarnessResult<Messag
             vec![text(picked_text(choices, picked))]
         }
         (Awaiting::Commit { action }, Reply::Confirm) => vec![text(action.to_string())],
-        (Awaiting::Kickoff { message }, Reply::Continue) => vec![note(kickoff_note(message))],
+        (Awaiting::Kickoff { context, message }, Reply::Continue) => {
+            vec![note(kickoff_note(context, message.as_deref()))]
+        }
         (Awaiting::Recover { failure, .. }, Reply::Continue) => vec![note(recovery_note(failure))],
         _ => unreachable!("accepts() admits only the pairs above"),
     };
@@ -432,12 +456,40 @@ const INTERRUPT_NOTE: &str = "The user interrupted the previous round. \
      The history above holds the work done before the interrupt. Tool calls with no result did not finish. \
      Read the message of the user below before you continue.";
 
-fn kickoff_note(message: &str) -> String {
-    format!(
-        "Kickoff: the engine starts this round with the message below. \
-         The user did not write it.\n\n\
-         {message}"
-    )
+fn kickoff_note(context: &str, message: Option<&str>) -> String {
+    let mut note =
+        "Kickoff: the engine starts this round. The user did not write this note.".to_string();
+    let parts = [("Context", Some(context)), ("Message", message)];
+    for (title, text) in parts {
+        if let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) {
+            note.push_str(&format!("\n\n## {title}\n\n{text}"));
+        }
+    }
+    note
+}
+
+/// The context of a kickoff, built from a chat: the text of the last assistant message
+/// that holds text. Empty when the chat holds no assistant text.
+/// See [checkpoints](self#checkpoints).
+pub fn kickoff_context<'a>(
+    chat: impl IntoIterator<Item = &'a Message, IntoIter: DoubleEndedIterator>,
+) -> String {
+    chat.into_iter()
+        .rev()
+        .find_map(|message| {
+            let Message::Assistant { content } = message else {
+                return None;
+            };
+            let texts = content
+                .iter()
+                .filter_map(|item| match item {
+                    AssistantContent::Text { text } if !text.trim().is_empty() => Some(text.trim()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            (!texts.is_empty()).then(|| texts.join("\n\n"))
+        })
+        .unwrap_or_default()
 }
 
 fn recovery_note(failure: &str) -> String {
@@ -468,6 +520,7 @@ impl Awaiting {
             Awaiting::Commit { .. } => "commit",
             Awaiting::Kickoff { .. } => "kickoff",
             Awaiting::Recover { .. } => "recover",
+            Awaiting::Nothing => "nothing",
         }
     }
 }
@@ -580,9 +633,15 @@ mod tests {
         assert_accepts_exactly(&recover(Awaiting::Message), &["continue"]);
     }
 
+    #[test]
+    fn nothing_accepts_no_reply() {
+        assert_accepts_exactly(&Awaiting::Nothing, &[]);
+    }
+
     fn kickoff() -> Awaiting {
         Awaiting::Kickoff {
-            message: "The party reaches the gate.".to_string(),
+            context: "The gate opens.".to_string(),
+            message: Some("The party reaches the gate.".to_string()),
         }
     }
 
@@ -675,16 +734,14 @@ mod tests {
     }
 
     #[test]
-    fn completed_with_checkpoint_awaits_kickoff() {
+    fn completed_with_checkpoint_awaits_nothing() {
         let op = SessionOp::Checkpoint {
-            stamp: "The party reaches the gate.".to_string(),
+            stamp: "At the gate".to_string(),
+            message: None,
             game_mode: Some(GameMode::Play),
         };
         let next = Awaiting::Message.next(&RoundEnd::Completed { op: Some(op) });
-        let Awaiting::Kickoff { message } = next else {
-            panic!("expected a kickoff, got {next:?}");
-        };
-        assert_eq!(message, "The party reaches the gate.");
+        assert!(matches!(next, Awaiting::Nothing));
     }
 
     #[test]
@@ -855,11 +912,57 @@ mod tests {
     }
 
     #[test]
-    fn kickoff_input_is_a_note_that_ends_with_the_message() {
+    fn kickoff_input_is_a_note_with_the_context_then_the_message() {
         let message = input_message(&kickoff(), &Reply::Continue).unwrap();
-        assert!(matches!(&message, Message::User { content }
-            if matches!(&content[..], [UserContent::Note { text }]
-                if text.ends_with("\n\nThe party reaches the gate."))));
+        let Message::User { content } = &message else {
+            panic!("expected a user message, got {message:?}");
+        };
+        let [UserContent::Note { text }] = &content[..] else {
+            panic!("expected one note, got {content:?}");
+        };
+        assert!(text.ends_with(
+            "## Context\n\nThe gate opens.\n\n## Message\n\nThe party reaches the gate."
+        ));
+    }
+
+    #[test]
+    fn a_kickoff_note_leaves_out_empty_parts() {
+        let awaiting = Awaiting::Kickoff {
+            context: " ".to_string(),
+            message: None,
+        };
+        let text = input_text_of(&awaiting, &Reply::Continue).unwrap();
+        assert!(!text.contains("##"), "{text}");
+    }
+
+    fn assistant(content: Vec<AssistantContent>) -> Message {
+        Message::Assistant { content }
+    }
+
+    fn said(text: &str) -> AssistantContent {
+        AssistantContent::Text {
+            text: text.to_string(),
+        }
+    }
+
+    #[test]
+    fn the_context_is_the_text_of_the_last_assistant_message_with_text() {
+        let thinking = AssistantContent::Reasoning {
+            reasoning: crate::message::Reasoning {
+                id: None,
+                text: "hmm".to_string(),
+                redacted: false,
+            },
+        };
+        let chat = [
+            assistant(vec![said("An old reply.")]),
+            assistant(vec![said("The gate "), said(""), said("opens.")]),
+            Message::user_text("thanks"),
+            assistant(vec![thinking]),
+        ];
+        assert_eq!(kickoff_context(&chat), "The gate\n\nopens.");
+        assert_eq!(kickoff_context(&chat[..1]), "An old reply.");
+        assert_eq!(kickoff_context(&[Message::user_text("hi")]), "");
     }
 
     #[test]
@@ -879,6 +982,8 @@ mod tests {
     fn rejected_reply_is_an_input_error() {
         let cases = [
             (Awaiting::Message, Reply::Continue),
+            (Awaiting::Nothing, message("hi")),
+            (Awaiting::Nothing, Reply::Continue),
             (kickoff(), message("hi")),
             (choice(false, false), pick(&[0, 1])),
             (choice(false, false), message("hi")),

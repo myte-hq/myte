@@ -14,6 +14,7 @@ export function acceptsText(awaiting: Awaiting): boolean {
       return awaiting.allow_text_input
     case "kickoff":
     case "recover":
+    case "nothing":
       return false
   }
 }
