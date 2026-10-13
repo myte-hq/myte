@@ -75,12 +75,6 @@ impl Session {
         self.tree.get_mut(&self.cursor).unwrap()
     }
 
-    /// View of the parent checkpoint of active, unless it is the root.
-    pub fn active_checkpoint_parent(&self) -> Option<(&CheckpointId, &Checkpoint)> {
-        let parent_id = self.tree.get(&self.cursor).unwrap().parent.as_ref();
-        parent_id.map(|id| (id, self.tree.get(id).unwrap()))
-    }
-
     /// Master or worker chat of the active checkpoint, accumulated over
     /// every node transcript. Owned callers clone; the chat pane iterates.
     pub fn active_chat(&self, worker_id: Option<&WorkerId>) -> Vec<&Message> {
@@ -99,14 +93,59 @@ impl Session {
             .append_node(Some(transcript), campaign, stats, round);
     }
 
-    /// Rewind the active checkpoint by one node. Returns false at the checkpoint root.
+    /// Rewind the active checkpoint by one node. Returns false at the checkpoint root,
+    /// and on a locked checkpoint.
     pub fn undo(&mut self) -> bool {
-        self.active_checkpoint_mut().undo()
+        !self.active_locked() && self.active_checkpoint_mut().undo()
     }
 
     /// Restore the most recently undone node on the active checkpoint.
+    /// Returns false on a locked checkpoint.
     pub fn redo(&mut self) -> bool {
-        self.active_checkpoint_mut().redo()
+        !self.active_locked() && self.active_checkpoint_mut().redo()
+    }
+
+    /// The checkpoint with no parent.
+    pub fn root(&self) -> &CheckpointId {
+        self.tree
+            .iter()
+            .find(|(_, checkpoint)| checkpoint.parent.is_none())
+            .map(|(id, _)| id)
+            .unwrap_or(&self.cursor)
+    }
+
+    /// The children of a checkpoint, oldest first.
+    pub fn children(&self, id: &CheckpointId) -> Vec<&CheckpointId> {
+        let mut children = self
+            .tree
+            .iter()
+            .filter(|(_, checkpoint)| checkpoint.parent.as_ref() == Some(id))
+            .collect::<Vec<_>>();
+        children.sort_by(|(a_id, a), (b_id, b)| {
+            a.created_at.cmp(&b.created_at).then_with(|| a_id.cmp(b_id))
+        });
+        children.into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// A checkpoint with children is locked: its outcome is the seed of each child,
+    /// so no round, undo or redo can change it. Branch from it instead.
+    pub fn is_locked(&self, id: &CheckpointId) -> bool {
+        self.tree
+            .values()
+            .any(|checkpoint| checkpoint.parent.as_ref() == Some(id))
+    }
+
+    pub fn active_locked(&self) -> bool {
+        self.is_locked(&self.cursor)
+    }
+
+    /// Point the cursor at another checkpoint. Returns false for an unknown ID.
+    pub fn move_cursor(&mut self, id: &CheckpointId) -> bool {
+        if !self.tree.contains_key(id) {
+            return false;
+        }
+        self.cursor = id.clone();
+        true
     }
 
     /// Spawns a child checkpoint seeded from the current checkpoint and using the given game mode.
@@ -169,6 +208,25 @@ mod tests {
             session.awaiting(),
             Awaiting::Kickoff { stamp } if stamp == "The party reaches the gate."
         ));
+    }
+
+    #[test]
+    fn a_parent_locks_and_refuses_undo() {
+        let mut session = Session::default();
+        let root = session.cursor.clone();
+        session.append_node(Transcript::default(), None, None, None);
+        session.create_checkpoint(GameMode::Edit, None);
+        let child = session.cursor.clone();
+
+        assert!(session.is_locked(&root));
+        assert!(!session.is_locked(&child));
+        assert_eq!(session.children(&root), vec![&child]);
+        assert_eq!(session.root(), &root);
+
+        assert!(session.move_cursor(&root));
+        assert!(session.active_locked());
+        assert!(!session.undo());
+        assert_eq!(session.active_checkpoint().1.nodes.len(), 1);
     }
 
     #[test]

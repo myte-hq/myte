@@ -11,6 +11,7 @@ use crate::action::Action;
 use crate::components::chat::{MainChat, WorkerChat};
 use crate::components::hub::Hub;
 use crate::components::session_picker::SessionPicker;
+use crate::components::timeline::Timeline;
 use crate::state::{AppData, Effect};
 use crate::ui::MID_DOT;
 
@@ -25,7 +26,8 @@ pub enum Pane {
     /// Browse campaign state
     #[expect(dead_code, reason = "campaign pane WIP")]
     Campaign,
-    /// Browse worker and command timeline
+    /// Read-only table of the rounds of the active checkpoint: one row per event,
+    /// one column per agent.
     Timeline,
     /// Master agent chat
     Chat,
@@ -73,6 +75,7 @@ pub struct PaneState {
 
     session_picker: SessionPicker,
     session_hub: Hub,
+    timeline: Timeline,
     main_chat: MainChat,
     worker_chat: HashMap<WorkerId, WorkerChat>,
 }
@@ -128,7 +131,7 @@ impl PaneState {
             Pane::SessionSelect => self.session_picker.on_action(action, data),
             Pane::SessionHub => self.session_hub.on_action(action, data),
             Pane::Campaign => None,
-            Pane::Timeline => None,
+            Pane::Timeline => self.timeline.on_action(action),
             Pane::Chat => self.main_chat.on_action(action, data),
             Pane::Worker(worker_id) => self
                 .worker_chat
@@ -157,7 +160,7 @@ impl PaneState {
             Pane::SessionHub => self.session_hub.render(frame, inner, data, focused),
             Pane::Campaign => {}
             Pane::Chat => self.main_chat.render(frame, inner, data, focused),
-            Pane::Timeline => {}
+            Pane::Timeline => self.timeline.render(frame, inner, data),
             Pane::Worker(id) => self
                 .worker_chat
                 .entry(id.clone())

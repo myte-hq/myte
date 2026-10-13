@@ -13,6 +13,43 @@ pub mod wrap;
 /// Stylish middle dot separator for one-line listings.
 pub const MID_DOT: &str = " · ";
 
+/// The first line of `text`, cut to `width` display columns with an ellipsis,
+/// then padded with spaces to exactly `width` columns.
+pub fn fit(text: &str, width: usize) -> String {
+    use unicode_width::UnicodeWidthChar;
+
+    let line = text.lines().next().unwrap_or("");
+    let mut out = String::new();
+    let mut used = 0;
+    let total: usize = line.chars().filter_map(|c| c.width()).sum();
+    let budget = if total > width {
+        width.saturating_sub(1)
+    } else {
+        width
+    };
+    for c in line.chars() {
+        let w = c.width().unwrap_or(0);
+        if used + w > budget {
+            break;
+        }
+        out.push(c);
+        used += w;
+    }
+    if total > width && width > 0 {
+        out.push('…');
+        used += 1;
+    }
+    out.push_str(&" ".repeat(width.saturating_sub(used)));
+    out
+}
+
+/// Time since `at`, for example "3m 12s ago".
+pub fn age(at: jiff::Timestamp) -> String {
+    let elapsed = jiff::Timestamp::now().duration_since(at);
+    let seconds = std::time::Duration::from_secs(elapsed.as_secs().max(0) as u64);
+    format!("{} ago", humantime::format_duration(seconds))
+}
+
 /// Calculated layout areas for the interface.
 struct UiLayout {
     /// Top bar

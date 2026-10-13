@@ -73,9 +73,15 @@ impl<'a> HintLine<'a> {
                         }
                         Pane::SessionHub => {
                             left.extend(left_keybind("Esc", "Session Select"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("↑↓←→", "Select checkpoint"));
                         }
                         Pane::Campaign => {}
-                        Pane::Timeline => {}
+                        Pane::Timeline => {
+                            left.extend(left_keybind("Esc", "Session Hub"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("←/→", "Worker columns"));
+                        }
                         Pane::Chat => {
                             left.extend(left_keybind("Esc", "Session Hub"));
                             if !state.data.streaming.is_streaming() {
@@ -111,11 +117,12 @@ impl<'a> HintLine<'a> {
             }
         }
 
-        if !state.data.session.active_checkpoint().1.nodes.is_empty() {
+        let locked = state.data.session.active_locked();
+        if !locked && !state.data.session.active_checkpoint().1.nodes.is_empty() {
             right.extend(right_keybind("Z", "↩️ "));
         }
 
-        if !state.data.session.active_checkpoint().1.redo.is_empty() {
+        if !locked && !state.data.session.active_checkpoint().1.redo.is_empty() {
             right.extend(right_keybind("Y", "↪️ "));
         }
 
@@ -144,6 +151,9 @@ impl<'a> HintLine<'a> {
 
 /// Chat keys for the current `Awaiting`, when no round is in flight.
 fn chat_keybinds(state: &AppState) -> Vec<(&'static str, &'static str)> {
+    if state.data.session.active_locked() {
+        return Vec::new();
+    }
     let typed = !state.pane.chat_input().trim().is_empty();
     match state.data.session.awaiting() {
         Awaiting::Message | Awaiting::FollowUp => vec![("Enter", "Send message")],

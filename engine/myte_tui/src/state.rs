@@ -275,8 +275,8 @@ pub enum Effect {
     EnterSession(SessionKey),
     SaveSessionAs(SessionKey),
     ContinueActiveSession,
-    #[expect(dead_code, reason = "checkpoint rewind is not implemented yet")]
-    RewindTo(CheckpointId),
+    /// Point the session cursor at another checkpoint.
+    MoveCursor(CheckpointId),
     ClosePopup,
     /// Save the settings and switch the harness to the active provider in them.
     ApplyConfig(Box<ClientConfig>),
@@ -293,7 +293,7 @@ impl Effect {
             Effect::EnterSession(key) => enter_session(state, key),
             Effect::ContinueActiveSession => state.pane.show(Pane::SessionHub),
             Effect::SaveSessionAs(new_key) => save_session_as(state, new_key),
-            Effect::RewindTo(_) => todo!(),
+            Effect::MoveCursor(id) => move_cursor(state, id),
             Effect::ClosePopup => state.popup = None,
             Effect::ApplyConfig(settings) => apply_settings(state, *settings),
         }
@@ -437,6 +437,22 @@ fn create_checkpoint(state: &mut AppState, mode: GameMode, stamp: Option<String>
     state.data.autosave_session();
 }
 
+/// Move the session cursor. The chat input belongs to the checkpoint left behind,
+/// so it is cleared.
+fn move_cursor(state: &mut AppState, id: CheckpointId) {
+    if state.data.streaming.is_streaming() {
+        tracing::warn!("cannot move to another checkpoint while streaming");
+        return;
+    }
+    if !state.data.session.move_cursor(&id) {
+        tracing::warn!("no checkpoint {id} in this session");
+        return;
+    }
+    state.data.streaming.reset();
+    state.pane.clear_chat_input();
+    state.data.autosave_session();
+}
+
 fn open_save_as(state: &mut AppState) {
     if state.popup.is_some() {
         return;
@@ -542,9 +558,13 @@ fn submit_reply(state: &mut AppState, reply: Reply) {
 }
 
 /// Start a round that answers the current `Awaiting` of the session.
-/// Returns false when the engine rejects the reply.
+/// Returns false when the engine rejects the reply, or when the active checkpoint is locked.
 fn start_round(state: &mut AppState, reply: Reply) -> bool {
     let session = &state.data.session;
+    if session.active_locked() {
+        tracing::warn!("the active checkpoint is locked: branch from it in the hub");
+        return false;
+    }
     let prompt = PromptInput::new(
         session.active_game_mode().clone(),
         session.awaiting().clone(),
@@ -916,6 +936,38 @@ mod tests {
             state.data.session.awaiting(),
             Awaiting::Kickoff { stamp } if stamp == "The party reaches the gate."
         ));
+    }
+
+    #[test]
+    fn hub_selection_moves_the_cursor_and_locks_the_parent() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_navigation_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        state.data.session.create_checkpoint(GameMode::Edit, None);
+        let child = state.data.session.cursor.clone();
+
+        state.on_action(Action::Select(crate::action::Select::Up));
+        assert_eq!(state.data.session.cursor, child);
+
+        state.on_action(Action::Submit);
+        assert_eq!(state.data.session.cursor, root);
+        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        assert!(state.data.session.active_locked());
+        assert!(!start_round(
+            &mut state,
+            Reply::Message {
+                text: "hi".to_string()
+            }
+        ));
+
+        state.on_action(Action::Select(crate::action::Select::Right));
+        state.on_action(Action::Submit);
+        assert_eq!(state.data.session.cursor, child);
+
+        state.on_action(Action::Submit);
+        assert_eq!(state.pane.shown(), &Pane::Chat);
     }
 
     #[tokio::test]

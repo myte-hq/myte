@@ -68,6 +68,12 @@ impl ChoiceState {
 impl MainChat {
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         let awaiting = data.session.awaiting();
+        if data.session.active_locked() {
+            if let Action::Scroll(scroll) = action {
+                self.scroll.process(scroll);
+            }
+            return None;
+        }
         match action {
             Action::Submit => self.reply(awaiting).map(Effect::SendReply),
             Action::Edit(edit) if awaiting.accepts_text() => {
@@ -126,9 +132,14 @@ impl MainChat {
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
         let awaiting = data.session.awaiting();
         let width = area.width as usize;
+        let locked = data.session.active_locked();
 
-        let panel = awaiting_lines(awaiting, &self.choice, data, width);
-        let takes_text = awaiting.accepts_text();
+        let panel = if locked {
+            locked_lines(width)
+        } else {
+            awaiting_lines(awaiting, &self.choice, data, width)
+        };
+        let takes_text = !locked && awaiting.accepts_text();
         let input_lines = if takes_text {
             render_input_lines(&self.input.text, width)
         } else {
@@ -175,6 +186,19 @@ impl MainChat {
             None,
         )
     }
+}
+
+/// The panel that takes the place of the input on a locked checkpoint.
+fn locked_lines(width: usize) -> Vec<Line<'static>> {
+    bordered_lines(
+        Text::from(
+            "This checkpoint has children. Its chat is read-only. Branch from it in the hub.",
+        ),
+        width,
+        Some(vec!["Locked".yellow().bold()]),
+        Style::new().fg(Color::Gray),
+        Style::default(),
+    )
 }
 
 /// The panel above the input that shows what the next round accepts.

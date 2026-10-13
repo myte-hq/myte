@@ -1,7 +1,3 @@
-use std::time::Duration;
-
-use humantime::format_duration;
-use jiff::Timestamp;
 use myte_core::campaign::Campaign;
 use myte_core::document::Document;
 use myte_core::entry::Categorize;
@@ -11,55 +7,117 @@ use myte_dm::message::{Message, UserContent};
 use myte_dm::session::{Awaiting, GameMode};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Style, Stylize};
+use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span, Text, ToSpan};
 use ratatui::widgets::Paragraph;
+use unicode_width::UnicodeWidthStr;
 
-use crate::action::{Action, Edit};
+use crate::action::{Action, Edit, Select};
 use crate::pane::Pane;
-use crate::session::Checkpoint;
+use crate::session::{Checkpoint, CheckpointId, Session};
 use crate::state::{AppData, Effect, ScrollState};
-use crate::ui::markdown;
 use crate::ui::wrap::bordered_lines;
+use crate::ui::{age, fit, markdown};
 
-/// Raw keys of the Hub. The Hub takes no text input, so each plain key can
-/// open a menu that acts on the active checkpoint.
-const HUB_KEYS: &[(&str, &str)] = &[("Enter", "Chat"), ("c", "New checkpoint")];
-
-/// Width of the side column: the key panel and the checkpoint cards, borders included.
+/// Width of the side column: the key panel, the checkpoint tree and the checkpoint card,
+/// borders included.
 const SIDE_WIDTH: u16 = 38;
+
+/// Content width inside a bordered side panel.
+const SIDE_INNER: usize = SIDE_WIDTH as usize - 4;
+
+/// Widest tree lead before it gets cut from the left.
+const MAX_LEAD: usize = 14;
+
+const SELECTED_BG: Color = Color::Indexed(237);
 
 pub struct Hub {
     scroll: ScrollState,
+    /// The checkpoint under the tree selection. The selection browses the tree.
+    /// Enter moves the session cursor to it.
+    selected: Option<CheckpointId>,
+    /// The session cursor at the last sync. When the cursor moves, the selection follows it.
+    seen_cursor: Option<CheckpointId>,
 }
 
 impl Default for Hub {
     fn default() -> Self {
         Self {
             scroll: ScrollState::pager(),
+            selected: None,
+            seen_cursor: None,
         }
     }
 }
 
 impl Hub {
-    pub fn on_action(&mut self, action: Action, _data: &AppData) -> Option<Effect> {
+    /// The selected checkpoint. The selection snaps to the cursor when the cursor moved
+    /// since the last call, or when the selected checkpoint is not in the tree.
+    fn sync(&mut self, session: &Session) -> CheckpointId {
+        if self.seen_cursor.as_ref() != Some(&session.cursor) {
+            self.seen_cursor = Some(session.cursor.clone());
+            self.selected = Some(session.cursor.clone());
+        }
+        match &self.selected {
+            Some(id) if session.tree.contains_key(id) => id.clone(),
+            _ => {
+                self.selected = Some(session.cursor.clone());
+                session.cursor.clone()
+            }
+        }
+    }
+
+    pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
+        let session = &data.session;
+        let selected = self.sync(session);
         match action {
             Action::Scroll(scroll) => {
                 self.scroll.process(scroll);
                 None
             }
-            Action::Submit => Some(Effect::Show(Pane::Chat)),
+            Action::Select(select) => {
+                self.selected = Some(step(session, &selected, select));
+                None
+            }
+            Action::Submit if selected == session.cursor => Some(Effect::Show(Pane::Chat)),
+            Action::Submit => Some(Effect::MoveCursor(selected)),
             Action::Edit(Edit::Type('c')) => Some(Effect::OpenNewCheckpoint),
+            Action::Edit(Edit::Type('t')) => Some(Effect::Show(Pane::Timeline)),
             _ => None,
         }
     }
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, _focused: bool) {
-        let mut side = render_keys();
-        side.extend(render_checkpoints(data));
+        let session = &data.session;
+        let selected = self.sync(session);
+        let checkpoint = &session.tree[&selected];
+        let is_cursor = selected == session.cursor;
+
+        let keys = render_keys(if is_cursor { "Chat" } else { "Go to selected" });
+        let card = render_checkpoint(
+            vec![
+                if is_cursor { "Active" } else { "Selected" }.bold(),
+                " ".to_span(),
+                selected.as_str().magenta(),
+            ],
+            checkpoint,
+            session.is_locked(&selected),
+        );
+
+        let wide = area.width >= SIDE_WIDTH * 2;
+        let max_rows = if wide {
+            (area.height as usize)
+                .saturating_sub(keys.len() + card.len() + 2)
+                .max(3)
+        } else {
+            usize::MAX
+        };
+        let mut side = keys;
+        side.extend(render_tree(session, &selected, max_rows));
+        side.extend(card);
 
         let mut lines = Vec::new();
-        let area = if area.width >= SIDE_WIDTH * 2 {
+        let area = if wide {
             let [side_area, _, main] = Layout::horizontal([
                 Constraint::Length(SIDE_WIDTH),
                 Constraint::Length(1),
@@ -74,44 +132,99 @@ impl Hub {
             area
         };
 
-        lines.extend(render_stats(data.session.active_campaign(), area.width));
+        let note = (!is_cursor).then(|| " (selected checkpoint)".gray());
+        let campaign = checkpoint.active_campaign();
+        lines.extend(render_stats(campaign, area.width, note.clone()));
         lines.push(Line::default());
-        lines.extend(render_overview(data.session.active_campaign(), area.width));
+        lines.extend(render_overview(campaign, area.width, note));
         self.scroll.readjust(area.height, lines.len() as u16);
         frame.render_widget(Paragraph::new(lines).scroll((self.scroll.offset, 0)), area);
     }
 }
 
-/// The parent checkpoint, when there is one, and the active checkpoint.
-fn render_checkpoints(data: &AppData) -> Vec<Line<'_>> {
-    let mut lines = Vec::new();
-    if let Some((parent_id, parent)) = data.session.active_checkpoint_parent() {
-        lines.extend(render_checkpoint(
-            Some(vec![
-                "Parent Checkpoint".bold(),
-                " ".to_span(),
-                parent_id.as_str().magenta(),
-            ]),
-            parent,
-            SIDE_WIDTH,
-        ));
-    }
-    let (active_id, active) = data.session.active_checkpoint();
-    lines.extend(render_checkpoint(
-        Some(vec![
-            "Active Checkpoint".bold(),
-            " ".to_span(),
-            active_id.as_str().magenta(),
-        ]),
-        active,
-        SIDE_WIDTH,
-    ));
-    lines
+/// One row of the checkpoint tree, in depth-first order.
+struct TreeRow {
+    id: CheckpointId,
+    /// Box-drawing lead that places the row in the tree.
+    lead: String,
 }
 
-fn render_keys() -> Vec<Line<'static>> {
-    let key_width = HUB_KEYS.iter().map(|(key, _)| key.len()).max().unwrap_or(0);
-    let lines = HUB_KEYS
+/// The checkpoint tree in depth-first order, children oldest first.
+/// An only child stays in the column of its parent, so a plain chain does not indent.
+fn tree_rows(session: &Session) -> Vec<TreeRow> {
+    fn push(
+        session: &Session,
+        id: &CheckpointId,
+        prefix: &str,
+        branch: &str,
+        rows: &mut Vec<TreeRow>,
+    ) {
+        rows.push(TreeRow {
+            id: id.clone(),
+            lead: format!("{prefix}{branch}"),
+        });
+        let carry = match branch {
+            "├─ " => "│  ",
+            "└─ " => "   ",
+            _ => "",
+        };
+        let prefix = format!("{prefix}{carry}");
+        let children = session.children(id);
+        if let [only] = children.as_slice() {
+            push(session, only, &prefix, "", rows);
+            return;
+        }
+        for (i, child) in children.iter().enumerate() {
+            let branch = if i + 1 == children.len() {
+                "└─ "
+            } else {
+                "├─ "
+            };
+            push(session, child, &prefix, branch, rows);
+        }
+    }
+
+    let mut rows = Vec::new();
+    push(session, session.root(), "", "", &mut rows);
+    rows
+}
+
+/// The checkpoint that a select key moves to from `from`.
+/// Up and Down walk the rows. Left goes to the parent, Right to the oldest child.
+/// Next and Prev jump to the next or previous leaf.
+fn step(session: &Session, from: &CheckpointId, select: Select) -> CheckpointId {
+    let rows = tree_rows(session);
+    let at = rows.iter().position(|row| &row.id == from).unwrap_or(0);
+    let is_leaf = |row: &&TreeRow| !session.is_locked(&row.id);
+    let target = match select {
+        Select::Up => at.checked_sub(1).map(|i| rows[i].id.clone()),
+        Select::Down => rows.get(at + 1).map(|row| row.id.clone()),
+        Select::Left => session.tree[from].parent.clone(),
+        Select::Right => session.children(from).first().map(|&id| id.clone()),
+        Select::Next => rows[at + 1..]
+            .iter()
+            .find(is_leaf)
+            .map(|row| row.id.clone()),
+        Select::Prev => rows[..at]
+            .iter()
+            .rev()
+            .find(is_leaf)
+            .map(|row| row.id.clone()),
+    };
+    target.unwrap_or_else(|| from.clone())
+}
+
+fn render_keys(enter: &'static str) -> Vec<Line<'static>> {
+    let keys = [
+        ("↑/↓", "Walk the tree"),
+        ("←/→", "Parent / child"),
+        ("^P/^N", "Previous / next leaf"),
+        ("Enter", enter),
+        ("c", "New child of active"),
+        ("t", "Timeline of active"),
+    ];
+    let key_width = keys.iter().map(|(key, _)| key.width()).max().unwrap_or(0);
+    let lines = keys
         .iter()
         .map(|(key, action)| {
             Line::from(vec![
@@ -130,6 +243,91 @@ fn render_keys() -> Vec<Line<'static>> {
     )
 }
 
+/// The checkpoint tree, cut to a window of `max_rows` rows around the selection.
+fn render_tree(session: &Session, selected: &CheckpointId, max_rows: usize) -> Vec<Line<'static>> {
+    let rows = tree_rows(session);
+    let total = rows.len();
+    let at = rows.iter().position(|row| &row.id == selected).unwrap_or(0);
+    let start = at
+        .saturating_sub(max_rows / 2)
+        .min(total.saturating_sub(max_rows));
+    let lines = rows
+        .iter()
+        .skip(start)
+        .take(max_rows)
+        .map(|row| tree_line(session, row, row.id == *selected))
+        .collect::<Vec<_>>();
+
+    let mut label = vec!["Checkpoints".bold()];
+    if total > max_rows {
+        label.push(format!(" {}/{total}", at + 1).gray());
+    }
+    bordered_lines(
+        Text::from(lines),
+        SIDE_WIDTH as usize,
+        Some(label),
+        Style::default().gray(),
+        Style::default(),
+    )
+}
+
+fn tree_line(session: &Session, row: &TreeRow, selected: bool) -> Line<'static> {
+    let checkpoint = &session.tree[&row.id];
+    let locked = session.is_locked(&row.id);
+    let glyph = if row.id == session.cursor {
+        "●".green().bold()
+    } else if locked {
+        "•".dark_gray()
+    } else {
+        "○".gray()
+    };
+    let mode = match checkpoint.mode {
+        GameMode::Edit => "E".cyan(),
+        GameMode::Play => "P".green(),
+    };
+
+    let lead = if row.lead.width() > MAX_LEAD {
+        let tail = row
+            .lead
+            .chars()
+            .rev()
+            .take(MAX_LEAD - 1)
+            .collect::<Vec<_>>();
+        format!("…{}", tail.into_iter().rev().collect::<String>())
+    } else {
+        row.lead.clone()
+    };
+    let room = SIDE_INNER.saturating_sub(lead.width() + 4);
+    let label = match tree_label(checkpoint) {
+        Some(stamp) => {
+            let text = fit(stamp, room);
+            if locked {
+                text.dark_gray()
+            } else {
+                text.into()
+            }
+        }
+        None if checkpoint.parent.is_none() => fit("session root", room).dark_gray().italic(),
+        None => fit("no stamp", room).dark_gray().italic(),
+    };
+
+    let spans = vec![lead.dark_gray(), glyph, " ".into(), mode, " ".into(), label];
+    let spans = if selected {
+        spans.into_iter().map(|span| span.bg(SELECTED_BG)).collect()
+    } else {
+        spans
+    };
+    Line::from(spans)
+}
+
+/// The stamp of a checkpoint that opened with one.
+fn tree_label(checkpoint: &Checkpoint) -> Option<&str> {
+    match &checkpoint.initial {
+        Awaiting::Kickoff { stamp } => Some(stamp.as_str()),
+        _ => None,
+    }
+}
+
 fn awaiting_label(awaiting: &Awaiting) -> Span<'static> {
     match awaiting {
         Awaiting::Message => "a message".gray(),
@@ -141,7 +339,11 @@ fn awaiting_label(awaiting: &Awaiting) -> Span<'static> {
     }
 }
 
-fn render_stats(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
+fn render_stats(
+    campaign: &Campaign,
+    width: u16,
+    note: Option<Span<'static>>,
+) -> Vec<Line<'static>> {
     fn line(counts: impl IntoIterator<Item = (usize, String, String)>) -> Line<'static> {
         let mut spans = Vec::new();
         for (count, singular, plural) in counts {
@@ -185,13 +387,22 @@ fn render_stats(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
     bordered_lines(
         Text::from(vec![line(lore), line(rest)]),
         width as usize,
-        Some(vec!["Campaign Stats".bold()]),
+        Some(
+            [Some("Campaign Stats".bold()), note]
+                .into_iter()
+                .flatten()
+                .collect(),
+        ),
         Style::default().gray(),
         Style::default(),
     )
 }
 
-fn render_overview(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
+fn render_overview(
+    campaign: &Campaign,
+    width: u16,
+    note: Option<Span<'static>>,
+) -> Vec<Line<'static>> {
     let mut doc = Document::new();
     view::brief(campaign, &mut doc);
     view::house_rules(campaign, &mut doc);
@@ -200,25 +411,43 @@ fn render_overview(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
     bordered_lines(
         text,
         width as usize,
-        Some(vec!["Campaign Overview".bold()]),
+        Some(
+            [Some("Campaign Overview".bold()), note]
+                .into_iter()
+                .flatten()
+                .collect(),
+        ),
         Style::default().gray(),
         Style::default(),
     )
 }
 
-fn render_checkpoint<'a>(
-    label: Option<Vec<Span<'a>>>,
-    checkpoint: &'a Checkpoint,
-    width: u16,
-) -> Vec<Line<'a>> {
+fn count_line(count: usize, singular: &str, plural: &str, color: Color) -> Line<'static> {
+    Line::from(vec![
+        if count == 0 {
+            "No".gray()
+        } else {
+            count.to_string().fg(color).bold()
+        },
+        format!(" {}", if count == 1 { singular } else { plural }).gray(),
+    ])
+}
+
+fn render_checkpoint(
+    label: Vec<Span<'_>>,
+    checkpoint: &Checkpoint,
+    locked: bool,
+) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
 
-    let age = {
-        let elapsed = Timestamp::now().duration_since(checkpoint.created_at);
-        format_duration(Duration::from_secs(elapsed.as_secs() as u64)).to_string()
-    };
+    lines.push(Line::from(age(checkpoint.created_at).gray()));
 
-    lines.push(Line::from(vec![format!("{age} ago").gray()]));
+    if let Some(stamp) = tree_label(checkpoint) {
+        lines.push(Line::from(vec![
+            "Stamp: ".gray(),
+            stamp.to_string().italic(),
+        ]));
+    }
 
     lines.push(Line::from(vec![
         "Mode: ".gray(),
@@ -228,31 +457,26 @@ fn render_checkpoint<'a>(
         },
     ]));
 
-    lines.push(Line::from(vec![
-        "Awaits: ".gray(),
-        awaiting_label(checkpoint.awaiting()),
-    ]));
+    lines.push(if locked {
+        Line::from(vec!["Locked: ".gray(), "branch to continue".yellow()])
+    } else {
+        Line::from(vec![
+            "Awaits: ".gray(),
+            awaiting_label(checkpoint.awaiting()),
+        ])
+    });
 
-    let _num_nodes = checkpoint.nodes.len();
     let num_edits = checkpoint
         .nodes
         .iter()
         .filter(|n| n.campaign.is_some())
         .count();
-
     lines.push(if num_edits == 0 {
         Line::from("No campaign edits".green())
     } else {
-        Line::from(vec![
-            num_edits.green().bold(),
-            (if num_edits == 1 {
-                " campaign edit"
-            } else {
-                " campaign edits"
-            })
-            .gray(),
-        ])
+        count_line(num_edits, "campaign edit", "campaign edits", Color::Green)
     });
+
     let num_exchanges = checkpoint
         .chat(None)
         .iter()
@@ -263,55 +487,29 @@ fn render_checkpoint<'a>(
             _ => false,
         })
         .count();
-
-    lines.push(Line::from(vec![
-        if num_exchanges == 0 {
-            "No".gray()
-        } else {
-            num_exchanges.blue().bold()
-        },
-        if num_exchanges == 1 {
-            " chat exchange"
-        } else {
-            " chat exchanges"
-        }
-        .gray(),
-    ]));
-
-    let num_commands = checkpoint.commands().len();
-    lines.push(Line::from(vec![
-        if num_commands == 0 {
-            "No".gray()
-        } else {
-            num_commands.yellow().bold()
-        },
-        if num_commands == 1 {
-            " command invoked"
-        } else {
-            " commands invoked"
-        }
-        .gray(),
-    ]));
-
-    let num_workers = checkpoint.workers().len();
-    lines.push(Line::from(vec![
-        if num_workers == 0 {
-            "No".gray()
-        } else {
-            num_workers.magenta().bold()
-        },
-        if num_workers == 1 {
-            " worker executed"
-        } else {
-            " workers executed"
-        }
-        .gray(),
-    ]));
+    lines.push(count_line(
+        num_exchanges,
+        "chat exchange",
+        "chat exchanges",
+        Color::Blue,
+    ));
+    lines.push(count_line(
+        checkpoint.commands().len(),
+        "command invoked",
+        "commands invoked",
+        Color::Yellow,
+    ));
+    lines.push(count_line(
+        checkpoint.workers().len(),
+        "worker executed",
+        "workers executed",
+        Color::Magenta,
+    ));
 
     bordered_lines(
         Text::from(lines),
-        width as usize,
-        label,
+        SIDE_WIDTH as usize,
+        Some(label),
         Style::default().gray(),
         Style::default(),
     )
