@@ -85,7 +85,7 @@ impl Default for Templates {
     }
 }
 
-/// Produce and print a campaign view as markdown using a shared [`RoundState`].
+/// Return a Tera function that can produce and print a [`CampaignView`] as markdown using a shared [`RoundState`].
 fn render_campaign_view<V>(view: V, state: &RoundState) -> impl tera::Function<String>
 where
     V: CampaignView + Send + Sync + 'static,
@@ -95,7 +95,7 @@ where
         // Depth 1: root sections become ## headers, under the # header of the template.
         state.with_campaign(|campaign| {
             let mut doc = Document::new();
-            view.campaign_view(campaign, &mut doc);
+            campaign.view(&view, &mut doc);
             doc.render_markdown(1)
         })
     }

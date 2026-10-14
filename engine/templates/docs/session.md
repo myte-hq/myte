@@ -22,15 +22,8 @@ Open a checkpoint:
 - Before a large or destructive campaign change, so the user can go back to the state before it.
 - To switch between edit and play mode, with `game_mode`.
 
-Do not open a checkpoint every round. Each child starts with an empty chat.
-
-Only three things go to the child:
-
-1. The campaign.
-2. The text of your final reply in this round. It becomes the kickoff context.
-3. The optional message of `open_checkpoint`. It becomes the kickoff instructions.
-
-So before you close a checkpoint, record in the campaign each fact that must last. End your final reply with what the next chapter must know. Use the message only for what the reply does not say. The stamp is a short label for the checkpoint you close. The user sees it in the checkpoint tree.
+The next checkpoint gets your **final text output** as context in its initial kick-off prompt, so what you output will have an effect
+on the next round, but the rest of the chat log is forgotten.
 
 ## Kickoffs
 
@@ -74,7 +67,7 @@ A `mermaid` code block renders as a diagram in box-drawing characters. Use diagr
 
 - `graph TD` for links between places, factions or people.
 - `mindmap` for a hierarchy, such as the regions of a realm.
-- `stateDiagram-v2`, `sequenceDiagram` and `pie` also work.
+- `stateDiagram-v2` and `sequenceDiagram` also work.
 
 The chat is narrow. Keep a diagram to about ten nodes, with short labels and few edge labels. Put the block at the left margin, not in a list or a quote. A diagram that does not fit the chat shows as its source. For a spatial map, draw ASCII art in a plain code block.
 

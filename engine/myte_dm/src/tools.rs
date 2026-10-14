@@ -113,14 +113,15 @@ const SESSION_TOOLS_NOTE: &str = "One session op per round: this replaces an op 
 /// Args of [`CheckpointTool`], written by the calling master agent.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CheckpointToolArgs {
-    /// A short label for the current checkpoint, which this call closes. The checkpoint
-    /// tree shows it. Name what happened in this checkpoint in a few words.
+    /// A short label for the current checkpoint, which this call closes.
+    /// Name what happened in this checkpoint in a few words.
     pub stamp: String,
-    /// Optional instructions for the first round of the child checkpoint. Do not repeat
-    /// your final reply here: the child gets it as context.
-    pub message: Option<String>,
-    /// The game mode of the child checkpoint: "edit" or "play". Omit it to keep the
-    /// current mode.
+    /// Leading instructions given to the agent in the kickoff prompt of the new checkpoint.
+    /// At this point, the agent will have forgotten all of the chat history you can see.
+    /// It is usually recommended to ask for a resume of recent session events, or a relevant call to action for the player(s).
+    /// You may also instruct the agent to read up on the relevant lore using `search`, `inspect` and `insight` tools.
+    pub instructions: Option<String>,
+    /// The game mode of the child checkpoint: "edit" or "play". Omit it to keep the current mode.
     pub game_mode: Option<GameMode>,
 }
 
@@ -145,11 +146,8 @@ impl Tool for CheckpointTool {
 
     fn description(&self) -> String {
         format!(
-            "Close the current checkpoint and open its child checkpoint. The stamp labels the \
-             closed checkpoint. The child starts with an empty chat. Its first round gets an \
-             engine note with the text of your final reply in this round as context, and the \
-             optional message. So end your reply with what the child must know. Set game_mode \
-             to switch between edit and play, or omit it to keep the current mode. \
+            "Opens a new checkpoint in this session. This resets chat history and only forwards
+             engine-generated context, along with instructions of your choosing, to the new checkpoint's initial kickoff prompt.
              {SESSION_TOOLS_NOTE}"
         )
     }
@@ -170,7 +168,7 @@ impl Tool for CheckpointTool {
             ));
         }
         let message = args
-            .message
+            .instructions
             .map(|message| message.trim().to_string())
             .filter(|message| !message.is_empty());
         let replaced = self.env.state.set_op(SessionOp::Checkpoint {
@@ -459,7 +457,7 @@ mod session_tool_tests {
             &tool,
             CheckpointToolArgs {
                 stamp: " At the gate ".to_string(),
-                message: Some(" Open with the guards. ".to_string()),
+                instructions: Some(" Open with the guards. ".to_string()),
                 game_mode: Some(GameMode::Play),
             },
         );
@@ -495,7 +493,7 @@ mod session_tool_tests {
             &CheckpointTool::new(&env),
             CheckpointToolArgs {
                 stamp: "At the gate".to_string(),
-                message: None,
+                instructions: None,
                 game_mode: None,
             },
         )
@@ -519,7 +517,7 @@ mod session_tool_tests {
             &CheckpointTool::new(&env),
             CheckpointToolArgs {
                 stamp: "   ".to_string(),
-                message: None,
+                instructions: None,
                 game_mode: None,
             },
         );
@@ -535,7 +533,7 @@ mod session_tool_tests {
             &CheckpointTool::new(&env),
             CheckpointToolArgs {
                 stamp: "At the gate".to_string(),
-                message: Some("  ".to_string()),
+                instructions: Some("  ".to_string()),
                 game_mode: None,
             },
         )

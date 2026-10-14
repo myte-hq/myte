@@ -7,6 +7,8 @@ use crate::lore::LoreKind;
 use crate::rule::HouseRule;
 
 /// Trait implemented for "views" of the campaign used for creating markdown text for agent context and tool results.
+///
+/// Implemented for any function that borrows (or clones) data from a [`Campaign`] by writing it to a [`Document`].
 pub trait CampaignView {
     /// Fill a [`Document`] using data borrowed from the campaign.
     fn campaign_view<'a>(&'a self, campaign: &'a Campaign, doc: &mut Document<'a>);

@@ -31,12 +31,14 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::brief::Brief;
+use crate::document::Document;
 use crate::field::LineField;
 use crate::graph::WorldGraph;
 use crate::lore::Lorebook;
 use crate::metadata::Metadata;
 use crate::rule::HouseRule;
 use crate::table::Table;
+use crate::view::CampaignView;
 
 /// Represents the world, lore and story of an ongoing myte campaign.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
@@ -57,5 +59,10 @@ pub struct Campaign {
 impl Campaign {
     pub fn title(&self) -> Option<&str> {
         self.brief.title.as_ref().map(LineField::as_str)
+    }
+
+    /// Use a [`CampaignView`] implementation to print a view of the campaign into the given document.
+    pub fn view<'a, V: CampaignView>(&'a self, v: &'a V, doc: &mut Document<'a>) {
+        v.campaign_view(self, doc)
     }
 }
