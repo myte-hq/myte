@@ -3,12 +3,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use myte_core::campaign::Campaign;
 use myte_dm::message::Message;
-use myte_dm::session::{Awaiting, GameMode, SessionOp, kickoff_context};
+use myte_dm::session::{Awaiting, GameMode, HistoryLoad, SessionOp, history_load, kickoff_context};
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
 
 pub use crate::session::checkpoint::{Checkpoint, CheckpointId, NodeId, Round, RoundStats};
 pub use crate::session::transcript::Transcript;
+use crate::session::transcript::{context_bytes, message_bytes};
 
 pub mod checkpoint;
 pub mod transcript;
@@ -38,6 +39,9 @@ pub struct CheckpointFacts<'a> {
     /// The rounds that undo removed from the active checkpoint and redo can restore.
     /// The next round clears them.
     pub undone: usize,
+    /// The size of the master history, next to the master context of the last round with
+    /// one. See [`history_load`].
+    pub history: HistoryLoad,
 }
 
 /// Identifies one `Session` value in this process. Each new, loaded or cloned session gets
@@ -225,6 +229,11 @@ impl Session {
             None => (1, 1),
         };
 
+        let history = (active.chat(None).into_iter()).map(message_bytes).sum();
+        let context = (active.nodes().iter().rev())
+            .find_map(|node| node.round()?.transcript.context.as_ref())
+            .map_or(0, context_bytes);
+
         PromptFacts {
             checkpoint: CheckpointFacts {
                 path,
@@ -235,6 +244,7 @@ impl Session {
                     .iter()
                     .filter(|node| node.round().is_some())
                     .count(),
+                history: history_load(history, context),
             },
         }
     }
@@ -346,6 +356,8 @@ mod tests {
         )
     }
 
+    const LIGHT: &str = "- History load: light. The chat of this checkpoint is short next to your docs. Your docs lead.";
+
     fn current(doc: &str) -> &str {
         doc.split("## Current checkpoint").nth(1).unwrap().trim()
     }
@@ -378,7 +390,7 @@ mod tests {
         let doc = facts_doc(&Session::default());
         assert_eq!(
             current(&doc),
-            "- Game mode: edit.\n- This is the root checkpoint of the session."
+            format!("- Game mode: edit.\n- This is the root checkpoint of the session.\n{LIGHT}")
         );
     }
 
@@ -396,9 +408,11 @@ mod tests {
         let doc = facts_doc(&session);
         assert_eq!(
             current(&doc),
-            "- Game mode: edit.\n\
-             - Path from the root: At the gate > (this checkpoint)\n\
-             - The parent has 2 branches. This is branch 2, by age."
+            format!(
+                "- Game mode: edit.\n\
+                 - Path from the root: At the gate > (this checkpoint)\n\
+                 - The parent has 2 branches. This is branch 2, by age.\n{LIGHT}"
+            )
         );
     }
 
@@ -411,13 +425,40 @@ mod tests {
         session.undo();
 
         let doc = facts_doc(&session);
-        assert!(current(&doc).ends_with(
+        assert!(current(&doc).contains(
             "- Just before this round, the user undid 2 round(s) of this checkpoint. \
-             The user may want a different result."
+             The user may want a different result.\n"
         ));
 
         session.append_round(said("The gate stays shut."));
         assert!(!facts_doc(&session).contains("undid"));
+    }
+
+    #[test]
+    fn the_session_doc_names_the_history_load_against_the_last_context() {
+        use myte_dm::session::HISTORY_BASE;
+
+        let load = |session: &Session| {
+            let doc = facts_doc(session);
+            let line = current(&doc).lines().last().unwrap().to_string();
+            line.split('.').next().unwrap().to_string()
+        };
+        let mut session = Session::default();
+        session.append_round(said(&"a".repeat(HISTORY_BASE)));
+        assert_eq!(load(&session), "- History load: medium");
+
+        let mut round = said("b");
+        round.transcript.context = Some(crate::state::streaming::tests::context(
+            "Lore Master",
+            &"c".repeat(4 * HISTORY_BASE),
+        ));
+        session.append_round(round);
+        assert_eq!(load(&session), "- History load: light");
+
+        session.append_round(said(&"d".repeat(10 * HISTORY_BASE)));
+        assert_eq!(load(&session), "- History load: loaded");
+        session.append_round(said(&"e".repeat(20 * HISTORY_BASE)));
+        assert_eq!(load(&session), "- History load: bloated");
     }
 
     #[test]

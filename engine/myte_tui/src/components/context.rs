@@ -11,10 +11,12 @@
 //! changes.
 
 use myte_dm::round::AgentContext;
+use myte_dm::session::{HistoryLoad, history_load};
 use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
 use unicode_width::UnicodeWidthStr;
 
+use crate::session::transcript::context_bytes;
 use crate::session::{NodeId, Round, SessionIdentity};
 use crate::state::AppData;
 use crate::ui::MID_DOT;
@@ -121,44 +123,49 @@ impl ContextView {
     }
 
     /// The round, the persona and the model, then the sizes of the context and of
-    /// `messages` bytes of history. The messages size turns yellow at half the context size,
-    /// and red at the context size: then the history starts to drown the docs.
+    /// `messages` bytes of history, then the [`HistoryLoad`] of the history.
     pub fn head_line(&self, messages: usize) -> Line<'static> {
         let mut spans = vec!["Context".magenta().bold()];
         let Some(round) = &self.head.round else {
             return Line::from(spans);
         };
         spans.extend([MID_DOT.gray(), round.clone().bold()]);
-        let Some(context) = &self.head.context else {
-            spans.extend([
-                MID_DOT.gray(),
-                format!("messages {}", size(messages)).gray(),
-            ]);
-            return Line::from(spans);
-        };
-        let load = if messages >= context.bytes {
-            Style::new().fg(Color::Red).add_modifier(Modifier::BOLD)
-        } else if messages * 2 >= context.bytes {
-            Style::new().fg(Color::Yellow)
-        } else {
-            Style::new().fg(Color::Gray)
+        let context_size = match &self.head.context {
+            Some(context) => {
+                spans.extend([
+                    MID_DOT.gray(),
+                    context.persona.clone().yellow(),
+                    MID_DOT.gray(),
+                    context.model_id.clone().cyan(),
+                    MID_DOT.gray(),
+                    format!("context {}", size(context.bytes)).gray(),
+                ]);
+                context.bytes
+            }
+            None => 0,
         };
         spans.extend([
             MID_DOT.gray(),
-            context.persona.clone().yellow(),
+            format!("messages {}", size(messages)).gray(),
             MID_DOT.gray(),
-            context.model_id.clone().cyan(),
-            MID_DOT.gray(),
-            format!("context {}", size(context.bytes)).gray(),
-            MID_DOT.gray(),
-            Span::styled(format!("messages {}", size(messages)), load),
+            load_span(history_load(messages, context_size)),
         ]);
         Line::from(spans)
     }
 }
 
-fn context_bytes(context: &AgentContext) -> usize {
-    context.preamble.text.len() + context.docs.iter().map(|doc| doc.text.len()).sum::<usize>()
+/// The name of `load`, in the style of its level.
+pub fn load_span(load: HistoryLoad) -> Span<'static> {
+    let (name, style) = match load {
+        HistoryLoad::Light => ("light", Style::new().fg(Color::Gray).italic()),
+        HistoryLoad::Medium => ("medium", Style::new().fg(Color::Cyan)),
+        HistoryLoad::Loaded => ("loaded", Style::new().fg(Color::Blue).bold()),
+        HistoryLoad::Bloated => (
+            "bloated",
+            Style::new().fg(Color::Magenta).bold().underlined(),
+        ),
+    };
+    Span::styled(name, style)
 }
 
 /// The latest round of the agent, and its context.
@@ -285,18 +292,26 @@ mod tests {
     }
 
     #[test]
-    fn the_head_line_is_not_a_row_and_colors_the_load_of_the_history() {
+    fn the_head_line_is_not_a_row_and_names_the_load_of_the_history() {
         let data = app_data(session_with(&[Some("0123456789")]));
         let mut view = ContextView::new(None);
         view.sync(&data, 80);
         let bytes = "You are Lore Master.".len() + 10;
-        assert!(head(&view).ends_with(&format!("context {bytes} B · messages 0 B")));
+        assert!(head(&view).ends_with(&format!("context {bytes} B · messages 0 B · light")));
         assert!(!rows(&view).iter().any(|row| row.contains("Round 1")));
 
-        let load = |messages: usize| view.head_line(messages).spans.last().unwrap().style.fg;
-        assert_eq!(load(bytes / 2 - 1), Some(Color::Gray));
-        assert_eq!(load(bytes / 2), Some(Color::Yellow));
-        assert_eq!(load(bytes), Some(Color::Red));
+        let load = |messages: usize| {
+            row_text(&view.head_line(messages))
+                .rsplit(' ')
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        let budget = myte_dm::session::HISTORY_BASE + bytes / 2;
+        assert_eq!(load(budget - 1), "light");
+        assert_eq!(load(budget), "medium");
+        assert_eq!(load(2 * budget), "loaded");
+        assert_eq!(load(8 * budget), "bloated");
     }
 
     #[test]

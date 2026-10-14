@@ -21,6 +21,7 @@ Open a checkpoint:
 - When a chapter or a line of work ends.
 - Before a large or destructive campaign change, so the user can go back to the state before it.
 - To switch between edit and play mode, with `game_mode`.
+- When the history load of this checkpoint is `loaded` or `bloated`. See below.
 
 The next checkpoint gets your **final text output** as context in its initial kick-off prompt, so what you output will have an effect
 on the next round, but the rest of the chat log is forgotten.
@@ -86,5 +87,14 @@ The chat is narrow. Keep a diagram to about ten nodes, with short labels and few
 {%- endif %}
 {%- if cp.undone > 0 %}
 - Just before this round, the user undid {{ cp.undone }} round(s) of this checkpoint. The user may want a different result.
+{%- endif %}
+{%- if cp.history == "light" %}
+- History load: light. The chat of this checkpoint is short next to your docs. Your docs lead.
+{%- elif cp.history == "medium" %}
+- History load: medium. The chat of this checkpoint grows. Your docs still lead. Plan a checkpoint at the end of this line of work.
+{%- elif cp.history == "loaded" %}
+- History load: loaded. The chat of this checkpoint starts to drown your docs. Open a checkpoint at the next good break.
+{%- elif cp.history == "bloated" %}
+- History load: bloated. The chat of this checkpoint is much larger than your docs, and you follow them less well. Open a checkpoint in this round. If a scene must go on, put it in the instructions of the checkpoint.
 {%- endif %}
 {%- endif %}

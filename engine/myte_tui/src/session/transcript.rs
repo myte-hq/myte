@@ -39,6 +39,11 @@ pub struct WorkerRun {
     pub context: Option<AgentContext>,
 }
 
+/// The bytes of the preamble and the docs of `context`.
+pub fn context_bytes(context: &AgentContext) -> usize {
+    context.preamble.text.len() + context.docs.iter().map(|doc| doc.text.len()).sum::<usize>()
+}
+
 /// The bytes of text that `message` adds to the history of an agent: text, notes,
 /// reasoning, tool names, tool arguments as compact JSON, and tool results.
 /// A proxy for tokens.
