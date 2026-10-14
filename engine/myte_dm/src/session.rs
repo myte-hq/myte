@@ -501,6 +501,45 @@ fn recovery_note(failure: &str) -> String {
     )
 }
 
+/// The history size that a checkpoint takes before it counts as long, with no context.
+pub const HISTORY_BASE: usize = 10_000;
+/// The share of the context size that adds to [`HISTORY_BASE`]. A larger context takes
+/// a longer history before the history drowns it.
+pub const HISTORY_CONTEXT_WEIGHT: f64 = 0.5;
+
+/// How large the history of a checkpoint is, next to the context of its agent.
+/// The brackets are wide, so the level changes seldom: each change of a context doc drops
+/// the prompt cache of the chat after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryLoad {
+    /// Below 1× the budget.
+    Light,
+    /// Below 2× the budget.
+    Medium,
+    /// Below 8× the budget.
+    Loaded,
+    /// 8× the budget or more.
+    Bloated,
+}
+
+/// The [`HistoryLoad`] of `history` bytes of messages, for an agent with `context` bytes of
+/// preamble and docs. The budget is `HISTORY_BASE + HISTORY_CONTEXT_WEIGHT × context`.
+/// Bytes are a proxy for tokens: the same rule works on tokens.
+pub fn history_load(history: usize, context: usize) -> HistoryLoad {
+    let budget = HISTORY_BASE as f64 + HISTORY_CONTEXT_WEIGHT * context as f64;
+    let ratio = history as f64 / budget;
+    if ratio < 1.0 {
+        HistoryLoad::Light
+    } else if ratio < 2.0 {
+        HistoryLoad::Medium
+    } else if ratio < 8.0 {
+        HistoryLoad::Loaded
+    } else {
+        HistoryLoad::Bloated
+    }
+}
+
 fn rejection(awaiting: &Awaiting, reply: &Reply) -> String {
     if let (Awaiting::Choice { .. }, Reply::Choice { .. }) = (awaiting, reply) {
         return "the picks do not fit the choices".to_string();
@@ -546,6 +585,20 @@ mod tests {
     use super::*;
 
     const CHOICE_COUNT: usize = 3;
+
+    #[test]
+    fn the_history_load_grows_with_the_history_and_shrinks_with_the_context() {
+        let budget = HISTORY_BASE + 4_000 / 2;
+        let load = |history| history_load(history, 4_000);
+        assert_eq!(load(0), HistoryLoad::Light);
+        assert_eq!(load(budget - 1), HistoryLoad::Light);
+        assert_eq!(load(budget), HistoryLoad::Medium);
+        assert_eq!(load(2 * budget), HistoryLoad::Loaded);
+        assert_eq!(load(8 * budget - 1), HistoryLoad::Loaded);
+        assert_eq!(load(8 * budget), HistoryLoad::Bloated);
+        assert_eq!(history_load(HISTORY_BASE, 0), HistoryLoad::Medium);
+        assert_eq!(history_load(HISTORY_BASE, 2), HistoryLoad::Light);
+    }
 
     fn choice(multiple_choice: bool, allow_text_input: bool) -> Awaiting {
         Awaiting::Choice {
