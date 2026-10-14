@@ -2,7 +2,11 @@
 import type { LinkTable } from "./LinkTable"
 
 /**
- * One-to-many links; works exactly as if a foreign key was stored on the `B` side.
- * Example use: Faction members, region locations
+ * One-to-many links; works exactly as if a foreign key was stored on the child side.
+ *
+ * Generic over the key types, not the entry types: `P` is the parent key and `C` is the child key.
+ * Use plain [`Id`](crate::id::Id)s, or a sum type when a child may hang on parents of more than one kind.
+ *
+ * Example use: Faction members, region locations, item holders
  */
-export type OneToMany<E> = { table: LinkTable<E> }
+export type OneToMany<P, C, E> = { table: LinkTable<C, P, E> }

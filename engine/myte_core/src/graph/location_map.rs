@@ -14,7 +14,7 @@ use crate::validate::Issues;
 
 /// Tie locations to regions to group them and create kingdoms.
 /// Each location may only map to one region.
-pub type LocationMap = OneToMany<Region, Location, MapMarker>;
+pub type LocationMap = OneToMany<Id<Region>, Id<Location>, MapMarker>;
 
 /// Edge data for locations linked to regions, decorating the region with "map markers".
 #[derive(Debug, Default, Clone, Serialize, Deserialize, schemars::JsonSchema, TS)]
@@ -68,7 +68,7 @@ impl Command for AddLocationToRegion {
 
 impl Invoke for AddLocationToRegion {
     type Args = AddLocationToRegionArgs;
-    type Output<'c> = &'static str;
+    type Output<'c> = String;
     type Error = GraphError;
 
     fn invoke<'c>(
@@ -81,15 +81,19 @@ impl Invoke for AddLocationToRegion {
         if !issues.is_empty() {
             return Err(GraphError::Validation(issues));
         }
-        c.graph.location_map.add(
+        let evicted = c.graph.location_map.add(
             args.region_id,
             args.location_id,
             MapMarker { role: args.role },
         );
-        Ok("Location added to region.")
+        Ok(match evicted {
+            Some((previous, _)) => format!("Location moved away from region {previous}."),
+            None => "Location added to region.".to_string(),
+        })
     }
 }
 
+/// Args for the `remove_location_from_region` command. See [`RemoveLocationFromRegion`].
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RemoveLocationFromRegionArgs {
     /// The location to affect.
@@ -122,8 +126,8 @@ impl Command for RemoveLocationFromRegion {
 }
 
 impl Invoke for RemoveLocationFromRegion {
-    type Args = AddLocationToRegionArgs;
-    type Output<'c> = &'static str;
+    type Args = RemoveLocationFromRegionArgs;
+    type Output<'c> = String;
     type Error = GraphError;
 
     fn invoke<'c>(
@@ -131,7 +135,9 @@ impl Invoke for RemoveLocationFromRegion {
         args: Self::Args,
         c: &'c mut Campaign,
     ) -> Result<Self::Output<'c>, Self::Error> {
-        c.graph.location_map.remove(&args.location_id);
-        Ok("Location removed from region.")
+        Ok(match c.graph.location_map.remove(&args.location_id) {
+            Some((previous, _)) => format!("Location removed from region {previous}."),
+            None => "Location was not in any region. Nothing changed.".to_string(),
+        })
     }
 }

@@ -1,21 +1,23 @@
-//! One-to-many links from one `A` to many `B`s: [`OneToMany`].
+//! One-to-many links from one parent key to many child keys: [`OneToMany`].
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::id::Id;
 use crate::link::LinkTable;
 
-/// One-to-many links; works exactly as if a foreign key was stored on the `B` side.
-/// Example use: Faction members, region locations
+/// One-to-many links; works exactly as if a foreign key was stored on the child side.
+///
+/// Generic over the key types, not the entry types: `P` is the parent key and `C` is the child key.
+/// Use plain [`Id`](crate::id::Id)s, or a sum type when a child may hang on parents of more than one kind.
+///
+/// Example use: Faction members, region locations, item holders
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export_to = "core/")]
-#[ts(concrete(A = String, B = String))]
-pub struct OneToMany<A: TS, B: TS, E: TS> {
-    table: LinkTable<Id<B>, Id<A>, E>,
+pub struct OneToMany<P: TS, C: TS, E: TS> {
+    table: LinkTable<C, P, E>,
 }
 
-impl<A: TS, B: TS, E: TS> Default for OneToMany<A, B, E> {
+impl<P: TS, C: TS, E: TS> Default for OneToMany<P, C, E> {
     fn default() -> Self {
         Self {
             table: Default::default(),
@@ -23,32 +25,41 @@ impl<A: TS, B: TS, E: TS> Default for OneToMany<A, B, E> {
     }
 }
 
-impl<A: TS, B: TS, E: TS> OneToMany<A, B, E> {
-    /// Link `many` to `one`, evicting any previous parent of `many`.
-    pub fn add(&mut self, one: Id<A>, many: Id<B>, edge: E) {
-        // This will evict the B's previous row;
-        // upholding the invariant of each B being linked to at most one A.
-        self.table.insert_unique_src(many, one, edge);
+impl<P: TS + PartialEq, C: TS + PartialEq, E: TS> OneToMany<P, C, E> {
+    /// Link `child` to `parent`, evicting any previous parent of `child`.
+    /// Returns the evicted parent and its edge data, if any.
+    pub fn add(&mut self, parent: P, child: C, edge: E) -> Option<(P, E)> {
+        // Evicts the child's previous row;
+        // upholding the invariant of each child being linked to at most one parent.
+        let (_, evicted) = self.table.insert_unique_src(child, parent, edge);
+        evicted
+            .into_iter()
+            .next()
+            .map(|(_, link)| (link.dst, link.edge))
     }
 
-    /// Unlink `many` from its parent, if it has one.
-    pub fn remove(&mut self, many: &Id<B>) {
-        // Unlinks this B from any A; erasing the "foreign key"
-        self.table.remove_links_from(many);
+    /// Unlink `child` from its parent. Returns the removed parent and its edge data, if any.
+    pub fn remove(&mut self, child: &C) -> Option<(P, E)> {
+        // Unlinks this child from any parent; erasing the "foreign key"
+        let removed = self.table.remove_links_from(child);
+        removed
+            .into_iter()
+            .next()
+            .map(|(_, link)| (link.dst, link.edge))
     }
 
-    /// All `B` entries linked to `one`, with their edge data.
-    pub fn children(&self, one: &Id<A>) -> impl Iterator<Item = (&Id<B>, &E)> {
-        self.table.links_to(one)
+    /// All children linked to `parent`, with their edge data.
+    pub fn children(&self, parent: &P) -> impl Iterator<Item = (&C, &E)> {
+        self.table.links_to(parent)
     }
 
-    /// The `A` entry that `many` is linked to, if any.
-    pub fn parent(&self, many: &Id<B>) -> Option<(&Id<A>, &E)> {
+    /// The parent that `child` is linked to, if any.
+    pub fn parent(&self, child: &C) -> Option<(&P, &E)> {
         // .next() is all we need since add() enforces uniqueness.
-        self.table.links_from(many).next()
+        self.table.links_from(child).next()
     }
 
-    /// Number of `B` entries linked to any `A`.
+    /// Number of children linked to any parent.
     pub fn link_count(&self) -> usize {
         self.table.iter().count()
     }

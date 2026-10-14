@@ -35,11 +35,10 @@ pub use {adjacency::Adjacency, one_to_many::OneToMany, one_to_one::OneToOne, rel
 /// - `Edge`: data attached to the link, such as distance or relationship type.
 ///   Use `()` for unweighted links.
 ///
-/// Note: In the generated TS bindings, `Src` and `Dst` are fixed as strings, since
-/// the `Id` type is always represented as a plain string outside of Rust.
+/// Note: In the generated TS bindings, any `Id` key is a plain `string`.
+/// Sum-type keys such as [`Holder`](crate::graph::placement::Holder) keep their own TS type.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export_to = "core/")]
-#[ts(concrete(Src = String, Dst = String))]
 pub struct LinkTable<Src: TS, Dst: TS, Edge: TS> {
     links: Table<Link<Src, Dst, Edge>>,
 }
@@ -56,7 +55,6 @@ impl<A: TS, B: TS, C: TS> Default for LinkTable<A, B, C> {
 /// Stored as a row inside a `LinkTable`.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
 #[ts(export_to = "core/")]
-#[ts(concrete(Src = String, Dst = String))]
 pub struct Link<Src, Dst, Edge> {
     /// Source key of this directed link.
     pub src: Src,
@@ -66,32 +64,23 @@ pub struct Link<Src, Dst, Edge> {
     pub edge: Edge,
 }
 
-/// The id type used inside a `LinkTable<Id<A>, Id<B>, E>`.
-pub type LinkId<A, B, E> = Id<Link<Id<A>, Id<B>, E>>;
-/// The entry type stored inside a `LinkTable<Id<A>, Id<B>, E>`.
-pub type LinkEntry<A, B, E> = Link<Id<A>, Id<B>, E>;
-/// A vector of LinkId-LinkEntry pairs.
-pub type LinkVec<A, B, E> = Vec<(LinkId<A, B, E>, LinkEntry<A, B, E>)>;
-
-/// The id type used inside a symmetric `LinkTable<Id<A>, Id<A>, E>`.
-pub type SymLinkId<A, E> = Id<Link<Id<A>, Id<A>, E>>;
-/// The entry type stored inside a symmetric `LinkTable<Id<A>, Id<A>, E>`.
-pub type SymLinkEntry<A, E> = Link<Id<A>, Id<A>, E>;
-/// A vector of SymLinkId-SymLinkEntry pairs.
-pub type SymLinkVec<A, E> = Vec<(SymLinkId<A, E>, SymLinkEntry<A, E>)>;
+/// The id type used inside a `LinkTable<S, D, E>`.
+pub type LinkId<S, D, E> = Id<Link<S, D, E>>;
+/// A vector of link id and link entry pairs.
+pub type LinkVec<S, D, E> = Vec<(LinkId<S, D, E>, Link<S, D, E>)>;
 
 /// Query and write methods. Queries are linear scans over the flat `Table` storage.
-impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
+///
+/// Keys need only equality, so any key type works: plain [`Id`]s or sum types over them.
+impl<S: TS + PartialEq, D: TS + PartialEq, E: TS> LinkTable<S, D, E> {
     /// Iterate all links as `(link_id, link_entry)` pairs.
     /// Use this when you need the link's own `Id` (for deletion, etc.).
-    pub fn iter(&self) -> impl Iterator<Item = (&LinkId<A, B, E>, &LinkEntry<A, B, E>)> {
+    pub fn iter(&self) -> impl Iterator<Item = (&LinkId<S, D, E>, &Link<S, D, E>)> {
         self.links.iter()
     }
 
     /// Mutable iteration over all links.
-    pub fn iter_mut(
-        &mut self,
-    ) -> impl Iterator<Item = (&LinkId<A, B, E>, &mut LinkEntry<A, B, E>)> {
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&LinkId<S, D, E>, &mut Link<S, D, E>)> {
         self.links.iter_mut()
     }
 
@@ -102,7 +91,7 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
     ///
     /// For one-to-many links (e.g. location→region), this returns
     /// at most one entry — the write layer should enforce that.
-    pub fn links_from(&self, src: &Id<A>) -> impl Iterator<Item = (&Id<B>, &E)> {
+    pub fn links_from(&self, src: &S) -> impl Iterator<Item = (&D, &E)> {
         self.links
             .iter()
             .filter(move |&(_, link)| &link.src == src)
@@ -113,7 +102,7 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
     ///
     /// Use this for reverse lookups, e.g. "which characters are at this location?"
     /// or "which locations are in this region?"
-    pub fn links_to(&self, dst: &Id<B>) -> impl Iterator<Item = (&Id<A>, &E)> {
+    pub fn links_to(&self, dst: &D) -> impl Iterator<Item = (&S, &E)> {
         self.links
             .iter()
             .filter(move |&(_, link)| &link.dst == dst)
@@ -124,29 +113,29 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
     ///
     /// Returns `None` if no such link exists.
     /// Use this for existence checks or to read edge data for a known pair.
-    pub fn edge(&self, src: &Id<A>, dst: &Id<B>) -> Option<&E> {
+    pub fn edge(&self, src: &S, dst: &D) -> Option<&E> {
         self.links
             .iter()
             .find_map(|(_, link)| (&link.src == src && &link.dst == dst).then_some(&link.edge))
     }
 
     /// Check whether a link exists for a specific `src → dst` pair.
-    pub fn has_link(&self, src: &Id<A>, dst: &Id<B>) -> bool {
+    pub fn has_link(&self, src: &S, dst: &D) -> bool {
         self.edge(src, dst).is_some()
     }
 
     /// Insert a new link and return its id.
-    pub fn insert(&mut self, src: Id<A>, dst: Id<B>, edge: E) -> LinkId<A, B, E> {
+    pub fn insert(&mut self, src: S, dst: D, edge: E) -> LinkId<S, D, E> {
         self.links.insert_new(Link { src, dst, edge })
     }
 
     /// Remove a link by id; returns the removed entry if it existed.
-    pub fn remove(&mut self, link_id: &LinkId<A, B, E>) -> Option<LinkEntry<A, B, E>> {
+    pub fn remove(&mut self, link_id: &LinkId<S, D, E>) -> Option<Link<S, D, E>> {
         self.links.remove(link_id)
     }
 
     /// Remove all links pointing at `dst`; returns the removed links.
-    pub fn remove_links_to(&mut self, dst: &Id<B>) -> LinkVec<A, B, E> {
+    pub fn remove_links_to(&mut self, dst: &D) -> LinkVec<S, D, E> {
         let mut to_remove = Vec::new();
         for (id, link) in self.iter() {
             if &link.dst == dst {
@@ -164,7 +153,7 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
     }
 
     /// Remove all links starting at `src`; returns the removed links.
-    pub fn remove_links_from(&mut self, src: &Id<A>) -> LinkVec<A, B, E> {
+    pub fn remove_links_from(&mut self, src: &S) -> LinkVec<S, D, E> {
         let mut to_remove = Vec::new();
         for (id, link) in self.iter() {
             if &link.src == src {
@@ -182,7 +171,7 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
     }
 
     /// Remove all links from `src` to `dst`; returns the removed links.
-    pub fn remove_links_between(&mut self, src: &Id<A>, dst: &Id<B>) -> LinkVec<A, B, E> {
+    pub fn remove_links_between(&mut self, src: &S, dst: &D) -> LinkVec<S, D, E> {
         let mut to_remove = Vec::new();
         for (id, link) in self.iter() {
             if &link.src == src && &link.dst == dst {
@@ -205,10 +194,10 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
     /// This is the write layer for one-to-many shapes; see [`OneToMany`].
     pub fn insert_unique_dst(
         &mut self,
-        src: Id<A>,
-        dst: Id<B>,
+        src: S,
+        dst: D,
         edge: E,
-    ) -> (LinkId<A, B, E>, LinkVec<A, B, E>) {
+    ) -> (LinkId<S, D, E>, LinkVec<S, D, E>) {
         let removed = self.remove_links_to(&dst);
         let inserted = self.links.insert_new(Link { src, dst, edge });
         (inserted, removed)
@@ -221,10 +210,10 @@ impl<A, B, E: TS> LinkTable<Id<A>, Id<B>, E> {
     /// see [`OneToOne`] and [`OneToMany`].
     pub fn insert_unique_src(
         &mut self,
-        src: Id<A>,
-        dst: Id<B>,
+        src: S,
+        dst: D,
         edge: E,
-    ) -> (LinkId<A, B, E>, LinkVec<A, B, E>) {
+    ) -> (LinkId<S, D, E>, LinkVec<S, D, E>) {
         let removed = self.remove_links_from(&src);
         let inserted = self.links.insert_new(Link { src, dst, edge });
         (inserted, removed)

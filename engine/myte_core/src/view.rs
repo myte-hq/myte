@@ -38,6 +38,8 @@ pub struct Stats {
     pub house_rules: usize,
     pub location_links: usize,
     pub locations_in_regions: usize,
+    pub placed_characters: usize,
+    pub placed_items: usize,
 }
 
 impl Stats {
@@ -57,6 +59,8 @@ impl Stats {
             house_rules: c.rules.iter().count(),
             location_links: c.graph.location_links.link_count(),
             locations_in_regions: c.graph.location_map.link_count(),
+            placed_characters: c.graph.character_placement.link_count(),
+            placed_items: c.graph.item_placement.link_count(),
         }
     }
 }
@@ -78,6 +82,8 @@ pub fn stats<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
             "Locations in regions".to_string(),
             stats.locations_in_regions,
         ),
+        ("Placed characters".to_string(), stats.placed_characters),
+        ("Placed items".to_string(), stats.placed_items),
     ];
 
     doc.section("Stats", |doc| {

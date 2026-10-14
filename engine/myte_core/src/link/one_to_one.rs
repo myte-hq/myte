@@ -7,7 +7,6 @@ use crate::id::Id;
 use crate::link::LinkTable;
 
 /// One-to-one links; each A links to at most one B, and vice versa.
-/// Example use: Assuming items are unique: items linked to locations (present in scene) or characters (present in inventory)
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export_to = "core/")]
 #[ts(concrete(A = String, B = String))]

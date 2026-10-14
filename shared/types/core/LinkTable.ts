@@ -15,7 +15,7 @@ import type { Table } from "./Table"
  * - `Edge`: data attached to the link, such as distance or relationship type.
  *   Use `()` for unweighted links.
  *
- * Note: In the generated TS bindings, `Src` and `Dst` are fixed as strings, since
- * the `Id` type is always represented as a plain string outside of Rust.
+ * Note: In the generated TS bindings, any `Id` key is a plain `string`.
+ * Sum-type keys such as [`Holder`](crate::graph::placement::Holder) keep their own TS type.
  */
-export type LinkTable<Edge> = { links: Table<Link<Edge>> }
+export type LinkTable<Src, Dst, Edge> = { links: Table<Link<Src, Dst, Edge>> }
