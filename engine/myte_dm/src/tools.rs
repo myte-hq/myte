@@ -369,7 +369,7 @@ async fn run_worker(
     let id = WorkerId::new();
 
     let child_env = env.child_env(&id);
-    let agent = env
+    let (agent, context) = env
         .factory
         .build_agent(persona_builder(), &child_env)
         .map_err(|error| ToolExecutionError::other(error.to_string()))?;
@@ -390,6 +390,7 @@ async fn run_worker(
         args.title.clone(),
         args.prompt.clone(),
     );
+    env.sink.agent_context(Some(&id), context);
     env.ledger.open_worker(&id, &args.prompt);
 
     let mut final_text = String::new();

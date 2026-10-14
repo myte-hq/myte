@@ -142,6 +142,8 @@ struct LedgerInner {
     /// Results of the tool calls that resolved, per agent (master keyed `None`),
     /// in the order they resolved.
     settled: HashMap<Option<WorkerId>, Vec<ToolResult>>,
+    /// The rendered context of each agent that was built, master keyed `None`.
+    contexts: HashMap<Option<WorkerId>, AgentContext>,
 }
 
 impl LedgerInner {
@@ -258,6 +260,29 @@ impl RoundLedger {
     pub fn get_worker_usage(&self) -> HashMap<WorkerId, TokenUsage> {
         self.0.lock().unwrap().worker_usage.clone()
     }
+
+    /// Keep the rendered context of an agent the moment the agent is built.
+    pub fn record_context(&self, worker_id: Option<&WorkerId>, context: AgentContext) {
+        self.0
+            .lock()
+            .unwrap()
+            .contexts
+            .insert(worker_id.cloned(), context);
+    }
+
+    pub fn get_master_context(&self) -> Option<AgentContext> {
+        self.0.lock().unwrap().contexts.get(&None).cloned()
+    }
+
+    pub fn get_worker_contexts(&self) -> HashMap<WorkerId, AgentContext> {
+        self.0
+            .lock()
+            .unwrap()
+            .contexts
+            .iter()
+            .filter_map(|(id, context)| Some((id.clone()?, context.clone())))
+            .collect()
+    }
 }
 
 /// Agent hook that keeps the result of each tool call in the ledger the moment the call resolves.
@@ -337,11 +362,27 @@ pub struct AgentFactory {
     state: RoundState,
 }
 
-#[derive(Clone, Debug)]
-struct AgentContext {
+/// The rendered templates of one agent, as the agent got them. `rig` sends the preamble
+/// as the system prompt, and each doc as a `<file id: static_doc_N>` block in the first
+/// user message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export_to = "dm/")]
+pub struct AgentContext {
+    /// Display name of the persona.
+    pub persona: String,
     pub model_id: String,
-    pub preamble: String,
-    pub docs: Vec<String>,
+    pub preamble: RenderedDoc,
+    /// The context docs, in the order the agent got them.
+    pub docs: Vec<RenderedDoc>,
+}
+
+/// One rendered template.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export_to = "dm/")]
+pub struct RenderedDoc {
+    /// The template name, for example `docs/session.md`.
+    pub template: String,
+    pub text: String,
 }
 
 impl AgentFactory {
@@ -378,26 +419,40 @@ impl AgentFactory {
         }
         .clone();
 
-        let preamble = self.tera.render(persona.preamble.as_ref(), &tera_cx)?;
+        let render = |template: &str| -> Result<RenderedDoc, tera::Error> {
+            Ok(RenderedDoc {
+                template: template.to_string(),
+                text: self.tera.render(template, &tera_cx)?,
+            })
+        };
+        let preamble = render(persona.preamble.as_ref())?;
         let docs = persona
             .docs
             .iter()
-            .map(|doc| self.tera.render(doc.as_ref(), &tera_cx))
-            .collect::<Result<Vec<String>, _>>()?;
+            .map(|doc| render(doc.as_ref()))
+            .collect::<Result<Vec<_>, _>>()?;
 
         Ok(AgentContext {
+            persona: persona.name.to_string(),
             model_id,
             preamble,
             docs,
         })
     }
 
-    /// Build a ready `rig` agent for this persona.
+    /// Build a ready `rig` agent for this persona, and its rendered context.
     ///
     /// Renders the persona templates against the current campaign in `env`,
     /// then wires up the persona tools plus one worker tool per worker persona.
-    pub fn build_agent(&self, persona: Persona, env: &AgentToolEnv) -> Result<Agent, tera::Error> {
+    /// The ledger of `env` keeps the context. Sending it to the stream is up to the caller.
+    pub fn build_agent(
+        &self,
+        persona: Persona,
+        env: &AgentToolEnv,
+    ) -> Result<(Agent, AgentContext), tera::Error> {
         let agent_cx = self.render_agent_context(&persona)?;
+        env.ledger
+            .record_context(env.worker_id.as_ref(), agent_cx.clone());
 
         let cmd_env = env.cmd_env();
         let session_env = env.session_env();
@@ -419,7 +474,7 @@ impl AgentFactory {
         let mut builder = AgentBuilder::new(self.provider.model(&agent_cx.model_id))
             .name(persona.name)
             .description(persona.description)
-            .preamble(&agent_cx.preamble)
+            .preamble(&agent_cx.preamble.text)
             .default_max_turns(persona.max_turns)
             .add_hook(SettledResults {
                 worker_id: env.worker_id.clone(),
@@ -431,11 +486,12 @@ impl AgentFactory {
         if let Some(params) = self.config.provider_choice.agent_params(&agent_cx.model_id) {
             builder = builder.additional_params(params);
         }
-        Ok(agent_cx
+        let agent = agent_cx
             .docs
-            .into_iter()
-            .fold(builder, |builder, doc| builder.context(doc))
-            .build())
+            .iter()
+            .fold(builder, |builder, doc| builder.context(doc.text.as_str()))
+            .build();
+        Ok((agent, agent_cx))
     }
 }
 

@@ -69,6 +69,10 @@ impl Help {
                 Line::from("When viewing a chat".gray().italic()),
                 Line::from(keybind("Ctrl + E", "Show/hide tool calls")),
                 Line::from(keybind("Ctrl + R", "Show/hide reasoning")),
+                Line::from(keybind(
+                    "Ctrl + F",
+                    "Show/hide agent context, type to search",
+                )),
                 Line::from(""),
                 Line::from("When text input is focused".gray().italic()),
                 Line::from(keybind("Backspace", "Erase Symbol")),

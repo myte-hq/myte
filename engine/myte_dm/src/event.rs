@@ -11,7 +11,7 @@ use ts_rs::TS;
 
 use crate::message::{Message, Reasoning, ToolCall, ToolResult, import_rig_messages};
 use crate::prompt::PromptOutput;
-use crate::round::CommandRecord;
+use crate::round::{AgentContext, CommandRecord};
 use crate::session::FailureCause;
 use crate::tools::WorkerId;
 use crate::usage::TokenUsage;
@@ -92,6 +92,13 @@ pub enum HarnessEvent {
     WorkerEnd {
         /// Unique id of the worker agent that finished.
         id: WorkerId,
+    },
+    /// The rendered context of an agent. Comes once per agent: for a worker, right after
+    /// its `WorkerStart`. The output of the round carries the same contexts.
+    AgentContext {
+        /// `None` marks the master agent.
+        worker_id: Option<WorkerId>,
+        context: AgentContext,
     },
 }
 
@@ -211,6 +218,19 @@ impl EventSink {
                 name,
                 title,
                 prompt,
+            }
+            .into(),
+        );
+    }
+
+    pub fn agent_context(&self, worker_id: Option<&WorkerId>, context: AgentContext) {
+        let Some(tx) = &self.0 else {
+            return;
+        };
+        let _ = tx.unbounded_send(
+            HarnessEvent::AgentContext {
+                worker_id: worker_id.cloned(),
+                context,
             }
             .into(),
         );

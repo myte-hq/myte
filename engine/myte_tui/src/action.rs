@@ -27,6 +27,8 @@ pub enum Global {
     ShowReasoning,
     ShowToolCalls,
     ShowConsole,
+    /// Show the context overlay of the shown chat pane.
+    ShowContext,
     ShowHelp,
     ShowConfig,
 }

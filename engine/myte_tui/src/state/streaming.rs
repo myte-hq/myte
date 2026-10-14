@@ -10,7 +10,7 @@ use myte_dm::fold::TranscriptFold;
 use myte_dm::harness::{Harness, HarnessResult, Interrupt, InterruptHandle};
 use myte_dm::message::Message;
 use myte_dm::prompt::{PromptInput, PromptOutput};
-use myte_dm::round::CommandRecord;
+use myte_dm::round::{AgentContext, CommandRecord};
 use myte_dm::session::{self, Awaiting, Reply};
 use myte_dm::tools::WorkerId;
 use myte_dm::usage::TokenUsage;
@@ -76,6 +76,8 @@ struct LiveAgent {
     fold: TranscriptFold,
     status: StreamingStatus,
     last_event: Option<Instant>,
+    /// From `AgentContext`. For display only: the committed node gets it from [`PromptOutput`].
+    context: Option<AgentContext>,
 }
 
 impl LiveAgent {
@@ -105,6 +107,7 @@ impl LiveWorker {
                 fold,
                 status: StreamingStatus::Waiting,
                 last_event: None,
+                context: None,
             },
             ended: false,
         }
@@ -156,6 +159,11 @@ impl Streaming {
             messages: worker.agent.fold.messages(),
             ended: worker.ended,
         })
+    }
+
+    /// The rendered context of an agent of the round in flight. `None` marks the master agent.
+    pub fn context(&self, worker_id: Option<&WorkerId>) -> Option<&AgentContext> {
+        self.agent(worker_id)?.context.as_ref()
     }
 
     /// Commands of the round in flight, in arrival order.
@@ -249,6 +257,7 @@ impl Streaming {
             fold: TranscriptFold::new(input),
             status: StreamingStatus::Waiting,
             last_event: None,
+            context: None,
         };
         self.revision += 1;
         let interrupt = Interrupt::new();
@@ -339,6 +348,7 @@ impl Streaming {
                         prompt,
                         parent: parent_id,
                         messages: Vec::new(),
+                        context: None,
                     };
                     worker.agent.status = StreamingStatus::Working;
                     worker.agent.last_event = Some(Instant::now());
@@ -353,6 +363,19 @@ impl Streaming {
                     }
                 }
                 HarnessEvent::Command { record } => self.commands.push(record),
+                HarnessEvent::AgentContext { worker_id, context } => {
+                    let agent = match worker_id {
+                        None => &mut self.master,
+                        Some(id) => {
+                            &mut self
+                                .workers
+                                .entry(id)
+                                .or_insert_with(|| LiveWorker::new(TranscriptFold::default()))
+                                .agent
+                        }
+                    };
+                    agent.context = Some(context);
+                }
             },
             StreamEvent::End { output } => self.on_stream_end(output, session),
         }
@@ -375,10 +398,14 @@ impl Streaming {
         for (id, messages) in output.worker_messages {
             workers.entry(id).or_default().messages = messages;
         }
+        for (id, context) in output.worker_contexts {
+            workers.entry(id).or_default().context = Some(context);
+        }
         let transcript = Transcript {
             chat: output.new_messages,
             workers,
             commands: output.command_log,
+            context: output.context.map(|context| *context),
         };
 
         // Zero-valued usage means the provider reported nothing: no node stats.
@@ -435,6 +462,8 @@ pub(crate) mod tests {
             command_log: Vec::new(),
             usage: TokenUsage::default(),
             worker_usage: HashMap::new(),
+            context: None,
+            worker_contexts: HashMap::new(),
             next,
             end,
         }
@@ -447,8 +476,59 @@ pub(crate) mod tests {
             fold: TranscriptFold::new(Message::user_text("in")),
             status: StreamingStatus::Waiting,
             last_event: None,
+            context: None,
         };
         streaming
+    }
+
+    pub(crate) fn context(persona: &str, text: &str) -> AgentContext {
+        use myte_dm::round::RenderedDoc;
+        AgentContext {
+            persona: persona.to_string(),
+            model_id: "model".to_string(),
+            preamble: RenderedDoc {
+                template: "preamble/test.md".to_string(),
+                text: format!("You are {persona}."),
+            },
+            docs: vec![RenderedDoc {
+                template: "docs/test.md".to_string(),
+                text: text.to_string(),
+            }],
+        }
+    }
+
+    #[test]
+    fn agent_contexts_show_live_and_commit_with_the_round() {
+        let mut streaming = streaming();
+        let mut session = Session::default();
+        let worker = start_worker(&mut streaming, &mut session, None);
+        let send = |streaming: &mut Streaming, session: &mut Session, id: Option<&WorkerId>| {
+            streaming.on_stream_event(
+                StreamEvent::from(HarnessEvent::AgentContext {
+                    worker_id: id.cloned(),
+                    context: context("live", "live doc"),
+                }),
+                session,
+            );
+        };
+        send(&mut streaming, &mut session, None);
+        send(&mut streaming, &mut session, Some(&worker));
+        assert_eq!(streaming.context(None).unwrap().persona, "live");
+        assert_eq!(streaming.context(Some(&worker)).unwrap().persona, "live");
+
+        let mut done = output(RoundEnd::Completed { op: None }, Awaiting::Message);
+        done.context = Some(Box::new(context("master", "master doc")));
+        done.worker_contexts
+            .insert(worker.clone(), context("worldsmith", "worker doc"));
+        streaming.on_stream_event(StreamEvent::End { output: done }, &mut session);
+
+        assert!(streaming.context(None).is_none());
+        let (_, checkpoint) = session.active_checkpoint();
+        let round = checkpoint.rounds().last().unwrap();
+        assert_eq!(round.transcript.context.as_ref().unwrap().persona, "master");
+        let run = &checkpoint.workers()[&worker];
+        assert_eq!(run.name, "worldsmith");
+        assert_eq!(run.context.as_ref().unwrap().docs[0].text, "worker doc");
     }
 
     #[test]

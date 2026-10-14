@@ -33,7 +33,6 @@ pub enum Pane {
     /// Master agent chat
     Chat,
     /// View full worker chat history
-    #[expect(dead_code, reason = "timeline pane WIP")]
     Worker(WorkerId),
 }
 
@@ -53,8 +52,7 @@ impl Pane {
         match self {
             Pane::SessionSelect => &[],
             Pane::SessionHub => &["Session"],
-            Pane::Chat | Pane::Campaign | Pane::Timeline => &["Session", "Hub"],
-            Pane::Worker(..) => &["Session", "Hub", "Timeline"],
+            Pane::Chat | Pane::Campaign | Pane::Timeline | Pane::Worker(..) => &["Session", "Hub"],
         }
     }
 
@@ -62,8 +60,9 @@ impl Pane {
         match self {
             Pane::SessionSelect => None,
             Pane::SessionHub => Some(Pane::SessionSelect),
-            Pane::Campaign | Pane::Chat | Pane::Timeline => Some(Pane::SessionHub),
-            Pane::Worker(..) => Some(Pane::Timeline),
+            Pane::Campaign | Pane::Chat | Pane::Timeline | Pane::Worker(..) => {
+                Some(Pane::SessionHub)
+            }
         }
     }
 }
@@ -125,11 +124,42 @@ impl PaneState {
         self.main_chat.choice_enter(awaiting)
     }
 
-    #[expect(dead_code, reason = "timeline pane WIP")]
-    fn get_worker_chat(&mut self, worker_id: &WorkerId) -> &mut WorkerChat {
-        self.worker_chat
-            .entry(worker_id.clone())
-            .or_insert(WorkerChat::new(worker_id.clone()))
+    /// Show or hide the context overlay of the shown chat pane.
+    pub fn toggle_context(&mut self) {
+        match &self.shown {
+            Pane::Chat => self.main_chat.context.toggle(),
+            Pane::Worker(id) => self
+                .worker_chat
+                .entry(id.clone())
+                .or_insert_with(|| WorkerChat::new(id.clone()))
+                .context
+                .toggle(),
+            _ => {}
+        }
+    }
+
+    /// `true` while the shown chat pane shows its context overlay.
+    pub fn context_open(&self) -> bool {
+        match &self.shown {
+            Pane::Chat => self.main_chat.context.is_open(),
+            Pane::Worker(id) => self
+                .worker_chat
+                .get(id)
+                .is_some_and(|chat| chat.context.is_open()),
+            _ => false,
+        }
+    }
+
+    /// Close the context overlay of the shown chat pane. Returns false when none was open.
+    pub fn close_context(&mut self) -> bool {
+        match &self.shown {
+            Pane::Chat => self.main_chat.context.close(),
+            Pane::Worker(id) => self
+                .worker_chat
+                .get_mut(id)
+                .is_some_and(|chat| chat.context.close()),
+            _ => false,
+        }
     }
 
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
@@ -142,8 +172,8 @@ impl PaneState {
             Pane::Worker(worker_id) => self
                 .worker_chat
                 .entry(worker_id.clone())
-                .or_insert(WorkerChat::new(worker_id.clone()))
-                .on_action(action),
+                .or_insert_with(|| WorkerChat::new(worker_id.clone()))
+                .on_action(action, data),
         }
     }
 
@@ -170,8 +200,8 @@ impl PaneState {
             Pane::Worker(id) => self
                 .worker_chat
                 .entry(id.clone())
-                .or_insert(WorkerChat::new(id.clone()))
-                .render(frame, inner, data),
+                .or_insert_with(|| WorkerChat::new(id.clone()))
+                .render(frame, inner, data, focused),
         }
     }
 }

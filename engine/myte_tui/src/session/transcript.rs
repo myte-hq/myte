@@ -1,6 +1,6 @@
 use indexmap::IndexMap;
 use myte_dm::message::Message;
-use myte_dm::round::CommandRecord;
+use myte_dm::round::{AgentContext, CommandRecord};
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +13,9 @@ pub struct Transcript {
     pub workers: IndexMap<WorkerId, WorkerRun>,
     /// Commands invoked by any agent for this round.
     pub commands: Vec<CommandRecord>,
+    /// The rendered context of the master agent. Sessions from before this field have none.
+    #[serde(default)]
+    pub context: Option<AgentContext>,
 }
 
 impl Transcript {
@@ -31,4 +34,7 @@ pub struct WorkerRun {
     pub prompt: String,
     pub parent: Option<WorkerId>,
     pub messages: Vec<Message>,
+    /// The rendered context of the worker agent. Sessions from before this field have none.
+    #[serde(default)]
+    pub context: Option<AgentContext>,
 }

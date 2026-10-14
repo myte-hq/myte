@@ -68,6 +68,16 @@ impl<'a> HintLine<'a> {
             None => {
                 if state.data.show_console {
                     left.extend(left_keybind("Esc", "Close console"));
+                } else if state.pane.context_open() {
+                    left.extend(left_keybind("Esc", "Close context"));
+                    if matches!(state.pane.shown(), Pane::Chat) {
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("←/→", "Round"));
+                    }
+                    left.push(Span::from(MID_DOT));
+                    left.extend(left_keybind("Enter/↓", "Next match"));
+                    left.push(Span::from(MID_DOT));
+                    left.extend(left_keybind("↑", "Previous match"));
                 } else {
                     match state.pane.shown() {
                         Pane::SessionSelect => {
@@ -95,7 +105,9 @@ impl<'a> HintLine<'a> {
                                 }
                             }
                         }
-                        Pane::Worker(_worker_id) => {}
+                        Pane::Worker(_worker_id) => {
+                            left.extend(left_keybind("Esc", "Session Hub"));
+                        }
                     }
                 }
             }
@@ -107,7 +119,8 @@ impl<'a> HintLine<'a> {
 
         let mut right = Vec::new();
         right.push("Ctrl+ ".gray());
-        if matches!(state.pane.shown(), Pane::Chat) {
+        if matches!(state.pane.shown(), Pane::Chat | Pane::Worker(..)) {
+            right.extend(right_keybind("F", "🔎 "));
             if state.data.show_tool_calls {
                 right.extend(right_keybind("E", "📕 "));
             } else {

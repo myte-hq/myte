@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::message::Message;
-use crate::round::{CommandRecord, RoundLedger, RoundState};
+use crate::round::{AgentContext, CommandRecord, RoundLedger, RoundState};
 use crate::session::{Awaiting, GameMode, Reply, RoundEnd, SessionOp};
 use crate::tools::WorkerId;
 use crate::usage::TokenUsage;
@@ -69,6 +69,10 @@ pub struct PromptOutput {
     /// Zero-valued when the provider reports no usage metrics.
     pub usage: TokenUsage,
     pub worker_usage: HashMap<WorkerId, TokenUsage>,
+    /// The rendered context of the master agent. `None` only when the master was never built.
+    pub context: Option<Box<AgentContext>>,
+    /// The rendered context of each worker agent that was built.
+    pub worker_contexts: HashMap<WorkerId, AgentContext>,
     /// What the next round accepts. The session owner stores it and sends it back.
     pub next: Awaiting,
     pub end: RoundEnd,
@@ -102,6 +106,8 @@ pub fn extract_prompt_output(
         command_log: ledger.get_command_log(),
         usage,
         worker_usage: ledger.get_worker_usage(),
+        context: ledger.get_master_context().map(Box::new),
+        worker_contexts: ledger.get_worker_contexts(),
         next: awaiting.next(&end),
         end,
     }

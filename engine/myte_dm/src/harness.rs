@@ -322,7 +322,8 @@ async fn stream_with(
     awaiting: Awaiting,
     interrupt: Interrupt,
 ) -> HarnessResult<EventStream> {
-    let agent = env.factory.build_agent(persona, &env)?;
+    let (agent, context) = env.factory.build_agent(persona, &env)?;
+    env.sink.agent_context(None, context);
     let round = RoundHandles {
         state: env.factory.state().clone(),
         ledger: env.ledger.clone(),
@@ -457,7 +458,7 @@ async fn prompt_with(
     history: &[Message],
     awaiting: &Awaiting,
 ) -> HarnessResult<PromptOutput> {
-    let agent = env.factory.build_agent(persona, &env)?;
+    let (agent, _) = env.factory.build_agent(persona, &env)?;
     let response = agent
         .prompt(RigMessage::from(input))
         .history(outbound_history(history))
@@ -1176,7 +1177,7 @@ mod session_tool_tests {
                 MockStreamEvent::tool_call(
                     "tc_cp",
                     "open_checkpoint",
-                    json!({ "stamp": "At the gate", "message": "Open with the guards." }),
+                    json!({ "stamp": "At the gate", "instructions": "Open with the guards." }),
                 ),
                 MockStreamEvent::final_response_with_total_tokens(0),
             ],
@@ -1469,5 +1470,98 @@ mod silent_round_tests {
         assert!(!has_output_text(&[text("  \n ")]));
         assert!(has_output_text(std::slice::from_ref(&text("the gate"))));
         assert!(has_output_text(&[text("the gate"), thinking]));
+    }
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::*;
+    use crate::persona::{Role, TemplateRef};
+    use crate::provider::ProviderChoice;
+    use crate::session::{GameMode, Reply};
+    use crate::tools::WorkerId;
+
+    fn harness() -> Harness {
+        let mut harness = Harness::new(Config {
+            provider_choice: ProviderChoice::Ollama,
+            base_url: "http://127.0.0.1:11434".into(),
+            api_key: "unused".into(),
+            master_model_id: "master-model".into(),
+            worker_model_id: "worker-model".into(),
+            scout_model_id: "scout-model".into(),
+        })
+        .unwrap();
+        harness.add_template("preamble/test.md", "You are a test in {{ mode }} mode.");
+        harness.add_template("docs/session.md", "Seat: {{ session.seat }}");
+        harness
+    }
+
+    fn persona(role: Role) -> Persona {
+        Persona::new(
+            role,
+            "Tester",
+            "Tests.",
+            TemplateRef::from("preamble/test.md"),
+        )
+        .with_doc(TemplateRef::from("docs/session.md"))
+    }
+
+    fn input() -> PromptInput {
+        PromptInput::new(
+            GameMode::Edit,
+            Awaiting::Message,
+            Reply::Message {
+                text: "hi".to_string(),
+            },
+            vec![],
+            Campaign::default(),
+            serde_json::json!({ "seat": "north" }),
+        )
+    }
+
+    #[tokio::test]
+    async fn each_built_agent_leaves_its_rendered_context_in_the_output() {
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let (_, env) = harness()
+            .prepare_round(&input(), EventSink::from_sender(tx))
+            .unwrap();
+
+        let (_, master) = env
+            .factory
+            .build_agent(persona(Role::Master), &env)
+            .unwrap();
+        assert_eq!(master.persona, "Tester");
+        assert_eq!(master.model_id, "master-model");
+        assert_eq!(master.preamble.template, "preamble/test.md");
+        assert_eq!(master.preamble.text, "You are a test in edit mode.");
+        assert_eq!(master.docs.len(), 1);
+        assert_eq!(master.docs[0].template, "docs/session.md");
+        assert_eq!(master.docs[0].text, "Seat: north");
+
+        let worker = WorkerId::new();
+        let child = env.child_env(&worker);
+        let (_, worker_cx) = env
+            .factory
+            .build_agent(persona(Role::Worker), &child)
+            .unwrap();
+        assert_eq!(worker_cx.model_id, "worker-model");
+
+        env.sink.agent_context(Some(&worker), worker_cx.clone());
+        let event = rx.try_recv().unwrap();
+        assert!(matches!(event, StreamEvent::Harness {
+            ev: HarnessEvent::AgentContext { worker_id: Some(id), context },
+        } if id == worker && context == worker_cx));
+
+        let output = extract_prompt_output(
+            vec![],
+            TokenUsage::default(),
+            env.factory.state(),
+            &env.ledger,
+            &Awaiting::Message,
+            RoundEnd::Completed { op: None },
+        );
+        assert_eq!(output.context.as_deref(), Some(&master));
+        assert_eq!(output.worker_contexts.len(), 1);
+        assert_eq!(output.worker_contexts[&worker], worker_cx);
     }
 }

@@ -99,6 +99,8 @@
 //!   [`HarnessEvent::WorkerEnd`](myte_dm::event::HarnessEvent::WorkerEnd) maintain the worker tree: parent, name, title and
 //!   prompt. A worker with no parent was spawned by the master. An agent pauses while a worker
 //!   it spawned streams.
+//! - [`HarnessEvent::AgentContext`](myte_dm::event::HarnessEvent::AgentContext) carries the
+//!   rendered preamble and context docs of an agent, for debugging. The output carries them too.
 //!
 //! ## Ending a round
 //!

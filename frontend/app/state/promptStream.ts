@@ -110,6 +110,7 @@ export class PromptStreamState {
           .with({ type: "command" }, ({ record }) => {
             // this.commandLog.set(record.cmd_id, record)
           })
+          .with({ type: "agent_context" }, () => {})
           .exhaustive()
       })
       // A failed round ends here too. Its `next` is a `Recover`, which shows the failure.

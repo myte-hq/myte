@@ -13,6 +13,7 @@ use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use crate::action::{Action, Edit, Select};
+use crate::components::work_tree::{AgentTree, render_agent_tree};
 use crate::memo::Memo;
 use crate::pane::Pane;
 use crate::session::{Checkpoint, CheckpointId, NodeId, NodesKey, Session, SessionIdentity};
@@ -44,9 +45,20 @@ pub struct Hub {
     selected: Option<CheckpointId>,
     /// The session cursor at the last sync. When the cursor moves, the selection follows it.
     seen_cursor: Option<CheckpointId>,
+    /// Which side panel the selection is in. Down past the last tree row enters the agents.
+    focus: Focus,
+    /// The row of the agent selection, see [`AgentTree`].
+    agent: usize,
     /// The campaign stats and overview panels. The overview renders markdown.
     campaign: Memo<CampaignKey, Vec<Line<'static>>>,
     card: Memo<NodesKey, CardCounts>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Focus {
+    #[default]
+    Tree,
+    Agents,
 }
 
 /// Identifies the campaign panels of a checkpoint: the campaign comes from a round node,
@@ -67,6 +79,8 @@ impl Default for Hub {
             scroll: ScrollState::pager(),
             selected: None,
             seen_cursor: None,
+            focus: Focus::Tree,
+            agent: 0,
             campaign: Memo::default(),
             card: Memo::default(),
         }
@@ -90,9 +104,58 @@ impl Hub {
         }
     }
 
+    /// Keep the agent selection inside the agent tree of `data`.
+    fn sync_agents(&mut self, agents: Option<&AgentTree>) {
+        let count = agents.map_or(0, |tree| tree.rows.len());
+        if count == 0 {
+            self.focus = Focus::Tree;
+        }
+        self.agent = self.agent.min(count.saturating_sub(1));
+    }
+
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         let session = &data.session;
         let selected = self.sync(session);
+        let agents = AgentTree::of(data);
+        self.sync_agents(agents.as_ref());
+        if let (Focus::Agents, Some(agents)) = (self.focus, &agents) {
+            match action {
+                Action::Select(Select::Up | Select::Prev) if self.agent == 0 => {
+                    self.focus = Focus::Tree
+                }
+                Action::Select(Select::Up | Select::Prev) => self.agent -= 1,
+                Action::Select(Select::Down | Select::Next) => {
+                    self.agent = (self.agent + 1).min(agents.rows.len() - 1)
+                }
+                Action::Select(_) => {}
+                Action::Submit => {
+                    return Some(Effect::Show(match &agents.rows[self.agent].id {
+                        None => Pane::Chat,
+                        Some(id) => Pane::Worker(id.clone()),
+                    }));
+                }
+                _ => return self.on_tree_action(action, data, selected),
+            }
+            return None;
+        }
+        if matches!(action, Action::Select(Select::Down))
+            && agents.is_some()
+            && step(session, &selected, Select::Down) == selected
+        {
+            self.focus = Focus::Agents;
+            self.agent = 0;
+            return None;
+        }
+        self.on_tree_action(action, data, selected)
+    }
+
+    fn on_tree_action(
+        &mut self,
+        action: Action,
+        data: &AppData,
+        selected: CheckpointId,
+    ) -> Option<Effect> {
+        let session = &data.session;
         match action {
             Action::Scroll(scroll) => {
                 self.scroll.process(scroll);
@@ -116,7 +179,35 @@ impl Hub {
         let checkpoint = &session.tree[&selected];
         let is_cursor = selected == session.cursor;
 
-        let keys = render_keys(if is_cursor { "Chat" } else { "Go to selected" });
+        let agents = AgentTree::of(data);
+        self.sync_agents(agents.as_ref());
+        let on_agents = self.focus == Focus::Agents;
+
+        let keys = render_keys(if on_agents {
+            "Open agent chat"
+        } else if is_cursor {
+            "Chat"
+        } else {
+            "Go to selected"
+        });
+        let agents = agents
+            .map(|tree| {
+                let rows = render_agent_tree(
+                    &tree,
+                    &data.streaming,
+                    on_agents.then_some(self.agent),
+                    SIDE_INNER,
+                    SELECTED_BG,
+                );
+                bordered_lines(
+                    Text::from(rows),
+                    SIDE_WIDTH as usize,
+                    Some(vec!["Agents".bold(), format!(" · {}", tree.label).gray()]),
+                    Style::default().gray(),
+                    Style::default(),
+                )
+            })
+            .unwrap_or_default();
         let counts = self
             .card
             .get(session.nodes_key(&selected), || CardCounts::of(checkpoint));
@@ -134,13 +225,14 @@ impl Hub {
         let wide = area.width >= SIDE_WIDTH * 2;
         let max_rows = if wide {
             (area.height as usize)
-                .saturating_sub(keys.len() + card.len() + 2)
+                .saturating_sub(keys.len() + agents.len() + card.len() + 2)
                 .max(3)
         } else {
             usize::MAX
         };
         let mut side = keys;
-        side.extend(render_tree(session, &selected, max_rows));
+        side.extend(render_tree(session, &selected, max_rows, !on_agents));
+        side.extend(agents);
         side.extend(card);
 
         let mut lead = Vec::new();
@@ -255,7 +347,7 @@ fn step(session: &Session, from: &CheckpointId, select: Select) -> CheckpointId 
 
 fn render_keys(enter: &'static str) -> Vec<Line<'static>> {
     let keys = [
-        ("↑/↓", "Walk the tree"),
+        ("↑/↓", "Walk the tree, then agents"),
         ("←/→", "Parent / child"),
         ("^P/^N", "Previous / next leaf"),
         ("Enter", enter),
@@ -283,7 +375,13 @@ fn render_keys(enter: &'static str) -> Vec<Line<'static>> {
 }
 
 /// The checkpoint tree, cut to a window of `max_rows` rows around the selection.
-fn render_tree(session: &Session, selected: &CheckpointId, max_rows: usize) -> Vec<Line<'static>> {
+/// The selected row shows only while `highlight` is set.
+fn render_tree(
+    session: &Session,
+    selected: &CheckpointId,
+    max_rows: usize,
+    highlight: bool,
+) -> Vec<Line<'static>> {
     let rows = tree_rows(session);
     let total = rows.len();
     let at = rows.iter().position(|row| &row.id == selected).unwrap_or(0);
@@ -294,7 +392,7 @@ fn render_tree(session: &Session, selected: &CheckpointId, max_rows: usize) -> V
         .iter()
         .skip(start)
         .take(max_rows)
-        .map(|row| tree_line(session, row, row.id == *selected))
+        .map(|row| tree_line(session, row, highlight && row.id == *selected))
         .collect::<Vec<_>>();
 
     let mut label = vec!["Checkpoints".bold()];

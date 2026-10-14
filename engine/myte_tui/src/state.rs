@@ -378,6 +378,11 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::ShowReasoning => state.data.show_reasoning = !state.data.show_reasoning,
         Global::ShowToolCalls => state.data.show_tool_calls = !state.data.show_tool_calls,
         Global::ShowConsole => state.data.show_console = !state.data.show_console,
+        Global::ShowContext => {
+            if state.popup.is_none() && !state.data.show_console {
+                state.pane.toggle_context();
+            }
+        }
         Global::ShowHelp => toggle_help(state),
         Global::ShowConfig => toggle_config(state),
         Global::SaveAs => open_save_as(state),
@@ -501,6 +506,8 @@ fn context_aware_close(state: &mut AppState) {
     } else if state.data.show_console {
         // Console takes focus from pane; must close first
         state.data.show_console = false;
+    } else if state.pane.close_context() {
+        // The context overlay covers its chat pane; it closes before the pane.
     } else {
         match state.pane.zoom_out() {
             Some(new_pane) => init_and_show(state, new_pane),
