@@ -6,7 +6,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::action::{Action, Edit, Select};
-use crate::components::context::ContextOverlay;
+use crate::components::context::ContextView;
 use crate::components::transcript::TranscriptView;
 use crate::state::{AppData, Effect, TextInputState};
 use crate::ui::wrap::{bordered_inner, bordered_lines, wrap_and_tint};
@@ -18,7 +18,7 @@ pub struct MainChat {
     pub choice: ChoiceState,
     transcript: TranscriptView,
     /// Covers the chat while open, and takes all its input.
-    pub context: ContextOverlay,
+    pub context: ContextView,
 }
 
 /// Selection state for [`Awaiting::Choice`]. The rows are the choices,
@@ -82,7 +82,10 @@ impl ChoiceState {
 impl MainChat {
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         if self.context.is_open() {
-            return self.context.on_action(action, data);
+            if let Action::Scroll(scroll) = action {
+                self.context.on_scroll(scroll);
+            }
+            return None;
         }
         let awaiting = data.session.awaiting();
         if data.session.active_locked() {
@@ -452,20 +455,23 @@ fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_
 pub struct WorkerChat {
     transcript: TranscriptView,
     /// Covers the chat while open, and takes all its input.
-    pub context: ContextOverlay,
+    pub context: ContextView,
 }
 
 impl WorkerChat {
     pub fn new(target: WorkerId) -> Self {
         Self {
             transcript: TranscriptView::new(Some(target.clone())),
-            context: ContextOverlay::new(Some(target)),
+            context: ContextView::new(Some(target)),
         }
     }
 
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         if self.context.is_open() {
-            return self.context.on_action(action, data);
+            if let Action::Scroll(scroll) = action {
+                self.context.on_scroll(scroll);
+            }
+            return None;
         }
         if let Action::Scroll(scroll) = action {
             self.transcript.on_scroll(scroll);

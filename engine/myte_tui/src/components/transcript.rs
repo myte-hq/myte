@@ -10,6 +10,10 @@
 //!   When a round commits, its items take their lines from the live round by fingerprint.
 //!
 //! A draw touches only the visible lines: no line is cloned, no paragraph is built.
+//! Only a visible row with a find hit gets a restyled copy.
+//!
+//! The rows of each round form one buffer for find, see [`crate::ui::find`]. The slot of a
+//! buffer is the index of its round node in the checkpoint. The round in flight comes last.
 //!
 //! # Rules
 //!
@@ -26,6 +30,7 @@
 //!
 //! [`Streaming::revision`]: crate::state::streaming::Streaming::revision
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -40,8 +45,9 @@ use ratatui::text::ToSpan;
 use crate::action::Scroll;
 use crate::session::{NodeId, Round, SessionIdentity};
 use crate::state::{AppData, ScrollState};
+use crate::ui::find::{BufferId, Kind, Marks, draw_rows};
 use crate::ui::wrap::{bordered_inner, bordered_lines, box_inner, box_lines, wrap_and_tint};
-use crate::ui::{MID_DOT, draw_lines, markdown};
+use crate::ui::{MID_DOT, markdown};
 
 const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
 const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
@@ -92,6 +98,8 @@ pub struct TranscriptView {
     rounds: HashMap<(NodeId, ViewKey), Lines>,
     layout: Layout,
     live: Live,
+    /// Increases each time that the layout changes.
+    layout_version: u64,
     /// Counts the audits, see [`TranscriptView::audit`].
     #[cfg(debug_assertions)]
     audits: usize,
@@ -105,6 +113,8 @@ struct Layout {
     nodes: Vec<NodeId>,
     /// The rounds with lines.
     rounds: Vec<Lines>,
+    /// The slot of each entry of `rounds`.
+    slots: Vec<usize>,
     /// The first row of each entry of `rounds`.
     starts: Vec<usize>,
     height: usize,
@@ -117,6 +127,8 @@ struct Live {
     revision: Option<u64>,
     view: Option<ViewKey>,
     blocks: Vec<Block>,
+    /// Increases each time that `blocks` changes.
+    version: u64,
 }
 
 /// The lines of one item.
@@ -140,6 +152,7 @@ impl TranscriptView {
             rounds: HashMap::new(),
             layout: Layout::default(),
             live: Live::default(),
+            layout_version: 0,
             #[cfg(debug_assertions)]
             audits: 0,
         }
@@ -149,20 +162,94 @@ impl TranscriptView {
         self.scroll.process(scroll);
     }
 
+    pub fn scroll_to_bottom(&mut self) {
+        self.scroll.bottom();
+    }
+
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData) {
         self.sync(data, area.width);
+        self.draw(frame, area, Marks::default());
+    }
+
+    /// Draw the rows from the scroll offset, with `marks`. Call [`TranscriptView::sync`] first.
+    pub fn draw(&mut self, frame: &mut Frame, area: Rect, marks: Marks) {
         self.scroll.readjust(area.height, self.height());
-        draw_lines(frame, area, self.rows(self.scroll.offset));
+        let rows = self.rows(self.scroll.offset).map(|(at, line)| match at {
+            Some((slot, row)) => marks.apply(
+                BufferId {
+                    slot,
+                    kind: Kind::Transcript,
+                },
+                row,
+                line,
+            ),
+            None => Cow::Borrowed(line),
+        });
+        draw_rows(frame, area, rows);
+    }
+
+    /// The round node IDs of the checkpoint, as of the last sync.
+    pub fn nodes(&self) -> &[NodeId] {
+        &self.layout.nodes
+    }
+
+    /// The slot of the round in flight.
+    pub fn live_slot(&self) -> usize {
+        self.layout.nodes.len()
+    }
+
+    /// Change counters: the first for the committed rounds, the second for the round in flight.
+    pub fn versions(&self) -> (u64, u64) {
+        (self.layout_version, self.live.version)
+    }
+
+    /// Each row of each round, as `(slot, row, line)`. Separators are in no round.
+    pub fn located_rows(&self) -> impl Iterator<Item = (usize, usize, &Line<'static>)> {
+        self.segments().flat_map(|(slot, base, lines)| {
+            lines
+                .iter()
+                .enumerate()
+                .map(move |(row, line)| (slot, base + row, line))
+        })
+    }
+
+    /// The `(slot, row)` at the top of the view. `None` with no rows.
+    pub fn position(&self) -> Option<(usize, usize)> {
+        self.rows(self.scroll.offset).find_map(|(at, _)| at)
+    }
+
+    /// Scroll so that `row` of `slot` shows. A row out of view moves to a third of `height`.
+    pub fn scroll_to(&mut self, slot: usize, row: usize, height: usize) {
+        let Some(start) = self.start_of(slot) else {
+            return;
+        };
+        let at = start + row;
+        if at < self.scroll.offset || at >= self.scroll.offset + height {
+            self.scroll.offset = at.saturating_sub(height / 3);
+            self.scroll.sticky = false;
+        }
+    }
+
+    /// The first row of `slot` in the view. `None` for a slot with no rows.
+    fn start_of(&self, slot: usize) -> Option<usize> {
+        if slot == self.live_slot() {
+            let live = self.live_height();
+            let gap = (self.layout.height > 0) as usize;
+            return (live > 0).then_some(self.layout.height + gap);
+        }
+        let entry = self.layout.slots.binary_search(&slot).ok()?;
+        Some(self.layout.starts[entry])
     }
 
     /// Bring the cache up to date with `data`. Without a change, this costs one walk
     /// over the node IDs of the checkpoint.
-    fn sync(&mut self, data: &AppData, width: u16) {
+    pub fn sync(&mut self, data: &AppData, width: u16) {
         let view = ViewKey::new(data, width);
         if self.session != Some(data.session.identity()) {
             self.session = Some(data.session.identity());
             self.rounds.clear();
             self.layout = Layout::default();
+            self.layout_version += 1;
         }
         if self.layout.view.is_some_and(|old| old.width != width) {
             self.rounds.retain(|(_, cached), _| cached.width == width);
@@ -199,6 +286,7 @@ impl TranscriptView {
                 layout.push(id.clone(), lines);
             }
             self.layout = layout;
+            self.layout_version += 1;
         }
 
         self.live.sync(data.streaming.revision(), view, || {
@@ -260,29 +348,53 @@ impl TranscriptView {
         self.layout.height + gap + live
     }
 
-    /// The rows from `offset` on, separators included.
-    fn rows(&self, offset: usize) -> impl Iterator<Item = &Line<'static>> {
+    /// The parts of the view with no separator inside, as `(slot, first row, lines)`:
+    /// each committed round, then each item of the round in flight.
+    fn segments(&self) -> impl Iterator<Item = (usize, usize, &[Line<'static>])> {
+        let live_slot = self.live_slot();
+        let committed = (self.layout.slots.iter())
+            .zip(&self.layout.rounds)
+            .map(|(&slot, lines)| (slot, 0, &lines[..]));
+        let live = self.live.chunks().scan(0, move |base, lines| {
+            let at = *base;
+            *base += lines.len() + 1;
+            Some((live_slot, at, lines))
+        });
+        committed.chain(live)
+    }
+
+    /// The rows from `offset` on, separators included, with the `(slot, row)` of each.
+    /// A separator between two segments has none.
+    fn rows(
+        &self,
+        offset: usize,
+    ) -> impl Iterator<Item = (Option<(usize, usize)>, &Line<'static>)> {
         let first = self
             .layout
             .starts
             .partition_point(|&start| start <= offset)
             .saturating_sub(1);
         let skip = offset - self.layout.starts.get(first).copied().unwrap_or(0);
-        let committed = self.layout.rounds[first..].iter().map(|lines| &lines[..]);
-        committed
-            .chain(self.live.chunks())
+        self.segments()
+            .skip(first)
             .enumerate()
-            .flat_map(|(i, lines)| (i > 0).then_some(&BLANK).into_iter().chain(lines))
+            .flat_map(|(i, (slot, base, lines))| {
+                let rows = (lines.iter().enumerate())
+                    .map(move |(row, line)| (Some((slot, base + row)), line));
+                (i > 0).then_some((None, &BLANK)).into_iter().chain(rows)
+            })
             .skip(skip)
     }
 }
 
 impl Layout {
     fn push(&mut self, id: NodeId, lines: Lines) {
+        let slot = self.nodes.len();
         self.nodes.push(id);
         if lines.is_empty() {
             return;
         }
+        self.slots.push(slot);
         if self.height > 0 {
             self.height += 1;
         }
@@ -299,6 +411,7 @@ impl Live {
         }
         let mut spare = self.take_spare(view);
         self.blocks = build_blocks(messages(), view, &mut spare);
+        self.version += 1;
         self.revision = Some(revision);
         self.view = Some(view);
     }
@@ -1019,7 +1132,7 @@ pub(crate) mod tests {
         let expected = expected(data, view.target.as_ref(), width);
         assert_eq!(view.height(), expected.len());
         for offset in 0..=expected.len() {
-            let actual: Vec<Line> = view.rows(offset).take(9).cloned().collect();
+            let actual: Vec<Line> = view.rows(offset).take(9).map(|(_, l)| l.clone()).collect();
             let wanted: Vec<Line> = expected.iter().skip(offset).take(9).cloned().collect();
             assert_eq!(actual, wanted, "offset {offset} of {}", expected.len());
         }
@@ -1234,6 +1347,50 @@ pub(crate) mod tests {
         *text = json!("Another session.");
         data.session = serde_json::from_value(file).unwrap();
         check(&mut view, &data, 60);
+    }
+
+    /// Each located row is the drawn row at the start of its slot plus its row.
+    fn check_located(view: &TranscriptView) {
+        let drawn: Vec<&Line> = view.rows(0).map(|(_, line)| line).collect();
+        let mut count = 0;
+        for (slot, row, line) in view.located_rows() {
+            let at = view.start_of(slot).unwrap() + row;
+            assert_eq!(drawn[at], line, "slot {slot}, row {row}");
+            assert_eq!(view.rows(at).next().unwrap().0, Some((slot, row)));
+            count += 1;
+        }
+        let separators = drawn.iter().filter(|line| ***line == BLANK).count();
+        assert!(count + separators >= drawn.len());
+    }
+
+    #[test]
+    fn located_rows_match_the_drawn_rows() {
+        let worker = WorkerId::new();
+        let mut session = Session::default();
+        session.append_round(round(0, Some(&worker)));
+        session.append_round(round(1, None));
+        session.append_round(round(2, Some(&worker)));
+        let mut data = app_data(session);
+        data.show_tool_calls = true;
+
+        let mut master = TranscriptView::new(None);
+        let mut scout = TranscriptView::new(Some(worker.clone()));
+        master.sync(&data, 60);
+        scout.sync(&data, 60);
+        assert_eq!(scout.layout.slots, [0, 2]);
+        check_located(&master);
+        check_located(&scout);
+
+        for event in live_events() {
+            feed(&mut data, None, event);
+        }
+        master.sync(&data, 60);
+        assert!(master.located_rows().any(|(slot, ..)| slot == 3));
+        check_located(&master);
+
+        master.scroll_to(3, 0, 10);
+        assert_eq!(master.scroll.offset, master.start_of(3).unwrap() - 3);
+        assert!(!master.scroll.sticky);
     }
 
     #[test]
