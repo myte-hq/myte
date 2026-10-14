@@ -4,7 +4,7 @@ use ts_rs::TS;
 use crate::campaign::Campaign;
 use crate::command::{Command, Invoke};
 use crate::field::LineField;
-use crate::graph::GraphError;
+use crate::graph::{GraphError, require};
 use crate::icons;
 use crate::id::Id;
 use crate::link::OneToMany;
@@ -81,6 +81,9 @@ impl Invoke for AddLocationToRegion {
         if !issues.is_empty() {
             return Err(GraphError::Validation(issues));
         }
+        require(c, args.location_id.clone())?;
+        require(c, args.region_id.clone())?;
+
         let evicted = c.graph.location_map.add(
             args.region_id,
             args.location_id,

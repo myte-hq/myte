@@ -5,7 +5,7 @@ use crate::campaign::Campaign;
 use crate::command::{Command, Invoke};
 use crate::document::Print;
 use crate::field::TextField;
-use crate::graph::GraphError;
+use crate::graph::{GraphError, require};
 use crate::icons;
 use crate::id::Id;
 use crate::link::Adjacency;
@@ -85,6 +85,9 @@ impl Invoke for ConnectLocations {
         args: Self::Args,
         c: &'c mut Campaign,
     ) -> Result<Self::Output<'c>, Self::Error> {
+        require(c, args.left.clone())?;
+        require(c, args.right.clone())?;
+
         let output = if c.graph.location_links.edge_exists(&args.left, &args.right) {
             ConnectLocationOutput::Replaced
         } else {
