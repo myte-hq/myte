@@ -77,7 +77,6 @@ impl Help {
                 Line::from("When searching a chat".gray().italic()),
                 Line::from(keybind("Enter / Ctrl + N", "Go to the next match")),
                 Line::from(keybind("Ctrl + P", "Go to the previous match")),
-                Line::from(keybind("Tab", "Scroll the other view")),
                 Line::from(keybind("Esc", "Close the search")),
                 Line::from(""),
                 Line::from("When text input is focused".gray().italic()),

@@ -1,6 +1,6 @@
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 
-use crate::action::{Action, Edit, Focus, Global, Scroll, Select};
+use crate::action::{Action, Edit, Global, Scroll, Select};
 
 pub fn on_event(event: Event) -> Option<Action> {
     match event {
@@ -37,8 +37,6 @@ fn base_bindings(ev: KeyEvent) -> Option<Action> {
             KeyCode::Esc => Some(Action::Global(Global::Close)),
             KeyCode::Enter => Some(Action::Submit),
             KeyCode::Backspace => Some(Action::Edit(Edit::EraseSymbol)),
-            KeyCode::Tab => Some(Action::Focus(Focus::Next)),
-            KeyCode::BackTab => Some(Action::Focus(Focus::Prev)),
 
             KeyCode::Up => Some(Action::Select(Select::Up)),
             KeyCode::Down => Some(Action::Select(Select::Down)),

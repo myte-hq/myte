@@ -10,10 +10,10 @@
 //!   When a round commits, its items take their lines from the live round by fingerprint.
 //!
 //! A draw touches only the visible lines: no line is cloned, no paragraph is built.
-//! Only a visible row with a find hit gets a restyled copy.
 //!
-//! The rows of each round form one buffer for find, see [`crate::ui::find`]. The slot of a
-//! buffer is the index of its round node in the checkpoint. The round in flight comes last.
+//! Find draws the same rows below the agent context, see [`crate::components::find`].
+//! The slot of a round is the index of its round node in the checkpoint. The round in
+//! flight comes last.
 //!
 //! # Rules
 //!
@@ -30,7 +30,6 @@
 //!
 //! [`Streaming::revision`]: crate::state::streaming::Streaming::revision
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -45,9 +44,8 @@ use ratatui::text::ToSpan;
 use crate::action::Scroll;
 use crate::session::{NodeId, Round, SessionIdentity};
 use crate::state::{AppData, ScrollState};
-use crate::ui::find::{BufferId, Kind, Marks, draw_rows};
 use crate::ui::wrap::{bordered_inner, bordered_lines, box_inner, box_lines, wrap_and_tint};
-use crate::ui::{MID_DOT, markdown};
+use crate::ui::{MID_DOT, draw_lines, markdown};
 
 const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
 const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
@@ -162,30 +160,18 @@ impl TranscriptView {
         self.scroll.process(scroll);
     }
 
-    pub fn scroll_to_bottom(&mut self) {
-        self.scroll.bottom();
-    }
-
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData) {
         self.sync(data, area.width);
-        self.draw(frame, area, Marks::default());
+        self.scroll.readjust(area.height, self.height());
+        draw_lines(
+            frame,
+            area,
+            self.rows(self.scroll.offset).map(|(_, line)| line),
+        );
     }
 
-    /// Draw the rows from the scroll offset, with `marks`. Call [`TranscriptView::sync`] first.
-    pub fn draw(&mut self, frame: &mut Frame, area: Rect, marks: Marks) {
-        self.scroll.readjust(area.height, self.height());
-        let rows = self.rows(self.scroll.offset).map(|(at, line)| match at {
-            Some((slot, row)) => marks.apply(
-                BufferId {
-                    slot,
-                    kind: Kind::Transcript,
-                },
-                row,
-                line,
-            ),
-            None => Cow::Borrowed(line),
-        });
-        draw_rows(frame, area, rows);
+    pub fn scroll(&self) -> &ScrollState {
+        &self.scroll
     }
 
     /// The round node IDs of the checkpoint, as of the last sync.
@@ -213,25 +199,8 @@ impl TranscriptView {
         })
     }
 
-    /// The `(slot, row)` at the top of the view. `None` with no rows.
-    pub fn position(&self) -> Option<(usize, usize)> {
-        self.rows(self.scroll.offset).find_map(|(at, _)| at)
-    }
-
-    /// Scroll so that `row` of `slot` shows. A row out of view moves to a third of `height`.
-    pub fn scroll_to(&mut self, slot: usize, row: usize, height: usize) {
-        let Some(start) = self.start_of(slot) else {
-            return;
-        };
-        let at = start + row;
-        if at < self.scroll.offset || at >= self.scroll.offset + height {
-            self.scroll.offset = at.saturating_sub(height / 3);
-            self.scroll.sticky = false;
-        }
-    }
-
     /// The first row of `slot` in the view. `None` for a slot with no rows.
-    fn start_of(&self, slot: usize) -> Option<usize> {
+    pub fn start_of(&self, slot: usize) -> Option<usize> {
         if slot == self.live_slot() {
             let live = self.live_height();
             let gap = (self.layout.height > 0) as usize;
@@ -342,7 +311,7 @@ impl TranscriptView {
         })
     }
 
-    fn height(&self) -> usize {
+    pub fn height(&self) -> usize {
         let live = self.live_height();
         let gap = (self.layout.height > 0 && live > 0) as usize;
         self.layout.height + gap + live
@@ -365,7 +334,7 @@ impl TranscriptView {
 
     /// The rows from `offset` on, separators included, with the `(slot, row)` of each.
     /// A separator between two segments has none.
-    fn rows(
+    pub fn rows(
         &self,
         offset: usize,
     ) -> impl Iterator<Item = (Option<(usize, usize)>, &Line<'static>)> {
@@ -1387,10 +1356,6 @@ pub(crate) mod tests {
         master.sync(&data, 60);
         assert!(master.located_rows().any(|(slot, ..)| slot == 3));
         check_located(&master);
-
-        master.scroll_to(3, 0, 10);
-        assert_eq!(master.scroll.offset, master.start_of(3).unwrap() - 3);
-        assert!(!master.scroll.sticky);
     }
 
     #[test]

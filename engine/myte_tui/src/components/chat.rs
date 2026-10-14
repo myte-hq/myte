@@ -92,7 +92,7 @@ impl ChoiceState {
 impl MainChat {
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         if self.find.is_open() {
-            return self.find.on_action(action, &mut self.transcript);
+            return self.find.on_action(action);
         }
         let awaiting = data.session.awaiting();
         if data.session.active_locked() {
@@ -476,7 +476,7 @@ impl WorkerChat {
 
     pub fn on_action(&mut self, action: Action) -> Option<Effect> {
         if self.find.is_open() {
-            return self.find.on_action(action, &mut self.transcript);
+            return self.find.on_action(action);
         }
         if let Action::Scroll(scroll) = action {
             self.transcript.on_scroll(scroll);

@@ -12,29 +12,15 @@ pub const CURRENT: Style = Style::new()
     .bg(Color::LightRed)
     .add_modifier(Modifier::BOLD);
 
-/// The two kinds of buffer of a chat pane.
+/// The rendered rows of one part of a chat pane. The derived order is the order on screen,
+/// and the jump order: the context, then the transcript of each round.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Kind {
+pub enum BufferId {
+    /// The agent context of the latest round.
     Context,
-    Transcript,
-}
-
-impl Kind {
-    pub fn other(self) -> Self {
-        match self {
-            Kind::Context => Kind::Transcript,
-            Kind::Transcript => Kind::Context,
-        }
-    }
-}
-
-/// The rendered rows of one kind of content in one round slot. The derived order is the
-/// jump order: context k, transcript k, context k + 1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BufferId {
-    /// The index of the round in the active checkpoint. The round in flight comes last.
-    pub slot: usize,
-    pub kind: Kind,
+    /// The messages of one round, by the index of the round in the active checkpoint.
+    /// The round in flight comes last.
+    Transcript(usize),
 }
 
 /// A place in a buffer: a row, and a byte of the joined text of that row.
@@ -104,15 +90,13 @@ impl Needle {
         found
     }
 
-    /// The hits in `rows` of `kind`, as `(slot, row, line)`.
+    /// The hits in `rows`, given as `(buffer, row, line)`.
     pub fn hits<'a, 'b: 'a>(
         &self,
-        kind: Kind,
-        rows: impl IntoIterator<Item = (usize, usize, &'a Line<'b>)>,
+        rows: impl IntoIterator<Item = (BufferId, usize, &'a Line<'b>)>,
     ) -> Vec<Hit> {
         let mut hits = Vec::new();
-        for (slot, row, line) in rows {
-            let buffer = BufferId { slot, kind };
+        for (buffer, row, line) in rows {
             hits.extend(self.find(&row_text(line)).into_iter().map(|bytes| Hit {
                 buffer,
                 row,
@@ -303,43 +287,33 @@ mod tests {
 
     #[test]
     fn marks_find_the_hits_of_a_row_and_the_current_hit() {
-        let at = |slot, kind, row, bytes| Hit {
-            buffer: BufferId { slot, kind },
-            row,
-            bytes,
-        };
+        let at = |buffer, row, bytes| Hit { buffer, row, bytes };
         let hits = [
-            at(0, Kind::Context, 4, 0..1),
-            at(0, Kind::Transcript, 2, 0..1),
-            at(0, Kind::Transcript, 2, 3..4),
-            at(1, Kind::Context, 0, 0..1),
+            at(BufferId::Context, 2, 0..1),
+            at(BufferId::Transcript(0), 2, 0..1),
+            at(BufferId::Transcript(0), 2, 3..4),
+            at(BufferId::Transcript(1), 0, 0..1),
         ];
         let marks = Marks::new(&hits, Some(2));
-        let buffer = BufferId {
-            slot: 0,
-            kind: Kind::Transcript,
-        };
+        let buffer = BufferId::Transcript(0);
         assert_eq!(marks.row(buffer, 2), [(0..1, MATCH), (3..4, CURRENT)]);
         assert!(marks.row(buffer, 3).is_empty());
     }
 
     #[test]
-    fn the_jump_order_is_context_then_transcript_by_round() {
-        let id = |slot, kind| BufferId { slot, kind };
+    fn the_context_sorts_before_every_transcript() {
         let mut ids = [
-            id(1, Kind::Context),
-            id(0, Kind::Transcript),
-            id(1, Kind::Transcript),
-            id(0, Kind::Context),
+            BufferId::Transcript(1),
+            BufferId::Context,
+            BufferId::Transcript(0),
         ];
         ids.sort();
         assert_eq!(
             ids,
             [
-                id(0, Kind::Context),
-                id(0, Kind::Transcript),
-                id(1, Kind::Context),
-                id(1, Kind::Transcript),
+                BufferId::Context,
+                BufferId::Transcript(0),
+                BufferId::Transcript(1),
             ]
         );
     }

@@ -1,37 +1,41 @@
-//! Find in a chat pane: one search over the transcript and the agent context, vim style.
+//! Find in a chat pane: one search over what the agent gets, vim style.
 //!
-//! Ctrl+F splits the pane: the context view on top, the transcript below, and the find bar
-//! in place of the prompt. The search runs on the rows that both views draw, see
-//! [`crate::ui::find`]. Hits form one jumplist in buffer order, and a jump shows the round
-//! and the view of its hit.
+//! Ctrl+F shows the agent context of the latest round, a marker row, then the messages of
+//! all rounds, in one pane, with the find bar in place of the prompt. This is the order in
+//! which the agent gets them. The search runs on the drawn rows, see [`crate::ui::find`],
+//! and the hits form one jumplist in the order on screen.
 //!
 //! A hit names its round by slot. When the round nodes of the checkpoint change, the hits
-//! reset, so a slot always means the same round.
+//! reset and the view goes to the bottom, so a slot always means the same round.
+
+use std::borrow::Cow;
 
 use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
-use crate::action::{Action, Edit, Focus, Select};
+use crate::action::{Action, Edit, Select};
 use crate::components::context::ContextView;
 use crate::components::transcript::TranscriptView;
 use crate::session::{NodeId, SessionIdentity};
-use crate::state::{AppData, Effect, TextInputState};
-use crate::ui::find::{BufferId, Hit, Kind, Loc, Marks, Needle};
+use crate::state::{AppData, Effect, ScrollState, TextInputState};
+use crate::ui::find::{BufferId, Hit, Loc, Marks, Needle, draw_rows};
 
 const FIND_LABEL: &str = "Find: ";
 
-/// The split view of a chat pane while find is open.
 pub struct FindView {
     context: ContextView,
     /// `Some` while find is open.
     finder: Option<Finder>,
-    /// The view that takes the scroll keys.
-    focus: Kind,
-    /// The context page follows the round at the top of the transcript. A jump stops this,
-    /// a scroll of the transcript starts it again.
-    follow: bool,
+    /// The scroll of the rows of find. `None` until the first render after find opens.
+    scroll: Option<ScrollState>,
+}
+
+/// The rows of find: the context rows, then the transcript rows.
+struct Rows<'a> {
+    head: &'a [Line<'static>],
+    transcript: &'a TranscriptView,
 }
 
 /// What the next render does to the current hit.
@@ -46,13 +50,13 @@ enum Jump {
     },
 }
 
-/// The inputs of a scan: the query, and the change counters of both views as
-/// `[transcript, context]`.
+/// The inputs of a scan: the query, and the change counters of the views.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ScanKey {
     query: String,
-    committed: [u64; 2],
-    live: [u64; 2],
+    context: u64,
+    committed: u64,
+    live: u64,
 }
 
 /// The query and its jumplist.
@@ -74,8 +78,7 @@ impl FindView {
         Self {
             context: ContextView::new(target),
             finder: None,
-            focus: Kind::Transcript,
-            follow: true,
+            scroll: None,
         }
     }
 
@@ -86,8 +89,7 @@ impl FindView {
     pub fn toggle(&mut self) {
         if !self.close() {
             self.finder = Some(Finder::new());
-            self.focus = Kind::Transcript;
-            self.follow = true;
+            self.scroll = None;
         }
     }
 
@@ -96,7 +98,7 @@ impl FindView {
         self.finder.take().is_some()
     }
 
-    pub fn on_action(&mut self, action: Action, transcript: &mut TranscriptView) -> Option<Effect> {
+    pub fn on_action(&mut self, action: Action) -> Option<Effect> {
         let finder = self.finder.as_mut()?;
         match action {
             Action::Edit(Edit::Type('\n') | Edit::Copy) => {}
@@ -116,15 +118,10 @@ impl FindView {
             Action::Select(Select::Up | Select::Prev) => {
                 finder.jump = Jump::Step { forward: false }
             }
-            Action::Focus(Focus::Next | Focus::Prev) => self.focus = self.focus.other(),
             Action::Scroll(scroll) => {
-                finder.anchored = false;
-                match self.focus {
-                    Kind::Transcript => {
-                        transcript.on_scroll(scroll);
-                        self.follow = true;
-                    }
-                    Kind::Context => self.context.on_scroll(scroll),
+                if let Some(state) = &mut self.scroll {
+                    state.process(scroll);
+                    finder.anchored = false;
                 }
             }
             Action::Select(Select::Left | Select::Right)
@@ -134,6 +131,7 @@ impl FindView {
         None
     }
 
+    /// Draw find. The transcript keeps its own scroll for when find closes.
     pub fn render(
         &mut self,
         frame: &mut Frame,
@@ -142,81 +140,96 @@ impl FindView {
         transcript: &mut TranscriptView,
         focused: bool,
     ) {
-        let Some(finder) = self.finder.as_mut() else {
+        let Self {
+            context,
+            finder: Some(finder),
+            scroll,
+        } = self
+        else {
             return;
         };
-        let [context_area, split_area, transcript_area, find_area] = Layout::vertical([
-            Constraint::Fill(2),
-            Constraint::Length(1),
-            Constraint::Fill(3),
-            Constraint::Length(2),
-        ])
-        .areas(area);
+        let [body, bar] =
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(2)]).areas(area);
 
-        transcript.sync(data, transcript_area.width);
-        self.context.sync(data, context_area.width);
-        debug_assert_eq!(transcript.live_slot(), self.context.live_slot());
-
-        if finder.on_corpus(data.session.identity(), transcript.nodes()) {
-            transcript.scroll_to_bottom();
-            self.follow = true;
-        }
-        finder.scan(transcript, &self.context);
-
-        let position = match self.focus {
-            Kind::Transcript => transcript.position(),
-            Kind::Context => self.context.position(),
-        }
-        .map(|(slot, row)| Loc {
-            buffer: BufferId {
-                slot,
-                kind: self.focus,
-            },
-            row,
-            byte: 0,
+        transcript.sync(data, body.width);
+        context.sync(data, body.width);
+        let rows = Rows {
+            head: context.lines(),
+            transcript,
+        };
+        let scroll = scroll.get_or_insert_with(|| {
+            let mut scroll = transcript.scroll().clone();
+            scroll.offset = scroll.offset.saturating_add(rows.head.len());
+            scroll
         });
-        if let Some(hit) = finder.take_jump(position) {
-            let BufferId { slot, kind } = hit.buffer;
-            let context_height = context_area.height.saturating_sub(1).into();
-            let transcript_height = transcript_area.height.into();
-            match kind {
-                Kind::Transcript => {
-                    transcript.scroll_to(slot, hit.row, transcript_height);
-                    self.context.select(slot);
-                }
-                Kind::Context => {
-                    self.context.scroll_to(slot, hit.row, context_height);
-                    transcript.scroll_to(slot, 0, transcript_height);
-                }
-            }
-            self.focus = kind;
-            self.follow = false;
+        if finder.on_corpus(data.session.identity(), transcript.nodes()) {
+            scroll.bottom();
+        }
+        finder.scan(&rows, context.version());
+
+        let height = usize::from(body.height);
+        scroll.readjust(body.height, rows.height());
+        let position = rows.position(scroll.offset);
+        if let Some(hit) = finder.take_jump(position)
+            && let Some(at) = rows.row_of(hit.buffer, hit.row)
+            && (at < scroll.offset || at >= scroll.offset + height)
+        {
+            scroll.offset = at.saturating_sub(height / 3);
+            scroll.sticky = false;
+            scroll.readjust(body.height, rows.height());
         }
 
         let marks = finder.marks();
-        transcript.draw(frame, transcript_area, marks);
-        if self.follow
-            && let Some((slot, _)) = transcript.position()
-        {
-            self.context.select(slot);
+        let drawn = rows.from(scroll.offset).map(|(at, line)| match at {
+            Some((buffer, row)) => marks.apply(buffer, row, line),
+            None => Cow::Borrowed(line),
+        });
+        draw_rows(frame, body, drawn);
+
+        finder.draw_bar(frame, bar, focused);
+    }
+}
+
+impl Rows<'_> {
+    fn height(&self) -> usize {
+        self.head.len() + self.transcript.height()
+    }
+
+    /// The rows from `offset` on, with the buffer and row of each. A separator between two
+    /// parts of the transcript has none.
+    fn from(&self, offset: usize) -> impl Iterator<Item = (Option<(BufferId, usize)>, &Line<'_>)> {
+        let head = (self.head.iter().enumerate())
+            .skip(offset)
+            .map(|(row, line)| (Some((BufferId::Context, row)), line));
+        let tail = self
+            .transcript
+            .rows(offset.saturating_sub(self.head.len()))
+            .map(|(at, line)| {
+                (
+                    at.map(|(slot, row)| (BufferId::Transcript(slot), row)),
+                    line,
+                )
+            });
+        head.chain(tail)
+    }
+
+    /// The place of the top row of the view at `offset`.
+    fn position(&self, offset: usize) -> Option<Loc> {
+        let (buffer, row) = self.from(offset).find_map(|(at, _)| at)?;
+        Some(Loc {
+            buffer,
+            row,
+            byte: 0,
+        })
+    }
+
+    fn row_of(&self, buffer: BufferId, row: usize) -> Option<usize> {
+        match buffer {
+            BufferId::Context => Some(row),
+            BufferId::Transcript(slot) => {
+                Some(self.head.len() + self.transcript.start_of(slot)? + row)
+            }
         }
-        self.context
-            .draw(frame, context_area, marks, self.focus == Kind::Context);
-
-        let title = if self.focus == Kind::Transcript {
-            " Transcript ".magenta().bold()
-        } else {
-            " Transcript ".gray().bold()
-        };
-        frame.render_widget(
-            Block::new()
-                .borders(Borders::TOP)
-                .border_style(Style::new().fg(Color::DarkGray))
-                .title(title),
-            split_area,
-        );
-
-        finder.draw_bar(frame, find_area, focused);
     }
 }
 
@@ -256,38 +269,61 @@ impl Finder {
         true
     }
 
-    /// Find the hits again when the query or a view changed. A change in the round in
-    /// flight only scans that round again.
-    fn scan(&mut self, transcript: &TranscriptView, context: &ContextView) {
-        let (transcript_committed, transcript_live) = transcript.versions();
-        let (context_committed, context_live) = context.versions();
+    /// Find the hits again where the query or the rows changed: the context, the committed
+    /// rounds, the round in flight. A part with no change keeps its hits.
+    fn scan(&mut self, rows: &Rows, context_version: u64) {
+        let (committed, live) = rows.transcript.versions();
         let key = ScanKey {
             query: self.query.text.clone(),
-            committed: [transcript_committed, context_committed],
-            live: [transcript_live, context_live],
+            context: context_version,
+            committed,
+            live,
         };
         if self.scanned.as_ref() == Some(&key) {
             return;
         }
-        let full = self
-            .scanned
-            .as_ref()
-            .is_none_or(|old| old.query != key.query || old.committed != key.committed);
-        self.scanned = Some(key);
-
-        let Some(needle) = Needle::new(&self.query.text) else {
+        let old = self.scanned.replace(key.clone());
+        let Some(needle) = Needle::new(&key.query) else {
             self.hits.clear();
             return;
         };
-        let from = if full { 0 } else { transcript.live_slot() };
-        let kept = self.hits.partition_point(|hit| hit.buffer.slot < from);
-        self.hits.truncate(kept);
+        let full = old
+            .as_ref()
+            .is_none_or(|old| old.query != key.query || old.committed != key.committed);
+        let changed =
+            |part: fn(&ScanKey) -> u64| full || old.as_ref().map(part) != Some(part(&key));
 
-        let in_scope = |(slot, ..): &(usize, usize, _)| *slot >= from;
-        let mut found = needle.hits(Kind::Context, context.located_rows().filter(in_scope));
-        found.extend(needle.hits(Kind::Transcript, transcript.located_rows().filter(in_scope)));
-        found.sort_by_key(Hit::loc);
-        self.hits.extend(found);
+        let live_slot = rows.transcript.live_slot();
+        let live_buffer = BufferId::Transcript(live_slot);
+        let context_end = self
+            .hits
+            .partition_point(|hit| hit.buffer == BufferId::Context);
+        let live_start = self.hits.partition_point(|hit| hit.buffer < live_buffer);
+        let transcript = |live: bool| {
+            (rows.transcript.located_rows())
+                .filter(move |(slot, ..)| (*slot >= live_slot) == live)
+                .map(|(slot, row, line)| (BufferId::Transcript(slot), row, line))
+        };
+
+        let mut hits = if changed(|key| key.context) {
+            let head =
+                (rows.head.iter().enumerate()).map(|(row, line)| (BufferId::Context, row, line));
+            needle.hits(head)
+        } else {
+            self.hits[..context_end].to_vec()
+        };
+        if full {
+            hits.extend(needle.hits(transcript(false)));
+        } else {
+            hits.extend_from_slice(&self.hits[context_end..live_start]);
+        }
+        if changed(|key| key.live) {
+            hits.extend(needle.hits(transcript(true)));
+        } else {
+            hits.extend_from_slice(&self.hits[live_start..]);
+        }
+        debug_assert!(hits.is_sorted_by_key(Hit::loc));
+        self.hits = hits;
 
         if let Some(cursor) = self.cursor
             && let Some(hit) = self.hits.get(self.at_or_after(cursor))
@@ -306,8 +342,8 @@ impl Finder {
         self.hits.binary_search_by_key(&cursor, Hit::loc).ok()
     }
 
-    /// Do the pending jump from the cursor, or from `position` at the top of the focused
-    /// view. Returns the new current hit.
+    /// Do the pending jump from the cursor, or from `position` at the top of the view.
+    /// Returns the new current hit.
     fn take_jump(&mut self, position: Option<Loc>) -> Option<Hit> {
         let jump = std::mem::replace(&mut self.jump, Jump::Stay);
         let count = self.hits.len();
@@ -315,20 +351,14 @@ impl Finder {
             return None;
         }
         let start = Loc {
-            buffer: BufferId {
-                slot: 0,
-                kind: Kind::Context,
-            },
+            buffer: BufferId::Context,
             row: 0,
             byte: 0,
         };
         let anchor = self.cursor.filter(|_| self.anchored);
         let index = match jump {
             Jump::Stay => return None,
-            Jump::Search => {
-                let from = anchor.or(position).unwrap_or(start);
-                self.at_or_after(from) % count
-            }
+            Jump::Search => self.at_or_after(anchor.or(position).unwrap_or(start)) % count,
             Jump::Step { forward } => match self.current().filter(|_| self.anchored) {
                 Some(at) if forward => (at + 1) % count,
                 Some(at) => (at + count - 1) % count,
@@ -394,6 +424,7 @@ mod tests {
     use myte_dm::session::{Awaiting, RoundEnd};
 
     use super::*;
+    use crate::action::Scroll;
     use crate::components::transcript::tests::{feed, live_events, round};
     use crate::session::Session;
     use crate::state::streaming::tests::{context, output};
@@ -415,7 +446,7 @@ mod tests {
         }
 
         fn act(&mut self, action: Action) {
-            self.find.on_action(action, &mut self.transcript);
+            self.find.on_action(action);
         }
 
         fn search(&mut self, query: &str) {
@@ -439,6 +470,14 @@ mod tests {
             let finder = self.finder();
             finder.current().map(|at| finder.hits[at].clone())
         }
+
+        fn position(&self) -> Option<Loc> {
+            let rows = Rows {
+                head: self.find.context.lines(),
+                transcript: &self.transcript,
+            };
+            rows.position(self.find.scroll.as_ref()?.offset)
+        }
     }
 
     /// Rounds with a context each. Each round names `gate` in its context and its chat.
@@ -453,7 +492,22 @@ mod tests {
     }
 
     #[test]
-    fn steps_go_context_then_transcript_by_round_and_wrap() {
+    fn the_pane_shows_the_context_then_the_messages() {
+        let data = data(2);
+        let mut pane = Pane::open(None);
+        pane.render(&data);
+        pane.act(Action::Scroll(Scroll::Top));
+        let screen = pane.render(&data);
+        let at = |needle: &str| screen.find(needle);
+        assert!(at("Round 2").is_some(), "{screen}");
+        assert!(at("━━ Preamble") < at("Context 1: gate"), "{screen}");
+        assert!(at("Context 1: gate") < at("━━ Messages"), "{screen}");
+        assert!(at("━━ Messages") < at("System note 0."), "{screen}");
+        assert!(at("Context 0: gate").is_none(), "{screen}");
+    }
+
+    #[test]
+    fn steps_go_down_the_pane_and_wrap() {
         let data = data(2);
         let mut pane = Pane::open(None);
         pane.render(&data);
@@ -461,16 +515,9 @@ mod tests {
         pane.render(&data);
 
         let hits = pane.finder().hits.clone();
-        let kinds: Vec<(usize, Kind)> = hits
-            .iter()
-            .map(|hit| (hit.buffer.slot, hit.buffer.kind))
-            .collect();
-        let mut sorted = kinds.clone();
-        sorted.sort();
-        assert_eq!(kinds, sorted);
-        assert_eq!(kinds.first(), Some(&(0, Kind::Context)));
-        assert!(kinds.contains(&(0, Kind::Transcript)));
-        assert_eq!(kinds.last().map(|(slot, _)| *slot), Some(1));
+        assert_eq!(hits[0].buffer, BufferId::Context);
+        assert!(hits[1..].iter().all(|hit| hit.buffer != BufferId::Context));
+        assert_eq!(hits.last().unwrap().buffer, BufferId::Transcript(1));
 
         let first = pane.current().unwrap();
         for _ in 0..hits.len() {
@@ -488,36 +535,21 @@ mod tests {
     }
 
     #[test]
-    fn a_search_starts_at_the_top_of_the_focused_view() {
+    fn a_search_starts_at_the_top_of_the_view() {
         let data = data(3);
         let mut pane = Pane::open(None);
         pane.render(&data);
-        let position = pane.transcript.position().unwrap();
-        assert!(position.0 > 0, "the transcript sticks to the bottom");
+        let position = pane.position().unwrap();
+        assert!(
+            position.buffer > BufferId::Context,
+            "find opens where the chat was"
+        );
 
         pane.search("gate");
-        let screen = pane.render(&data);
-        let hit = pane.current().unwrap();
-        assert_eq!(hit.buffer.kind, Kind::Transcript);
-        assert!(
-            (hit.buffer.slot, hit.row) >= position,
-            "{hit:?} {position:?}"
-        );
-        assert!(screen.contains("Round 3/3"), "{screen}");
-    }
-
-    #[test]
-    fn a_jump_to_a_context_hit_shows_its_page() {
-        let data = data(3);
-        let mut pane = Pane::open(None);
         pane.render(&data);
-        pane.search("Context 0");
-        let screen = pane.render(&data);
-        let hit = pane.current().unwrap();
-        assert_eq!((hit.buffer.slot, hit.buffer.kind), (0, Kind::Context));
-        assert!(screen.contains("Round 1/3"), "{screen}");
-        assert!(screen.contains("[1/1]"), "{screen}");
-        assert_eq!(pane.find.focus, Kind::Context);
+        let finder = pane.finder();
+        let wanted = &finder.hits[finder.at_or_after(position) % finder.hits.len()];
+        assert_eq!(pane.current().as_ref(), Some(wanted));
     }
 
     #[test]
@@ -527,12 +559,12 @@ mod tests {
         pane.render(&data);
         pane.search("gate");
         pane.render(&data);
-        pane.act(Action::Scroll(crate::action::Scroll::Top));
+        pane.act(Action::Scroll(Scroll::Top));
         pane.render(&data);
         pane.act(Action::Select(Select::Next));
-        pane.render(&data);
-        let hit = pane.current().unwrap();
-        assert_eq!((hit.buffer.slot, hit.buffer.kind), (0, Kind::Transcript));
+        let screen = pane.render(&data);
+        assert_eq!(pane.current().unwrap().buffer, BufferId::Context);
+        assert!(screen.contains("[1/"), "{screen}");
     }
 
     #[test]
@@ -544,6 +576,8 @@ mod tests {
         pane.render(&data);
         let committed = pane.finder().hits.len();
         assert!(committed > 0);
+        pane.act(Action::Scroll(Scroll::Top));
+        pane.render(&data);
 
         for event in live_events() {
             feed(&mut data, None, event);
@@ -553,9 +587,12 @@ mod tests {
             context: context("Lore Master", "live road"),
         });
         data.streaming.on_stream_event(event, &mut data.session);
-        pane.render(&data);
-        let live = pane.finder().hits.len();
-        assert!(live > committed, "the round in flight adds hits");
+        let screen = pane.render(&data);
+        assert!(screen.contains("Live round"), "{screen}");
+        assert!(
+            pane.finder().hits.len() > committed,
+            "the round in flight adds hits"
+        );
 
         let end = StreamEvent::End {
             output: output(RoundEnd::Completed { op: None }, Awaiting::Message),
@@ -565,7 +602,7 @@ mod tests {
         assert_eq!(pane.finder().query.text, "road");
         assert!(pane.finder().cursor.is_none());
         assert!(screen.contains("matches]"), "{screen}");
-        assert!(pane.transcript.position().is_some());
+        assert!(pane.find.scroll.as_ref().unwrap().sticky);
     }
 
     #[test]
@@ -581,16 +618,15 @@ mod tests {
         let mut pane = Pane::open(Some(worker));
         pane.render(&data);
         pane.search("gate");
+        pane.act(Action::Scroll(Scroll::Top));
         let screen = pane.render(&data);
-        assert!(screen.contains("Scout"), "{screen}");
-        let rows: Vec<String> = pane
-            .find
-            .context
-            .located_rows()
-            .map(|(.., line)| crate::ui::find::row_text(line))
-            .collect();
-        assert!(rows.iter().any(|row| row == "scout gate"));
-        assert!(!rows.iter().any(|row| row == "master gate"));
-        assert!(pane.finder().hits.iter().all(|hit| hit.buffer.slot == 0));
+        assert!(screen.contains("scout gate"), "{screen}");
+        assert!(!screen.contains("master gate"), "{screen}");
+        assert!(
+            pane.finder()
+                .hits
+                .iter()
+                .all(|hit| hit.buffer != BufferId::Transcript(1))
+        );
     }
 }

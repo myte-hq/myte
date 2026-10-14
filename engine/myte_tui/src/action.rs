@@ -6,8 +6,6 @@ pub enum Action {
     /// (session picker: Ctrl+Enter).
     SubmitNew,
     Select(Select),
-    /// Move the focus between the parts of a component.
-    Focus(Focus),
     /// Text edit related actions
     Edit(Edit),
     /// Scroll related actions
@@ -33,13 +31,6 @@ pub enum Global {
     Find,
     ShowHelp,
     ShowConfig,
-}
-
-/// Focus actions
-#[derive(Debug, Clone)]
-pub enum Focus {
-    Next,
-    Prev,
 }
 
 /// Selection actions

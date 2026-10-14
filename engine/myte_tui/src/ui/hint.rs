@@ -74,8 +74,6 @@ impl<'a> HintLine<'a> {
                     left.extend(left_keybind("Enter/Ctrl+N", "Next"));
                     left.push(Span::from(MID_DOT));
                     left.extend(left_keybind("Ctrl+P", "Previous"));
-                    left.push(Span::from(MID_DOT));
-                    left.extend(left_keybind("Tab", "Focus"));
                 } else {
                     match state.pane.shown() {
                         Pane::SessionSelect => {
