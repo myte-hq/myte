@@ -50,6 +50,9 @@ use crate::ui::{MID_DOT, draw_lines, markdown};
 const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
 const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
 
+/// The rows of an engine note that stay visible while tool calls are folded.
+const FOLDED_NOTE_LINES: usize = 3;
+
 /// How often a debug build checks the live round, in syncs. See [`TranscriptView::audit`].
 #[cfg(debug_assertions)]
 const LIVE_AUDIT_EVERY: usize = 4;
@@ -553,7 +556,7 @@ impl Item<'_> {
                 width,
                 Style::default().bg(Color::Black),
             ),
-            Item::Note(text) => note_lines(text, width),
+            Item::Note(text) => note_lines(text, width, !view.show_tool_calls),
             Item::Result(result) if view.show_tool_calls => result_lines(result, width),
             Item::Result(_) => Vec::new(),
             Item::Reasoning(_) if !view.show_reasoning => {
@@ -654,14 +657,22 @@ fn tool_call_lines(
 }
 
 /// An engine note: a bordered box with the `engine` label, apart from the text of the user.
-fn note_lines(text: &str, width: usize) -> Vec<Line<'static>> {
+/// A folded note keeps its first [`FOLDED_NOTE_LINES`] rows and ends with an ellipsis.
+fn note_lines(text: &str, width: usize, folded: bool) -> Vec<Line<'static>> {
     let border = Style::new().fg(Color::Magenta);
+    let base = Style::new().italic().fg(Color::Gray);
+    let inner = bordered_inner(width);
+    let mut content = wrap_and_tint(markdown::render(text, inner), inner, base);
+    if folded && content.len() > FOLDED_NOTE_LINES {
+        content.truncate(FOLDED_NOTE_LINES);
+        content.push(Line::from("…"));
+    }
     bordered_lines(
-        markdown::render(text, bordered_inner(width)),
+        Text::from(content),
         width,
         Some(vec![Span::styled("engine", border.bold())]),
         border,
-        Style::new().italic().fg(Color::Gray),
+        base,
     )
 }
 
@@ -863,7 +874,9 @@ pub(crate) mod tests {
                                     Style::default().bg(Color::Black),
                                 ));
                             }
-                            UserContent::Note { text } => lines.extend(note_lines(text, width)),
+                            UserContent::Note { text } => {
+                                lines.extend(note_lines(text, width, !show_tool_calls))
+                            }
                             UserContent::ToolResult { result } => {
                                 if show_tool_calls {
                                     lines.extend(result_lines(result, width));
