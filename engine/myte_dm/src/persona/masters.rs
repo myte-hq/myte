@@ -6,7 +6,7 @@
 
 use myte_core::inspect::Inspect;
 use myte_core::search::Search;
-use myte_core::{brief, metadata, rule};
+use myte_core::{brief, rule};
 
 use crate::persona::{Role, TemplateRef, scouts, workers};
 use crate::tools::{CheckpointTool, ChoicesTool};
@@ -15,8 +15,10 @@ use super::Persona;
 
 /// Master persona for Edit mode's worldbuilding assistant.
 /// Can edit the campaign [`Brief`](myte_core::brief::Brief) and
-/// [`HouseRule`](myte_core::rule::HouseRule)s itself, and delegates lore edits
-/// to the [`worldsmith`](crate::persona::workers::worldsmith) worker.
+/// [`HouseRule`](myte_core::rule::HouseRule)s itself. Delegates lore edits
+/// to the [`worldsmith`](crate::persona::workers::worldsmith) worker, link edits
+/// to the [`weaver`](crate::persona::workers::weaver) worker and metadata edits
+/// to the [`bookkeeper`](crate::persona::workers::bookkeeper) worker.
 pub fn lore_master() -> Persona {
     Persona::new(
         Role::Master,
@@ -35,8 +37,9 @@ pub fn lore_master() -> Persona {
     .with_cmd(Search)
     .with_cmd_group(brief::commands)
     .with_cmd_group(rule::commands)
-    .with_cmd_group(metadata::commands)
     .with_worker(workers::worldsmith)
+    .with_worker(workers::weaver)
+    .with_worker(workers::bookkeeper)
     .with_worker(scouts::insight)
     .with_session_tool(CheckpointTool::new)
     .with_session_tool(ChoicesTool::new)
