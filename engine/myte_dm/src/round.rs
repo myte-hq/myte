@@ -121,6 +121,7 @@ impl RoundState {
 }
 
 /// Records the commands of all agents, and the transcripts and usage of worker agents.
+/// Also records the [`RoundStep`]s of all agents in one list, so the list holds their true order.
 ///
 /// A worker that streams has an open fold here. The fold lives in the ledger, not on the stack
 /// of the worker future, so it survives when the future is dropped. When the worker ends, its
@@ -133,6 +134,7 @@ pub struct RoundLedger(Arc<Mutex<LedgerInner>>);
 #[derive(Debug, Default)]
 struct LedgerInner {
     commands: Vec<CommandRecord>,
+    steps: Vec<RoundStep>,
     /// Transcripts of workers that ended.
     workers: HashMap<WorkerId, Vec<Message>>,
     /// Token usage of workers that ended.
@@ -151,6 +153,9 @@ impl LedgerInner {
         let Some(fold) = self.open.remove(worker_id) else {
             return;
         };
+        self.steps.push(RoundStep::WorkerEnd {
+            worker_id: worker_id.clone(),
+        });
         let settled = self
             .settled
             .remove(&Some(worker_id.clone()))
@@ -200,11 +205,17 @@ impl RoundLedger {
     }
 
     /// Open a fold for a worker that starts to stream. `prompt` is its first message.
-    pub fn open_worker(&self, worker_id: &WorkerId, prompt: &str) {
-        self.0.lock().unwrap().open.insert(
+    /// `emit` runs under the lock of the ledger, see [`RoundLedger::record_command`].
+    pub fn open_worker(&self, worker_id: &WorkerId, prompt: &str, emit: impl FnOnce()) {
+        let mut inner = self.0.lock().unwrap();
+        inner.open.insert(
             worker_id.clone(),
             TranscriptFold::new(Message::user_text(prompt)),
         );
+        inner.steps.push(RoundStep::WorkerStart {
+            worker_id: worker_id.clone(),
+        });
+        emit();
     }
 
     /// Fold one stream event of an open worker.
@@ -216,8 +227,11 @@ impl RoundLedger {
 
     /// End a worker run. When the worker recorded no transcript, it died before its
     /// final response, and its fold becomes its transcript and usage.
-    pub fn close_worker(&self, worker_id: &WorkerId) {
-        self.0.lock().unwrap().close_worker(worker_id);
+    /// `emit` runs under the lock of the ledger, see [`RoundLedger::record_command`].
+    pub fn close_worker(&self, worker_id: &WorkerId, emit: impl FnOnce()) {
+        let mut inner = self.0.lock().unwrap();
+        inner.close_worker(worker_id);
+        emit();
     }
 
     /// End every worker run that is still open, as [`RoundLedger::close_worker`] does.
@@ -231,8 +245,15 @@ impl RoundLedger {
         ids
     }
 
-    pub fn record_command(&self, cmd: CommandRecord) {
-        self.0.lock().unwrap().commands.push(cmd);
+    /// Record a command that ended. `emit` runs under the lock of the ledger: when each
+    /// step sends its event in `emit`, the events arrive in the order of [`Self::get_steps`].
+    pub fn record_command(&self, cmd: CommandRecord, emit: impl FnOnce()) {
+        let mut inner = self.0.lock().unwrap();
+        inner.steps.push(RoundStep::Command {
+            cmd_id: cmd.cmd_id.clone(),
+        });
+        inner.commands.push(cmd);
+        emit();
     }
 
     /// Record the transcript and usage of a worker from its final response.
@@ -251,6 +272,10 @@ impl RoundLedger {
 
     pub fn get_command_log(&self) -> Vec<CommandRecord> {
         self.0.lock().unwrap().commands.clone()
+    }
+
+    pub fn get_steps(&self) -> Vec<RoundStep> {
+        self.0.lock().unwrap().steps.clone()
     }
 
     pub fn get_worker_transcripts(&self) -> HashMap<WorkerId, Vec<Message>> {
@@ -495,6 +520,20 @@ impl AgentFactory {
     }
 }
 
+/// One step of a round, as the [`RoundLedger`] recorded it. The steps of all agents
+/// share one list, in the order they happened. Agents that run at the same time interleave.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export_to = "dm/")]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RoundStep {
+    /// A worker started. Its parent agent called it a moment before.
+    WorkerStart { worker_id: WorkerId },
+    /// A command ended. `cmd_id` points into the command log.
+    Command { cmd_id: String },
+    /// A worker ended.
+    WorkerEnd { worker_id: WorkerId },
+}
+
 /// A user-facing record of one command run by an agent.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export_to = "dm/")]
@@ -572,6 +611,48 @@ mod state_tests {
         });
         let campaign = state.take_campaign_if_modified().unwrap();
         assert_eq!(campaign.rules.iter().count(), 8);
+    }
+
+    #[test]
+    fn events_sent_in_emit_arrive_in_the_order_of_the_steps() {
+        let ledger = RoundLedger::new();
+        let sent = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                let (ledger, sent) = (&ledger, &sent);
+                scope.spawn(move || {
+                    let id = WorkerId::new();
+                    let send = |step: RoundStep| sent.lock().unwrap().push(step);
+                    ledger.open_worker(&id, "go", || {
+                        send(RoundStep::WorkerStart {
+                            worker_id: id.clone(),
+                        })
+                    });
+                    for _ in 0..3 {
+                        let cmd_id = nanoid::nanoid!();
+                        let record = CommandRecord {
+                            worker_id: Some(id.clone()),
+                            cmd_id: cmd_id.clone(),
+                            name: "look".to_string(),
+                            icon: "i".to_string(),
+                            summary: "s".to_string(),
+                            success: true,
+                            mutated: false,
+                            message: String::new(),
+                        };
+                        ledger.record_command(record, || send(RoundStep::Command { cmd_id }));
+                    }
+                    ledger.close_worker(&id, || {
+                        send(RoundStep::WorkerEnd {
+                            worker_id: id.clone(),
+                        })
+                    });
+                });
+            }
+        });
+        let steps = ledger.get_steps();
+        assert_eq!(steps.len(), 4 * 5);
+        assert_eq!(*sent.lock().unwrap(), steps);
     }
 }
 
@@ -712,7 +793,7 @@ mod settled_tests {
     fn a_resolved_worker_call_goes_into_its_open_fold() {
         let ledger = RoundLedger::new();
         let worker = WorkerId::new();
-        ledger.open_worker(&worker, "look up the gate");
+        ledger.open_worker(&worker, "look up the gate", || {});
         ledger.feed_worker(
             &worker,
             &PromptEvent::ToolCall {
@@ -735,7 +816,7 @@ mod settled_tests {
 
         assert!(matches!(rx.try_recv(),
             Ok(crate::event::StreamEvent::Prompt { worker_id: Some(id), .. }) if id == worker));
-        ledger.close_worker(&worker);
+        ledger.close_worker(&worker, || {});
         let transcript = &ledger.get_worker_transcripts()[&worker];
         let [
             _,
@@ -759,7 +840,7 @@ mod settled_tests {
     fn a_dead_worker_keeps_its_settled_results() {
         let ledger = RoundLedger::new();
         let worker = WorkerId::new();
-        ledger.open_worker(&worker, "look up the gate");
+        ledger.open_worker(&worker, "look up the gate", || {});
         ledger.feed_worker(
             &worker,
             &PromptEvent::ToolCall {
@@ -781,7 +862,7 @@ mod settled_tests {
         let result = settled_result(&tool_call("read_location"), Some(&call_id), &outcome).unwrap();
         ledger.settle_call(Some(&worker), result);
 
-        ledger.close_worker(&worker);
+        ledger.close_worker(&worker, || {});
 
         let transcript = &ledger.get_worker_transcripts()[&worker];
         let [

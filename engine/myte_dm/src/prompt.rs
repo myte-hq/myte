@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::message::Message;
-use crate::round::{AgentContext, CommandRecord, RoundLedger, RoundState};
+use crate::round::{AgentContext, CommandRecord, RoundLedger, RoundState, RoundStep};
 use crate::session::{Awaiting, GameMode, Reply, RoundEnd, SessionOp};
 use crate::tools::WorkerId;
 use crate::usage::TokenUsage;
@@ -65,6 +65,8 @@ pub struct PromptOutput {
     /// The full campaign, when a command changed it.
     pub campaign: Option<Box<Campaign>>,
     pub command_log: Vec<CommandRecord>,
+    /// The worker starts, commands and worker ends of all agents, in the order they happened.
+    pub steps: Vec<RoundStep>,
     /// Token usage of the master agent run.
     /// Zero-valued when the provider reports no usage metrics.
     pub usage: TokenUsage,
@@ -104,6 +106,7 @@ pub fn extract_prompt_output(
         worker_messages: ledger.get_worker_transcripts(),
         campaign: state.take_campaign_if_modified().map(Box::new),
         command_log: ledger.get_command_log(),
+        steps: ledger.get_steps(),
         usage,
         worker_usage: ledger.get_worker_usage(),
         context: ledger.get_master_context().map(Box::new),

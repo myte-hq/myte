@@ -427,14 +427,8 @@ where
                 // Only the master FinalResponse ends the round. Worker final responses pass through.
                 map_completion.note_completed();
                 let end = completion_end(&state, &new_messages);
-                let output = extract_prompt_output(
-                    new_messages,
-                    usage,
-                    &state,
-                    &ledger,
-                    &end_awaiting,
-                    end,
-                );
+                let output =
+                    extract_prompt_output(new_messages, usage, &state, &ledger, &end_awaiting, end);
                 StreamEvent::End { output }
             }
             ev => ev,
@@ -618,7 +612,7 @@ mod unfinished_tail_tests {
             cause: FailureCause::Transient,
         });
         let ledger = RoundLedger::new();
-        ledger.record_command(record("set_campaign_title"));
+        ledger.record_command(record("set_campaign_title"), || {});
 
         let events = collect(completion, ledger, Awaiting::Message);
         assert_eq!(events.len(), 1);
@@ -691,7 +685,7 @@ mod unfinished_tail_tests {
     fn a_failed_round_closes_its_open_workers() {
         let ledger = RoundLedger::new();
         let worker = WorkerId::new();
-        ledger.open_worker(&worker, "look up the gate");
+        ledger.open_worker(&worker, "look up the gate", || {});
         ledger.feed_worker(&worker, &text("the gate is"));
 
         let events = collect(
@@ -829,16 +823,19 @@ mod interrupt_tests {
         }
 
         async fn call(&self, _: &mut ToolContext, _: NoArgs) -> Result<String, MockToolError> {
-            self.0.record_command(CommandRecord {
-                worker_id: None,
-                cmd_id: "c1".to_string(),
-                name: "edit_brief".to_string(),
-                icon: "i".to_string(),
-                summary: "s".to_string(),
-                success: true,
-                mutated: true,
-                message: "m".to_string(),
-            });
+            self.0.record_command(
+                CommandRecord {
+                    worker_id: None,
+                    cmd_id: "c1".to_string(),
+                    name: "edit_brief".to_string(),
+                    icon: "i".to_string(),
+                    summary: "s".to_string(),
+                    success: true,
+                    mutated: true,
+                    message: "m".to_string(),
+                },
+                || {},
+            );
             Ok("brief set".to_string())
         }
     }
@@ -868,7 +865,7 @@ mod interrupt_tests {
             let ev = PromptEvent::TextDelta {
                 text: "the gate is".to_string(),
             };
-            self.ledger.open_worker(&id, "build the gate");
+            self.ledger.open_worker(&id, "build the gate", || {});
             self.ledger.feed_worker(&id, &ev);
             self.sink.worker_started(
                 &id,
@@ -1445,7 +1442,11 @@ mod silent_round_tests {
             ],
         ]);
 
-        assert!(matches!(output.end, RoundEnd::Completed { .. }), "{:?}", output.end);
+        assert!(
+            matches!(output.end, RoundEnd::Completed { .. }),
+            "{:?}",
+            output.end
+        );
     }
 
     #[test]

@@ -5,6 +5,7 @@ import type { Awaiting } from "./Awaiting"
 import type { CommandRecord } from "./CommandRecord"
 import type { Message } from "./Message"
 import type { RoundEnd } from "./RoundEnd"
+import type { RoundStep } from "./RoundStep"
 import type { TokenUsage } from "./TokenUsage"
 import type { WorkerId } from "./WorkerId"
 
@@ -25,6 +26,10 @@ export type PromptOutput = {
    */
   campaign: Campaign | null
   command_log: Array<CommandRecord>
+  /**
+   * The worker starts, commands and worker ends of all agents, in the order they happened.
+   */
+  steps: Array<RoundStep>
   /**
    * Token usage of the master agent run.
    * Zero-valued when the provider reports no usage metrics.

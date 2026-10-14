@@ -88,8 +88,10 @@ impl<T: Command> Tool for CmdTool<T> {
                 .with_source(error)
         });
 
-        self.env.ledger.record_command(record.clone());
-        self.env.sink.command(record);
+        let sink = &self.env.sink;
+        self.env
+            .ledger
+            .record_command(record.clone(), || sink.command(record));
 
         result
     }
@@ -398,15 +400,16 @@ async fn run_worker(
         return Ok(ToolOutput::text(response.output()));
     }
 
-    env.sink.worker_started(
-        &id,
-        env.worker_id.as_ref(),
-        name,
-        args.title.clone(),
-        args.prompt.clone(),
-    );
+    env.ledger.open_worker(&id, &args.prompt, || {
+        env.sink.worker_started(
+            &id,
+            env.worker_id.as_ref(),
+            name,
+            args.title.clone(),
+            args.prompt.clone(),
+        )
+    });
     env.sink.agent_context(Some(&id), context);
-    env.ledger.open_worker(&id, &args.prompt);
 
     let mut final_text = String::new();
     let mut stream_error = None;
@@ -434,8 +437,7 @@ async fn run_worker(
         }
     }
 
-    env.ledger.close_worker(&id);
-    env.sink.worker_ended(&id);
+    env.ledger.close_worker(&id, || env.sink.worker_ended(&id));
 
     if let Some(message) = stream_error {
         return Err(ToolExecutionError::other(format!(
@@ -631,12 +633,15 @@ mod cmd_tool_tests {
         }))
         .unwrap();
 
-        let error = futures::executor::block_on(tool.call(&mut ToolContext::default(), args))
-            .unwrap_err();
+        let error =
+            futures::executor::block_on(tool.call(&mut ToolContext::default(), args)).unwrap_err();
 
         let feedback = error.model_feedback().unwrap();
         assert!(feedback.starts_with("# "), "{feedback}");
-        assert!(feedback.contains("Set metadata for character"), "{feedback}");
+        assert!(
+            feedback.contains("Set metadata for character"),
+            "{feedback}"
+        );
         assert!(feedback.contains("Missing"), "{feedback}");
     }
 }

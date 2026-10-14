@@ -1,12 +1,13 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::iter;
 use std::time::{Duration, Instant};
 
 use indexmap::IndexMap;
 use jiff::Timestamp;
 
-use myte_dm::message::{AssistantContent, Message, UserContent};
-use myte_dm::round::CommandRecord;
+use myte_dm::message::{Message, UserContent};
+use myte_dm::round::{CommandRecord, RoundStep};
 use myte_dm::session::{RoundEnd, SessionOp};
 use myte_dm::tools::WorkerId;
 use ratatui::Frame;
@@ -571,6 +572,8 @@ struct RoundView<'a> {
     chat: &'a [Message],
     workers: IndexMap<&'a WorkerId, WorkerView<'a>>,
     commands: &'a [CommandRecord],
+    /// The steps of all agents, in the order they happened.
+    steps: Cow<'a, [RoundStep]>,
     /// The last master cell: how the round ended, or the live master status.
     tail: Option<Span<'static>>,
 }
@@ -579,27 +582,36 @@ struct WorkerView<'a> {
     name: &'a str,
     title: &'a str,
     parent: Option<&'a WorkerId>,
-    messages: &'a [Message],
     /// The last cell of the worker: its end, or its live status.
     tail: Span<'static>,
 }
 
 impl<'a> RoundView<'a> {
+    /// A transcript from before [`Transcript::steps`] has none. Its commands then show
+    /// in log order, with no worker starts.
     fn committed(transcript: &'a Transcript, end: &RoundEnd) -> Self {
         let workers = transcript.workers.iter().map(|(id, run)| {
             let view = WorkerView {
                 name: &run.name,
                 title: &run.title,
                 parent: run.parent.as_ref(),
-                messages: &run.messages,
                 tail: "■ end".dark_gray(),
             };
             (id, view)
         });
+        let steps = if transcript.steps.is_empty() {
+            let commands = transcript.commands.iter().map(|record| RoundStep::Command {
+                cmd_id: record.cmd_id.clone(),
+            });
+            Cow::Owned(commands.collect())
+        } else {
+            Cow::Borrowed(transcript.steps.as_slice())
+        };
         Self {
             chat: &transcript.chat,
             workers: workers.collect(),
             commands: &transcript.commands,
+            steps,
             tail: Some(end_span(end)),
         }
     }
@@ -619,7 +631,6 @@ impl<'a> RoundView<'a> {
                 name,
                 title: &worker.run.title,
                 parent: worker.run.parent.as_ref(),
-                messages: worker.messages,
                 tail,
             };
             (worker.id, view)
@@ -628,20 +639,19 @@ impl<'a> RoundView<'a> {
             chat: streaming.active_chat(None),
             workers: workers.collect(),
             commands: streaming.commands(),
+            steps: Cow::Borrowed(streaming.steps()),
             tail: Some(status_span(streaming.status_for(None))),
         }
     }
 }
 
-/// Builds the rows of one round. The transcript keeps no timestamps for events, so the walk
-/// follows the tool calls of each agent in chat order. A worker call nests the rows of the
-/// worker in place: the calling agent waits while its worker runs.
+/// Builds the rows of one round: one row per step, in the order of the steps.
+/// A worker start also marks the call in the column of its parent.
+/// The last row holds the tails of the workers that did not end, and the master tail.
 struct RoundWalk<'a> {
     round: &'a RoundView<'a>,
     columns: &'a HashMap<WorkerId, usize>,
     rows: &'a mut Vec<Row>,
-    commands: HashMap<Option<WorkerId>, VecDeque<&'a CommandRecord>>,
-    visited: HashSet<WorkerId>,
 }
 
 impl<'a> RoundWalk<'a> {
@@ -650,49 +660,66 @@ impl<'a> RoundWalk<'a> {
         columns: &'a HashMap<WorkerId, usize>,
         rows: &'a mut Vec<Row>,
     ) -> Self {
-        let mut commands: HashMap<_, VecDeque<_>> = HashMap::new();
-        for record in round.commands {
-            commands
-                .entry(record.worker_id.clone())
-                .or_default()
-                .push_back(record);
-        }
         Self {
             round,
             columns,
             rows,
-            commands,
-            visited: HashSet::new(),
         }
     }
 
-    fn run(mut self) {
+    fn run(self) {
         let round = self.round;
-        self.push(0, start_span(round.chat));
-        self.walk(None, round.chat);
-
-        for id in round.workers.keys() {
-            if !self.visited.contains(*id) {
-                self.visit(id);
-            }
-        }
-        let left = self
-            .commands
-            .values()
-            .flatten()
-            .map(|record| record.cmd_id.as_str())
-            .collect::<HashSet<_>>();
-        for record in round
+        let commands = round
             .commands
             .iter()
-            .filter(|r| left.contains(r.cmd_id.as_str()))
-        {
-            let column = self.column(record.worker_id.as_ref());
-            self.push(column, command_span(record));
+            .map(|record| (record.cmd_id.as_str(), record))
+            .collect::<HashMap<_, _>>();
+        let mut ended = HashSet::new();
+        self.rows
+            .push(Row::Events(vec![(0, start_span(round.chat))]));
+
+        for step in round.steps.iter() {
+            let cells = match step {
+                RoundStep::WorkerStart { worker_id } => {
+                    let Some(worker) = round.workers.get(worker_id) else {
+                        continue;
+                    };
+                    vec![
+                        (
+                            self.column(worker.parent),
+                            format!("⤷ {}", worker.name).cyan(),
+                        ),
+                        (self.column(Some(worker_id)), "▶ start".cyan().bold()),
+                    ]
+                }
+                RoundStep::Command { cmd_id } => {
+                    let Some(record) = commands.get(cmd_id.as_str()) else {
+                        continue;
+                    };
+                    vec![(self.column(record.worker_id.as_ref()), command_span(record))]
+                }
+                RoundStep::WorkerEnd { worker_id } => {
+                    let Some(worker) = round.workers.get(worker_id) else {
+                        continue;
+                    };
+                    if !ended.insert(worker_id) {
+                        continue;
+                    }
+                    vec![(self.column(Some(worker_id)), worker.tail.clone())]
+                }
+            };
+            self.rows.push(Row::Events(cells));
         }
 
-        if let Some(tail) = &round.tail {
-            self.push(0, tail.clone());
+        let mut last = round
+            .workers
+            .iter()
+            .filter(|(id, _)| !ended.contains(**id))
+            .map(|(id, worker)| (self.column(Some(id)), worker.tail.clone()))
+            .collect::<Vec<_>>();
+        last.extend(round.tail.clone().map(|tail| (0, tail)));
+        if !last.is_empty() {
+            self.rows.push(Row::Events(last));
         }
     }
 
@@ -700,61 +727,6 @@ impl<'a> RoundWalk<'a> {
         agent
             .and_then(|id| self.columns.get(id).copied())
             .unwrap_or(0)
-    }
-
-    fn push(&mut self, column: usize, span: Span<'static>) {
-        self.rows.push(Row::Events(vec![(column, span)]));
-    }
-
-    fn walk(&mut self, agent: Option<&WorkerId>, messages: &'a [Message]) {
-        let round = self.round;
-        let column = self.column(agent);
-        let calls = messages.iter().flat_map(|message| match message {
-            Message::Assistant { content } => content
-                .iter()
-                .filter_map(|c| match c {
-                    AssistantContent::ToolCall { tool_call } => Some(&tool_call.function.name),
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
-        });
-        for name in calls {
-            let queue = self.commands.entry(agent.cloned()).or_default();
-            if let Some(record) = queue.pop_front_if(|record| &record.name == name) {
-                self.push(column, command_span(record));
-                continue;
-            }
-            let worker = round.workers.iter().find(|(id, worker)| {
-                !self.visited.contains(**id) && worker.parent == agent && worker.name == name
-            });
-            match worker {
-                Some((id, _)) => {
-                    let id = (*id).clone();
-                    self.rows.push(Row::Events(vec![
-                        (column, format!("⤷ {name}").cyan()),
-                        (self.column(Some(&id)), "▶ start".cyan().bold()),
-                    ]));
-                    self.walk_worker(&id);
-                }
-                None => self.push(column, format!("⚙ {name}").magenta()),
-            }
-        }
-    }
-
-    fn visit(&mut self, id: &WorkerId) {
-        self.push(self.column(Some(id)), "▶ start".cyan().bold());
-        self.walk_worker(id);
-    }
-
-    fn walk_worker(&mut self, id: &WorkerId) {
-        self.visited.insert(id.clone());
-        let round = self.round;
-        let Some(worker) = round.workers.get(id) else {
-            return;
-        };
-        self.walk(Some(id), worker.messages);
-        self.push(self.column(Some(id)), worker.tail.clone());
     }
 }
 
@@ -959,5 +931,76 @@ mod tests {
             timeline.follow.drift.is_none(),
             "the user pressed a key less than 1 s ago"
         );
+    }
+
+    fn harness(data: &mut AppData, ev: HarnessEvent) {
+        data.streaming
+            .on_stream_event(StreamEvent::Harness { ev }, &mut data.session);
+    }
+
+    fn command(data: &mut AppData, worker: &WorkerId, summary: &str) {
+        let record = CommandRecord {
+            worker_id: Some(worker.clone()),
+            cmd_id: summary.to_string(),
+            name: "look".to_string(),
+            icon: "i".to_string(),
+            summary: summary.to_string(),
+            success: true,
+            mutated: false,
+            message: String::new(),
+        };
+        harness(data, HarnessEvent::Command { record });
+    }
+
+    /// The row of each text in the drawn timeline.
+    fn rows_of<const N: usize>(data: &AppData, texts: [&str; N]) -> [usize; N] {
+        let buffer = draw(120, 30, |frame| {
+            Timeline::default().render(frame, frame.area(), data)
+        });
+        let lines = text(&buffer);
+        texts.map(|t| {
+            lines
+                .lines()
+                .position(|line| line.contains(t))
+                .unwrap_or_else(|| panic!("{t:?} is not in\n{lines}"))
+        })
+    }
+
+    #[test]
+    fn workers_that_run_at_once_interleave_live_and_committed() {
+        let mut data = app_data(Session::default());
+        feed(&mut data, None, live_events()[0].clone());
+        let [a, b] = [WorkerId::new(), WorkerId::new()];
+        start(&mut data, &a, "alpha");
+        start(&mut data, &b, "bravo");
+        command(&mut data, &a, "cmd a1");
+        command(&mut data, &b, "cmd b1");
+        command(&mut data, &a, "cmd a2");
+        harness(&mut data, HarnessEvent::WorkerEnd { id: b.clone() });
+
+        let texts = ["⤷ bravo", "cmd a1", "cmd b1", "cmd a2", "■ end"];
+        let live = rows_of(&data, texts);
+        assert!(live.is_sorted_by(|x, y| x < y), "{live:?}");
+
+        let mut output = crate::state::streaming::tests::output(
+            RoundEnd::Completed { op: None },
+            Awaiting::Message,
+        );
+        output.command_log = data.streaming.commands().to_vec();
+        output.steps = data.streaming.steps().to_vec();
+        output.steps.push(RoundStep::WorkerEnd { worker_id: a });
+        let end = StreamEvent::End { output };
+        data.streaming.on_stream_event(end, &mut data.session);
+
+        let committed = rows_of(&data, texts);
+        assert_eq!(live, committed);
+    }
+
+    #[test]
+    fn a_transcript_from_before_steps_loads_and_shows_its_commands() {
+        let mut json = serde_json::to_value(Transcript::default()).unwrap();
+        json.as_object_mut().unwrap().remove("steps");
+        let transcript: Transcript = serde_json::from_value(json).unwrap();
+        assert!(transcript.steps.is_empty());
     }
 }
