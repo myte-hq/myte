@@ -15,6 +15,7 @@ use crate::tasks::{
     AbortOnDrop, ModelAccess, TaskEvent, next_request_id, spawn_browser_sign_in, spawn_models,
     spawn_sign_in,
 };
+use crate::ui::FAILED;
 
 // TODO: This entire module is slop and due for a clean-up
 
@@ -888,7 +889,10 @@ impl SettingsMenu {
                 vec![Span::from("◌ Waiting for approval…").yellow()]
             }
             Account::Failed(_) => {
-                vec![Span::from("✕ Sign-in failed").red(), hint("  Enter: retry")]
+                vec![
+                    Span::from(format!("{FAILED} Sign-in failed")).red(),
+                    hint("  Enter: retry"),
+                ]
             }
         }
     }

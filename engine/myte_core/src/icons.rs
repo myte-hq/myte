@@ -12,7 +12,7 @@ pub const fn success() -> &'static str {
 
 /// Icon for failed operations.
 pub const fn failure() -> &'static str {
-    "⚠️"
+    "🏮"
 }
 
 /// Icon prefix for create commands.

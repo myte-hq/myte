@@ -21,6 +21,9 @@ pub const UP_DOWN: &str = "⏶⏷";
 pub const LEFT_RIGHT: &str = "⏴⏵";
 pub const ARROWS: &str = "⏶⏷⏴⏵";
 
+/// The mark for anything that failed.
+pub const FAILED: &str = myte_core::icons::failure();
+
 /// The first line of `text`, cut to `width` display columns with an ellipsis,
 /// then padded with spaces to exactly `width` columns.
 ///

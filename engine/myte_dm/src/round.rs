@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use myte_core::campaign::Campaign;
 use myte_core::command::Command;
 use myte_core::document::Print;
+use myte_core::icons;
 use rig::ErrorReport;
 use rig::agent::{AgentHook, HookContext, OutcomeAction, OutcomeEvent};
 use rig::effect::{EffectKind, Outcome};
@@ -567,6 +568,10 @@ impl CommandRecord {
         O: Print,
         E: Display,
     {
+        let icon = match result {
+            Ok(_) => icon,
+            Err(_) => format!("{}{icon}", icons::failure()),
+        };
         Self {
             worker_id,
             cmd_id,

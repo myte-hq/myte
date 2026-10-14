@@ -23,7 +23,7 @@ use crate::session::checkpoint::NodeKind;
 use crate::session::{Checkpoint, NodesKey, Transcript};
 use crate::state::streaming::{Streaming, StreamingStatus};
 use crate::state::{AppData, Effect, ScrollState};
-use crate::ui::{age, fit};
+use crate::ui::{FAILED, age, fit};
 
 const SEPARATOR: &str = " ┊ ";
 
@@ -741,15 +741,16 @@ fn status_span(status: &StreamingStatus) -> Span<'static> {
     }
 }
 
-fn status_glyph(status: &StreamingStatus) -> char {
+fn status_glyph(status: &StreamingStatus) -> &'static str {
     match status {
-        StreamingStatus::Paused => '⏸',
-        StreamingStatus::Ready | StreamingStatus::Done | StreamingStatus::Failed => '⏹',
+        StreamingStatus::Paused => "⏸",
+        StreamingStatus::Ready | StreamingStatus::Done => "⏹",
+        StreamingStatus::Failed => FAILED,
         StreamingStatus::Working
         | StreamingStatus::Thinking
         | StreamingStatus::Typing
         | StreamingStatus::Calling
-        | StreamingStatus::Waiting => '⏵',
+        | StreamingStatus::Waiting => "⏵",
     }
 }
 
@@ -792,7 +793,7 @@ fn end_span(end: &RoundEnd) -> Span<'static> {
         RoundEnd::Completed {
             op: Some(SessionOp::Choices { .. }),
         } => "✓ offered choices".cyan(),
-        RoundEnd::Failed { message, .. } => format!("✗ {message}").red(),
+        RoundEnd::Failed { message, .. } => format!("{FAILED} {message}").red(),
         RoundEnd::Interrupted => "⏸ interrupted".yellow(),
     }
 }

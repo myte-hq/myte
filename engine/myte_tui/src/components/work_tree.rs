@@ -8,7 +8,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::session::transcript::WorkerRun;
 use crate::state::AppData;
 use crate::state::streaming::{Streaming, StreamingStatus};
-use crate::ui::fit;
+use crate::ui::{FAILED, fit};
 
 /// One agent of the tree.
 #[derive(Debug, Clone, PartialEq)]
@@ -118,11 +118,11 @@ fn agent_line(row: &AgentRow, status: &StreamingStatus, width: usize) -> Line<'s
         | StreamingStatus::Thinking
         | StreamingStatus::Working
         | StreamingStatus::Calling
-        | StreamingStatus::Waiting => ("▶ ", Color::Green),
-        StreamingStatus::Paused => ("⏸ ", Color::Yellow),
-        StreamingStatus::Done => ("✓ ", Color::DarkGray),
+        | StreamingStatus::Waiting => ("▶", Color::Green),
+        StreamingStatus::Paused => ("⏸", Color::Yellow),
+        StreamingStatus::Done => ("✓", Color::DarkGray),
         StreamingStatus::Ready => ("", Color::DarkGray),
-        StreamingStatus::Failed => ("✗ ", Color::Red),
+        StreamingStatus::Failed => (FAILED, Color::Red),
     };
     let name_color = if row.id.is_none() {
         Color::Yellow
@@ -131,7 +131,10 @@ fn agent_line(row: &AgentRow, status: &StreamingStatus, width: usize) -> Line<'s
     };
     let mut spans: Vec<Span<'static>> = vec![
         "  ".repeat(row.depth).into(),
-        symbol.fg(color),
+        match symbol {
+            "" => Span::raw(""),
+            symbol => format!("{symbol} ").fg(color),
+        },
         row.name.clone().fg(name_color).bold(),
     ];
     if let Some(label) = status.short_label() {

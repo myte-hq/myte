@@ -7,7 +7,7 @@ use tui_spinner::FluxSpinner;
 
 use crate::session::RoundStats;
 use crate::state::AppData;
-use crate::ui::MID_DOT;
+use crate::ui::{FAILED, MID_DOT};
 
 pub struct StatusLine<'a> {
     left: Line<'a>,
@@ -174,7 +174,7 @@ impl Widget for StatusLine<'_> {
 fn failure_line(failure: &str) -> Line<'_> {
     let message = failure.split_whitespace().collect::<Vec<_>>().join(" ");
     Line::from(vec![
-        Span::from(" \u{2717} ").fg(Color::Red).bold(),
+        Span::from(format!(" {FAILED} ")).fg(Color::Red).bold(),
         Span::from(message).fg(Color::Red),
         Span::from(" "),
     ])
