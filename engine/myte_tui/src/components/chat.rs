@@ -11,7 +11,7 @@ use crate::components::find::FindView;
 use crate::components::transcript::TranscriptView;
 use crate::state::{AppData, Effect, TextInputState};
 use crate::ui::wrap::{bordered_inner, bordered_lines, wrap_and_tint};
-use crate::ui::{fit, markdown};
+use crate::ui::{INTERACTIVE, fit, markdown};
 
 pub struct MainChat {
     pub input: TextInputState,
@@ -266,7 +266,7 @@ impl MainChat {
                 update_cursor_pos(frame, input_area, &input_lines);
             }
             let input_border_color = if focused && !data.streaming.is_streaming() {
-                Color::Green
+                INTERACTIVE
             } else {
                 Color::Gray
             };

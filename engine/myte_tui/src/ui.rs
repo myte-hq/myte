@@ -15,6 +15,12 @@ pub mod wrap;
 /// Stylish middle dot separator for one-line listings.
 pub const MID_DOT: &str = " · ";
 
+/// The color of what takes input: focused panes, popups and inputs.
+pub const INTERACTIVE: Color = Color::Green;
+
+/// The default style of a selected line: reversed colors on [`INTERACTIVE`].
+pub const SELECTED: Style = Style::new().fg(Color::Black).bg(INTERACTIVE);
+
 /// Arrow key glyphs for key hints.
 pub const UP: &str = icons::key_up();
 pub const DOWN: &str = icons::key_down();

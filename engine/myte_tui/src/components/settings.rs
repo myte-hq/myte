@@ -16,6 +16,7 @@ use crate::tasks::{
     AbortOnDrop, ModelAccess, TaskEvent, next_request_id, spawn_browser_sign_in, spawn_models,
     spawn_sign_in,
 };
+use crate::ui::{INTERACTIVE, SELECTED};
 
 // TODO: This entire module is slop and due for a clean-up
 
@@ -630,10 +631,10 @@ impl SettingsMenu {
         };
 
         let block = Block::new()
-            .title("Provider settings".green().bold())
+            .title("Provider settings".fg(INTERACTIVE).bold())
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
-            .border_style(Style::default().fg(Color::Green));
+            .border_style(Style::default().fg(INTERACTIVE));
         let inner = block.inner(area).inner(Margin::new(1, 0));
         frame.render_widget(Clear, area);
         frame.render_widget(block, area);
@@ -748,7 +749,7 @@ impl SettingsMenu {
 
         if field == Field::Apply {
             let style = if focused {
-                Style::default().fg(Color::Black).bg(Color::Green).bold()
+                SELECTED.bold()
             } else {
                 Style::default().fg(Color::Green)
             };

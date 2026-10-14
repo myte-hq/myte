@@ -14,7 +14,7 @@ use crate::components::hub::Hub;
 use crate::components::session_picker::SessionPicker;
 use crate::components::timeline::Timeline;
 use crate::state::{AppData, Effect};
-use crate::ui::MID_DOT;
+use crate::ui::{INTERACTIVE, MID_DOT};
 
 /// Pane identifier, used to select pane component + data source.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
@@ -221,5 +221,5 @@ where
         .title(title)
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(if focused { Color::Green } else { Color::Gray }))
+        .border_style(Style::default().fg(if focused { INTERACTIVE } else { Color::Gray }))
 }

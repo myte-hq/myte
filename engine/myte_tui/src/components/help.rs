@@ -2,14 +2,14 @@ use std::borrow::Cow;
 
 use ratatui::Frame;
 use ratatui::layout::{Margin, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 
 use crate::action::{Action, Edit};
 use crate::state::{Effect, ScrollState};
 use crate::ui::wrap::wrap_and_tint;
-use crate::ui::{ARROWS, DOWN, LEFT_RIGHT, UP, UP_DOWN};
+use crate::ui::{ARROWS, DOWN, INTERACTIVE, LEFT_RIGHT, UP, UP_DOWN};
 
 pub struct Help {
     scroll: ScrollState,
@@ -230,10 +230,10 @@ impl Help {
         };
 
         let block = Block::new()
-            .title("Myte TUI Help".green().bold())
+            .title("Myte TUI Help".fg(INTERACTIVE).bold())
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
-            .border_style(Style::default().fg(Color::Green));
+            .border_style(Style::default().fg(INTERACTIVE));
         let inner = block.inner(area);
 
         frame.render_widget(Clear, area);
