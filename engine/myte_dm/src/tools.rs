@@ -16,7 +16,7 @@ use ts_rs::TS;
 use crate::event::{CallBook, EventSink, PromptEvent, StreamMapper};
 use crate::message::import_rig_messages;
 use crate::persona::{Persona, Role};
-use crate::round::{AgentFactory, RoundLedger, RoundState};
+use crate::round::{AgentFactory, CommandRecord, RoundLedger, RoundState};
 use crate::session::{GameMode, SessionOp};
 use crate::usage::TokenUsage;
 
@@ -49,7 +49,7 @@ impl<T: Command> Tool for CmdTool<T> {
     const NAME: &'static str = T::CMD_NAME;
 
     type Output = String;
-    type Error = T::Error;
+    type Error = ToolExecutionError;
     type Args = T::Args;
 
     fn description(&self) -> String {
@@ -71,18 +71,33 @@ impl<T: Command> Tool for CmdTool<T> {
             self.env.worker_id.clone(),
             |output, record| {
                 let mut doc = Document::new();
-                doc.section(format!("{0} {1}", record.icon, record.summary), |doc| {
+                doc.section(cmd_result_header(record), |doc| {
                     doc.print(output);
                 });
                 doc.render_markdown(0)
             },
         );
 
+        let result = result.map_err(|error| {
+            let mut doc = Document::new();
+            doc.section(cmd_result_header(&record), |doc| {
+                doc.paragraph(error.to_string());
+            });
+            ToolExecutionError::other(error.to_string())
+                .with_model_feedback(doc.render_markdown(0))
+                .with_source(error)
+        });
+
         self.env.ledger.record_command(record.clone());
         self.env.sink.command(record);
 
         result
     }
+}
+
+/// Header of a command tool result, shared by success and failure.
+fn cmd_result_header(record: &CommandRecord) -> String {
+    format!("{0} {1}", record.icon, record.summary)
 }
 
 /// Only master personas get session tools, see
@@ -588,5 +603,40 @@ mod session_tool_tests {
         assert_eq!(choices, ["Stay", "Leave"]);
         assert!(multiple_choice);
         assert!(!allow_text_input);
+    }
+}
+
+#[cfg(test)]
+mod cmd_tool_tests {
+    use myte_core::campaign::Campaign;
+    use myte_core::metadata::SetMetaField;
+    use rig::tool::ToolContext;
+
+    use super::*;
+    use crate::event::EventSink;
+
+    #[test]
+    fn a_failed_command_shows_its_error_to_the_model() {
+        let env = CmdToolEnv {
+            worker_id: None,
+            sink: EventSink::mute(),
+            state: RoundState::new(Campaign::default()),
+            ledger: RoundLedger::new(),
+        };
+        let tool = CmdTool::new(SetMetaField, &env);
+        let args = serde_json::from_value(json!({
+            "target": { "kind": "character", "id": "abcdef" },
+            "key": "anchor_location",
+            "value": "Treadwell",
+        }))
+        .unwrap();
+
+        let error = futures::executor::block_on(tool.call(&mut ToolContext::default(), args))
+            .unwrap_err();
+
+        let feedback = error.model_feedback().unwrap();
+        assert!(feedback.starts_with("# "), "{feedback}");
+        assert!(feedback.contains("Set metadata for character"), "{feedback}");
+        assert!(feedback.contains("Missing"), "{feedback}");
     }
 }

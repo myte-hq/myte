@@ -185,7 +185,7 @@ impl Metadata {
 pub enum MetaError {
     #[error("Missing {0}")]
     Missing(LoreId),
-    #[error("Schema valdidation failed: {0}")]
+    #[error("Schema validation failed: {0}")]
     Schema(#[from] Invalid),
 }
 
