@@ -65,10 +65,8 @@ impl Help {
             vec![
                 Line::from("1. Key bindings".magenta().bold()),
                 Line::from("In this help".gray().italic()),
-                Line::from(keybind(
-                    format!("{UP_DOWN} / K / J"),
-                    "Scroll one line up/down",
-                )),
+                Line::from(keybind(UP_DOWN, "Scroll up/down like the mouse wheel")),
+                Line::from(keybind("K / J", "Scroll one line up/down")),
                 Line::from(keybind("Ctrl + P / N", "Scroll half a page up/down")),
                 Line::from(keybind("1 / 2", "Go to a section")),
                 Line::from(keybind("Enter", "Close the help")),
@@ -92,7 +90,7 @@ impl Help {
                 Line::from("When no text input is focused".gray().italic()),
                 Line::from(keybind("K / J", "Scroll one line up/down")),
                 Line::from("With nothing to select, also:".gray()),
-                Line::from(keybind(UP_DOWN, "Scroll one line up/down")),
+                Line::from(keybind(UP_DOWN, "Scroll up/down like the mouse wheel")),
                 Line::from(keybind("Ctrl + P / N", "Scroll half a page up/down")),
                 Line::from(""),
                 Line::from("When text input is focused".gray().italic()),

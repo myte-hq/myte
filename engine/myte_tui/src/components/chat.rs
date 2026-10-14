@@ -720,7 +720,7 @@ mod reply_tests {
         let scrolls = |action: &Action, awaiting: &Awaiting, locked: bool| {
             matches!(
                 key_scroll(action, awaiting, locked),
-                Some(Scroll::LineDown)
+                Some(Scroll::LineDown | Scroll::WheelDown)
             )
         };
         assert!(!scrolls(&j, &Awaiting::Message, false));

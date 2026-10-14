@@ -595,7 +595,7 @@ impl<'a> RoundView<'a> {
                 name: &run.name,
                 title: &run.title,
                 parent: run.parent.as_ref(),
-                tail: "■ end".dark_gray(),
+                tail: "⏹ end".dark_gray(),
             };
             (id, view)
         });
@@ -619,7 +619,7 @@ impl<'a> RoundView<'a> {
     fn live(streaming: &'a Streaming) -> Self {
         let workers = streaming.workers().map(|worker| {
             let tail = if worker.ended {
-                "■ end".dark_gray()
+                "⏹ end".dark_gray()
             } else {
                 status_span(streaming.status_for(Some(worker.id)))
             };
@@ -730,11 +730,26 @@ impl<'a> RoundWalk<'a> {
     }
 }
 
-/// A live status as a cell, for example "◌ Typing…".
+/// A live status as a cell, for example "⏵ Typing…".
 fn status_span(status: &StreamingStatus) -> Span<'static> {
     match status.displayed_message() {
-        Some(span) => Span::styled(format!("◌ {}", span.content), span.style),
+        Some(span) => Span::styled(
+            format!("{} {}", status_glyph(status), span.content),
+            span.style,
+        ),
         None => Span::raw(""),
+    }
+}
+
+fn status_glyph(status: &StreamingStatus) -> char {
+    match status {
+        StreamingStatus::Paused => '⏸',
+        StreamingStatus::Ready | StreamingStatus::Done | StreamingStatus::Failed => '⏹',
+        StreamingStatus::Working
+        | StreamingStatus::Thinking
+        | StreamingStatus::Typing
+        | StreamingStatus::Calling
+        | StreamingStatus::Waiting => '⏵',
     }
 }
 
@@ -978,7 +993,7 @@ mod tests {
         command(&mut data, &a, "cmd a2");
         harness(&mut data, HarnessEvent::WorkerEnd { id: b.clone() });
 
-        let texts = ["⤷ bravo", "cmd a1", "cmd b1", "cmd a2", "■ end"];
+        let texts = ["⤷ bravo", "cmd a1", "cmd b1", "cmd a2", "⏹ end"];
         let live = rows_of(&data, texts);
         assert!(live.is_sorted_by(|x, y| x < y), "{live:?}");
 

@@ -26,11 +26,11 @@ impl Action {
     }
 
     /// The scroll for a pager, a view with no text input and nothing to select.
-    /// Up/Down and k/j scroll one line, Prev/Next scroll half a page.
+    /// Up/Down scroll like the mouse wheel, k/j scroll one line, Prev/Next scroll half a page.
     pub fn pager_scroll(&self) -> Option<Scroll> {
         match self {
-            Action::Select(Select::Up) => Some(Scroll::LineUp),
-            Action::Select(Select::Down) => Some(Scroll::LineDown),
+            Action::Select(Select::Up) => Some(Scroll::WheelUp),
+            Action::Select(Select::Down) => Some(Scroll::WheelDown),
             Action::Select(Select::Prev) => Some(Scroll::JumpUp),
             Action::Select(Select::Next) => Some(Scroll::JumpDown),
             _ => self.view_scroll(),
