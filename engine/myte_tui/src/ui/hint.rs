@@ -8,7 +8,7 @@ use myte_dm::session::Awaiting;
 
 use crate::pane::Pane;
 use crate::state::{AppState, Popup};
-use crate::ui::MID_DOT;
+use crate::ui::{ARROWS, LEFT_RIGHT, MID_DOT, UP_DOWN};
 
 pub struct HintLine<'a> {
     left: Line<'a>,
@@ -39,25 +39,29 @@ impl<'a> HintLine<'a> {
                     Popup::NewCheckpoint(popup) => {
                         if popup.switches_fields() {
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("↑/↓", "Field"));
+                            left.extend(left_keybind(UP_DOWN, "Field"));
                         }
                         left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind("←/→", "Mode"));
+                        left.extend(left_keybind(LEFT_RIGHT, "Mode"));
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind("Enter", "Create"));
                     }
                     Popup::Help(..) => {}
                     Popup::Config(config) if config.picker_open() => {
                         left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind("↑/↓", "Move"));
+                        left.extend(left_keybind(UP_DOWN, "Move"));
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind("Enter", "Use model"));
                     }
-                    Popup::Config(..) => {
+                    Popup::Config(config) => {
+                        if let Some(copy) = config.sign_in_copy() {
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("Alt+Y", copy));
+                        }
                         left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind("↑/↓", "Field"));
+                        left.extend(left_keybind(UP_DOWN, "Field"));
                         left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind("←/→", "Provider"));
+                        left.extend(left_keybind(LEFT_RIGHT, "Provider"));
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind("Enter", "Select"));
                         left.push(Span::from(MID_DOT));
@@ -79,21 +83,27 @@ impl<'a> HintLine<'a> {
                         Pane::SessionSelect => {
                             left.extend(left_keybind("Esc", "Exit app"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("Enter", "Confirm"));
+                            if state.pane.picker_input().trim().is_empty() {
+                                left.extend(left_keybind("Enter", "Continue session"));
+                            } else {
+                                left.extend(left_keybind("Enter", "Open or create"));
+                                left.push(Span::from(MID_DOT));
+                                left.extend(left_keybind("Ctrl+Enter", "Create new"));
+                            }
                         }
                         Pane::SessionHub => {
-                            left.extend(left_keybind("Esc", "Session Select"));
+                            left.extend(left_keybind("Esc", "Sessions"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("↑↓←→", "Select checkpoint"));
+                            left.extend(left_keybind(ARROWS, "Select checkpoint"));
                         }
                         Pane::Campaign => {}
                         Pane::Timeline => {
-                            left.extend(left_keybind("Esc", "Session Hub"));
+                            left.extend(left_keybind("Esc", "Hub"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("←/→", "Worker columns"));
+                            left.extend(left_keybind(LEFT_RIGHT, "Worker columns"));
                         }
                         Pane::Chat => {
-                            left.extend(left_keybind("Esc", "Session Hub"));
+                            left.extend(left_keybind("Esc", "Hub"));
                             if !state.data.streaming.is_streaming() {
                                 for (key, action) in chat_keybinds(state) {
                                     left.push(Span::from(MID_DOT));
@@ -102,7 +112,7 @@ impl<'a> HintLine<'a> {
                             }
                         }
                         Pane::Worker(_worker_id) => {
-                            left.extend(left_keybind("Esc", "Session Hub"));
+                            left.extend(left_keybind("Esc", "Hub"));
                         }
                     }
                 }
@@ -176,7 +186,7 @@ fn chat_keybinds(state: &AppState) -> Vec<(&'static str, &'static str)> {
             ..
         } if typed => vec![("Enter", "Send message")],
         Awaiting::Choice { .. } => {
-            let mut keys = vec![("↑/↓", "Move")];
+            let mut keys = vec![(UP_DOWN, "Move")];
             keys.extend(
                 state
                     .pane

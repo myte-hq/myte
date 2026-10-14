@@ -327,6 +327,15 @@ impl SettingsMenu {
         self.picker.is_some()
     }
 
+    /// What Alt+Y copies during a sign-in, for the hint bar. `None` outside a sign-in.
+    pub fn sign_in_copy(&self) -> Option<&'static str> {
+        match (self.field(), &self.account) {
+            (Field::Credential, Account::Waiting(_)) => Some("Copy code"),
+            (Field::Credential, Account::WaitingBrowser(_)) => Some("Copy URL"),
+            _ => None,
+        }
+    }
+
     fn on_picker_action(&mut self, action: Action) {
         let Some(picker) = &mut self.picker else {
             return;

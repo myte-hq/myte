@@ -1,21 +1,27 @@
+use std::borrow::Cow;
+
 use ratatui::Frame;
 use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 
-use crate::action::Action;
+use crate::action::{Action, Edit};
 use crate::state::{Effect, ScrollState};
 use crate::ui::wrap::wrap_and_tint;
+use crate::ui::{ARROWS, DOWN, LEFT_RIGHT, UP, UP_DOWN};
 
 pub struct Help {
     scroll: ScrollState,
+    /// The first row of each section after the table of contents, from the last render.
+    sections: Vec<usize>,
 }
 
 impl Default for Help {
     fn default() -> Self {
         Self {
             scroll: ScrollState::pager(),
+            sections: Vec::new(),
         }
     }
 }
@@ -23,31 +29,69 @@ impl Default for Help {
 impl Help {
     pub fn on_action(&mut self, action: Action) -> Option<Effect> {
         match action {
-            Action::Submit => Some(Effect::ClosePopup),
-            Action::Scroll(scroll) => {
-                self.scroll.process(scroll);
-                None
+            Action::Submit => return Some(Effect::ClosePopup),
+            Action::Edit(Edit::Type(digit)) => {
+                let section = digit.to_digit(10).and_then(|n| n.checked_sub(1));
+                if let Some(&row) = section.and_then(|i| self.sections.get(i as usize)) {
+                    self.scroll.to(row);
+                }
+                return None;
             }
-            _ => None,
+            _ => {}
         }
+        if let Some(scroll) = action.pager_scroll() {
+            self.scroll.process(scroll);
+        }
+        None
     }
 
     pub fn render(&mut self, frame: &mut Frame) {
         let frame_area = frame.area();
         let width = frame_area.width.min(80);
 
-        fn keybind(key: &'static str, action: &'static str) -> Vec<Span<'static>> {
-            vec![key.green(), ": ".gray(), action.bold()]
+        fn keybind(key: impl Into<Cow<'static, str>>, action: &'static str) -> Vec<Span<'static>> {
+            vec![Span::raw(key).green(), ": ".gray(), action.bold()]
         }
 
-        let help: Vec<_> = vec![
-            vec![Line::from("How to play".bold())],
-            include_str!("help/how_to_play.md")
-                .lines()
-                .map(Line::from)
-                .collect(),
+        let toc = vec![
+            Line::from("Table of contents".bold()),
+            Line::from("1. Key bindings".magenta()),
+            Line::from("2. How to Play".magenta()),
+            Line::from(""),
+            Line::from("Use the number keys to jump between chapters.").gray(),
+            Line::from(""),
+        ];
+        let sections: Vec<Vec<Line>> = vec![
             vec![
-                Line::from("Key bindings".bold()),
+                Line::from("1. Key bindings".bold()),
+                Line::from("In this help".gray().italic()),
+                Line::from(keybind(UP_DOWN, "Scroll one line up/down")),
+                Line::from(keybind("Ctrl + P / N", "Scroll half a page up/down")),
+                Line::from(keybind("1 / 2", "Go to a section")),
+                Line::from(keybind("Enter", "Close the help")),
+                Line::from(""),
+                Line::from("General interaction".gray().italic()),
+                Line::from(keybind(
+                    "Esc",
+                    "Close popup, console or search, else go back one pane",
+                )),
+                Line::from(keybind(ARROWS, "Select up/down/left/right")),
+                Line::from(keybind("Ctrl + N / P", "Select next/previous")),
+                Line::from(keybind("Enter / Ctrl + Space", "Submit")),
+                Line::from(keybind("Mouse wheel", "Scroll")),
+                Line::from(""),
+                Line::from("When a scrolling pane is focused".gray().italic()),
+                Line::from(keybind("Ctrl + T / B", "Scroll to top/bottom")),
+                Line::from(keybind("Page Up / Page Down", "Scroll a full page up/down")),
+                Line::from(keybind("Ctrl + U / D", "Scroll half a page up/down")),
+                Line::from(keybind("Ctrl + K / J", "Scroll one line up/down")),
+                Line::from(""),
+                Line::from("When text input is focused".gray().italic()),
+                Line::from(keybind("Backspace", "Erase symbol")),
+                Line::from(keybind("Shift/Alt + Enter", "Insert a newline")),
+                Line::from(keybind("Ctrl + W", "Erase word")),
+                Line::from(keybind("Ctrl + X", "Clear text")),
+                Line::from(keybind("Alt + Y", "Copy text")),
                 Line::from(""),
                 Line::from("Always available".gray().italic()),
                 Line::from(keybind("Ctrl + Q / Ctrl + Esc", "Save and exit app")),
@@ -60,17 +104,7 @@ impl Help {
                 Line::from(keybind("Ctrl + L", "Show/hide console")),
                 Line::from(keybind("Ctrl + H", "Show/hide help")),
                 Line::from(""),
-                Line::from("General interaction".gray().italic()),
-                Line::from(keybind(
-                    "Esc",
-                    "Close popup, console or search, else go back one pane",
-                )),
-                Line::from(keybind("Arrow Keys", "Select left/right/up/down")),
-                Line::from(keybind("Ctrl + N / P", "Select next/previous")),
-                Line::from(keybind("Enter / Ctrl + Space", "Submit")),
-                Line::from(keybind("Mouse wheel", "Scroll")),
-                Line::from(""),
-                Line::from("In the session picker".gray().italic()),
+                Line::from("In Sessions".gray().italic()),
                 Line::from(keybind(
                     "Enter",
                     "Open the first match, or create the session",
@@ -85,12 +119,12 @@ impl Help {
                 )),
                 Line::from(keybind("Esc", "Exit app")),
                 Line::from(""),
-                Line::from("In the session hub".gray().italic()),
+                Line::from("In the Hub".gray().italic()),
                 Line::from(keybind(
-                    "Up / Down",
+                    UP_DOWN,
                     "Walk the checkpoint tree, then the agents",
                 )),
-                Line::from(keybind("Left / Right", "Go to the parent/first child")),
+                Line::from(keybind(LEFT_RIGHT, "Go to the parent/first child")),
                 Line::from(keybind("Ctrl + P / N", "Go to the previous/next open leaf")),
                 Line::from(keybind("Enter", "Go to the selected checkpoint")),
                 Line::from(keybind("Enter (on active)", "Open the chat")),
@@ -100,7 +134,7 @@ impl Help {
                 Line::from(""),
                 Line::from("In the chat".gray().italic()),
                 Line::from(keybind("Enter", "Send, confirm, start or retry the round")),
-                Line::from(keybind("Up / Down", "Move in the choice list")),
+                Line::from(keybind(UP_DOWN, "Move in the choice list")),
                 Line::from(keybind("Enter (on choice)", "Choose/clear the choice")),
                 Line::from(keybind("Enter (on submit)", "Send the chosen choices")),
                 Line::from(keybind(
@@ -115,21 +149,27 @@ impl Help {
                 )),
                 Line::from(""),
                 Line::from("When searching a chat".gray().italic()),
-                Line::from(keybind("Enter / Down / Ctrl + N", "Go to the next match")),
-                Line::from(keybind("Up / Ctrl + P", "Go to the previous match")),
+                Line::from(keybind(
+                    format!("Enter / {DOWN} / Ctrl + N"),
+                    "Go to the next match",
+                )),
+                Line::from(keybind(
+                    format!("{UP} / Ctrl + P"),
+                    "Go to the previous match",
+                )),
                 Line::from(keybind("Esc / Ctrl + F", "Close the search")),
                 Line::from(""),
                 Line::from("In the timeline".gray().italic()),
-                Line::from(keybind("Left / Right", "Scroll the worker columns")),
+                Line::from(keybind(LEFT_RIGHT, "Scroll the worker columns")),
                 Line::from(""),
                 Line::from("In the new checkpoint popup".gray().italic()),
-                Line::from(keybind("Up / Down", "Switch between stamp and message")),
-                Line::from(keybind("Left / Right", "Switch the mode: edit or play")),
+                Line::from(keybind(UP_DOWN, "Switch between stamp and message")),
+                Line::from(keybind(LEFT_RIGHT, "Switch the mode: edit or play")),
                 Line::from(keybind("Enter", "Stamp this checkpoint, create the child")),
                 Line::from(""),
                 Line::from("In the provider settings".gray().italic()),
-                Line::from(keybind("Up / Down", "Move between fields")),
-                Line::from(keybind("Left / Right", "Change the provider")),
+                Line::from(keybind(UP_DOWN, "Move between fields")),
+                Line::from(keybind(LEFT_RIGHT, "Change the provider")),
                 Line::from(keybind(
                     "Enter",
                     "Sign in/out, open the model list, or apply",
@@ -143,26 +183,25 @@ impl Help {
                 Line::from(keybind("Type (model list)", "Filter the models")),
                 Line::from(keybind("Enter (model list)", "Use the selected model")),
                 Line::from(""),
-                Line::from("When text input is focused".gray().italic()),
-                Line::from(keybind("Backspace", "Erase symbol")),
-                Line::from(keybind("Shift/Alt + Enter", "Insert a newline")),
-                Line::from(keybind("Ctrl + W", "Erase word")),
-                Line::from(keybind("Ctrl + X", "Clear text")),
-                Line::from(keybind("Alt + Y", "Copy text")),
-                Line::from(""),
-                Line::from("When a scrolling pane is focused".gray().italic()),
-                Line::from(keybind("Ctrl + T / B", "Scroll to top/bottom")),
-                Line::from(keybind("Page Up / Page Down", "Scroll a full page up/down")),
-                Line::from(keybind("Ctrl + U / D", "Scroll half a page up/down")),
-                Line::from(keybind("Ctrl + K / J", "Scroll one line up/down")),
             ],
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+            std::iter::once(Line::from("2. How to play".bold()))
+                .chain(include_str!("help/how_to_play.md").lines().map(Line::from))
+                .collect(),
+        ];
 
         let text_width = width.saturating_sub(4); // 2 border cols + 2 margin cols
-        let help_lines = wrap_and_tint(Text::from(help), text_width.into(), Style::default());
+        let wrap = |lines: Vec<Line<'static>>| {
+            wrap_and_tint(Text::from(lines), text_width.into(), Style::default())
+        };
+        let mut help_lines = wrap(toc);
+        self.sections = sections
+            .into_iter()
+            .map(|section| {
+                let row = help_lines.len();
+                help_lines.extend(wrap(section));
+                row
+            })
+            .collect();
         let total_height = help_lines.len();
 
         let viewport_height = frame_area

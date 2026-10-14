@@ -119,6 +119,10 @@ impl PaneState {
         &self.main_chat.input.text
     }
 
+    pub fn picker_input(&self) -> &str {
+        self.session_picker.input()
+    }
+
     /// What Enter does to the choice panel of the main chat.
     pub fn choice_enter(&self, awaiting: &Awaiting) -> Option<&'static str> {
         self.main_chat.choice_enter(awaiting)

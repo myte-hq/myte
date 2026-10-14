@@ -19,7 +19,7 @@ use crate::pane::Pane;
 use crate::session::{Checkpoint, CheckpointId, NodeId, NodesKey, Session, SessionIdentity};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::wrap::{bordered_inner, bordered_lines};
-use crate::ui::{age, draw_lines, fit, markdown};
+use crate::ui::{LEFT_RIGHT, UP_DOWN, age, draw_lines, fit, markdown};
 
 /// Width of the side column: the key panel, the checkpoint tree and the checkpoint card,
 /// borders included.
@@ -347,8 +347,8 @@ fn step(session: &Session, from: &CheckpointId, select: Select) -> CheckpointId 
 
 fn render_keys(enter: &'static str) -> Vec<Line<'static>> {
     let keys = [
-        ("↑/↓", "Walk the tree, then agents"),
-        ("←/→", "Parent / child"),
+        (UP_DOWN, "Walk the tree, then agents"),
+        (LEFT_RIGHT, "Parent / child"),
         ("^P/^N", "Previous / next leaf"),
         ("Enter", enter),
         ("c", "New child of active"),

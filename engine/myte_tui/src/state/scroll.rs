@@ -84,6 +84,12 @@ impl ScrollState {
         self.offset = self.offset.saturating_add(step.into());
     }
 
+    /// Scroll so that `row` is the first visible row. [`Self::readjust`] clamps it.
+    pub fn to(&mut self, row: usize) {
+        self.offset = row;
+        self.sticky = false;
+    }
+
     pub fn top(&mut self) {
         self.offset = 0;
         self.sticky = false;

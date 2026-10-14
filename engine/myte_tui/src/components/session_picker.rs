@@ -11,6 +11,10 @@ pub struct SessionPicker {
 }
 
 impl SessionPicker {
+    pub fn input(&self) -> &str {
+        &self.input.text
+    }
+
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         match action {
             Action::Edit(edit) => {

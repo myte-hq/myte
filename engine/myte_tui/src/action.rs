@@ -14,6 +14,21 @@ pub enum Action {
     Global(Global),
 }
 
+impl Action {
+    /// The scroll for a pager, a view with nothing to select.
+    /// Up/Down scroll one line, Prev/Next scroll half a page.
+    pub fn pager_scroll(&self) -> Option<Scroll> {
+        match self {
+            Action::Scroll(scroll) => Some(scroll.clone()),
+            Action::Select(Select::Up) => Some(Scroll::LineUp),
+            Action::Select(Select::Down) => Some(Scroll::LineDown),
+            Action::Select(Select::Prev) => Some(Scroll::JumpUp),
+            Action::Select(Select::Next) => Some(Scroll::JumpDown),
+            _ => None,
+        }
+    }
+}
+
 /// Global app actions
 #[derive(Debug, Clone)]
 pub enum Global {
