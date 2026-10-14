@@ -71,13 +71,6 @@ pub struct ContextView {
     live: Option<(LiveKey, Option<Arc<Page>>)>,
     layout_version: u64,
     live_version: u64,
-    open: bool,
-}
-
-impl Default for ContextView {
-    fn default() -> Self {
-        Self::new(None)
-    }
 }
 
 impl ContextView {
@@ -92,21 +85,7 @@ impl ContextView {
             live: None,
             layout_version: 0,
             live_version: 0,
-            open: false,
         }
-    }
-
-    pub fn is_open(&self) -> bool {
-        self.open
-    }
-
-    pub fn toggle(&mut self) {
-        self.open = !self.open;
-    }
-
-    /// Close the view. Returns false when it was not open.
-    pub fn close(&mut self) -> bool {
-        std::mem::replace(&mut self.open, false)
     }
 
     pub fn on_scroll(&mut self, scroll: Scroll) {
@@ -281,11 +260,6 @@ impl ContextView {
             .map(|(row, line)| marks.apply(buffer, row, line));
         draw_rows(frame, body_area, rows);
     }
-
-    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
-        self.sync(data, area.width);
-        self.draw(frame, area, Marks::default(), focused);
-    }
 }
 
 fn context_of<'a>(round: &'a Round, target: Option<&WorkerId>) -> Option<&'a AgentContext> {
@@ -392,8 +366,9 @@ mod tests {
     }
 
     fn screen(view: &mut ContextView, data: &AppData) -> String {
+        view.sync(data, 80);
         text(&draw(80, 12, |frame| {
-            view.render(frame, frame.area(), data, true)
+            view.draw(frame, frame.area(), Marks::default(), true)
         }))
     }
 

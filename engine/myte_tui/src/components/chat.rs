@@ -6,19 +6,29 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::action::{Action, Edit, Select};
-use crate::components::context::ContextView;
+use crate::components::find::FindView;
 use crate::components::transcript::TranscriptView;
 use crate::state::{AppData, Effect, TextInputState};
 use crate::ui::wrap::{bordered_inner, bordered_lines, wrap_and_tint};
 use crate::ui::{fit, markdown};
 
-#[derive(Default)]
 pub struct MainChat {
     pub input: TextInputState,
     pub choice: ChoiceState,
     transcript: TranscriptView,
     /// Covers the chat while open, and takes all its input.
-    pub context: ContextView,
+    pub find: FindView,
+}
+
+impl Default for MainChat {
+    fn default() -> Self {
+        Self {
+            input: TextInputState::default(),
+            choice: ChoiceState::default(),
+            transcript: TranscriptView::new(None),
+            find: FindView::new(None),
+        }
+    }
 }
 
 /// Selection state for [`Awaiting::Choice`]. The rows are the choices,
@@ -81,11 +91,8 @@ impl ChoiceState {
 
 impl MainChat {
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
-        if self.context.is_open() {
-            if let Action::Scroll(scroll) = action {
-                self.context.on_scroll(scroll);
-            }
-            return None;
+        if self.find.is_open() {
+            return self.find.on_action(action, &mut self.transcript);
         }
         let awaiting = data.session.awaiting();
         if data.session.active_locked() {
@@ -204,9 +211,10 @@ impl MainChat {
     }
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
-        if self.context.is_open() {
+        if self.find.is_open() {
             let area = area.inner(Margin::new(1, 0));
-            self.context.render(frame, area, data, focused);
+            self.find
+                .render(frame, area, data, &mut self.transcript, focused);
             return;
         }
         let awaiting = data.session.awaiting();
@@ -455,23 +463,20 @@ fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_
 pub struct WorkerChat {
     transcript: TranscriptView,
     /// Covers the chat while open, and takes all its input.
-    pub context: ContextView,
+    pub find: FindView,
 }
 
 impl WorkerChat {
     pub fn new(target: WorkerId) -> Self {
         Self {
             transcript: TranscriptView::new(Some(target.clone())),
-            context: ContextView::new(Some(target)),
+            find: FindView::new(Some(target)),
         }
     }
 
-    pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
-        if self.context.is_open() {
-            if let Action::Scroll(scroll) = action {
-                self.context.on_scroll(scroll);
-            }
-            return None;
+    pub fn on_action(&mut self, action: Action) -> Option<Effect> {
+        if self.find.is_open() {
+            return self.find.on_action(action, &mut self.transcript);
         }
         if let Action::Scroll(scroll) = action {
             self.transcript.on_scroll(scroll);
@@ -481,8 +486,9 @@ impl WorkerChat {
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
         let area = area.inner(Margin::new(1, 0));
-        if self.context.is_open() {
-            self.context.render(frame, area, data, focused);
+        if self.find.is_open() {
+            self.find
+                .render(frame, area, data, &mut self.transcript, focused);
         } else {
             self.transcript.render(frame, area, data)
         }

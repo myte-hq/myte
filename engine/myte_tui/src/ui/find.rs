@@ -105,10 +105,10 @@ impl Needle {
     }
 
     /// The hits in `rows` of `kind`, as `(slot, row, line)`.
-    pub fn hits<'a>(
+    pub fn hits<'a, 'b: 'a>(
         &self,
         kind: Kind,
-        rows: impl IntoIterator<Item = (usize, usize, &'a Line<'a>)>,
+        rows: impl IntoIterator<Item = (usize, usize, &'a Line<'b>)>,
     ) -> Vec<Hit> {
         let mut hits = Vec::new();
         for (slot, row, line) in rows {
@@ -241,7 +241,8 @@ mod tests {
     fn a_lowercase_query_ignores_case() {
         let needle = Needle::new("seat").unwrap();
         assert_eq!(needle.find("Seat seat SEAT").len(), 3);
-        assert_eq!(Needle::new("Seat").unwrap().find("Seat seat SEAT"), [0..4]);
+        let exact = Needle::new("Seat").unwrap().find("Seat seat SEAT");
+        assert_eq!((exact.len(), exact[0].clone()), (1, 0..4));
         assert!(Needle::new("").is_none());
     }
 

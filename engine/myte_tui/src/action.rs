@@ -29,8 +29,8 @@ pub enum Global {
     ShowReasoning,
     ShowToolCalls,
     ShowConsole,
-    /// Show the context overlay of the shown chat pane.
-    ShowContext,
+    /// Open or close find in the shown chat pane.
+    Find,
     ShowHelp,
     ShowConfig,
 }

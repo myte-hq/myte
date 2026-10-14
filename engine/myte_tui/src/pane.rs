@@ -124,40 +124,40 @@ impl PaneState {
         self.main_chat.choice_enter(awaiting)
     }
 
-    /// Show or hide the context overlay of the shown chat pane.
-    pub fn toggle_context(&mut self) {
+    /// Open or close find in the shown chat pane.
+    pub fn toggle_find(&mut self) {
         match &self.shown {
-            Pane::Chat => self.main_chat.context.toggle(),
+            Pane::Chat => self.main_chat.find.toggle(),
             Pane::Worker(id) => self
                 .worker_chat
                 .entry(id.clone())
                 .or_insert_with(|| WorkerChat::new(id.clone()))
-                .context
+                .find
                 .toggle(),
             _ => {}
         }
     }
 
-    /// `true` while the shown chat pane shows its context overlay.
-    pub fn context_open(&self) -> bool {
+    /// `true` while find is open in the shown chat pane.
+    pub fn find_open(&self) -> bool {
         match &self.shown {
-            Pane::Chat => self.main_chat.context.is_open(),
+            Pane::Chat => self.main_chat.find.is_open(),
             Pane::Worker(id) => self
                 .worker_chat
                 .get(id)
-                .is_some_and(|chat| chat.context.is_open()),
+                .is_some_and(|chat| chat.find.is_open()),
             _ => false,
         }
     }
 
-    /// Close the context overlay of the shown chat pane. Returns false when none was open.
-    pub fn close_context(&mut self) -> bool {
+    /// Close find in the shown chat pane. Returns false when it was not open.
+    pub fn close_find(&mut self) -> bool {
         match &self.shown {
-            Pane::Chat => self.main_chat.context.close(),
+            Pane::Chat => self.main_chat.find.close(),
             Pane::Worker(id) => self
                 .worker_chat
                 .get_mut(id)
-                .is_some_and(|chat| chat.context.close()),
+                .is_some_and(|chat| chat.find.close()),
             _ => false,
         }
     }
@@ -173,7 +173,7 @@ impl PaneState {
                 .worker_chat
                 .entry(worker_id.clone())
                 .or_insert_with(|| WorkerChat::new(worker_id.clone()))
-                .on_action(action, data),
+                .on_action(action),
         }
     }
 

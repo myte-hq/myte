@@ -68,16 +68,14 @@ impl<'a> HintLine<'a> {
             None => {
                 if state.data.show_console {
                     left.extend(left_keybind("Esc", "Close console"));
-                } else if state.pane.context_open() {
-                    left.extend(left_keybind("Esc", "Close context"));
-                    if matches!(state.pane.shown(), Pane::Chat) {
-                        left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind("←/→", "Round"));
-                    }
+                } else if state.pane.find_open() {
+                    left.extend(left_keybind("Esc", "Close search"));
                     left.push(Span::from(MID_DOT));
-                    left.extend(left_keybind("Enter/↓", "Next match"));
+                    left.extend(left_keybind("Enter/Ctrl+N", "Next"));
                     left.push(Span::from(MID_DOT));
-                    left.extend(left_keybind("↑", "Previous match"));
+                    left.extend(left_keybind("Ctrl+P", "Previous"));
+                    left.push(Span::from(MID_DOT));
+                    left.extend(left_keybind("Tab", "Focus"));
                 } else {
                     match state.pane.shown() {
                         Pane::SessionSelect => {

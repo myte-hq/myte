@@ -3,6 +3,7 @@ pub mod chat;
 pub mod command_log;
 pub mod console;
 pub mod context;
+pub mod find;
 pub mod help;
 pub mod hub;
 pub mod new_checkpoint;
