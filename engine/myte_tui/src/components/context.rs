@@ -2,6 +2,9 @@
 //! round of an agent, as markdown, then a marker row. Find draws these rows above the
 //! messages, in the order that the agent gets them. See [`crate::components::find`].
 //!
+//! The head line names the round and the sizes of the context and of the messages. The agent
+//! does not get it, so it is not part of the rows, and find pins it above them.
+//!
 //! The latest round is the round in flight, else the last round node of the checkpoint that
 //! holds the agent. A node never changes after it is made, and the round in flight gets its
 //! context once, so the page builds again only when its source, its context or the width
@@ -42,10 +45,27 @@ struct PageKey {
     width: u16,
 }
 
+/// What the head line says about the context.
+#[derive(Debug, Clone, Default)]
+struct Head {
+    /// `None` with no round yet.
+    round: Option<String>,
+    /// `None` with no context recorded.
+    context: Option<ContextFacts>,
+}
+
+#[derive(Debug, Clone)]
+struct ContextFacts {
+    persona: String,
+    model_id: String,
+    bytes: usize,
+}
+
 pub struct ContextView {
     /// The worker to show. `None` shows the master agent.
     target: Option<WorkerId>,
     key: Option<PageKey>,
+    head: Head,
     lines: Vec<Line<'static>>,
     /// Increases each time that `lines` changes.
     version: u64,
@@ -56,6 +76,7 @@ impl ContextView {
         Self {
             target,
             key: None,
+            head: Head::default(),
             lines: Vec::new(),
             version: 0,
         }
@@ -74,7 +95,18 @@ impl ContextView {
         if self.key.as_ref() == Some(&key) {
             return;
         }
-        self.lines = page_lines(key.source.as_ref(), context, width.into());
+        self.lines = page_lines(key.source.is_some(), context, width.into());
+        self.head = Head {
+            round: key.source.as_ref().map(|source| match source {
+                Source::Node(_, n) => format!("Round {n}"),
+                Source::Live(_) => "Live round".to_string(),
+            }),
+            context: context.map(|context| ContextFacts {
+                persona: context.persona.clone(),
+                model_id: context.model_id.clone(),
+                bytes: context_bytes(context),
+            }),
+        };
         self.key = Some(key);
         self.version += 1;
     }
@@ -87,6 +119,46 @@ impl ContextView {
     pub fn version(&self) -> u64 {
         self.version
     }
+
+    /// The round, the persona and the model, then the sizes of the context and of
+    /// `messages` bytes of history. The messages size turns yellow at half the context size,
+    /// and red at the context size: then the history starts to drown the docs.
+    pub fn head_line(&self, messages: usize) -> Line<'static> {
+        let mut spans = vec!["Context".magenta().bold()];
+        let Some(round) = &self.head.round else {
+            return Line::from(spans);
+        };
+        spans.extend([MID_DOT.gray(), round.clone().bold()]);
+        let Some(context) = &self.head.context else {
+            spans.extend([
+                MID_DOT.gray(),
+                format!("messages {}", size(messages)).gray(),
+            ]);
+            return Line::from(spans);
+        };
+        let load = if messages >= context.bytes {
+            Style::new().fg(Color::Red).add_modifier(Modifier::BOLD)
+        } else if messages * 2 >= context.bytes {
+            Style::new().fg(Color::Yellow)
+        } else {
+            Style::new().fg(Color::Gray)
+        };
+        spans.extend([
+            MID_DOT.gray(),
+            context.persona.clone().yellow(),
+            MID_DOT.gray(),
+            context.model_id.clone().cyan(),
+            MID_DOT.gray(),
+            format!("context {}", size(context.bytes)).gray(),
+            MID_DOT.gray(),
+            Span::styled(format!("messages {}", size(messages)), load),
+        ]);
+        Line::from(spans)
+    }
+}
+
+fn context_bytes(context: &AgentContext) -> usize {
+    context.preamble.text.len() + context.docs.iter().map(|doc| doc.text.len()).sum::<usize>()
 }
 
 /// The latest round of the agent, and its context.
@@ -130,23 +202,18 @@ fn context_of<'a>(round: &'a Round, target: Option<&WorkerId>) -> Option<&'a Age
     }
 }
 
-/// A head row, a header per template with its text as markdown, then the marker row.
-fn page_lines(
-    source: Option<&Source>,
-    context: Option<&AgentContext>,
-    width: usize,
-) -> Vec<Line<'static>> {
+/// A header per template with its text as markdown, then the marker row.
+fn page_lines(has_round: bool, context: Option<&AgentContext>, width: usize) -> Vec<Line<'static>> {
     let wrap = |line: Line<'static>| wrap_and_tint(Text::from(line), width, Style::default());
-    let mut lines = wrap(head_line(source, context));
-    lines.push(Line::default());
+    let mut lines = Vec::new();
 
-    match (source, context) {
-        (None, _) => lines.push(Line::styled("No rounds yet.", NOTE)),
-        (Some(_), None) => lines.push(Line::styled(
+    match (has_round, context) {
+        (false, _) => lines.push(Line::styled("No rounds yet.", NOTE)),
+        (true, None) => lines.push(Line::styled(
             "No context recorded for this agent in this round.",
             NOTE,
         )),
-        (Some(_), Some(context)) => {
+        (true, Some(context)) => {
             let count = context.docs.len();
             let docs = std::iter::once(("Preamble".to_string(), &context.preamble)).chain(
                 (context.docs.iter().enumerate())
@@ -179,31 +246,7 @@ fn page_lines(
     lines
 }
 
-/// The round, then the persona, model and size of the context.
-fn head_line(source: Option<&Source>, context: Option<&AgentContext>) -> Line<'static> {
-    let mut spans = vec!["Context".magenta().bold()];
-    let label = match source {
-        None => return Line::from(spans),
-        Some(Source::Node(_, n)) => format!("Round {n}"),
-        Some(Source::Live(_)) => "Live round".to_string(),
-    };
-    spans.extend([MID_DOT.gray(), label.bold()]);
-    if let Some(context) = context {
-        let bytes = context.preamble.text.len()
-            + context.docs.iter().map(|doc| doc.text.len()).sum::<usize>();
-        spans.extend([
-            MID_DOT.gray(),
-            context.persona.clone().yellow(),
-            MID_DOT.gray(),
-            context.model_id.clone().cyan(),
-            MID_DOT.gray(),
-            format!("preamble + {} docs, {}", context.docs.len(), size(bytes)).gray(),
-        ]);
-    }
-    Line::from(spans)
-}
-
-fn size(bytes: usize) -> String {
+pub fn size(bytes: usize) -> String {
     if bytes < 1024 {
         format!("{bytes} B")
     } else {
@@ -237,6 +280,25 @@ mod tests {
         view.lines().iter().map(row_text).collect()
     }
 
+    fn head(view: &ContextView) -> String {
+        row_text(&view.head_line(0))
+    }
+
+    #[test]
+    fn the_head_line_is_not_a_row_and_colors_the_load_of_the_history() {
+        let data = app_data(session_with(&[Some("0123456789")]));
+        let mut view = ContextView::new(None);
+        view.sync(&data, 80);
+        let bytes = "You are Lore Master.".len() + 10;
+        assert!(head(&view).ends_with(&format!("context {bytes} B · messages 0 B")));
+        assert!(!rows(&view).iter().any(|row| row.contains("Round 1")));
+
+        let load = |messages: usize| view.head_line(messages).spans.last().unwrap().style.fg;
+        assert_eq!(load(bytes / 2 - 1), Some(Color::Gray));
+        assert_eq!(load(bytes / 2), Some(Color::Yellow));
+        assert_eq!(load(bytes), Some(Color::Red));
+    }
+
     #[test]
     fn the_docs_render_as_markdown_above_the_marker() {
         let data = app_data(session_with(&[Some("The **gate** opens.")]));
@@ -256,7 +318,7 @@ mod tests {
         let mut view = ContextView::new(None);
         view.sync(&data, 80);
         let rows = rows(&view);
-        assert!(rows[0].contains("Round 2"), "{rows:?}");
+        assert!(head(&view).contains("Round 2"));
         assert!(rows.iter().any(|row| row == "second gate"));
         assert!(!rows.iter().any(|row| row == "first gate"));
     }
@@ -293,7 +355,7 @@ mod tests {
         view.sync(&data, 80);
         assert_ne!(view.version(), before);
         let rows = rows(&view);
-        assert!(rows[0].contains("Live round"), "{rows:?}");
+        assert!(head(&view).contains("Live round"));
         assert!(rows.iter().any(|row| row == "live gate"));
     }
 
@@ -310,7 +372,7 @@ mod tests {
         let mut view = ContextView::new(Some(worker));
         view.sync(&data, 80);
         let rows = rows(&view);
-        assert!(rows[0].contains("Round 1"), "{rows:?}");
+        assert!(head(&view).contains("Round 1"));
         assert!(rows.iter().any(|row| row == "scout gate"));
     }
 }

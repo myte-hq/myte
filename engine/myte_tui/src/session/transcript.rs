@@ -1,5 +1,5 @@
 use indexmap::IndexMap;
-use myte_dm::message::Message;
+use myte_dm::message::{AssistantContent, Message, ToolResultContent, UserContent};
 use myte_dm::round::{AgentContext, CommandRecord};
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
@@ -37,4 +37,98 @@ pub struct WorkerRun {
     /// The rendered context of the worker agent. Sessions from before this field have none.
     #[serde(default)]
     pub context: Option<AgentContext>,
+}
+
+/// The bytes of text that `message` adds to the history of an agent: text, notes,
+/// reasoning, tool names, tool arguments as compact JSON, and tool results.
+/// A proxy for tokens.
+pub fn message_bytes(message: &Message) -> usize {
+    match message {
+        Message::System { content } => content.len(),
+        Message::User { content } => content
+            .iter()
+            .map(|item| match item {
+                UserContent::Text { text } | UserContent::Note { text } => text.len(),
+                UserContent::ToolResult { result } => (result.content.iter())
+                    .map(|ToolResultContent::Text { text }| text.len())
+                    .sum(),
+            })
+            .sum(),
+        Message::Assistant { content } => content
+            .iter()
+            .map(|item| match item {
+                AssistantContent::Text { text } => text.len(),
+                AssistantContent::Reasoning { reasoning } => reasoning.text.len(),
+                AssistantContent::ToolCall { tool_call } => {
+                    let function = &tool_call.function;
+                    function.name.len() + json_bytes(&function.arguments)
+                }
+            })
+            .sum(),
+    }
+}
+
+/// The length of the compact JSON of `value`, with no allocation.
+fn json_bytes(value: &serde_json::Value) -> usize {
+    struct Count(usize);
+
+    impl std::io::Write for Count {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len();
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut count = Count(0);
+    serde_json::to_writer(&mut count, value).ok();
+    count.0
+}
+
+#[cfg(test)]
+mod tests {
+    use myte_dm::message::{ToolCall, ToolFunction, ToolResult};
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn message_bytes_count_text_and_tool_traffic() {
+        assert_eq!(message_bytes(&Message::user_text("gate")), 4);
+        let call = Message::Assistant {
+            content: vec![
+                AssistantContent::Text {
+                    text: "ok".to_string(),
+                },
+                AssistantContent::ToolCall {
+                    tool_call: ToolCall {
+                        id: "a".to_string(),
+                        internal_call_id: "a".to_string(),
+                        function: ToolFunction {
+                            name: "look".to_string(),
+                            arguments: json!({ "at": "mill" }),
+                        },
+                    },
+                },
+            ],
+        };
+        assert_eq!(message_bytes(&call), 2 + 4 + r#"{"at":"mill"}"#.len());
+        let result = Message::User {
+            content: vec![UserContent::ToolResult {
+                result: ToolResult {
+                    id: "a".to_string(),
+                    name: "look".to_string(),
+                    internal_call_id: "a".to_string(),
+                    is_error: false,
+                    content: vec![ToolResultContent::Text {
+                        text: "An old mill.".to_string(),
+                    }],
+                },
+            }],
+        };
+        assert_eq!(message_bytes(&result), 12);
+    }
 }

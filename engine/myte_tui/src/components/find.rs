@@ -2,7 +2,8 @@
 //!
 //! Ctrl+F shows the agent context of the latest round, a marker row, then the messages of
 //! all rounds, in one pane, with the find bar in place of the prompt. This is the order in
-//! which the agent gets them. The search runs on the drawn rows, see [`crate::ui::find`],
+//! which the agent gets them. A pinned head line compares the size of the context with the
+//! size of the messages. The search runs on the drawn rows, see [`crate::ui::find`],
 //! and the hits form one jumplist in the order on screen.
 //!
 //! A hit names its round by slot. When the round nodes of the checkpoint change, the hits
@@ -18,6 +19,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::action::{Action, Edit, Select};
 use crate::components::context::ContextView;
 use crate::components::transcript::TranscriptView;
+use crate::session::transcript::message_bytes;
 use crate::session::{NodeId, SessionIdentity};
 use crate::state::{AppData, Effect, ScrollState, TextInputState};
 use crate::ui::find::{BufferId, Hit, Loc, Marks, Needle, draw_rows};
@@ -25,11 +27,20 @@ use crate::ui::find::{BufferId, Hit, Loc, Marks, Needle, draw_rows};
 const FIND_LABEL: &str = "Find: ";
 
 pub struct FindView {
+    /// The worker to show. `None` shows the master agent.
+    target: Option<WorkerId>,
     context: ContextView,
+    history: Option<History>,
     /// `Some` while find is open.
     finder: Option<Finder>,
     /// The scroll of the rows of find. `None` until the first render after find opens.
     scroll: Option<ScrollState>,
+}
+
+/// The bytes of the messages, with the session and the transcript versions at the count.
+struct History {
+    at: (SessionIdentity, (u64, u64)),
+    bytes: usize,
 }
 
 /// The rows of find: the context rows, then the transcript rows.
@@ -76,7 +87,9 @@ struct Finder {
 impl FindView {
     pub fn new(target: Option<WorkerId>) -> Self {
         Self {
-            context: ContextView::new(target),
+            context: ContextView::new(target.clone()),
+            target,
+            history: None,
             finder: None,
             scroll: None,
         }
@@ -141,18 +154,37 @@ impl FindView {
         focused: bool,
     ) {
         let Self {
+            target,
             context,
+            history,
             finder: Some(finder),
             scroll,
         } = self
         else {
             return;
         };
-        let [body, bar] =
-            Layout::vertical([Constraint::Fill(1), Constraint::Length(2)]).areas(area);
+        let [head, _, body, bar] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Fill(1),
+            Constraint::Length(2),
+        ])
+        .areas(area);
 
         transcript.sync(data, body.width);
         context.sync(data, body.width);
+
+        let at = (data.session.identity(), transcript.versions());
+        let bytes = match history {
+            Some(history) if history.at == at => history.bytes,
+            _ => {
+                let bytes = history_bytes(data, target.as_ref());
+                *history = Some(History { at, bytes });
+                bytes
+            }
+        };
+        frame.render_widget(context.head_line(bytes), head);
+
         let rows = Rows {
             head: context.lines(),
             transcript,
@@ -188,6 +220,14 @@ impl FindView {
 
         finder.draw_bar(frame, bar, focused);
     }
+}
+
+/// The bytes of the messages of the agent in the active checkpoint, the round in flight
+/// included. See [`message_bytes`].
+fn history_bytes(data: &AppData, target: Option<&WorkerId>) -> usize {
+    let committed = data.session.active_chat(target).into_iter();
+    let live = data.streaming.active_chat(target).iter();
+    committed.chain(live).map(message_bytes).sum()
 }
 
 impl Rows<'_> {
@@ -425,6 +465,7 @@ mod tests {
 
     use super::*;
     use crate::action::Scroll;
+    use crate::components::context::size;
     use crate::components::transcript::tests::{feed, live_events, round};
     use crate::session::Session;
     use crate::state::streaming::tests::{context, output};
@@ -504,6 +545,32 @@ mod tests {
         assert!(at("Context 1: gate") < at("━━ Messages"), "{screen}");
         assert!(at("━━ Messages") < at("System note 0."), "{screen}");
         assert!(at("Context 0: gate").is_none(), "{screen}");
+    }
+
+    #[test]
+    fn the_head_line_counts_the_messages_and_follows_the_round_in_flight() {
+        let mut data = data(1);
+        let mut pane = Pane::open(None);
+        let committed = history_bytes(&data, None);
+        assert!(committed > 0);
+        let screen = pane.render(&data);
+        let first = screen.lines().next().unwrap();
+        assert!(
+            first.contains(&format!("messages {}", size(committed))),
+            "{first}"
+        );
+
+        for event in live_events() {
+            feed(&mut data, None, event);
+        }
+        let live = history_bytes(&data, None);
+        assert!(live > committed);
+        let screen = pane.render(&data);
+        let first = screen.lines().next().unwrap();
+        assert!(
+            first.contains(&format!("messages {}", size(live))),
+            "{first}"
+        );
     }
 
     #[test]
