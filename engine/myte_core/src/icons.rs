@@ -129,3 +129,138 @@ pub const fn travel() -> &'static str {
 pub const fn dialogue() -> &'static str {
     "💬"
 }
+
+/// Icon for an agent or stream that runs.
+pub const fn running() -> &'static str {
+    "⏵"
+}
+
+/// Icon for an agent that waits for another agent, and for interrupts.
+pub const fn paused() -> &'static str {
+    "⏸"
+}
+
+/// Icon for an agent that is done, and for cancels.
+pub const fn stopped() -> &'static str {
+    "⏹"
+}
+
+/// Icon for the start of a round, a worker or a command.
+pub const fn start() -> &'static str {
+    "▶"
+}
+
+/// Icon for an agent that hands work to a worker.
+pub const fn delegate() -> &'static str {
+    "⤷"
+}
+
+/// Icon for a round that completed.
+pub const fn check() -> &'static str {
+    "✓"
+}
+
+/// Marks the selected line.
+pub const fn cursor() -> &'static str {
+    "❯"
+}
+
+/// Marks a text prompt.
+pub const fn prompt() -> &'static str {
+    "❯"
+}
+
+/// Marks that the left key moves the value or view.
+pub const fn caret_left() -> &'static str {
+    "‹"
+}
+
+/// Marks that the right key moves the value or view.
+pub const fn caret_right() -> &'static str {
+    "›"
+}
+
+pub const fn dot() -> &'static str {
+    "•"
+}
+
+pub const fn circle() -> &'static str {
+    "○"
+}
+
+pub const fn filled_circle() -> &'static str {
+    "●"
+}
+
+pub const fn dotted_circle() -> &'static str {
+    "◌"
+}
+
+pub const fn key_up() -> &'static str {
+    "⏶"
+}
+
+pub const fn key_down() -> &'static str {
+    "⏷"
+}
+
+pub const fn keys_up_down() -> &'static str {
+    "⏶⏷"
+}
+
+pub const fn keys_left_right() -> &'static str {
+    "⏴⏵"
+}
+
+pub const fn keys_arrows() -> &'static str {
+    "⏶⏷⏴⏵"
+}
+
+/// Icon for find in a pane.
+pub const fn find() -> &'static str {
+    "🔎"
+}
+
+pub const fn show_tool_calls() -> &'static str {
+    "📗"
+}
+
+pub const fn hide_tool_calls() -> &'static str {
+    "📕"
+}
+
+pub const fn show_reasoning() -> &'static str {
+    "💭"
+}
+
+pub const fn hide_reasoning() -> &'static str {
+    "🗨️"
+}
+
+pub const fn undo() -> &'static str {
+    "↩️"
+}
+
+pub const fn redo() -> &'static str {
+    "↪️"
+}
+
+pub const fn save() -> &'static str {
+    "💾"
+}
+
+pub const fn config() -> &'static str {
+    "⚙️"
+}
+
+pub const fn console() -> &'static str {
+    "🪧"
+}
+
+pub const fn help() -> &'static str {
+    "❓"
+}
+
+pub const fn quit() -> &'static str {
+    "🚪"
+}

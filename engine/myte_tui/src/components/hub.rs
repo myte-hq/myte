@@ -1,6 +1,7 @@
 use myte_core::campaign::Campaign;
 use myte_core::document::Document;
 use myte_core::entry::Categorize;
+use myte_core::icons;
 use myte_core::rule::HouseRule;
 use myte_core::view::{self, Stats};
 use myte_dm::message::{Message, UserContent};
@@ -412,11 +413,11 @@ fn tree_line(session: &Session, row: &TreeRow, selected: bool) -> Line<'static> 
     let checkpoint = &session.tree[&row.id];
     let locked = session.is_locked(&row.id);
     let glyph = if row.id == session.cursor {
-        "●".green().bold()
+        icons::filled_circle().green().bold()
     } else if locked {
-        "•".dark_gray()
+        icons::dot().dark_gray()
     } else {
-        "○".gray()
+        icons::circle().gray()
     };
     let mode = match checkpoint.mode {
         GameMode::Edit => "E".cyan(),

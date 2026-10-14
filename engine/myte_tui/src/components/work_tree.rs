@@ -1,5 +1,6 @@
 //! The agents of one round as a tree: the master agent, then the workers below their parents.
 
+use myte_core::icons;
 use myte_dm::tools::WorkerId;
 use ratatui::style::{Color, Stylize};
 use ratatui::text::{Line, Span};
@@ -8,7 +9,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::session::transcript::WorkerRun;
 use crate::state::AppData;
 use crate::state::streaming::{Streaming, StreamingStatus};
-use crate::ui::{FAILED, fit};
+use crate::ui::fit;
 
 /// One agent of the tree.
 #[derive(Debug, Clone, PartialEq)]
@@ -118,11 +119,11 @@ fn agent_line(row: &AgentRow, status: &StreamingStatus, width: usize) -> Line<'s
         | StreamingStatus::Thinking
         | StreamingStatus::Working
         | StreamingStatus::Calling
-        | StreamingStatus::Waiting => ("▶", Color::Green),
-        StreamingStatus::Paused => ("⏸", Color::Yellow),
-        StreamingStatus::Done => ("✓", Color::DarkGray),
+        | StreamingStatus::Waiting => (icons::running(), Color::Green),
+        StreamingStatus::Paused => (icons::paused(), Color::Yellow),
+        StreamingStatus::Done => (icons::stopped(), Color::DarkGray),
         StreamingStatus::Ready => ("", Color::DarkGray),
-        StreamingStatus::Failed => (FAILED, Color::Red),
+        StreamingStatus::Failed => (icons::failure(), Color::Red),
     };
     let name_color = if row.id.is_none() {
         Color::Yellow

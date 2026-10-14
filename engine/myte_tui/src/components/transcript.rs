@@ -30,6 +30,7 @@
 //!
 //! [`Streaming::revision`]: crate::state::streaming::Streaming::revision
 
+use myte_core::icons;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -45,7 +46,7 @@ use crate::action::Scroll;
 use crate::session::{NodeId, Round, SessionIdentity};
 use crate::state::{AppData, ScrollState};
 use crate::ui::wrap::{bordered_inner, bordered_lines, box_inner, box_lines, wrap_and_tint};
-use crate::ui::{FAILED, MID_DOT, draw_lines, markdown};
+use crate::ui::{MID_DOT, draw_lines, markdown};
 
 const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
 const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
@@ -621,7 +622,9 @@ fn tool_call_lines(
 ) -> Vec<Line<'static>> {
     let errored = result.is_some_and(|r| r.is_error);
     let status = match result {
-        Some(_) if errored => Span::styled(format!("{FAILED} Failed"), Color::Red).bold(),
+        Some(_) if errored => {
+            Span::styled(format!("{} Failed", icons::failure()), Color::Red).bold()
+        }
         Some(_) => Span::styled("Done", Color::DarkGray),
         None => Span::styled("Running…", Color::Yellow).bold(),
     };
@@ -932,7 +935,11 @@ pub(crate) mod tests {
                                 let errored = result.is_some_and(|r| r.is_error);
                                 let status = if result.is_some() {
                                     if errored {
-                                        Span::styled(format!("{FAILED} Failed"), Color::Red).bold()
+                                        Span::styled(
+                                            format!("{} Failed", icons::failure()),
+                                            Color::Red,
+                                        )
+                                        .bold()
                                     } else {
                                         Span::styled("Done", Color::DarkGray)
                                     }

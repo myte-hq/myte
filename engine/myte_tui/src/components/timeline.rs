@@ -1,3 +1,4 @@
+use myte_core::icons;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::iter;
@@ -23,7 +24,7 @@ use crate::session::checkpoint::NodeKind;
 use crate::session::{Checkpoint, NodesKey, Transcript};
 use crate::state::streaming::{Streaming, StreamingStatus};
 use crate::state::{AppData, Effect, ScrollState};
-use crate::ui::{FAILED, age, fit};
+use crate::ui::{age, fit};
 
 const SEPARATOR: &str = " ┊ ";
 
@@ -522,10 +523,10 @@ impl<'a> Table<'a> {
                 let hidden_before = column - next;
                 let mut name = self.agent(*column).name.clone();
                 if hidden_before > 0 {
-                    name = format!("‹{hidden_before} {name}");
+                    name = format!("{}{hidden_before} {name}", icons::caret_left());
                 }
                 if i + 1 == columns.len() && hidden_after > 0 {
-                    name = format!("{name} {hidden_after}›");
+                    name = format!("{name} {hidden_after}{}", icons::caret_right());
                 }
                 let color = if *column == 0 {
                     Color::Yellow
@@ -547,9 +548,12 @@ impl<'a> Table<'a> {
             Some(self.agent(column).title.as_str().gray())
         });
         let note = if drifting {
-            " ◌ following events · press a key to return "
+            format!(
+                " {} following events · press a key to return ",
+                icons::dotted_circle()
+            )
         } else {
-            ""
+            String::new()
         };
         let rest = usize::from(area.width).saturating_sub(note.width() + 2);
         let rule = Line::from(vec![
@@ -595,7 +599,7 @@ impl<'a> RoundView<'a> {
                 name: &run.name,
                 title: &run.title,
                 parent: run.parent.as_ref(),
-                tail: "⏹ end".dark_gray(),
+                tail: format!("{} end", icons::stopped()).dark_gray(),
             };
             (id, view)
         });
@@ -619,7 +623,7 @@ impl<'a> RoundView<'a> {
     fn live(streaming: &'a Streaming) -> Self {
         let workers = streaming.workers().map(|worker| {
             let tail = if worker.ended {
-                "⏹ end".dark_gray()
+                format!("{} end", icons::stopped()).dark_gray()
             } else {
                 status_span(streaming.status_for(Some(worker.id)))
             };
@@ -687,9 +691,12 @@ impl<'a> RoundWalk<'a> {
                     vec![
                         (
                             self.column(worker.parent),
-                            format!("⤷ {}", worker.name).cyan(),
+                            format!("{} {}", icons::delegate(), worker.name).cyan(),
                         ),
-                        (self.column(Some(worker_id)), "▶ start".cyan().bold()),
+                        (
+                            self.column(Some(worker_id)),
+                            format!("{} start", icons::start()).cyan().bold(),
+                        ),
                     ]
                 }
                 RoundStep::Command { cmd_id } => {
@@ -743,14 +750,14 @@ fn status_span(status: &StreamingStatus) -> Span<'static> {
 
 fn status_glyph(status: &StreamingStatus) -> &'static str {
     match status {
-        StreamingStatus::Paused => "⏸",
-        StreamingStatus::Ready | StreamingStatus::Done => "⏹",
-        StreamingStatus::Failed => FAILED,
+        StreamingStatus::Paused => icons::paused(),
+        StreamingStatus::Ready | StreamingStatus::Done => icons::stopped(),
+        StreamingStatus::Failed => icons::failure(),
         StreamingStatus::Working
         | StreamingStatus::Thinking
         | StreamingStatus::Typing
         | StreamingStatus::Calling
-        | StreamingStatus::Waiting => "⏵",
+        | StreamingStatus::Waiting => icons::running(),
     }
 }
 
@@ -767,8 +774,8 @@ fn start_span(chat: &[Message]) -> Span<'static> {
         })
     });
     match text {
-        Some(text) => format!("▶ {}", text.trim()).bold(),
-        None => "▶ continue".bold(),
+        Some(text) => format!("{} {}", icons::start(), text.trim()).bold(),
+        None => format!("{} continue", icons::start()).bold(),
     }
 }
 
@@ -786,15 +793,15 @@ fn command_span(record: &CommandRecord) -> Span<'static> {
 
 fn end_span(end: &RoundEnd) -> Span<'static> {
     match end {
-        RoundEnd::Completed { op: None } => "✓ completed".green(),
+        RoundEnd::Completed { op: None } => format!("{} completed", icons::check()).green(),
         RoundEnd::Completed {
             op: Some(SessionOp::Checkpoint { .. }),
-        } => "✓ opened a checkpoint".magenta(),
+        } => format!("{} opened a checkpoint", icons::check()).magenta(),
         RoundEnd::Completed {
             op: Some(SessionOp::Choices { .. }),
-        } => "✓ offered choices".cyan(),
-        RoundEnd::Failed { message, .. } => format!("{FAILED} {message}").red(),
-        RoundEnd::Interrupted => "⏸ interrupted".yellow(),
+        } => format!("{} offered choices", icons::check()).cyan(),
+        RoundEnd::Failed { message, .. } => format!("{} {message}", icons::failure()).red(),
+        RoundEnd::Interrupted => format!("{} interrupted", icons::paused()).yellow(),
     }
 }
 

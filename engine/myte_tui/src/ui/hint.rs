@@ -1,3 +1,4 @@
+use myte_core::icons;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Stylize;
@@ -121,51 +122,56 @@ impl<'a> HintLine<'a> {
             }
         }
 
-        fn right_keybind(key: &'static str, action: &'static str) -> Vec<Span<'static>> {
-            vec![key.gray(), ":".gray(), action.gray().bold(), " ".to_span()]
+        fn right_keybind(key: &'static str, icon: &'static str) -> Vec<Span<'static>> {
+            vec![
+                key.gray(),
+                ":".gray(),
+                format!("{icon} ").gray().bold(),
+                " ".to_span(),
+            ]
         }
 
         let mut right = Vec::new();
         right.push("Ctrl+ ".gray());
         if matches!(state.pane.shown(), Pane::Chat | Pane::Worker(..)) {
-            right.extend(right_keybind("F", "🔎 "));
+            right.extend(right_keybind("F", icons::find()));
             if state.data.show_tool_calls {
-                right.extend(right_keybind("E", "📕 "));
+                right.extend(right_keybind("E", icons::hide_tool_calls()));
             } else {
-                right.extend(right_keybind("E", "📗 "));
+                right.extend(right_keybind("E", icons::show_tool_calls()));
             }
 
             if state.data.show_reasoning {
-                right.extend(right_keybind("R", "🗨️ "));
+                right.extend(right_keybind("R", icons::hide_reasoning()));
             } else {
-                right.extend(right_keybind("R", "💭 "));
+                right.extend(right_keybind("R", icons::show_reasoning()));
             }
         }
 
         let locked = state.data.session.active_locked();
         if !locked && !state.data.session.active_checkpoint().1.nodes().is_empty() {
-            right.extend(right_keybind("Z", "↩️ "));
+            right.extend(right_keybind("Z", icons::undo()));
         }
 
         if !locked && !state.data.session.active_checkpoint().1.undone().is_empty() {
-            right.extend(right_keybind("Y", "↪️ "));
+            right.extend(right_keybind("Y", icons::redo()));
         }
 
         if !state.data.session.is_empty() && state.popup.is_none() {
-            right.extend(right_keybind("S", "💾 "));
+            right.extend(right_keybind("S", icons::save()));
         }
 
         if state.data.streaming.is_streaming() {
             if state.data.streaming.interrupt.is_some() {
-                right.extend(right_keybind("I", "⏸️ "));
+                right.extend(right_keybind("I", icons::paused()));
             }
-            right.extend(right_keybind("C", "⏹️ "));
+            right.extend(right_keybind("C", icons::stopped()));
         }
 
-        right.extend(right_keybind("O", "⚙️ "));
-        right.extend(right_keybind("L", "🪧 "));
-        right.extend(right_keybind("H", "❓ "));
-        right.extend(right_keybind("Q", "❌"));
+        right.extend(right_keybind("O", icons::config()));
+        right.extend(right_keybind("L", icons::console()));
+        right.extend(right_keybind("H", icons::help()));
+        right.extend(right_keybind("Q", icons::quit()));
 
         Self {
             left: Line::from(left),

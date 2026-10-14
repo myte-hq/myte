@@ -1,3 +1,4 @@
+use myte_core::icons;
 use std::cell::Cell;
 use std::path::PathBuf;
 
@@ -15,7 +16,6 @@ use crate::tasks::{
     AbortOnDrop, ModelAccess, TaskEvent, next_request_id, spawn_browser_sign_in, spawn_models,
     spawn_sign_in,
 };
-use crate::ui::FAILED;
 
 // TODO: This entire module is slop and due for a clean-up
 
@@ -688,7 +688,7 @@ impl SettingsMenu {
         let prompt = format!("Pick the {target} ");
         frame.render_widget(
             Line::from(vec![
-                "❯ ".yellow(),
+                format!("{} ", icons::prompt()).yellow(),
                 prompt.clone().gray(),
                 Span::from(typed.to_string()),
             ]),
@@ -741,7 +741,7 @@ impl SettingsMenu {
 
     fn render_row(&self, frame: &mut Frame, row: Rect, field: Field, focused: bool) {
         let marker = if focused {
-            "❯ ".yellow()
+            format!("{} ", icons::cursor()).yellow()
         } else {
             "  ".into()
         };
@@ -839,9 +839,15 @@ impl SettingsMenu {
                 };
                 (
                     vec![
-                        Span::styled("‹ ", Style::default().fg(arrows)),
+                        Span::styled(
+                            format!("{} ", icons::caret_left()),
+                            Style::default().fg(arrows),
+                        ),
                         Span::from(self.provider.label()).bold(),
-                        Span::styled(" ›", Style::default().fg(arrows)),
+                        Span::styled(
+                            format!(" {}", icons::caret_right()),
+                            Style::default().fg(arrows),
+                        ),
                         Span::from("  "),
                         mode,
                     ],
@@ -879,18 +885,26 @@ impl SettingsMenu {
             }
         };
         match &self.account {
-            Account::SignedIn => vec![Span::from("● Signed in").green(), hint("  Enter: sign out")],
+            Account::SignedIn => vec![
+                Span::from(format!("{} Signed in", icons::filled_circle())).green(),
+                hint("  Enter: sign out"),
+            ],
             Account::SignedOut => vec![
-                Span::from("○ Not signed in").gray(),
+                Span::from(format!("{} Not signed in", icons::circle())).gray(),
                 hint("  Enter: sign in"),
             ],
-            Account::Starting => vec![Span::from("◌ Signing in…").yellow()],
+            Account::Starting => {
+                vec![Span::from(format!("{} Signing in…", icons::dotted_circle())).yellow()]
+            }
             Account::Waiting(_) | Account::WaitingBrowser(_) => {
-                vec![Span::from("◌ Waiting for approval…").yellow()]
+                vec![
+                    Span::from(format!("{} Waiting for approval…", icons::dotted_circle()))
+                        .yellow(),
+                ]
             }
             Account::Failed(_) => {
                 vec![
-                    Span::from(format!("{FAILED} Sign-in failed")).red(),
+                    Span::from(format!("{} Sign-in failed", icons::failure())).red(),
                     hint("  Enter: retry"),
                 ]
             }
@@ -967,7 +981,11 @@ fn provider_note(provider: &ProviderChoice) -> &'static str {
 }
 
 fn model_line(model: &ModelChoice, selected: bool) -> Line<'static> {
-    let marker = if selected { "❯ " } else { "  " };
+    let marker = if selected {
+        format!("{} ", icons::cursor())
+    } else {
+        "  ".to_string()
+    };
     let id_style = if selected {
         Style::default().fg(Color::Yellow).bold()
     } else {
@@ -1010,10 +1028,10 @@ fn truncate(text: &str, max: usize) -> String {
 fn mask(secret: &str) -> String {
     let count = secret.chars().count();
     if count <= SECRET_TAIL {
-        return "•".repeat(count);
+        return icons::dot().repeat(count);
     }
     let tail: String = secret.chars().skip(count - SECRET_TAIL).collect();
-    format!("{}{tail}", "•".repeat(count - SECRET_TAIL))
+    format!("{}{tail}", icons::dot().repeat(count - SECRET_TAIL))
 }
 
 /// The last `width` characters of `text`.

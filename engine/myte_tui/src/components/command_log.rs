@@ -1,4 +1,5 @@
 use indexmap::IndexMap;
+use myte_core::icons;
 use myte_dm::round::CommandRecord;
 use myte_dm::tools::WorkerId;
 use ratatui::layout::Rect;
@@ -29,7 +30,11 @@ pub fn render_command_log<'a>(
 
         lines.push(Line::from(
             [
-                Some(Span::from(format!("▶  {}", name)).fg(color).bold()),
+                Some(
+                    Span::from(format!("{}  {}", icons::start(), name))
+                        .fg(color)
+                        .bold(),
+                ),
                 entry
                     .worker_id
                     .as_ref()

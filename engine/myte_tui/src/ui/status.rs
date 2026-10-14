@@ -1,3 +1,4 @@
+use myte_core::icons;
 use std::time::Duration;
 
 use myte_dm::usage::TokenUsage;
@@ -7,7 +8,7 @@ use tui_spinner::FluxSpinner;
 
 use crate::session::RoundStats;
 use crate::state::AppData;
-use crate::ui::{FAILED, MID_DOT};
+use crate::ui::MID_DOT;
 
 pub struct StatusLine<'a> {
     left: Line<'a>,
@@ -174,7 +175,9 @@ impl Widget for StatusLine<'_> {
 fn failure_line(failure: &str) -> Line<'_> {
     let message = failure.split_whitespace().collect::<Vec<_>>().join(" ");
     Line::from(vec![
-        Span::from(format!(" {FAILED} ")).fg(Color::Red).bold(),
+        Span::from(format!(" {} ", icons::failure()))
+            .fg(Color::Red)
+            .bold(),
         Span::from(message).fg(Color::Red),
         Span::from(" "),
     ])

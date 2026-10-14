@@ -1,3 +1,4 @@
+use myte_core::icons;
 use ratatui::prelude::*;
 use ratatui::widgets::{List, ListItem};
 
@@ -95,7 +96,10 @@ fn render(
         .collect();
 
     let header = Line::from(vec![
-        Span::styled("❯ ", Style::default().fg(Color::Yellow)),
+        Span::styled(
+            format!("{} ", icons::prompt()),
+            Style::default().fg(Color::Yellow),
+        ),
         Span::raw(raw.to_string()),
         Span::styled(
             format!("  {} results", matches.len()),

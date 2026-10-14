@@ -1,3 +1,4 @@
+use myte_core::icons;
 use ratatui::prelude::*;
 
 use crate::state::{AppState, Popup};
@@ -15,14 +16,11 @@ pub mod wrap;
 pub const MID_DOT: &str = " · ";
 
 /// Arrow key glyphs for key hints.
-pub const UP: &str = "⏶";
-pub const DOWN: &str = "⏷";
-pub const UP_DOWN: &str = "⏶⏷";
-pub const LEFT_RIGHT: &str = "⏴⏵";
-pub const ARROWS: &str = "⏶⏷⏴⏵";
-
-/// The mark for anything that failed.
-pub const FAILED: &str = myte_core::icons::failure();
+pub const UP: &str = icons::key_up();
+pub const DOWN: &str = icons::key_down();
+pub const UP_DOWN: &str = icons::keys_up_down();
+pub const LEFT_RIGHT: &str = icons::keys_left_right();
+pub const ARROWS: &str = icons::keys_arrows();
 
 /// The first line of `text`, cut to `width` display columns with an ellipsis,
 /// then padded with spaces to exactly `width` columns.

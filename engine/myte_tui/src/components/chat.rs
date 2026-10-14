@@ -1,3 +1,4 @@
+use myte_core::icons;
 use std::collections::BTreeSet;
 
 use myte_dm::session::{Awaiting, FailureCause, Reply};
@@ -378,8 +379,16 @@ fn choice_lines(
     let count = choices.len();
     let cursor = choice.cursor(count);
     let ready = choice.picked(count, multiple_choice).is_some();
-    let pointer =
-        |here: bool| Span::styled(if here { "› " } else { "  " }, Style::new().yellow().bold());
+    let pointer = |here: bool| {
+        Span::styled(
+            if here {
+                format!("{} ", icons::cursor())
+            } else {
+                "  ".to_string()
+            },
+            Style::new().yellow().bold(),
+        )
+    };
 
     let mut lines: Vec<Line> = choices
         .iter()
@@ -388,10 +397,10 @@ fn choice_lines(
             let here = i == cursor;
             let selected = choice.selected.contains(&i);
             let mark = match (multiple_choice, selected) {
-                (true, true) => "[x] ",
-                (true, false) => "[ ] ",
-                (false, true) => "(•) ",
-                (false, false) => "( ) ",
+                (true, true) => "[x] ".to_string(),
+                (true, false) => "[ ] ".to_string(),
+                (false, true) => format!("({}) ", icons::dot()),
+                (false, false) => "( ) ".to_string(),
             };
             let style = if here {
                 Style::new().bold()
