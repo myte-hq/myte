@@ -15,16 +15,25 @@ pub enum Action {
 }
 
 impl Action {
-    /// The scroll for a pager, a view with nothing to select.
-    /// Up/Down scroll one line, Prev/Next scroll half a page.
-    pub fn pager_scroll(&self) -> Option<Scroll> {
+    /// The scroll for a view with no text input. k/j scroll one line.
+    pub fn view_scroll(&self) -> Option<Scroll> {
         match self {
             Action::Scroll(scroll) => Some(scroll.clone()),
+            Action::Edit(Edit::Type('k')) => Some(Scroll::LineUp),
+            Action::Edit(Edit::Type('j')) => Some(Scroll::LineDown),
+            _ => None,
+        }
+    }
+
+    /// The scroll for a pager, a view with no text input and nothing to select.
+    /// Up/Down and k/j scroll one line, Prev/Next scroll half a page.
+    pub fn pager_scroll(&self) -> Option<Scroll> {
+        match self {
             Action::Select(Select::Up) => Some(Scroll::LineUp),
             Action::Select(Select::Down) => Some(Scroll::LineDown),
             Action::Select(Select::Prev) => Some(Scroll::JumpUp),
             Action::Select(Select::Next) => Some(Scroll::JumpDown),
-            _ => None,
+            _ => self.view_scroll(),
         }
     }
 }

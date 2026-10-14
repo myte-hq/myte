@@ -30,7 +30,7 @@ impl Help {
     pub fn on_action(&mut self, action: Action) -> Option<Effect> {
         match action {
             Action::Submit => return Some(Effect::ClosePopup),
-            Action::Edit(Edit::Type(digit)) => {
+            Action::Edit(Edit::Type(digit)) if digit.is_ascii_digit() => {
                 let section = digit.to_digit(10).and_then(|n| n.checked_sub(1));
                 if let Some(&row) = section.and_then(|i| self.sections.get(i as usize)) {
                     self.scroll.to(row);
@@ -63,9 +63,12 @@ impl Help {
         ];
         let sections: Vec<Vec<Line>> = vec![
             vec![
-                Line::from("1. Key bindings".bold()),
+                Line::from("1. Key bindings".magenta().bold()),
                 Line::from("In this help".gray().italic()),
-                Line::from(keybind(UP_DOWN, "Scroll one line up/down")),
+                Line::from(keybind(
+                    format!("{UP_DOWN} / K / J"),
+                    "Scroll one line up/down",
+                )),
                 Line::from(keybind("Ctrl + P / N", "Scroll half a page up/down")),
                 Line::from(keybind("1 / 2", "Go to a section")),
                 Line::from(keybind("Enter", "Close the help")),
@@ -85,6 +88,12 @@ impl Help {
                 Line::from(keybind("Page Up / Page Down", "Scroll a full page up/down")),
                 Line::from(keybind("Ctrl + U / D", "Scroll half a page up/down")),
                 Line::from(keybind("Ctrl + K / J", "Scroll one line up/down")),
+                Line::from(""),
+                Line::from("When no text input is focused".gray().italic()),
+                Line::from(keybind("K / J", "Scroll one line up/down")),
+                Line::from("With nothing to select, also:".gray()),
+                Line::from(keybind(UP_DOWN, "Scroll one line up/down")),
+                Line::from(keybind("Ctrl + P / N", "Scroll half a page up/down")),
                 Line::from(""),
                 Line::from("When text input is focused".gray().italic()),
                 Line::from(keybind("Backspace", "Erase symbol")),
@@ -184,7 +193,7 @@ impl Help {
                 Line::from(keybind("Enter (model list)", "Use the selected model")),
                 Line::from(""),
             ],
-            std::iter::once(Line::from("2. How to play".bold()))
+            std::iter::once(Line::from("2. How to play".magenta().bold()))
                 .chain(include_str!("help/how_to_play.md").lines().map(Line::from))
                 .collect(),
         ];

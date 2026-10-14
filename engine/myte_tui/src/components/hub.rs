@@ -155,12 +155,12 @@ impl Hub {
         data: &AppData,
         selected: CheckpointId,
     ) -> Option<Effect> {
+        if let Some(scroll) = action.view_scroll() {
+            self.scroll.process(scroll);
+            return None;
+        }
         let session = &data.session;
         match action {
-            Action::Scroll(scroll) => {
-                self.scroll.process(scroll);
-                None
-            }
             Action::Select(select) => {
                 self.selected = Some(step(session, &selected, select));
                 None

@@ -105,13 +105,10 @@ impl ConsoleState {
     }
 
     pub fn on_action(&mut self, action: Action, _data: &AppData) -> Option<Effect> {
-        match action {
-            Action::Scroll(scroll) => {
-                self.scroll.process(scroll);
-                None
-            }
-            _ => None,
+        if let Some(scroll) = action.pager_scroll() {
+            self.scroll.process(scroll);
         }
+        None
     }
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect) {

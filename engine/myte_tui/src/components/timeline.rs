@@ -52,10 +52,13 @@ pub struct Timeline {
 impl Timeline {
     pub fn on_action(&mut self, action: Action) -> Option<Effect> {
         match action {
-            Action::Scroll(scroll) => self.scroll.process(scroll),
             Action::Select(Select::Left) => self.first_worker = self.first_worker.saturating_sub(1),
             Action::Select(Select::Right) => self.first_worker += 1,
-            _ => {}
+            _ => {
+                if let Some(scroll) = action.pager_scroll() {
+                    self.scroll.process(scroll);
+                }
+            }
         }
         None
     }

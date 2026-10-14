@@ -5,7 +5,7 @@ use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
-use crate::action::{Action, Edit, Select};
+use crate::action::{Action, Edit, Scroll, Select};
 use crate::components::find::FindView;
 use crate::components::transcript::TranscriptView;
 use crate::state::{AppData, Effect, TextInputState};
@@ -95,10 +95,12 @@ impl MainChat {
             return self.find.on_action(action);
         }
         let awaiting = data.session.awaiting();
-        if data.session.active_locked() {
-            if let Action::Scroll(scroll) = action {
-                self.transcript.on_scroll(scroll);
-            }
+        let locked = data.session.active_locked();
+        if let Some(scroll) = key_scroll(&action, awaiting, locked) {
+            self.transcript.on_scroll(scroll);
+            return None;
+        }
+        if locked {
             return None;
         }
         match action {
@@ -120,10 +122,6 @@ impl MainChat {
                         Select::Left | Select::Right => {}
                     }
                 }
-                None
-            }
-            Action::Scroll(scroll) => {
-                self.transcript.on_scroll(scroll);
                 None
             }
             _ => None,
@@ -460,6 +458,20 @@ fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_
     frame.set_cursor_position((input_area.x + last_line_width as u16, cursor_y));
 }
 
+/// The scroll of `action` in the main chat. A text input keeps the plain keys, and a
+/// choice list keeps Up/Down and Prev/Next.
+fn key_scroll(action: &Action, awaiting: &Awaiting, locked: bool) -> Option<Scroll> {
+    match awaiting {
+        _ if locked => action.pager_scroll(),
+        _ if awaiting.accepts_text() => match action {
+            Action::Scroll(scroll) => Some(scroll.clone()),
+            _ => None,
+        },
+        Awaiting::Choice { .. } => action.view_scroll(),
+        _ => action.pager_scroll(),
+    }
+}
+
 pub struct WorkerChat {
     transcript: TranscriptView,
     /// Covers the chat while open, and takes all its input.
@@ -478,7 +490,7 @@ impl WorkerChat {
         if self.find.is_open() {
             return self.find.on_action(action);
         }
-        if let Action::Scroll(scroll) = action {
+        if let Some(scroll) = action.pager_scroll() {
             self.transcript.on_scroll(scroll);
         }
         None
@@ -699,5 +711,24 @@ mod reply_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn plain_keys_scroll_only_where_nothing_takes_them() {
+        let j = Action::Edit(Edit::Type('j'));
+        let down = Action::Select(Select::Down);
+        let scrolls = |action: &Action, awaiting: &Awaiting, locked: bool| {
+            matches!(
+                key_scroll(action, awaiting, locked),
+                Some(Scroll::LineDown)
+            )
+        };
+        assert!(!scrolls(&j, &Awaiting::Message, false));
+        assert!(!scrolls(&j, &choice(false, true), false));
+        assert!(scrolls(&j, &choice(false, false), false));
+        assert!(!scrolls(&down, &choice(false, false), false));
+        assert!(scrolls(&down, &recover(), false));
+        assert!(scrolls(&j, &Awaiting::Message, true));
+        assert!(scrolls(&down, &Awaiting::Message, true));
     }
 }
