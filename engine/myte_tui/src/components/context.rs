@@ -127,7 +127,7 @@ impl ContextOverlay {
                 self.query.process(edit);
                 self.jump = Jump::FromOffset;
             }
-            Action::SubmitNew | Action::Global(_) => {}
+            Action::SubmitNew | Action::Focus(_) | Action::Global(_) => {}
         }
         None
     }

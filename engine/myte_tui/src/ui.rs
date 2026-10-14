@@ -7,6 +7,7 @@ use crate::ui::status::StatusLine;
 mod hint;
 mod status;
 
+pub mod find;
 pub mod markdown;
 pub mod wrap;
 
