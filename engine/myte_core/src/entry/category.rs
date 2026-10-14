@@ -31,10 +31,7 @@ impl Category {
         match self {
             Category::Brief => "brief",
             Category::HouseRule => "house rule",
-            Category::Lore(LoreKind::Region) => "region",
-            Category::Lore(LoreKind::Location) => "location",
-            Category::Lore(LoreKind::Character) => "character",
-            Category::Lore(LoreKind::Item) => "item",
+            Category::Lore(kind) => kind.singular(),
         }
     }
 
@@ -43,10 +40,7 @@ impl Category {
         match self {
             Category::Brief => "brief",
             Category::HouseRule => "house rules",
-            Category::Lore(LoreKind::Region) => "regions",
-            Category::Lore(LoreKind::Location) => "locations",
-            Category::Lore(LoreKind::Character) => "characters",
-            Category::Lore(LoreKind::Item) => "items",
+            Category::Lore(kind) => kind.plural(),
         }
     }
 
@@ -55,8 +49,8 @@ impl Category {
     pub const fn article(&self) -> &'static str {
         match self {
             Category::Brief => "the campaign",
-            Category::Lore(LoreKind::Item) => "an",
-            Category::HouseRule | Category::Lore(_) => "a",
+            Category::HouseRule => "a",
+            Category::Lore(kind) => kind.article(),
         }
     }
 
@@ -65,10 +59,7 @@ impl Category {
         match self {
             Category::Brief => icons::brief(),
             Category::HouseRule => icons::rules(),
-            Category::Lore(LoreKind::Region) => icons::region(),
-            Category::Lore(LoreKind::Location) => icons::location(),
-            Category::Lore(LoreKind::Character) => icons::character(),
-            Category::Lore(LoreKind::Item) => icons::item(),
+            Category::Lore(kind) => kind.icon(),
         }
     }
 }

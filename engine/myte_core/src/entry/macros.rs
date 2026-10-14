@@ -17,7 +17,7 @@ macro_rules! address {
 }
 pub(crate) use address;
 
-/// Implement [`Categorize`] for a lore entry.
+/// Implement [`Categorize`] for a campaign entry.
 macro_rules! categorize {
     ($entry:ty, $category:expr) => {
         impl $crate::entry::Categorize for $entry {
@@ -27,7 +27,7 @@ macro_rules! categorize {
 }
 pub(crate) use categorize;
 
-/// Implement [`Stored`] for a lore entry.
+/// Implement [`Stored`] for a campaign entry.
 macro_rules! stored {
     ($entry:ty, $addr:ty, $($field:ident).+) => {
         impl $crate::entry::Stored for $entry {
@@ -78,7 +78,8 @@ macro_rules! searchable {
 }
 pub(crate) use searchable;
 
-/// Generates a full campaign entry implementation.
+/// Generates a campaign entry body.
+/// Wire it into the campaign with [`stored!`] and [`categorize!`].
 macro_rules! entry {
     (
         $(#[$struct_attr:meta])*
@@ -88,9 +89,7 @@ macro_rules! entry {
                 $vis:vis $field:ident: $ty:ty
             ),* $(,)?
         },
-        label = $($label:ident).+,
-        stored = $($stored:ident).+,
-        categorize = $category:expr $(,)?
+        label = $($label:ident).+ $(,)?
     ) => {
         ::paste::paste! {
             #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
@@ -178,13 +177,6 @@ macro_rules! entry {
                 }
             }
 
-            crate::entry::stored!(
-                $entry,
-                crate::id::Id<$entry>,
-                $($stored).+
-            );
-
-            crate::entry::categorize!($entry, $category);
         }
 
     };
@@ -197,9 +189,7 @@ macro_rules! entry {
                 $vis:vis $field:ident: $ty:ty
             ),* $(,)?
         },
-        singleton,
-        stored = $($stored:ident).+,
-        categorize = $category:expr $(,)?
+        singleton $(,)?
     ) => {
         ::paste::paste! {
             #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
@@ -276,13 +266,6 @@ macro_rules! entry {
                 }
         }
 
-            crate::entry::stored!(
-                $entry,
-                crate::entry::Singleton,
-                $($stored).+
-            );
-
-            crate::entry::categorize!($entry, $category);
         }
 
     };

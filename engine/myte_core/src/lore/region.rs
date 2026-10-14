@@ -4,9 +4,8 @@
 
 use crate::command::Register;
 use crate::crud::{Create, Edit};
-use crate::entry::{Category, entry};
+use crate::entry::entry;
 use crate::field::{NameField, TextField};
-use crate::lore::LoreKind;
 
 /// Region editing commands
 pub fn commands<T: Register>(reg: &mut T) {
@@ -23,6 +22,4 @@ entry! {
         pub description: Option<TextField>,
     },
     label = name,
-    stored = lore.regions,
-    categorize = Category::Lore(LoreKind::Region),
 }

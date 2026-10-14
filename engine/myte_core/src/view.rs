@@ -34,7 +34,7 @@ pub fn brief<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
 #[derive(Debug, Clone, Copy)]
 pub struct Stats {
     /// Entry count per lore kind, in [`LoreKind`] order.
-    pub lore: [(LoreKind, usize); 4],
+    pub lore: [(LoreKind, usize); LoreKind::COUNT],
     pub house_rules: usize,
     pub location_links: usize,
     pub locations_in_regions: usize,
@@ -46,13 +46,7 @@ impl Stats {
     /// Count the entries of `c`.
     pub fn of(c: &Campaign) -> Self {
         Self {
-            lore: [
-                LoreKind::Region,
-                LoreKind::Location,
-                LoreKind::Character,
-                LoreKind::Item,
-            ]
-            .map(|kind| {
+            lore: LoreKind::ALL.map(|kind| {
                 let count = c.lore.iter().filter(|(id, _)| id.kind() == kind).count();
                 (kind, count)
             }),

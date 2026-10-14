@@ -2,7 +2,7 @@
 
 use crate::command::Register;
 use crate::crud::Edit;
-use crate::entry::{Category, entry};
+use crate::entry::{Category, Singleton, categorize, entry, stored};
 use crate::field::{LineField, TextField};
 
 /// Brief editing commands
@@ -27,6 +27,7 @@ entry! {
         pub voice: Option<TextField>,
     },
     singleton,
-    stored = brief,
-    categorize = Category::Brief,
 }
+
+stored!(Brief, Singleton, brief);
+categorize!(Brief, Category::Brief);
