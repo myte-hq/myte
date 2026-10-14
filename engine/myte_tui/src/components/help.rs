@@ -169,7 +169,12 @@ impl Help {
                 Line::from(keybind("Esc / Ctrl + F", "Close the search")),
                 Line::from(""),
                 Line::from("In the timeline".gray().italic()),
-                Line::from(keybind(LEFT_RIGHT, "Scroll the worker columns")),
+                Line::from(keybind(LEFT_RIGHT, "Select an agent column")),
+                Line::from(keybind("Enter", "Open the chat of the selected agent")),
+                Line::from(
+                    "  After 1 s with no key, the view follows new events. A key returns it."
+                        .gray(),
+                ),
                 Line::from(""),
                 Line::from("In the new checkpoint popup".gray().italic()),
                 Line::from(keybind(UP_DOWN, "Switch between stamp and message")),

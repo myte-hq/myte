@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::iter;
 use std::time::{Duration, Instant};
 
 use indexmap::IndexMap;
@@ -12,48 +13,98 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use crate::action::{Action, Select};
 use crate::memo::Memo;
+use crate::pane::Pane;
 use crate::session::checkpoint::NodeKind;
 use crate::session::{Checkpoint, NodesKey, Transcript};
 use crate::state::streaming::{Streaming, StreamingStatus};
 use crate::state::{AppData, Effect, ScrollState};
-use crate::ui::{age, draw_lines, fit};
+use crate::ui::{age, fit};
 
 const SEPARATOR: &str = " ┊ ";
 
 /// Display width of the separator between two cells.
-const SEPARATOR_WIDTH: usize = 3;
+const SEPARATOR_WIDTH: u16 = 3;
 
 /// Narrowest agent cell, without the separator. Cells grow to fill the pane
 /// when the agents leave room.
-const MIN_CELL_WIDTH: usize = 27;
+const MIN_CELL_WIDTH: u16 = 27;
+
+/// How long the user must leave the timeline alone before new events move the view.
+const DRIFT_AFTER: Duration = Duration::from_secs(1);
 
 /// Read-only table of the rounds of the active checkpoint, the round in flight included.
-/// Each row is an event, each column is an agent. The master column stays pinned,
-/// Left and Right scroll the worker columns. The view follows the bottom until the user
-/// scrolls up.
+/// Each row is an event, each column is an agent. The master column stays pinned.
+/// Left and Right select an agent, and the worker columns scroll to keep it in view.
+/// Enter opens the chat of the selected agent.
+///
+/// When a new event arrives and the user pressed no key for [`DRIFT_AFTER`], the view
+/// drifts: it shows the column of each new event and follows the bottom. The selection
+/// stays. The next key ends the drift, restores the view and does nothing else.
 ///
 /// The rows of the committed nodes are cached by the node list, see [`NodesKey`]. Nodes
 /// never change, so only this key matters. The round in flight and the age labels build at
-/// draw time, and only the visible rows become lines. Keep values that change over time
+/// draw time, and only the visible rows draw. Keep values that change over time
 /// out of [`Committed`]: store their inputs, as [`Label`] does. Debug builds check the
 /// cache, see [`Memo::get`].
-#[derive(Default)]
 pub struct Timeline {
     scroll: ScrollState,
+    /// The column of the selected agent. Column 0 is the master.
+    selected: usize,
+    /// The first worker in view right of the master, when the workers do not all fit.
     first_worker: usize,
+    follow: Follow,
     committed: Memo<NodesKey, Committed>,
 }
 
+impl Default for Timeline {
+    fn default() -> Self {
+        let mut scroll = ScrollState::pager();
+        scroll.bottom();
+        Self {
+            scroll,
+            selected: 0,
+            first_worker: 0,
+            follow: Follow::default(),
+            committed: Memo::default(),
+        }
+    }
+}
+
 impl Timeline {
-    pub fn on_action(&mut self, action: Action) -> Option<Effect> {
+    /// Start at the bottom, and wait [`DRIFT_AFTER`] before a drift.
+    pub fn on_show(&mut self) {
+        self.scroll.bottom();
+        self.follow = Follow {
+            last_input: Some(Instant::now()),
+            ..Follow::default()
+        };
+    }
+
+    pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
+        self.follow.last_input = Some(Instant::now());
+        if let Some(drift) = self.follow.drift.take() {
+            self.scroll.offset = drift.offset;
+            self.first_worker = drift.first_worker;
+            return None;
+        }
+        let table = Table::of(committed(&mut self.committed, data), &data.streaming);
+        let last = table.agent_count() - 1;
         match action {
-            Action::Select(Select::Left) => self.first_worker = self.first_worker.saturating_sub(1),
-            Action::Select(Select::Right) => self.first_worker += 1,
+            Action::Select(Select::Left) => {
+                self.selected = self.selected.min(last).saturating_sub(1)
+            }
+            Action::Select(Select::Right) => self.selected = (self.selected + 1).min(last),
+            Action::Submit => {
+                let pane = match &table.agent(self.selected.min(last)).id {
+                    None => Pane::Chat,
+                    Some(id) => Pane::Worker(id.clone()),
+                };
+                return Some(Effect::Show(pane));
+            }
             _ => {
                 if let Some(scroll) = action.pager_scroll() {
                     self.scroll.process(scroll);
@@ -64,60 +115,180 @@ impl Timeline {
     }
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData) {
-        let (id, checkpoint) = data.session.active_checkpoint();
-        let key = data.session.nodes_key(id);
-        let committed = self.committed.get(key, || Committed::of(checkpoint));
-        let table = Table::of(committed, &data.streaming);
-
-        let width = area.width as usize;
-        let fits = width.saturating_sub(MIN_CELL_WIDTH) / (MIN_CELL_WIDTH + SEPARATOR_WIDTH) + 1;
-        let workers = table.agent_count() - 1;
-        self.first_worker = self.first_worker.min(workers.saturating_sub(fits - 1));
-        let mut shown = vec![0];
-        shown.extend((1..=workers).skip(self.first_worker).take(fits - 1));
+        let table = Table::of(committed(&mut self.committed, data), &data.streaming);
+        let count = table.agent_count();
+        self.selected = self.selected.min(count - 1);
+        self.follow
+            .update(table.live_counts(), self.scroll.offset, self.first_worker);
+        let target = match &self.follow.drift {
+            Some(drift) => {
+                self.scroll.bottom();
+                drift.column.min(count - 1)
+            }
+            None => self.selected,
+        };
+        let shown = shown(&mut self.first_worker, target, count, area.width);
+        let grid = Grid::new(&shown, area);
 
         let [head_area, body_area] =
             Layout::vertical([Constraint::Length(3), Constraint::Fill(1)]).areas(area);
+        let drifting = self.follow.drift.is_some();
+        table.draw_head(frame, head_area, &grid, self.selected, drifting);
 
-        let hidden_left = self.first_worker;
-        let hidden_right = workers - hidden_left - (shown.len() - 1);
-        let more = (shown.len() == 1 && hidden_right > 0)
-            .then(|| format!("{SEPARATOR}{hidden_right} workers ›"));
-        let reserved = more.as_deref().map_or(0, UnicodeWidthStr::width);
-        let widths = cell_widths(shown.len(), width.saturating_sub(reserved));
-        frame.render_widget(
-            Paragraph::new(table.head(&shown, &widths, hidden_left, hidden_right, more, width)),
-            head_area,
-        );
-
-        let count = table.row_count();
-        if count == 0 {
+        let rows = table.row_count();
+        if rows == 0 {
             self.scroll.readjust(body_area.height, 1);
             let empty = Line::from("No rounds in this checkpoint yet.".dark_gray().italic());
-            draw_lines(frame, body_area, [empty]);
+            frame.render_widget(empty, body_area);
             return;
         }
-        self.scroll.readjust(body_area.height, count);
-        let rows = table
-            .rows()
-            .skip(self.scroll.offset)
-            .map(|row| row.line(&shown, &widths, width));
-        draw_lines(frame, body_area, rows);
+        self.scroll.readjust(body_area.height, rows);
+        let visible = table.rows().skip(self.scroll.offset);
+        for (y, row) in (body_area.y..body_area.bottom()).zip(visible) {
+            row.draw(frame, &grid, line_at(body_area, y));
+        }
     }
 }
 
-/// Widths of `count` cells that fill `width` columns together with their separators.
-/// The first cells take the remainder of the split, one column each.
-fn cell_widths(count: usize, width: usize) -> Vec<usize> {
-    let room = width.saturating_sub(SEPARATOR_WIDTH * count.saturating_sub(1));
-    let base = (room / count).max(MIN_CELL_WIDTH);
-    let extra = room.saturating_sub(base * count);
-    (0..count).map(|i| base + usize::from(i < extra)).collect()
+/// Finds the new events of the round in flight, and starts or moves the drift.
+#[derive(Default)]
+struct Follow {
+    /// The count of live events per column at the last draw. `None` until the first draw.
+    seen: Option<Vec<usize>>,
+    /// `None` when the user pressed no key since the timeline was made.
+    last_input: Option<Instant>,
+    drift: Option<Drift>,
+}
+
+/// The view follows the events, and keeps the view to restore.
+struct Drift {
+    /// The column of the newest event.
+    column: usize,
+    offset: usize,
+    first_worker: usize,
+}
+
+impl Follow {
+    /// Compare `counts` with the last draw. When a column got a new event and the user is
+    /// idle, drift to it. When more columns got one, the rightmost wins.
+    fn update(&mut self, counts: Vec<usize>, offset: usize, first_worker: usize) {
+        let seen = self.seen.replace(counts);
+        let (Some(seen), Some(counts)) = (seen, &self.seen) else {
+            return;
+        };
+        let grown = counts
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(column, n)| **n > seen.get(*column).copied().unwrap_or(0));
+        let Some((column, _)) = grown else {
+            return;
+        };
+        match &mut self.drift {
+            Some(drift) => drift.column = column,
+            None if self.last_input.is_none_or(|at| at.elapsed() >= DRIFT_AFTER) => {
+                self.drift = Some(Drift {
+                    column,
+                    offset,
+                    first_worker,
+                });
+            }
+            None => {}
+        }
+    }
+}
+
+/// The columns to show in `width` cells: the master, then the workers in view.
+/// The workers in view always hold `target`. When one column fits,
+/// it shows `target` alone.
+fn shown(first_worker: &mut usize, target: usize, count: usize, width: u16) -> Vec<usize> {
+    let fits = width.saturating_sub(MIN_CELL_WIDTH) / (MIN_CELL_WIDTH + SEPARATOR_WIDTH) + 1;
+    let window = usize::from(fits - 1);
+    if window == 0 {
+        return vec![target];
+    }
+    let workers = count - 1;
+    let mut first = *first_worker;
+    if let Some(worker) = target.checked_sub(1) {
+        first = first.clamp((worker + 1).saturating_sub(window), worker);
+    }
+    first = first.min(workers.saturating_sub(window));
+    *first_worker = first;
+    iter::once(0)
+        .chain((1..=workers).skip(first).take(window))
+        .collect()
+}
+
+/// The committed part of the table, from the cache.
+fn committed<'a>(memo: &'a mut Memo<NodesKey, Committed>, data: &AppData) -> &'a Committed {
+    let (id, checkpoint) = data.session.active_checkpoint();
+    memo.get(data.session.nodes_key(id), || Committed::of(checkpoint))
+}
+
+/// The row of `area` at `y`.
+fn line_at(area: Rect, y: u16) -> Rect {
+    Rect {
+        y,
+        height: 1,
+        ..area
+    }
+}
+
+/// The shown columns, each with a fixed x and width. Each cell draws in its own area,
+/// so a symbol that the terminal draws wider than measured cannot move the cells after it.
+struct Grid {
+    /// The column, x and width of each shown cell, left to right.
+    cells: Vec<(usize, u16, u16)>,
+}
+
+impl Grid {
+    /// Split `area` among `shown` columns. The first cells take the remainder
+    /// of the split, one column each.
+    fn new(shown: &[usize], area: Rect) -> Self {
+        let count = u16::try_from(shown.len()).unwrap_or(u16::MAX).max(1);
+        let room = area.width.saturating_sub(SEPARATOR_WIDTH * (count - 1));
+        let base = (room / count).max(MIN_CELL_WIDTH);
+        let extra = room.saturating_sub(base * count);
+        let mut x = area.x;
+        let cells = shown
+            .iter()
+            .zip(0..)
+            .map(|(column, i)| {
+                let width = base + u16::from(i < extra);
+                let cell = (*column, x, width);
+                x = x.saturating_add(width + SEPARATOR_WIDTH);
+                cell
+            })
+            .collect();
+        Self { cells }
+    }
+
+    fn columns(&self) -> impl Iterator<Item = usize> {
+        self.cells.iter().map(|(column, _, _)| *column)
+    }
+
+    /// Draw one row in `line`. `cell` gives the content of a column, if any.
+    fn draw<'a>(&self, frame: &mut Frame, line: Rect, cell: impl Fn(usize) -> Option<Span<'a>>) {
+        for (i, (column, x, width)) in self.cells.iter().enumerate() {
+            if i > 0 {
+                let separator = Rect::new(x - SEPARATOR_WIDTH, line.y, SEPARATOR_WIDTH, 1);
+                frame.render_widget(SEPARATOR.dark_gray(), separator.intersection(line));
+            }
+            let Some(span) = cell(*column) else {
+                continue;
+            };
+            let area = Rect::new(*x, line.y, *width, 1).intersection(line);
+            let text = fit(&span.content, area.width.into());
+            frame.render_widget(Span::styled(text, span.style), area);
+        }
+    }
 }
 
 /// One agent column. The first column is the master.
 #[derive(PartialEq)]
 struct Agent {
+    /// `None` marks the master.
+    id: Option<WorkerId>,
     name: String,
     title: String,
 }
@@ -131,33 +302,23 @@ enum Row {
 }
 
 impl Row {
-    fn line(&self, shown: &[usize], widths: &[usize], width: usize) -> Line<'static> {
+    fn draw(&self, frame: &mut Frame, grid: &Grid, line: Rect) {
         match self {
             Row::Divider(label, style) => {
                 let text = format!("── {} ", label.text());
-                let rest = width.saturating_sub(text.width());
-                Line::from(vec![
+                let rest = usize::from(line.width).saturating_sub(text.width());
+                let divider = Line::from(vec![
                     Span::styled(text, *style),
                     "─".repeat(rest).dark_gray(),
-                ])
+                ]);
+                frame.render_widget(divider, line);
             }
-            Row::Events(cells) => {
-                let mut spans = Vec::new();
-                for (i, (column, cell_width)) in shown.iter().zip(widths).enumerate() {
-                    if i > 0 {
-                        spans.push(SEPARATOR.dark_gray());
-                    }
-                    let cell = cells
-                        .iter()
-                        .find(|(c, _)| c == column)
-                        .map(|(_, span)| span);
-                    spans.push(match cell {
-                        Some(span) => Span::styled(fit(&span.content, *cell_width), span.style),
-                        None => " ".repeat(*cell_width).into(),
-                    });
-                }
-                Line::from(spans)
-            }
+            Row::Events(cells) => grid.draw(frame, line, |column| {
+                cells
+                    .iter()
+                    .find(|(c, _)| *c == column)
+                    .map(|(_, span)| span.clone())
+            }),
         }
     }
 }
@@ -213,6 +374,7 @@ impl Committed {
             .collect::<Vec<_>>();
 
         let mut agents = vec![Agent {
+            id: None,
             name: "Master".to_string(),
             title: String::new(),
         }];
@@ -265,6 +427,7 @@ fn add_workers(
         }
         columns.insert((*id).clone(), first + agents.len());
         agents.push(Agent {
+            id: Some((*id).clone()),
             name: worker.name.to_string(),
             title: format!("{} [{id}]", worker.title),
         });
@@ -316,6 +479,19 @@ impl<'a> Table<'a> {
             .unwrap_or_else(|| &self.agents[column - committed.len()])
     }
 
+    /// The count of events per column in the round in flight.
+    fn live_counts(&self) -> Vec<usize> {
+        let mut counts = vec![0; self.agent_count()];
+        for row in &self.rows {
+            if let Row::Events(cells) = row {
+                for (column, _) in cells {
+                    counts[*column] += 1;
+                }
+            }
+        }
+        counts
+    }
+
     fn row_count(&self) -> usize {
         self.committed.rows.len() + self.rows.len()
     }
@@ -324,46 +500,63 @@ impl<'a> Table<'a> {
         self.committed.rows.iter().chain(&self.rows)
     }
 
-    fn head(
+    /// The agent names, their titles and a rule. The name of the selected agent shows
+    /// reversed. A name marks the columns hidden next to it with ‹ and ›.
+    /// During a drift, the rule says how to return.
+    fn draw_head(
         &self,
-        shown: &[usize],
-        widths: &[usize],
-        hidden_left: usize,
-        hidden_right: usize,
-        more: Option<String>,
-        width: usize,
-    ) -> Vec<Line<'static>> {
-        let mut names = Vec::new();
-        let mut titles = Vec::new();
-        for (i, (column, cell_width)) in shown.iter().zip(widths).enumerate() {
-            if i > 0 {
-                names.push(SEPARATOR.dark_gray());
-                titles.push(SEPARATOR.dark_gray());
-            }
-            let agent = self.agent(*column);
-            let mut name = agent.name.clone();
-            if i == 1 && hidden_left > 0 {
-                name = format!("‹{hidden_left} {name}");
-            }
-            if i + 1 == shown.len() && i > 0 && hidden_right > 0 {
-                name = format!("{name} {hidden_right}›");
-            }
-            let color = if *column == 0 {
-                Color::Yellow
-            } else {
-                Color::Cyan
-            };
-            names.push(fit(&name, *cell_width).fg(color).bold());
-            titles.push(fit(&agent.title, *cell_width).gray());
-        }
-        if let Some(more) = more {
-            names.push(more.dark_gray());
-        }
-        vec![
-            Line::from(names),
-            Line::from(titles),
-            Line::from("─".repeat(width).dark_gray()),
-        ]
+        frame: &mut Frame,
+        area: Rect,
+        grid: &Grid,
+        selected: usize,
+        drifting: bool,
+    ) {
+        let columns = grid.columns().collect::<Vec<_>>();
+        let hidden_after = self.agent_count() - 1 - columns.last().copied().unwrap_or(0);
+        let names = columns
+            .iter()
+            .enumerate()
+            .map(|(i, column)| {
+                let next = i.checked_sub(1).map_or(0, |p| columns[p] + 1);
+                let hidden_before = column - next;
+                let mut name = self.agent(*column).name.clone();
+                if hidden_before > 0 {
+                    name = format!("‹{hidden_before} {name}");
+                }
+                if i + 1 == columns.len() && hidden_after > 0 {
+                    name = format!("{name} {hidden_after}›");
+                }
+                let color = if *column == 0 {
+                    Color::Yellow
+                } else {
+                    Color::Cyan
+                };
+                let mut style = Style::new().fg(color).bold();
+                if *column == selected {
+                    style = style.reversed();
+                }
+                (*column, Span::styled(name, style))
+            })
+            .collect::<HashMap<_, _>>();
+
+        grid.draw(frame, line_at(area, area.y), |column| {
+            names.get(&column).cloned()
+        });
+        grid.draw(frame, line_at(area, area.y + 1), |column| {
+            Some(self.agent(column).title.as_str().gray())
+        });
+        let note = if drifting {
+            " ◌ following events · press a key to return "
+        } else {
+            ""
+        };
+        let rest = usize::from(area.width).saturating_sub(note.width() + 2);
+        let rule = Line::from(vec![
+            "─".repeat(rest).dark_gray(),
+            note.yellow().italic(),
+            "──".dark_gray(),
+        ]);
+        frame.render_widget(rule, line_at(area, area.y + 2));
     }
 }
 
@@ -628,8 +821,10 @@ mod tests {
     use crate::testing::{app_data, draw, text};
 
     /// Draw the timeline, then a fresh timeline with no cache, and compare the two.
+    /// Neither drifts: a fresh timeline sees no new events.
     fn check(timeline: &mut Timeline, data: &mut AppData, width: u16) {
         crate::testing::age(&mut data.session);
+        timeline.on_show();
         let cached = draw(width, 30, |frame| {
             timeline.render(frame, frame.area(), data)
         });
@@ -693,5 +888,76 @@ mod tests {
 
         data.session = Session::default();
         check(&mut timeline, &mut data, 160);
+    }
+
+    fn start(data: &mut AppData, id: &WorkerId, name: &str) {
+        let event = StreamEvent::Harness {
+            ev: HarnessEvent::WorkerStart {
+                id: id.clone(),
+                parent_id: None,
+                name: name.to_string(),
+                title: name.to_string(),
+                prompt: "Go.".to_string(),
+            },
+        };
+        data.streaming.on_stream_event(event, &mut data.session);
+    }
+
+    fn head(timeline: &mut Timeline, data: &AppData) -> String {
+        let buffer = draw(60, 10, |frame| timeline.render(frame, frame.area(), data));
+        text(&buffer).lines().next().unwrap().to_string()
+    }
+
+    #[test]
+    fn an_emoji_cell_does_not_move_the_cells_after_it() {
+        let grid = Grid::new(&[0, 1], Rect::new(0, 0, 57, 1));
+        let row = Row::Events(vec![(0, "✏️👤 Update a character".into()), (1, "x".into())]);
+        let plain = Row::Events(vec![(0, "ab Update a character".into()), (1, "x".into())]);
+        let lines = [row, plain].map(|row| {
+            let buffer = draw(57, 1, |frame| row.draw(frame, &grid, frame.area()));
+            let x = buffer.content.iter().position(|c| c.symbol() == "x");
+            (x, buffer.content.iter().position(|c| c.symbol() == "┊"))
+        });
+        assert_eq!(lines[0], lines[1]);
+        assert_eq!(lines[0], (Some(30), Some(28)));
+    }
+
+    #[test]
+    fn the_view_drifts_to_new_events_and_the_first_key_returns() {
+        let mut data = app_data(Session::default());
+        let mut timeline = Timeline::default();
+        feed(&mut data, None, live_events()[0].clone());
+        let ids = [WorkerId::new(), WorkerId::new(), WorkerId::new()];
+        start(&mut data, &ids[0], "alpha");
+        head(&mut timeline, &data);
+        assert!(timeline.follow.drift.is_none());
+
+        start(&mut data, &ids[1], "bravo");
+        start(&mut data, &ids[2], "charlie");
+        let drifted = head(&mut timeline, &data);
+        assert!(drifted.contains("charlie"), "{drifted}");
+        assert_eq!(timeline.selected, 0);
+
+        assert!(
+            timeline
+                .on_action(Action::Select(Select::Right), &data)
+                .is_none()
+        );
+        assert_eq!(timeline.selected, 0);
+        let back = head(&mut timeline, &data);
+        assert!(back.contains("alpha"), "{back}");
+
+        timeline.on_action(Action::Select(Select::Right), &data);
+        timeline.on_action(Action::Select(Select::Right), &data);
+        assert!(head(&mut timeline, &data).contains("bravo"));
+        let effect = timeline.on_action(Action::Submit, &data);
+        assert!(matches!(effect, Some(Effect::Show(Pane::Worker(id))) if id == ids[1]));
+
+        start(&mut data, &WorkerId::new(), "delta");
+        head(&mut timeline, &data);
+        assert!(
+            timeline.follow.drift.is_none(),
+            "the user pressed a key less than 1 s ago"
+        );
     }
 }

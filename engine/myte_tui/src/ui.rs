@@ -23,24 +23,30 @@ pub const ARROWS: &str = "⏶⏷⏴⏵";
 
 /// The first line of `text`, cut to `width` display columns with an ellipsis,
 /// then padded with spaces to exactly `width` columns.
+///
+/// Measures each grapheme as the buffer does, so that an emoji with a variation
+/// selector, such as "✏️", counts as two columns.
 pub fn fit(text: &str, width: usize) -> String {
-    use unicode_width::UnicodeWidthChar;
+    use ratatui::buffer::CellWidth;
 
-    let line = text.lines().next().unwrap_or("");
+    let line = Span::raw(text.lines().next().unwrap_or(""));
+    let graphemes = line
+        .styled_graphemes(Style::default())
+        .map(|g| (g.symbol, usize::from(g.symbol.cell_width())))
+        .collect::<Vec<_>>();
     let mut out = String::new();
     let mut used = 0;
-    let total: usize = line.chars().filter_map(|c| c.width()).sum();
+    let total: usize = graphemes.iter().map(|(_, w)| w).sum();
     let budget = if total > width {
         width.saturating_sub(1)
     } else {
         width
     };
-    for c in line.chars() {
-        let w = c.width().unwrap_or(0);
+    for (symbol, w) in graphemes {
         if used + w > budget {
             break;
         }
-        out.push(c);
+        out.push_str(symbol);
         used += w;
     }
     if total > width && width > 0 {

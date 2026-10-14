@@ -97,6 +97,9 @@ impl PaneState {
     }
 
     pub fn show(&mut self, pane: Pane) {
+        if pane == Pane::Timeline {
+            self.timeline.on_show();
+        }
         self.shown = pane;
     }
 
@@ -171,7 +174,7 @@ impl PaneState {
             Pane::SessionSelect => self.session_picker.on_action(action, data),
             Pane::SessionHub => self.session_hub.on_action(action, data),
             Pane::Campaign => None,
-            Pane::Timeline => self.timeline.on_action(action),
+            Pane::Timeline => self.timeline.on_action(action, data),
             Pane::Chat => self.main_chat.on_action(action, data),
             Pane::Worker(worker_id) => self
                 .worker_chat

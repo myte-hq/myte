@@ -100,7 +100,9 @@ impl<'a> HintLine<'a> {
                         Pane::Timeline => {
                             left.extend(left_keybind("Esc", "Hub"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind(LEFT_RIGHT, "Worker columns"));
+                            left.extend(left_keybind(LEFT_RIGHT, "Select agent"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("Enter", "Open chat"));
                         }
                         Pane::Chat => {
                             left.extend(left_keybind("Esc", "Hub"));
