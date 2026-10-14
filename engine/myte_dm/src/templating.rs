@@ -22,6 +22,7 @@ pub fn create_tera_instance(templates: &Templates, state: &RoundState) -> tera::
     let mut tera = Tera::new();
     tera.register_function("brief", render_campaign_view(view::brief, state));
     tera.register_function("stats", render_campaign_view(view::stats, state));
+    tera.register_function("metadata", render_campaign_view(view::metadata, state));
     tera.register_function(
         "house_rules",
         render_campaign_view(view::house_rules, state),

@@ -5,3 +5,4 @@ Changes made during your run show in tool results, not here.
 
 {{ brief() }}
 {{ stats() }}
+{{ metadata() }}
