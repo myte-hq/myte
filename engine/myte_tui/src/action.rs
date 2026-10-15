@@ -48,6 +48,8 @@ pub enum Global {
     Undo,
     Redo,
     SaveAs,
+    /// Open or close the export of the active campaign.
+    Export,
     ShowReasoning,
     ShowToolCalls,
     ShowConsole,

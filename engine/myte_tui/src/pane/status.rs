@@ -105,7 +105,6 @@ impl ViewStatus {
 pub fn status(pane: &Pane, session: &Session, hub_selection: &CheckpointId) -> ViewStatus {
     let cursor = &session.cursor;
     match pane {
-        Pane::SessionSelect => ViewStatus::Current,
         Pane::SessionHub if hub_selection == cursor => ViewStatus::Current,
         Pane::SessionHub => ViewStatus::Stale {
             reason: None,

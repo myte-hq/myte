@@ -59,7 +59,6 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
         KeyCode::Char('n') => Some(Action::Select(Select::Next)),
         KeyCode::Char('p') => Some(Action::Select(Select::Prev)),
 
-        KeyCode::Esc => Some(Action::Global(Global::Quit)),
         KeyCode::Char('q') => Some(Action::Global(Global::Quit)),
         KeyCode::Char('c') => Some(Action::Global(Global::Cancel)),
         KeyCode::Char('i') => Some(Action::Global(Global::Interrupt)),
@@ -69,7 +68,8 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
         KeyCode::Char('l') => Some(Action::Global(Global::ShowConsole)),
         KeyCode::Char('f') => Some(Action::Global(Global::Find)),
         KeyCode::Char('g') => Some(Action::Global(Global::JumpActive)),
-        KeyCode::Char('e') => Some(Action::Global(Global::ShowToolCalls)),
+        KeyCode::Char('a') => Some(Action::Global(Global::ShowToolCalls)),
+        KeyCode::Char('e') => Some(Action::Global(Global::Export)),
         KeyCode::Char('r') => Some(Action::Global(Global::ShowReasoning)),
         KeyCode::Char('h') => Some(Action::Global(Global::ShowHelp)),
         KeyCode::Char('o') => Some(Action::Global(Global::ShowConfig)),

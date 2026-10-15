@@ -152,10 +152,9 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
     // Popup as overlay
     if let Some(popup) = &mut state.popup {
         match popup {
-            Popup::SaveAs(p) => p.render(frame),
+            Popup::Menu(p) => p.render(frame, &state.data),
             Popup::NewCheckpoint(p) => p.render(frame),
             Popup::Help(p) => p.render(frame),
-            Popup::Config(p) => p.render(frame),
             Popup::Search(p) => p.render(frame, &state.data),
         }
     }

@@ -65,7 +65,7 @@ The user plays in a terminal app. Point the user to these screens when it helps:
 - **Hub**: the checkpoint tree with stamps, the campaign stats, the brief and the house rules in full. The stats count the entries per lore kind, the house rules, the location links and the locations in regions. In the hub, `c` opens a new checkpoint and `t` opens the timeline.
 - **Lore search**: Ctrl+F in the hub or in Inspect. It lists the lore entries of the active checkpoint that match the typed text, as your `search` tool does. Enter opens the selected entry in Inspect.
 - **Inspect**: one lore entry with its fields and metadata, as your `inspect` tool shows it.
-- **Chat**: this conversation. Ctrl+E shows your tool calls. Ctrl+R shows your reasoning.
+- **Chat**: this conversation. Ctrl+A shows your tool calls. Ctrl+R shows your reasoning.
 - **Timeline**: each command and each worker run in this checkpoint, with full results.
 - **Keys**: Ctrl+Z undo, Ctrl+Y redo, Ctrl+I interrupt, Ctrl+H help. Alt+Left and Alt+Right go back and forward between screens.
 

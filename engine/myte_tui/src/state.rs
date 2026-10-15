@@ -13,10 +13,13 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
 use crate::components::console::ConsoleState;
+use crate::components::export::Export;
 use crate::components::help::Help;
 use crate::components::lore_search::LoreSearch;
+use crate::components::menu::{Menu, Sub, SubMenu};
 use crate::components::new_checkpoint::NewCheckpoint;
 use crate::components::save_as::SaveAs;
+use crate::components::session_picker::SessionPicker;
 use crate::components::settings::SettingsMenu;
 use crate::config::{self, ClientConfig};
 use crate::log::LogEntry;
@@ -70,10 +73,9 @@ pub struct AppData {
 }
 
 pub enum Popup {
-    SaveAs(SaveAs),
+    Menu(Menu),
     NewCheckpoint(NewCheckpoint),
     Help(Help),
-    Config(Box<SettingsMenu>),
     Search(LoreSearch),
 }
 
@@ -109,13 +111,25 @@ impl AppState {
         })
     }
 
-    /// Open the provider settings popup, with an optional message at the bottom.
+    /// Open the provider settings, with an optional message at the bottom.
     pub fn open_config(&mut self, notice: Option<String>) {
-        self.popup = Some(Popup::Config(Box::new(SettingsMenu::new(
-            self.settings.clone(),
-            self.task_pipe.clone(),
-            notice,
-        ))));
+        let settings = SettingsMenu::new(self.settings.clone(), self.task_pipe.clone(), notice);
+        self.show_sub_menu(SubMenu::Settings(Box::new(settings)));
+    }
+
+    /// Show `sub` in the open menu, or open a menu with only `sub`.
+    fn show_sub_menu(&mut self, sub: SubMenu) {
+        match &mut self.popup {
+            Some(Popup::Menu(menu)) => menu.open(sub),
+            _ => self.popup = Some(Popup::Menu(Menu::standalone(sub))),
+        }
+    }
+
+    fn settings_menu(&mut self) -> Option<&mut SettingsMenu> {
+        match &mut self.popup {
+            Some(Popup::Menu(menu)) => menu.settings_mut(),
+            _ => None,
+        }
     }
 
     /// Start the task that keeps the OAuth session token of the harness fresh.
@@ -156,8 +170,8 @@ impl AppState {
                 self.data.auth_error = Some(message);
             }
             other => {
-                if let Some(Popup::Config(popup)) = &mut self.popup {
-                    popup.on_task_event(other);
+                if let Some(settings) = self.settings_menu() {
+                    settings.on_task_event(other);
                 }
             }
         }
@@ -169,10 +183,9 @@ impl AppState {
             Action::Global(action) => handle_global_action(self, action),
             _ => {
                 let effect = match &mut self.popup {
-                    Some(Popup::SaveAs(popup)) => popup.on_action(action),
+                    Some(Popup::Menu(popup)) => popup.on_action(action, &self.data),
                     Some(Popup::NewCheckpoint(popup)) => popup.on_action(action),
                     Some(Popup::Help(popup)) => popup.on_action(action),
-                    Some(Popup::Config(popup)) => popup.on_action(action),
                     Some(Popup::Search(popup)) => popup.on_action(action, &self.data),
                     None if self.data.show_console => self.console.on_action(action, &self.data),
                     None => self.pane.on_action(action, &self.data),
@@ -290,7 +303,6 @@ impl AppData {
 /// Elm-inspired app effects created by UI components in response to user actions.
 /// This allows components to run code that affect other parts of app state, without closures or pointer aliasing.
 pub enum Effect {
-    #[expect(dead_code, reason = "no component quits through an effect yet")]
     Quit,
     /// Start a round that answers the current `Awaiting` of the session.
     SendReply(Reply),
@@ -306,7 +318,8 @@ pub enum Effect {
     Inspect(LoreId),
     EnterSession(SessionKey),
     SaveSessionAs(SessionKey),
-    ContinueActiveSession,
+    /// Show a sub-menu of the main menu.
+    OpenSubMenu(Sub),
     /// Point the session cursor at another checkpoint.
     MoveCursor(CheckpointId),
     ClosePopup,
@@ -327,15 +340,15 @@ impl Effect {
                 stamp,
                 message,
             } => create_checkpoint(state, mode, stamp, message),
-            Effect::Show(pane) => init_and_show(state, pane),
+            Effect::Show(pane) => state.pane.show(pane),
             Effect::Inspect(id) => {
                 state.popup = None;
                 let anchor = LoreAnchor::head(&state.data.session, id);
-                init_and_show(state, Pane::Inspect(anchor));
+                state.pane.show(Pane::Inspect(anchor));
             }
             Effect::EnterSession(key) => enter_session(state, key),
-            Effect::ContinueActiveSession => state.pane.show(Pane::SessionHub),
             Effect::SaveSessionAs(new_key) => save_session_as(state, new_key),
+            Effect::OpenSubMenu(sub) => open_sub_menu(state, sub),
             Effect::MoveCursor(id) => move_cursor(state, id),
             Effect::ClosePopup => state.popup = None,
             Effect::ApplyConfig(settings) => apply_settings(state, *settings),
@@ -353,30 +366,12 @@ fn view_is_current(state: &AppState) -> bool {
     current
 }
 
-fn init_and_show(state: &mut AppState, pane: Pane) {
-    state.pane.show(pane);
-    on_shown(state);
-}
-
-/// Load what the shown pane reads. Every change of pane that is not a plain
-/// [`PaneState::show`] goes through here too.
-fn on_shown(state: &mut AppState) {
-    if *state.pane.shown() == Pane::SessionSelect {
-        match persistence::find_sessions() {
-            Ok(dir) => state.data.session_dir = dir,
-            Err(err) => tracing::error!("{err}"),
-        }
-    }
-}
-
 /// Alt+Left and Alt+Right. A popup or the console keeps the shown pane.
 fn walk_history(state: &mut AppState, step: fn(&mut PaneState) -> bool) {
     if state.popup.is_some() || state.data.show_console {
         return;
     }
-    if step(&mut state.pane) {
-        on_shown(state);
-    }
+    step(&mut state.pane);
 }
 
 fn save_session_as(state: &mut AppState, new_key: SessionKey) {
@@ -421,8 +416,9 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::Back => walk_history(state, PaneState::back),
         Global::Forward => walk_history(state, PaneState::forward),
         Global::ShowHelp => toggle_help(state),
-        Global::ShowConfig => toggle_config(state),
-        Global::SaveAs => open_save_as(state),
+        Global::ShowConfig => toggle_sub_menu(state, Sub::Settings),
+        Global::SaveAs => toggle_sub_menu(state, Sub::SaveAs),
+        Global::Export => toggle_sub_menu(state, Sub::Export),
         Global::Close => context_aware_close(state),
         Global::Quit => save_and_quit(state),
         Global::Cancel => cancel_streaming(state),
@@ -442,7 +438,7 @@ fn toggle_timeline(state: &mut AppState) {
         return;
     }
     if let Some(pane) = state.pane.toggle_timeline(&state.data) {
-        init_and_show(state, pane);
+        state.pane.show(pane);
     }
 }
 
@@ -453,7 +449,7 @@ fn jump_active(state: &mut AppState) {
         return;
     }
     match state.pane.status(&state.data.session).into_jump() {
-        Some(Jump::Show(pane)) => init_and_show(state, pane),
+        Some(Jump::Show(pane)) => state.pane.show(pane),
         Some(Jump::HubToCursor) => state.pane.select_cursor(&state.data.session),
         None => {}
     }
@@ -484,12 +480,36 @@ fn toggle_help(state: &mut AppState) {
     }
 }
 
-fn toggle_config(state: &mut AppState) {
-    match state.popup {
-        Some(Popup::Config(..)) => state.popup = None,
-        Some(_) => {}
-        None => state.open_config(None),
+/// Ctrl+O, Ctrl+S and Ctrl+E. Over the menu or over no popup, open the sub-menu.
+/// When it is open, close it as Esc does, but without the inner close of the settings.
+fn toggle_sub_menu(state: &mut AppState, sub: Sub) {
+    match &mut state.popup {
+        Some(Popup::Menu(menu)) if menu.sub().is_some_and(|open| open.kind() == sub) => {
+            if !menu.leave_sub() {
+                state.popup = None;
+            }
+        }
+        Some(Popup::Menu(..)) | None => open_sub_menu(state, sub),
+        Some(..) => {}
     }
+}
+
+fn open_sub_menu(state: &mut AppState, sub: Sub) {
+    let sub = match sub {
+        Sub::Sessions => {
+            match persistence::find_sessions() {
+                Ok(dir) => state.data.session_dir = dir,
+                Err(err) => tracing::error!("{err}"),
+            }
+            SubMenu::Sessions(SessionPicker::default())
+        }
+        Sub::Settings => return state.open_config(None),
+        Sub::Export => SubMenu::Export(Export),
+        Sub::SaveAs => {
+            SubMenu::SaveAs(SaveAs::new(state.data.session_key.as_deref().unwrap_or("")))
+        }
+    };
+    state.show_sub_menu(sub);
 }
 
 /// Switch to the provider in `settings`. A round already in flight keeps the old harness,
@@ -501,8 +521,8 @@ fn apply_settings(state: &mut AppState, mut settings: ClientConfig) {
         Ok(harness) => harness,
         Err(err) => {
             tracing::error!("cannot start engine: {err}");
-            if let Some(Popup::Config(popup)) = &mut state.popup {
-                popup.show_error(format!("Cannot start the engine: {err}"));
+            if let Some(settings) = state.settings_menu() {
+                settings.show_error(format!("Cannot start the engine: {err}"));
             }
             return;
         }
@@ -568,19 +588,9 @@ fn move_cursor(state: &mut AppState, id: CheckpointId) {
     state.data.autosave_session();
 }
 
-fn open_save_as(state: &mut AppState) {
-    if state.popup.is_some() {
-        return;
-    }
-
-    state.popup = Some(Popup::SaveAs(SaveAs::new(
-        state.data.session_key.as_deref().unwrap_or(""),
-    )))
-}
-
 fn context_aware_close(state: &mut AppState) {
-    if let Some(Popup::Config(popup)) = &mut state.popup
-        && popup.on_close()
+    if let Some(Popup::Menu(menu)) = &mut state.popup
+        && menu.on_close()
     {
         return;
     }
@@ -595,10 +605,10 @@ fn context_aware_close(state: &mut AppState) {
         match state.pane.zoom_out() {
             Some(Pane::SessionHub) => {
                 state.pane.select_cursor(&state.data.session);
-                init_and_show(state, Pane::SessionHub);
+                state.pane.show(Pane::SessionHub);
             }
-            Some(new_pane) => init_and_show(state, new_pane),
-            None => save_and_quit(state),
+            Some(new_pane) => state.pane.show(new_pane),
+            None => state.popup = Some(Popup::Menu(Menu::default())),
         }
     }
 }
@@ -740,8 +750,10 @@ fn after_round(state: &mut AppState) {
     }
 }
 
+/// The menu greys out Sessions while a round streams. The check here is a fallback.
 fn enter_session(state: &mut AppState, key: SessionKey) {
     if state.data.session_key.as_ref().is_some_and(|sk| sk == &key) {
+        state.popup = None;
         state
             .pane
             .show(Pane::Chat(state.data.session.cursor.clone()));
@@ -786,6 +798,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
         Session::new(Box::default())
     };
 
+    state.popup = None;
     state.data.session_key = if is_anon { None } else { Some(key) };
     state.data.session = session;
     state.data.streaming.reset();
@@ -859,10 +872,19 @@ mod tests {
         unsafe { std::env::set_var("XDG_DATA_HOME", &data_dir) };
     }
 
-    /// Chat -> Hub -> SessionSelect.
+    /// Hub -> menu -> Sessions.
     fn open_picker(state: &mut AppState) {
         state.on_action(Action::Global(Global::Close));
-        state.on_action(Action::Global(Global::Close));
+        state.on_action(Action::Edit(Edit::Type('2')));
+        assert_eq!(open_menu(state), Some((Some(Sub::Sessions), false)));
+    }
+
+    /// The open sub-menu of the menu popup, and whether it is standalone.
+    fn open_menu(state: &AppState) -> Option<(Option<Sub>, bool)> {
+        match &state.popup {
+            Some(Popup::Menu(menu)) => Some((menu.sub().map(SubMenu::kind), menu.is_standalone())),
+            _ => None,
+        }
     }
 
     /// Type a key into the picker and submit it.
@@ -1147,11 +1169,15 @@ mod tests {
 
         let mut state = app();
         let root = state.data.session.cursor.clone();
-        state.pane.show(Pane::SessionSelect);
+        state.on_action(Action::Global(Global::Close));
         state.on_action(Action::Global(Global::ToggleTimeline));
-        assert_eq!(state.pane.shown(), &Pane::SessionSelect);
+        assert_eq!(
+            state.pane.shown(),
+            &Pane::SessionHub,
+            "the menu keeps the pane"
+        );
+        state.on_action(Action::Global(Global::Close));
 
-        state.pane.show(Pane::SessionHub);
         state.on_action(Action::Global(Global::ToggleTimeline));
         assert_eq!(state.pane.shown(), &Pane::Timeline(root.clone()));
         state.on_action(Action::Global(Global::ToggleTimeline));
@@ -1643,14 +1669,130 @@ mod tests {
         let (mut state, ..) = lore_app();
         search_and_enter(&mut state, "brannoc");
         state.on_action(Action::Global(Global::Close));
-        state.on_action(Action::Global(Global::Close));
-        assert_eq!(state.pane.shown(), &Pane::SessionSelect);
+        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        open_picker(&mut state);
         enter_via_picker(&mut state, "other");
+        assert!(state.popup.is_none(), "entering a session closes the menu");
         assert_eq!(state.pane.shown(), &Pane::SessionHub);
 
         state.on_action(Action::Global(Global::Back));
-        assert_eq!(state.pane.shown(), &Pane::SessionSelect);
-        state.on_action(Action::Global(Global::Back));
-        assert_eq!(state.pane.shown(), &Pane::SessionSelect);
+        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+    }
+
+    #[test]
+    fn esc_on_the_hub_opens_the_menu_and_esc_again_resumes() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_menu_resume_test");
+
+        let mut state = app();
+        state.on_action(Action::Global(Global::Close));
+        assert_eq!(open_menu(&state), Some((None, false)));
+        state.on_action(Action::Global(Global::Close));
+        assert!(state.popup.is_none());
+        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        assert!(!state.quit);
+
+        state.on_action(Action::Global(Global::Close));
+        state.on_action(Action::Submit);
+        assert!(state.popup.is_none(), "Resume closes the menu");
+    }
+
+    #[test]
+    fn esc_from_a_menu_entry_goes_back_to_the_menu_with_its_cursor_kept() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_menu_back_test");
+
+        let mut state = app();
+        state.on_action(Action::Global(Global::Close));
+        state.on_action(Action::Edit(Edit::Type('j')));
+        state.on_action(Action::Edit(Edit::Type(' ')));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Sessions), false)));
+
+        state.on_action(Action::Global(Global::Close));
+        assert_eq!(open_menu(&state), Some((None, false)));
+        state.on_action(Action::Submit);
+        assert_eq!(open_menu(&state), Some((Some(Sub::Sessions), false)));
+    }
+
+    #[test]
+    fn a_reopened_menu_starts_on_resume() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_menu_cursor_test");
+
+        let mut state = app();
+        state.on_action(Action::Global(Global::Close));
+        state.on_action(Action::Select(crate::action::Select::Down));
+        state.on_action(Action::Global(Global::Close));
+        state.on_action(Action::Global(Global::Close));
+        state.on_action(Action::Submit);
+        assert!(state.popup.is_none());
+    }
+
+    #[test]
+    fn a_key_bind_opens_its_entry_alone_and_esc_closes_it_all() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_menu_standalone_test");
+
+        let mut state = app();
+        state.on_action(Action::Global(Global::Export));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Export), true)));
+        state.on_action(Action::Global(Global::SaveAs));
+        assert_eq!(open_menu(&state), Some((Some(Sub::SaveAs), true)));
+        state.on_action(Action::Global(Global::Close));
+        assert!(state.popup.is_none());
+    }
+
+    #[test]
+    fn a_key_bind_in_the_menu_opens_its_entry_and_toggles_back() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_menu_bind_test");
+
+        let mut state = app();
+        state.on_action(Action::Global(Global::Close));
+        state.on_action(Action::Global(Global::ShowConfig));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Settings), false)));
+        state.on_action(Action::Global(Global::ShowConfig));
+        assert_eq!(open_menu(&state), Some((None, false)));
+
+        state.on_action(Action::Global(Global::Close));
+        state.on_action(Action::Global(Global::ShowConfig));
+        state.on_action(Action::Global(Global::ShowConfig));
+        assert!(state.popup.is_none());
+    }
+
+    #[test]
+    fn other_popups_block_the_menu_key_binds() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_menu_blocked_test");
+
+        let mut state = app();
+        state.on_action(Action::Global(Global::ShowHelp));
+        state.on_action(Action::Global(Global::Export));
+        assert!(matches!(state.popup, Some(Popup::Help(..))));
+    }
+
+    #[tokio::test]
+    async fn sessions_is_blocked_while_a_round_streams() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_menu_streaming_test");
+
+        let mut state = app();
+        start_draft(&mut state);
+        state.on_action(Action::Global(Global::Close));
+        state.on_action(Action::Edit(Edit::Type('2')));
+        assert_eq!(open_menu(&state), Some((None, false)));
+        state.on_action(Action::Submit);
+        assert_eq!(open_menu(&state), Some((None, false)));
+    }
+
+    #[test]
+    fn save_and_quit_from_the_menu() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_menu_quit_test");
+
+        let mut state = app();
+        state.on_action(Action::Global(Global::Close));
+        state.on_action(Action::Edit(Edit::Type('6')));
+        assert!(state.quit);
     }
 }

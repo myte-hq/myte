@@ -1,0 +1,319 @@
+//! The main menu. Esc on the Hub opens it. The menu holds its sub-menus, so the
+//! popup slot of the app has one owner for each of them.
+//!
+//! A key bind can open a sub-menu directly. Such a sub-menu is standalone:
+//! Esc closes the whole menu, not only the sub-menu.
+
+use ratatui::prelude::*;
+use ratatui::widgets::{Block, BorderType, Borders, Clear};
+
+use crate::action::{Action, Edit, Select};
+use crate::components::export::Export;
+use crate::components::save_as::SaveAs;
+use crate::components::session_picker::SessionPicker;
+use crate::components::settings::SettingsMenu;
+use crate::state::{AppData, Effect};
+use crate::ui::{INTERACTIVE, SELECTED};
+
+/// The display width of each menu button.
+const BUTTON_WIDTH: usize = 22;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    Resume,
+    Sessions,
+    Settings,
+    Export,
+    SaveAs,
+    Quit,
+}
+
+pub const ENTRIES: [Entry; 6] = [
+    Entry::Resume,
+    Entry::Sessions,
+    Entry::Settings,
+    Entry::Export,
+    Entry::SaveAs,
+    Entry::Quit,
+];
+
+impl Entry {
+    fn label(self) -> &'static str {
+        match self {
+            Entry::Resume => "Resume",
+            Entry::Sessions => "Sessions",
+            Entry::Settings => "Settings",
+            Entry::Export => "Export",
+            Entry::SaveAs => "Save as",
+            Entry::Quit => "Save & quit",
+        }
+    }
+
+    fn bind(self) -> &'static str {
+        match self {
+            Entry::Resume => "Esc",
+            Entry::Sessions => "",
+            Entry::Settings => "Ctrl+O",
+            Entry::Export => "Ctrl+E",
+            Entry::SaveAs => "Ctrl+S",
+            Entry::Quit => "Ctrl+Q",
+        }
+    }
+
+    /// A session switch drops the round in flight, so Sessions waits for the round.
+    pub fn enabled(self, data: &AppData) -> bool {
+        !(self == Entry::Sessions && data.streaming.is_streaming())
+    }
+
+    fn effect(self) -> Effect {
+        match self {
+            Entry::Resume => Effect::ClosePopup,
+            Entry::Sessions => Effect::OpenSubMenu(Sub::Sessions),
+            Entry::Settings => Effect::OpenSubMenu(Sub::Settings),
+            Entry::Export => Effect::OpenSubMenu(Sub::Export),
+            Entry::SaveAs => Effect::OpenSubMenu(Sub::SaveAs),
+            Entry::Quit => Effect::Quit,
+        }
+    }
+}
+
+/// Names a sub-menu, without its state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sub {
+    Sessions,
+    Settings,
+    Export,
+    SaveAs,
+}
+
+pub enum SubMenu {
+    Sessions(SessionPicker),
+    Settings(Box<SettingsMenu>),
+    Export(Export),
+    SaveAs(SaveAs),
+}
+
+impl SubMenu {
+    pub fn kind(&self) -> Sub {
+        match self {
+            SubMenu::Sessions(..) => Sub::Sessions,
+            SubMenu::Settings(..) => Sub::Settings,
+            SubMenu::Export(..) => Sub::Export,
+            SubMenu::SaveAs(..) => Sub::SaveAs,
+        }
+    }
+}
+
+/// A new menu has its cursor on Resume.
+#[derive(Default)]
+pub struct Menu {
+    cursor: usize,
+    sub: Option<SubMenu>,
+    standalone: bool,
+}
+
+impl Menu {
+    /// A menu that shows only `sub`. Esc closes the whole menu.
+    pub fn standalone(sub: SubMenu) -> Self {
+        Self {
+            cursor: 0,
+            sub: Some(sub),
+            standalone: true,
+        }
+    }
+
+    /// Show `sub` in place of the open sub-menu or the entry list.
+    pub fn open(&mut self, sub: SubMenu) {
+        self.sub = Some(sub);
+    }
+
+    pub fn sub(&self) -> Option<&SubMenu> {
+        self.sub.as_ref()
+    }
+
+    pub fn is_standalone(&self) -> bool {
+        self.standalone
+    }
+
+    pub fn cursor(&self) -> Entry {
+        ENTRIES[self.cursor]
+    }
+
+    pub fn settings_mut(&mut self) -> Option<&mut SettingsMenu> {
+        match &mut self.sub {
+            Some(SubMenu::Settings(settings)) => Some(settings),
+            _ => None,
+        }
+    }
+
+    /// Close the sub-menu. Returns false when the whole menu closes:
+    /// with no sub-menu, or with a standalone one.
+    pub fn leave_sub(&mut self) -> bool {
+        self.sub.take().is_some() && !self.standalone
+    }
+
+    /// Esc. The settings close their model list or sign-in first.
+    /// Returns false when the whole menu closes.
+    pub fn on_close(&mut self) -> bool {
+        if let Some(settings) = self.settings_mut()
+            && settings.on_close()
+        {
+            return true;
+        }
+        self.leave_sub()
+    }
+
+    pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
+        match &mut self.sub {
+            Some(SubMenu::Sessions(picker)) => picker.on_action(action, data),
+            Some(SubMenu::Settings(settings)) => settings.on_action(action),
+            Some(SubMenu::Export(export)) => export.on_action(action),
+            Some(SubMenu::SaveAs(save_as)) => save_as.on_action(action),
+            None => self.on_list_action(action, data),
+        }
+    }
+
+    fn on_list_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
+        let entry = match action {
+            Action::Select(Select::Up | Select::Prev) | Action::Edit(Edit::Type('k')) => {
+                self.cursor = self.cursor.saturating_sub(1);
+                return None;
+            }
+            Action::Select(Select::Down | Select::Next) | Action::Edit(Edit::Type('j')) => {
+                self.cursor = (self.cursor + 1).min(ENTRIES.len() - 1);
+                return None;
+            }
+            Action::Submit | Action::Edit(Edit::Type(' ')) => self.cursor(),
+            Action::Edit(Edit::Type(digit)) => {
+                let at = digit.to_digit(10)?.checked_sub(1)? as usize;
+                let entry = *ENTRIES.get(at)?;
+                self.cursor = at;
+                entry
+            }
+            _ => return None,
+        };
+        entry.enabled(data).then(|| entry.effect())
+    }
+
+    pub fn render(&self, frame: &mut Frame, data: &AppData) {
+        match &self.sub {
+            Some(SubMenu::Sessions(picker)) => picker.render(frame, data),
+            Some(SubMenu::Settings(settings)) => settings.render(frame),
+            Some(SubMenu::Export(export)) => export.render(frame),
+            Some(SubMenu::SaveAs(save_as)) => save_as.render(frame),
+            None => self.render_list(frame, data),
+        }
+    }
+
+    fn render_list(&self, frame: &mut Frame, data: &AppData) {
+        let frame_area = frame.area();
+        let width = frame_area.width.min(BUTTON_WIDTH as u16 + 4);
+        let height = frame_area.height.min(ENTRIES.len() as u16 + 2);
+        let area = Rect {
+            x: frame_area.x + (frame_area.width - width) / 2,
+            y: frame_area.y + (frame_area.height - height) / 2,
+            width,
+            height,
+        };
+
+        let block = Block::new()
+            .title("Menu".fg(INTERACTIVE).bold())
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(INTERACTIVE));
+        let inner = block.inner(area).inner(Margin::new(1, 0));
+        frame.render_widget(Clear, area);
+        frame.render_widget(block, area);
+
+        let buttons = ENTRIES.iter().enumerate().map(|(at, &entry)| {
+            let style = match (at == self.cursor, entry.enabled(data)) {
+                (true, true) => SELECTED.underlined(),
+                (true, false) => Style::new()
+                    .fg(Color::Black)
+                    .bg(Color::DarkGray)
+                    .underlined(),
+                (false, true) => Style::new().fg(Color::White),
+                (false, false) => Style::new().fg(Color::DarkGray),
+            };
+            Line::styled(button(at + 1, entry), style)
+        });
+        crate::ui::draw_lines(frame, inner, buttons);
+    }
+}
+
+/// The number and the label on the left, the key bind on the right.
+fn button(number: usize, entry: Entry) -> String {
+    let left = format!(" {number} {}", entry.label());
+    let right = format!("{} ", entry.bind());
+    let gap = BUTTON_WIDTH.saturating_sub(left.len() + right.len());
+    format!("{left}{}{right}", " ".repeat(gap))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::Session;
+
+    fn data() -> AppData {
+        crate::testing::app_data(Session::default())
+    }
+
+    fn press(menu: &mut Menu, ch: char) -> Option<Effect> {
+        menu.on_action(Action::Edit(Edit::Type(ch)), &data())
+    }
+
+    #[test]
+    fn each_button_has_the_same_width() {
+        for (at, &entry) in ENTRIES.iter().enumerate() {
+            assert_eq!(button(at + 1, entry).len(), BUTTON_WIDTH, "{entry:?}");
+        }
+    }
+
+    #[test]
+    fn the_cursor_stops_at_both_ends() {
+        let mut menu = Menu::default();
+        press(&mut menu, 'k');
+        assert_eq!(menu.cursor(), Entry::Resume);
+        for _ in 0..ENTRIES.len() + 2 {
+            press(&mut menu, 'j');
+        }
+        assert_eq!(menu.cursor(), Entry::Quit);
+    }
+
+    #[test]
+    fn a_number_uses_its_entry() {
+        let mut menu = Menu::default();
+        assert!(matches!(
+            press(&mut menu, '2'),
+            Some(Effect::OpenSubMenu(Sub::Sessions))
+        ));
+        assert!(matches!(press(&mut menu, '6'), Some(Effect::Quit)));
+        assert!(press(&mut menu, '7').is_none());
+        assert!(press(&mut menu, '0').is_none());
+        assert_eq!(menu.cursor(), Entry::Quit);
+    }
+
+    #[test]
+    fn down_then_space_or_enter_opens_the_sessions() {
+        for submit in [Action::Submit, Action::Edit(Edit::Type(' '))] {
+            let mut menu = Menu::default();
+            menu.on_action(Action::Select(Select::Down), &data());
+            assert!(matches!(
+                menu.on_action(submit, &data()),
+                Some(Effect::OpenSubMenu(Sub::Sessions))
+            ));
+        }
+    }
+
+    #[test]
+    fn esc_leaves_a_nested_sub_menu_but_closes_a_standalone_one() {
+        let mut menu = Menu::default();
+        menu.open(SubMenu::Export(Export));
+        assert!(menu.on_close());
+        assert!(menu.sub().is_none());
+        assert!(!menu.on_close());
+
+        let mut menu = Menu::standalone(SubMenu::Export(Export));
+        assert!(!menu.on_close());
+    }
+}

@@ -7,6 +7,7 @@ use ratatui::widgets::Widget;
 
 use myte_dm::session::Awaiting;
 
+use crate::components::menu::{Menu, SubMenu};
 use crate::pane::Pane;
 use crate::pane::status::{JUMP_ACTION, JUMP_KEY};
 use crate::state::{AppState, Popup};
@@ -27,18 +28,11 @@ impl<'a> HintLine<'a> {
         let status = state.pane.status(&state.data.session);
 
         match &state.popup {
+            Some(Popup::Menu(menu)) => menu_hints(menu, state, &mut left),
             Some(popup) => {
-                let esc = match popup {
-                    Popup::Config(config) if config.picker_open() => "Close list",
-                    Popup::Config(config) if config.browser_sign_in_open() => "Cancel sign-in",
-                    _ => "Close popup",
-                };
-                left.extend(left_keybind("Esc", esc));
+                left.extend(left_keybind("Esc", "Close popup"));
                 match popup {
-                    Popup::SaveAs(..) => {
-                        left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind("Enter", "Confirm"));
-                    }
+                    Popup::Menu(..) => {}
                     Popup::NewCheckpoint(popup) => {
                         if popup.switches_fields() {
                             left.push(Span::from(MID_DOT));
@@ -56,26 +50,6 @@ impl<'a> HintLine<'a> {
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind("Enter", "Inspect"));
                     }
-                    Popup::Config(config) if config.picker_open() => {
-                        left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind(UP_DOWN, "Move"));
-                        left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind("Enter", "Use model"));
-                    }
-                    Popup::Config(config) => {
-                        if let Some(copy) = config.sign_in_copy() {
-                            left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("Alt+Y", copy));
-                        }
-                        left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind(UP_DOWN, "Field"));
-                        left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind(LEFT_RIGHT, "Provider"));
-                        left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind("Enter", "Select"));
-                        left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind("Ctrl+Enter", "Apply"));
-                    }
                 }
             }
             None => {
@@ -89,21 +63,8 @@ impl<'a> HintLine<'a> {
                     left.extend(left_keybind("Ctrl+P", "Previous"));
                 } else {
                     match state.pane.shown() {
-                        Pane::SessionSelect => {
-                            left.extend(left_keybind("Esc", "Exit app"));
-                            left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("Ctrl+N/P", "Select"));
-                            left.push(Span::from(MID_DOT));
-                            if state.pane.picker_input().trim().is_empty() {
-                                left.extend(left_keybind("Enter", "Continue session"));
-                            } else {
-                                left.extend(left_keybind("Enter", "Open or create"));
-                                left.push(Span::from(MID_DOT));
-                                left.extend(left_keybind("Ctrl+Enter", "Create new"));
-                            }
-                        }
                         Pane::SessionHub => {
-                            left.extend(left_keybind("Esc", "Sessions"));
+                            left.extend(left_keybind("Esc", "Menu"));
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind(ARROWS, "Select checkpoint"));
                         }
@@ -163,9 +124,9 @@ impl<'a> HintLine<'a> {
         if matches!(state.pane.shown(), Pane::Chat(..) | Pane::Worker(..)) {
             right.extend(right_keybind("F", icons::find()));
             if state.data.show_tool_calls {
-                right.extend(right_keybind("E", icons::hide_tool_calls()));
+                right.extend(right_keybind("A", icons::hide_tool_calls()));
             } else {
-                right.extend(right_keybind("E", icons::show_tool_calls()));
+                right.extend(right_keybind("A", icons::show_tool_calls()));
             }
 
             if state.data.show_reasoning {
@@ -206,6 +167,74 @@ impl<'a> HintLine<'a> {
             left: Line::from(left),
             right: Line::from(right),
         }
+    }
+}
+
+/// Keys of the main menu and of its open sub-menu.
+fn menu_hints(menu: &Menu, state: &AppState, left: &mut Vec<Span<'static>>) {
+    fn keybind(key: &'static str, action: &'static str) -> [Span<'static>; 3] {
+        [key.green(), ": ".gray(), action.bold()]
+    }
+
+    let leave = if menu.is_standalone() {
+        "Close popup"
+    } else {
+        "Back"
+    };
+    let mut keys = match menu.sub() {
+        None => {
+            let mut keys = vec![
+                keybind("Esc", "Resume"),
+                keybind(UP_DOWN, "Move"),
+                keybind("1-6", "Pick"),
+            ];
+            if menu.cursor().enabled(&state.data) {
+                keys.push(keybind("Enter", "Select"));
+            }
+            keys
+        }
+        Some(SubMenu::Sessions(picker)) if picker.input().trim().is_empty() => vec![
+            keybind("Esc", leave),
+            keybind("Ctrl+N/P", "Select"),
+            keybind("Enter", "Open"),
+        ],
+        Some(SubMenu::Sessions(..)) => vec![
+            keybind("Esc", leave),
+            keybind("Ctrl+N/P", "Select"),
+            keybind("Enter", "Open or create"),
+            keybind("Ctrl+Enter", "Create new"),
+        ],
+        Some(SubMenu::Settings(config)) if config.picker_open() => vec![
+            keybind("Esc", "Close list"),
+            keybind(UP_DOWN, "Move"),
+            keybind("Enter", "Use model"),
+        ],
+        Some(SubMenu::Settings(config)) => {
+            let esc = if config.browser_sign_in_open() {
+                "Cancel sign-in"
+            } else {
+                leave
+            };
+            let mut keys = vec![keybind("Esc", esc)];
+            if let Some(copy) = config.sign_in_copy() {
+                keys.push(keybind("Alt+Y", copy));
+            }
+            keys.extend([
+                keybind(UP_DOWN, "Field"),
+                keybind(LEFT_RIGHT, "Provider"),
+                keybind("Enter", "Select"),
+                keybind("Ctrl+Enter", "Apply"),
+            ]);
+            keys
+        }
+        Some(SubMenu::Export(..)) => vec![keybind("Esc", leave)],
+        Some(SubMenu::SaveAs(..)) => vec![keybind("Esc", leave), keybind("Enter", "Confirm")],
+    }
+    .into_iter();
+    left.extend(keys.next().into_iter().flatten());
+    for key in keys {
+        left.push(Span::from(MID_DOT));
+        left.extend(key);
     }
 }
 

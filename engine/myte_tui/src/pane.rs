@@ -14,7 +14,6 @@ use crate::action::Action;
 use crate::components::chat::{MainChat, WorkerChat};
 use crate::components::hub::Hub;
 use crate::components::inspect::InspectView;
-use crate::components::session_picker::SessionPicker;
 use crate::components::timeline::Timeline;
 use crate::memo::Memo;
 use crate::session::{CheckpointId, NodeId, Session, SessionIdentity};
@@ -31,10 +30,8 @@ pub use status::{Jump, ViewStatus};
 /// stays when the session cursor moves, so the pane history gives back the exact view.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub enum Pane {
-    /// Session picker - replace loaded session or create new
-    #[default]
-    SessionSelect,
     /// Session hub view - shows session stats and lists checkpoints.
+    #[default]
     SessionHub,
     /// One lore entry of one campaign version.
     Inspect(LoreAnchor),
@@ -72,7 +69,6 @@ impl LoreAnchor {
 impl Pane {
     pub fn title(&self) -> &'static str {
         match self {
-            Pane::SessionSelect => "Sessions",
             Pane::SessionHub => "Hub",
             Pane::Inspect(..) => "Inspect",
             Pane::Timeline(..) => "Timeline",
@@ -83,7 +79,6 @@ impl Pane {
 
     pub fn breadcrumbs(&self) -> &'static [&'static str] {
         match self {
-            Pane::SessionSelect => &[],
             Pane::SessionHub => &["Session"],
             Pane::Chat(..) | Pane::Inspect(..) | Pane::Timeline(..) | Pane::Worker(..) => {
                 &["Session", "Hub"]
@@ -93,8 +88,7 @@ impl Pane {
 
     pub fn zoom_out(&self) -> Option<Pane> {
         match self {
-            Pane::SessionSelect => None,
-            Pane::SessionHub => Some(Pane::SessionSelect),
+            Pane::SessionHub => None,
             Pane::Inspect(..) | Pane::Chat(..) | Pane::Timeline(..) | Pane::Worker(..) => {
                 Some(Pane::SessionHub)
             }
@@ -118,7 +112,6 @@ pub struct PaneState {
     /// The panes left with Back, newest last. A new pane clears them.
     forward: Vec<Pane>,
 
-    session_picker: SessionPicker,
     session_hub: Hub,
     inspect: InspectView,
     timeline: Timeline,
@@ -192,7 +185,7 @@ impl PaneState {
                 Some(Pane::Timeline(anchor.clone()))
             }
             Pane::Timeline(anchor) => Some(self.timeline.chat(data, anchor)),
-            Pane::SessionSelect | Pane::Inspect(..) => None,
+            Pane::Inspect(..) => None,
         }
     }
 
@@ -240,7 +233,7 @@ impl PaneState {
     fn enter(&mut self, pane: Pane) {
         if pane != self.shown {
             match &pane {
-                Pane::SessionSelect | Pane::SessionHub => {}
+                Pane::SessionHub => {}
                 Pane::Inspect(..) => self.inspect.on_show(),
                 Pane::Timeline(..) => self.timeline.on_show(),
                 Pane::Chat(..) => self.main_chat.on_show(),
@@ -271,10 +264,6 @@ impl PaneState {
 
     pub fn chat_input(&self) -> &str {
         &self.main_chat.input.text
-    }
-
-    pub fn picker_input(&self) -> &str {
-        self.session_picker.input()
     }
 
     /// What Enter does to the choice panel of the main chat.
@@ -322,7 +311,6 @@ impl PaneState {
 
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         match &self.shown {
-            Pane::SessionSelect => self.session_picker.on_action(action, data),
             Pane::SessionHub => self.session_hub.on_action(action, data),
             Pane::Inspect(..) => self.inspect.on_action(action),
             Pane::Timeline(anchor) => self.timeline.on_action(action, data, anchor),
@@ -359,7 +347,6 @@ impl PaneState {
         frame.render_widget(block, area);
 
         match &self.shown {
-            Pane::SessionSelect => self.session_picker.render(frame, inner, data, focused),
             Pane::SessionHub => self.session_hub.render(frame, inner, data, focused),
             Pane::Inspect(anchor) => self.inspect.render(frame, inner, data, anchor),
             Pane::Chat(anchor) => self.main_chat.render(frame, inner, data, anchor, focused),

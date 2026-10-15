@@ -1,9 +1,14 @@
 use ratatui::prelude::*;
+use ratatui::widgets::{Block, BorderType, Borders, Clear};
 
 use crate::action::Action;
 use crate::components::picker::{Picker, PickerRows};
 use crate::persistence::{SessionKind, SessionListItem, SessionListItemKind, is_valid_key};
 use crate::state::{AppData, Effect};
+use crate::ui::INTERACTIVE;
+
+const MAX_WIDTH: u16 = 80;
+const MAX_HEIGHT: u16 = 24;
 
 #[derive(Default)]
 pub struct SessionPicker {
@@ -25,10 +30,28 @@ impl SessionPicker {
         }
     }
 
-    pub fn render(&self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
+    pub fn render(&self, frame: &mut Frame, data: &AppData) {
+        let frame_area = frame.area();
+        let width = frame_area.width.saturating_sub(4).min(MAX_WIDTH);
+        let height = frame_area.height.saturating_sub(4).min(MAX_HEIGHT);
+        let area = Rect {
+            x: frame_area.x + (frame_area.width - width) / 2,
+            y: frame_area.y + (frame_area.height - height) / 2,
+            width,
+            height,
+        };
+
+        let block = Block::new()
+            .title("Sessions".fg(INTERACTIVE).bold())
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(INTERACTIVE));
+        let inner = block.inner(area).inner(Margin::new(1, 0));
+        frame.render_widget(Clear, area);
+        frame.render_widget(block, area);
+
         let rows = rows(&data.session_dir, &self.picker);
-        self.picker
-            .render(frame, area.inner(Margin::new(1, 0)), rows, focused);
+        self.picker.render(frame, inner, rows, true);
     }
 }
 
@@ -53,7 +76,7 @@ fn is_taken(choices: &[SessionListItem], query: &str) -> bool {
 
 /// Enter opens the selected session. A selected row that is not a session does nothing.
 /// With no selection, Enter opens the first matching session, else creates the typed key.
-/// An empty query continues the active session.
+/// An empty query with no selection does nothing.
 fn submit(choices: &[SessionListItem], picker: &mut Picker) -> Option<Effect> {
     let query = picker.query();
     let matches = matches(choices, query);
@@ -61,7 +84,7 @@ fn submit(choices: &[SessionListItem], picker: &mut Picker) -> Option<Effect> {
         Some(at) => {
             is_enterable(matches[at]).then(|| Effect::EnterSession(matches[at].key.clone()))
         }
-        None if query.is_empty() => return Some(Effect::ContinueActiveSession),
+        None if query.is_empty() => None,
         None => match matches.iter().find(|item| is_enterable(item)) {
             Some(item) => Some(Effect::EnterSession(item.key.clone())),
             None if is_valid_key(query) => Some(Effect::EnterSession(query.to_string())),
@@ -88,20 +111,13 @@ fn submit_new(choices: &[SessionListItem], picker: &mut Picker) -> Option<Effect
 fn rows<'a>(choices: &'a [SessionListItem], picker: &Picker) -> PickerRows<'a> {
     let query = picker.query();
     let matches = matches(choices, query);
-    let mut rows = PickerRows::default();
-
-    if query.is_empty() && picker.selected(matches.len()).is_none() {
-        rows.before.push(Line::from(
-            Span::from("Enter: Continue active session")
-                .yellow()
-                .italic(),
-        ));
-    }
-
-    rows.results = matches
-        .iter()
-        .map(|session| render_list_item(session))
-        .collect();
+    let mut rows = PickerRows {
+        results: matches
+            .iter()
+            .map(|session| render_list_item(session))
+            .collect(),
+        ..Default::default()
+    };
 
     // Matched sessions block Enter from creating under the typed key.
     // Ctrl+Enter is the escape hatch; a taken key keeps the hint hidden.
@@ -249,6 +265,13 @@ mod tests {
         let mut state = input("foo");
         assert!(entered(&submit(&choices, &mut state), "foo-a"));
         assert_eq!(state.raw(), "");
+    }
+
+    #[test]
+    fn enter_with_an_empty_query_and_no_selection_does_nothing() {
+        let choices = [valid("foo")];
+        let mut state = input("");
+        assert!(submit(&choices, &mut state).is_none());
     }
 
     #[test]
