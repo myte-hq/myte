@@ -103,6 +103,23 @@ impl Hub {
         }
     }
 
+    /// The checkpoint that the next sync selects, with no change to the hub.
+    pub fn selection<'a>(&'a self, session: &'a Session) -> &'a CheckpointId {
+        if self.seen_cursor.as_ref() != Some(&session.cursor) {
+            return &session.cursor;
+        }
+        match &self.selected {
+            Some(id) if session.tree.contains_key(id) => id,
+            _ => &session.cursor,
+        }
+    }
+
+    /// Put the tree selection on `id`.
+    pub fn select(&mut self, id: CheckpointId) {
+        self.selected = Some(id);
+        self.focus = Focus::Tree;
+    }
+
     /// Keep the agent selection inside the agent tree of `data`.
     fn sync_agents(&mut self, agents: Option<&AgentTree>) {
         let count = agents.map_or(0, |tree| tree.rows.len());

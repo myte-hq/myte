@@ -59,6 +59,8 @@ pub enum Global {
     Forward,
     ShowHelp,
     ShowConfig,
+    /// From a stale view, show the current version of it.
+    JumpActive,
 }
 
 /// Selection actions

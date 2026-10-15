@@ -127,6 +127,7 @@ impl UiLayout {
 
 /// Render the entire interface onto `frame` using `state`.
 pub fn render(frame: &mut Frame, state: &mut AppState) {
+    state.pane.sync(&state.data.session);
     let area = frame.area();
 
     let layout = UiLayout::new(area);

@@ -114,6 +114,7 @@ impl Help {
                     format!("Alt + {LEFT_RIGHT}"),
                     "Go back/forward in the pane history",
                 )),
+                Line::from(keybind("Ctrl + G", "Go from an old view to the active one")),
                 Line::from(""),
                 Line::from("In Sessions".gray().italic()),
                 Line::from(keybind(
@@ -142,7 +143,7 @@ impl Help {
                 Line::from(keybind("Enter (on active)", "Open the chat")),
                 Line::from(keybind("Enter (on agent)", "Open the chat of that agent")),
                 Line::from(keybind("c", "Create a child of the active checkpoint")),
-                Line::from(keybind("t", "Show the timeline of the active checkpoint")),
+                Line::from(keybind("t", "Show the timeline of the selected checkpoint")),
                 Line::from(keybind(
                     "Ctrl + F",
                     "Search the lore of the active checkpoint",

@@ -16,9 +16,14 @@ use crate::components::hub::Hub;
 use crate::components::inspect::InspectView;
 use crate::components::session_picker::SessionPicker;
 use crate::components::timeline::Timeline;
-use crate::session::{CheckpointId, NodeId, Session};
+use crate::memo::Memo;
+use crate::session::{CheckpointId, NodeId, Session, SessionIdentity};
 use crate::state::{AppData, Effect};
 use crate::ui::{INTERACTIVE, MID_DOT};
+
+pub mod status;
+
+pub use status::{Jump, ViewStatus};
 
 /// Pane identifier, used to select pane component + data source.
 ///
@@ -119,6 +124,9 @@ pub struct PaneState {
     timeline: Timeline,
     main_chat: MainChat,
     worker_chat: HashMap<WorkerId, WorkerChat>,
+    /// Whether the inspected entry reads the same in its anchor campaign and in the head
+    /// campaign, keyed by the session, the anchor and the head. See [`PaneState::sync`].
+    same_entry: Memo<(SessionIdentity, LoreAnchor, LoreAnchor), bool>,
 }
 
 impl PaneState {
@@ -135,6 +143,36 @@ impl PaneState {
 
     pub fn shown(&self) -> &Pane {
         &self.shown
+    }
+
+    /// Move the anchor of a shown inspect view to the head campaign, when the entry reads
+    /// the same there. The move adds no history entry and keeps the scroll.
+    /// Runs before each render and each action.
+    pub fn sync(&mut self, session: &Session) {
+        let Pane::Inspect(anchor) = &self.shown else {
+            return;
+        };
+        let head = LoreAnchor::head(session, anchor.id.clone());
+        if *anchor == head {
+            return;
+        }
+        let key = (session.identity(), anchor.clone(), head.clone());
+        let same = *self
+            .same_entry
+            .get(key, || status::same_inspection(session, anchor));
+        if same {
+            self.shown = Pane::Inspect(head);
+        }
+    }
+
+    /// See [`ViewStatus`].
+    pub fn status(&self, session: &Session) -> ViewStatus {
+        status::status(&self.shown, session, self.session_hub.selection(session))
+    }
+
+    /// Put the hub selection on the cursor.
+    pub fn select_cursor(&mut self, session: &Session) {
+        self.session_hub.select(session.cursor.clone());
     }
 
     pub fn show(&mut self, pane: Pane) {
@@ -277,6 +315,7 @@ impl PaneState {
         let block = pane_block(
             itertools::intersperse(spans, MID_DOT.gray()).collect::<Vec<_>>(),
             focused,
+            self.status(&data.session).tip(),
         );
         let inner = block.inner(area);
         frame.render_widget(block, area);
@@ -303,15 +342,20 @@ fn remember(stack: &mut Vec<Pane>, pane: Pane) {
     stack.push(pane);
 }
 
-fn pane_block<'a, T>(title: T, focused: bool) -> Block<'a>
+/// The border of a pane. A stale view shows its `tip` at the bottom right.
+fn pane_block<'a, T>(title: T, focused: bool, tip: Option<Line<'a>>) -> Block<'a>
 where
     T: Into<Line<'a>>,
 {
-    Block::new()
+    let block = Block::new()
         .title(title)
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(if focused { INTERACTIVE } else { Color::Gray }))
+        .border_style(Style::default().fg(if focused { INTERACTIVE } else { Color::Gray }));
+    match tip {
+        Some(tip) => block.title_bottom(tip),
+        None => block,
+    }
 }
 
 #[cfg(test)]

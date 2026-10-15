@@ -20,7 +20,7 @@ use crate::components::save_as::SaveAs;
 use crate::components::settings::SettingsMenu;
 use crate::config::{self, ClientConfig};
 use crate::log::LogEntry;
-use crate::pane::{LoreAnchor, Pane, PaneState};
+use crate::pane::{Jump, LoreAnchor, Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, Session, SessionKey};
 use crate::state::streaming::{RoundEvent, Streaming, TaggedRoundEvent};
@@ -164,6 +164,7 @@ impl AppState {
     }
 
     pub fn on_action(&mut self, action: Action) {
+        self.pane.sync(&self.data.session);
         match action {
             Action::Global(action) => handle_global_action(self, action),
             _ => {
@@ -412,6 +413,20 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::Interrupt => interrupt_streaming(state),
         Global::Undo => undo_node(state),
         Global::Redo => redo_node(state),
+        Global::JumpActive => jump_active(state),
+    }
+}
+
+/// Ctrl+G: from a stale view, show the current version of it. A popup or the console
+/// keeps the shown pane, as with the pane history.
+fn jump_active(state: &mut AppState) {
+    if state.popup.is_some() || state.data.show_console {
+        return;
+    }
+    match state.pane.status(&state.data.session).into_jump() {
+        Some(Jump::Show(pane)) => init_and_show(state, pane),
+        Some(Jump::HubToCursor) => state.pane.select_cursor(&state.data.session),
+        None => {}
     }
 }
 
@@ -743,11 +758,16 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
 mod tests {
     use super::*;
     use crate::action::Edit;
+    use crate::pane::ViewStatus;
+    use crate::pane::status::StaleReason;
     use crate::session::checkpoint::tests::{completed, round};
     use myte_core::campaign::Campaign;
+    use myte_core::entry::Stored;
+    use myte_core::lore::{Character, Item};
     use myte_dm::config::Config;
     use myte_dm::provider::ProviderChoice;
     use myte_dm::session::{Awaiting, FailureCause, GameMode, Reply};
+    use myte_dm::tools::WorkerId;
 
     /// Tests that touch the environment serialize through this lock:
     /// `set_var` must never race an environment reader in another test.
@@ -1170,6 +1190,182 @@ mod tests {
         state.on_action(Action::Global(Global::Back));
         assert_eq!(state.pane.shown(), &inspect(&state, ferryman));
         assert!(state.popup.is_some());
+    }
+
+    fn view_status(state: &mut AppState) -> ViewStatus {
+        state.pane.sync(&state.data.session);
+        state.pane.status(&state.data.session)
+    }
+
+    /// Commit a round that changes the active campaign.
+    fn edit_campaign(state: &mut AppState, change: impl FnOnce(&mut Campaign)) {
+        let mut campaign = state.data.session.active_campaign().clone();
+        change(&mut campaign);
+        state.data.session.append_round(crate::session::Round {
+            campaign: Some(Box::new(campaign)),
+            ..completed()
+        });
+    }
+
+    fn character(id: &LoreId) -> myte_core::id::Id<Character> {
+        match id {
+            LoreId::Character(id) => id.clone(),
+            _ => panic!("{id} is no character"),
+        }
+    }
+
+    fn stale(reason: StaleReason, jump: Option<Pane>) -> ViewStatus {
+        ViewStatus::Stale {
+            reason: Some(reason),
+            jump: jump.map(Jump::Show),
+        }
+    }
+
+    #[test]
+    fn inspect_moves_to_the_head_when_the_entry_reads_the_same() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_inspect_same_test");
+
+        let (mut state, ferryman, bell) = lore_app();
+        search_and_enter(&mut state, "brannoc");
+        let seed = inspect(&state, ferryman.clone());
+        edit_campaign(&mut state, |campaign| {
+            let LoreId::Item(bell) = &bell else {
+                unreachable!()
+            };
+            Item::find_mut(bell, campaign).unwrap().description = Some("Cracked.".into());
+        });
+        assert_ne!(state.pane.shown(), &inspect(&state, ferryman.clone()));
+
+        assert_eq!(view_status(&mut state), ViewStatus::Current);
+        assert_eq!(state.pane.shown(), &inspect(&state, ferryman));
+        assert_ne!(state.pane.shown(), &seed);
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(
+            state.pane.shown(),
+            &Pane::SessionHub,
+            "the move adds no history"
+        );
+    }
+
+    #[test]
+    fn inspect_goes_stale_when_the_entry_changes() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_inspect_changed_test");
+
+        let (mut state, ferryman, _) = lore_app();
+        search_and_enter(&mut state, "brannoc");
+        let seed = inspect(&state, ferryman.clone());
+        edit_campaign(&mut state, |campaign| {
+            Character::find_mut(&character(&ferryman), campaign)
+                .unwrap()
+                .description = Some("A rested ferryman.".into());
+        });
+        let head = inspect(&state, ferryman.clone());
+
+        assert_eq!(
+            view_status(&mut state),
+            stale(StaleReason::Changed, Some(head.clone()))
+        );
+        assert_eq!(state.pane.shown(), &seed);
+        state.on_action(Action::Global(Global::JumpActive));
+        assert_eq!(state.pane.shown(), &head);
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(state.pane.shown(), &seed);
+    }
+
+    #[test]
+    fn inspect_of_a_removed_entry_has_no_jump() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_inspect_removed_test");
+
+        let (mut state, ferryman, _) = lore_app();
+        search_and_enter(&mut state, "brannoc");
+        let seed = inspect(&state, ferryman.clone());
+        edit_campaign(&mut state, |campaign| {
+            Character::remove(&character(&ferryman), campaign).unwrap();
+        });
+
+        assert_eq!(view_status(&mut state), stale(StaleReason::Removed, None));
+        state.on_action(Action::Global(Global::JumpActive));
+        assert_eq!(state.pane.shown(), &seed);
+    }
+
+    #[test]
+    fn inspect_of_an_undone_version_is_current_again_after_redo() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_inspect_undone_test");
+
+        let (mut state, ferryman, _) = lore_app();
+        edit_campaign(&mut state, |campaign| {
+            Character::find_mut(&character(&ferryman), campaign)
+                .unwrap()
+                .description = Some("A rested ferryman.".into());
+        });
+        search_and_enter(&mut state, "brannoc");
+        let edited = inspect(&state, ferryman.clone());
+        state.data.session.undo();
+        let seed = inspect(&state, ferryman.clone());
+
+        assert_eq!(
+            view_status(&mut state),
+            stale(StaleReason::Undone, Some(seed))
+        );
+        state.data.session.redo();
+        assert_eq!(view_status(&mut state), ViewStatus::Current);
+        assert_eq!(state.pane.shown(), &edited);
+    }
+
+    #[test]
+    fn ctrl_g_takes_a_stale_worker_view_to_the_active_chat() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_jump_worker_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        let worker = Pane::Worker(root.clone(), WorkerId::new());
+        state.pane.show(worker.clone());
+        assert_eq!(view_status(&mut state), ViewStatus::Current);
+        state
+            .data
+            .session
+            .create_checkpoint(GameMode::Edit, "Done".to_string(), None, false);
+        let child = state.data.session.cursor.clone();
+
+        state.on_action(Action::Global(Global::JumpActive));
+        assert_eq!(state.pane.shown(), &Pane::Chat(child));
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(state.pane.shown(), &worker);
+
+        state.data.session.move_cursor(&root);
+        assert_eq!(view_status(&mut state), stale(StaleReason::Locked, None));
+        state.on_action(Action::Global(Global::JumpActive));
+        assert_eq!(state.pane.shown(), &worker);
+    }
+
+    /// The bottom border of the pane, on a screen of 100 by 30 cells.
+    fn bottom_border(state: &mut AppState) -> String {
+        let screen = crate::testing::draw(100, 30, |frame| crate::ui::render(frame, state));
+        let screen = crate::testing::text(&screen);
+        screen.lines().nth(28).unwrap().to_string()
+    }
+
+    #[test]
+    fn the_tip_shows_on_the_border_of_a_stale_view_only() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_tip_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        state.pane.show(Pane::Chat(root));
+        assert!(!bottom_border(&mut state).contains("Ctrl+G"));
+
+        state
+            .data
+            .session
+            .create_checkpoint(GameMode::Edit, "Done".to_string(), None, false);
+        let border = bottom_border(&mut state);
+        assert!(border.contains("Locked · Ctrl+G: Active"), "{border}");
     }
 
     #[test]

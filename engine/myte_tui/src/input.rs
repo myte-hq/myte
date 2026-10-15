@@ -67,6 +67,7 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
         KeyCode::Char('s') => Some(Action::Global(Global::SaveAs)),
         KeyCode::Char('l') => Some(Action::Global(Global::ShowConsole)),
         KeyCode::Char('f') => Some(Action::Global(Global::Find)),
+        KeyCode::Char('g') => Some(Action::Global(Global::JumpActive)),
         KeyCode::Char('e') => Some(Action::Global(Global::ShowToolCalls)),
         KeyCode::Char('r') => Some(Action::Global(Global::ShowReasoning)),
         KeyCode::Char('h') => Some(Action::Global(Global::ShowHelp)),
