@@ -40,10 +40,8 @@ const MAX_LEAD: usize = 14;
 pub struct Hub {
     scroll: ScrollState,
     /// The checkpoint under the tree selection. The selection browses the tree.
-    /// Enter moves the session cursor to it.
+    /// Enter moves the session cursor to it. Only the user moves it, see [`Hub::select`].
     selected: Option<CheckpointId>,
-    /// The session cursor at the last sync. When the cursor moves, the selection follows it.
-    seen_cursor: Option<CheckpointId>,
     /// Which side panel the selection is in. Down past the last tree row enters the agents.
     focus: Focus,
     /// The row of the agent selection, see [`AgentTree`].
@@ -77,7 +75,6 @@ impl Default for Hub {
         Self {
             scroll: ScrollState::pager(),
             selected: None,
-            seen_cursor: None,
             focus: Focus::Tree,
             agent: 0,
             campaign: Memo::default(),
@@ -87,13 +84,8 @@ impl Default for Hub {
 }
 
 impl Hub {
-    /// The selected checkpoint. The selection snaps to the cursor when the cursor moved
-    /// since the last call, or when the selected checkpoint is not in the tree.
+    /// The selected checkpoint. A selection that is not in the tree goes to the cursor.
     fn sync(&mut self, session: &Session) -> CheckpointId {
-        if self.seen_cursor.as_ref() != Some(&session.cursor) {
-            self.seen_cursor = Some(session.cursor.clone());
-            self.selected = Some(session.cursor.clone());
-        }
         match &self.selected {
             Some(id) if session.tree.contains_key(id) => id.clone(),
             _ => {
@@ -105,9 +97,6 @@ impl Hub {
 
     /// The checkpoint that the next sync selects, with no change to the hub.
     pub fn selection<'a>(&'a self, session: &'a Session) -> &'a CheckpointId {
-        if self.seen_cursor.as_ref() != Some(&session.cursor) {
-            return &session.cursor;
-        }
         match &self.selected {
             Some(id) if session.tree.contains_key(id) => id,
             _ => &session.cursor,
@@ -699,8 +688,10 @@ mod tests {
         let cached = draw(width, 40, |frame| {
             hub.render(frame, frame.area(), data, true)
         });
+        let mut fresh_hub = Hub::default();
+        fresh_hub.select(hub.selection(&data.session).clone());
         let fresh = draw(width, 40, |frame| {
-            Hub::default().render(frame, frame.area(), data, true)
+            fresh_hub.render(frame, frame.area(), data, true)
         });
         assert_eq!(text(&cached), text(&fresh));
         assert_eq!(cached, fresh);
@@ -741,8 +732,13 @@ mod tests {
         data.session
             .create_checkpoint(GameMode::Play, "At the gate".to_string(), None, false);
         data.session.append_round(edit("The Mill"));
+        let child = data.session.cursor.clone();
+        assert!(!check(&mut hub, &mut data, 120).contains("The Mill"));
+        hub.select(child);
         assert!(check(&mut hub, &mut data, 120).contains("The Mill"));
         data.session.move_cursor(&root);
+        assert!(check(&mut hub, &mut data, 120).contains("The Mill"));
+        hub.select(root);
         assert!(check(&mut hub, &mut data, 120).contains("The Gate Keep"));
 
         let mut other = Session::default();

@@ -532,6 +532,7 @@ fn create_checkpoint(state: &mut AppState, mode: GameMode, stamp: String, messag
         .create_checkpoint(mode, stamp, message, true);
     state.data.streaming.reset();
     state.pane.clear_chat_input();
+    state.pane.select_cursor(&state.data.session);
     state.data.autosave_session();
 }
 
@@ -576,6 +577,10 @@ fn context_aware_close(state: &mut AppState) {
         // Find covers its chat pane; it closes before the pane.
     } else {
         match state.pane.zoom_out() {
+            Some(Pane::SessionHub) => {
+                state.pane.select_cursor(&state.data.session);
+                init_and_show(state, Pane::SessionHub);
+            }
             Some(new_pane) => init_and_show(state, new_pane),
             None => save_and_quit(state),
         }
@@ -756,6 +761,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
     state.data.streaming.reset();
     state.remember_session();
     state.pane.clear_history();
+    state.pane.select_cursor(&state.data.session);
     state.pane.show(Pane::SessionHub);
     tracing::info!(
         "Session entered: {}",
@@ -1356,11 +1362,15 @@ mod tests {
         assert_eq!(state.pane.shown(), &worker);
     }
 
-    /// The bottom border of the pane, on a screen of 100 by 30 cells.
-    fn bottom_border(state: &mut AppState) -> String {
+    /// Draw the app on a screen of 100 by 30 cells.
+    fn screen(state: &mut AppState) -> String {
         let screen = crate::testing::draw(100, 30, |frame| crate::ui::render(frame, state));
-        let screen = crate::testing::text(&screen);
-        screen.lines().nth(28).unwrap().to_string()
+        crate::testing::text(&screen)
+    }
+
+    /// The bottom border of the pane.
+    fn bottom_border(state: &mut AppState) -> String {
+        screen(state).lines().nth(28).unwrap().to_string()
     }
 
     #[test]
@@ -1417,8 +1427,7 @@ mod tests {
         assert_eq!(tree[&b].nodes().len(), 1);
         assert!(tree[&b].undone().is_empty());
 
-        let screen = crate::testing::draw(100, 30, |frame| crate::ui::render(frame, &mut state));
-        let screen = crate::testing::text(&screen);
+        let screen = screen(&mut state);
         assert!(
             screen.contains("This is not the active checkpoint."),
             "{screen}"
@@ -1431,6 +1440,73 @@ mod tests {
         assert_eq!(state.pane.chat_input(), "draft");
         state.on_action(Action::Global(Global::Undo));
         assert!(state.data.session.active_checkpoint().1.nodes().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_agent_checkpoint_keeps_the_hub_selection_until_esc() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_hub_selection_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        screen(&mut state);
+        assert_eq!(view_status(&mut state), ViewStatus::Current);
+        start_draft(&mut state);
+        let op = myte_dm::session::SessionOp::Checkpoint {
+            stamp: "At the gate".to_string(),
+            message: None,
+            game_mode: None,
+            allow_custom_message: false,
+        };
+        let end = myte_dm::session::RoundEnd::Completed { op: Some(op) };
+        let next = Awaiting::Message.next(&end);
+        state.on_round_event(TaggedRoundEvent {
+            generation: state.data.streaming.generation,
+            event: RoundEvent::Stream(StreamEvent::End {
+                output: crate::state::streaming::tests::output(end, next),
+            }),
+        });
+        let child = state.data.session.cursor.clone();
+        assert_ne!(child, root);
+
+        let to_cursor = ViewStatus::Stale {
+            reason: None,
+            jump: Some(Jump::HubToCursor),
+        };
+        assert_eq!(view_status(&mut state), to_cursor);
+        state.on_action(Action::Edit(Edit::Type('c')));
+        assert!(state.popup.is_none(), "c needs the selection on the cursor");
+
+        state.on_action(Action::Edit(Edit::Type('t')));
+        assert_eq!(state.pane.shown(), &Pane::Timeline(root));
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(
+            view_status(&mut state),
+            to_cursor,
+            "Back keeps the selection"
+        );
+
+        state.pane.show(Pane::Chat(child));
+        state.on_action(Action::Global(Global::Close));
+        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        assert_eq!(view_status(&mut state), ViewStatus::Current);
+    }
+
+    #[test]
+    fn ctrl_g_on_the_hub_selects_the_cursor() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_hub_jump_test");
+
+        let mut state = app();
+        state
+            .data
+            .session
+            .create_checkpoint(GameMode::Edit, "Done".to_string(), None, false);
+        state.on_action(Action::Select(crate::action::Select::Up));
+        assert!(!view_status(&mut state).is_current());
+        state.on_action(Action::Global(Global::JumpActive));
+        assert_eq!(view_status(&mut state), ViewStatus::Current);
+        assert_eq!(state.pane.shown(), &Pane::SessionHub);
     }
 
     #[test]
