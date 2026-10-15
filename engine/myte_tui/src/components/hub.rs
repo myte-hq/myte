@@ -186,7 +186,9 @@ impl Hub {
                 Some(Effect::Show(Pane::Chat(selected)))
             }
             Action::Submit => Some(Effect::MoveCursor(selected)),
-            Action::Edit(Edit::Type('c')) => Some(Effect::OpenNewCheckpoint),
+            Action::Edit(Edit::Type('c')) if selected == session.cursor => {
+                Some(Effect::OpenNewCheckpoint)
+            }
             Action::Edit(Edit::Type('t')) => Some(Effect::Show(Pane::Timeline(selected))),
             _ => None,
         }

@@ -314,6 +314,8 @@ impl Effect {
     pub fn apply(self, state: &mut AppState) {
         match self {
             Effect::Quit => save_and_quit(state),
+            Effect::SendReply(..) | Effect::OpenNewCheckpoint | Effect::CreateCheckpoint { .. }
+                if !view_is_current(state) => {}
             Effect::SendReply(reply) => submit_reply(state, reply),
             Effect::OpenNewCheckpoint => open_new_checkpoint(state),
             Effect::CreateCheckpoint {
@@ -335,6 +337,16 @@ impl Effect {
             Effect::ApplyConfig(settings) => apply_settings(state, *settings),
         }
     }
+}
+
+/// Undo, redo, a reply and a new checkpoint change the cursor checkpoint. They run only
+/// from a current view, so the user sees what they change. See [`crate::pane::ViewStatus`].
+fn view_is_current(state: &AppState) -> bool {
+    let current = state.pane.status(&state.data.session).is_current();
+    if !current {
+        tracing::info!("this view is not the active one: press Ctrl+G to go there first");
+    }
+    current
 }
 
 fn init_and_show(state: &mut AppState, pane: Pane) {
@@ -411,6 +423,7 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::Quit => save_and_quit(state),
         Global::Cancel => cancel_streaming(state),
         Global::Interrupt => interrupt_streaming(state),
+        Global::Undo | Global::Redo if !view_is_current(state) => {}
         Global::Undo => undo_node(state),
         Global::Redo => redo_node(state),
         Global::JumpActive => jump_active(state),
@@ -1366,6 +1379,58 @@ mod tests {
             .create_checkpoint(GameMode::Edit, "Done".to_string(), None, false);
         let border = bottom_border(&mut state);
         assert!(border.contains("Locked · Ctrl+G: Active"), "{border}");
+    }
+
+    #[test]
+    fn a_stale_chat_changes_nothing() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_stale_chat_test");
+
+        let mut state = app();
+        let session = &mut state.data.session;
+        let root = session.cursor.clone();
+        session.create_checkpoint(GameMode::Edit, "Fork".to_string(), None, false);
+        let a = session.cursor.clone();
+        session.append_round(completed());
+        session.move_cursor(&root);
+        session.create_checkpoint(GameMode::Edit, "Fork".to_string(), None, false);
+        let b = session.cursor.clone();
+        session.append_round(completed());
+
+        state.pane.show(Pane::Chat(a.clone()));
+        state.pane.set_chat_input("draft".to_string());
+        state.on_action(Action::Edit(Edit::Type('x')));
+        state.on_action(Action::Submit);
+        state.on_action(Action::Global(Global::Undo));
+        state.on_action(Action::Global(Global::Redo));
+        Effect::SendReply(Reply::Message {
+            text: "hi".to_string(),
+        })
+        .apply(&mut state);
+        Effect::OpenNewCheckpoint.apply(&mut state);
+
+        assert!(!state.data.streaming.is_streaming());
+        assert!(state.popup.is_none());
+        assert_eq!(state.pane.chat_input(), "draft");
+        let tree = &state.data.session.tree;
+        assert_eq!(tree[&a].nodes().len(), 1);
+        assert_eq!(tree[&b].nodes().len(), 1);
+        assert!(tree[&b].undone().is_empty());
+
+        let screen = crate::testing::draw(100, 30, |frame| crate::ui::render(frame, &mut state));
+        let screen = crate::testing::text(&screen);
+        assert!(
+            screen.contains("This is not the active checkpoint."),
+            "{screen}"
+        );
+        let hints = screen.lines().last().unwrap();
+        assert!(hints.contains("Ctrl+G: Active"), "{hints}");
+
+        state.on_action(Action::Global(Global::JumpActive));
+        assert_eq!(state.pane.shown(), &Pane::Chat(b));
+        assert_eq!(state.pane.chat_input(), "draft");
+        state.on_action(Action::Global(Global::Undo));
+        assert!(state.data.session.active_checkpoint().1.nodes().is_empty());
     }
 
     #[test]

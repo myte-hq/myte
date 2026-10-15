@@ -8,6 +8,7 @@ use ratatui::widgets::Widget;
 use myte_dm::session::Awaiting;
 
 use crate::pane::Pane;
+use crate::pane::status::{JUMP_ACTION, JUMP_KEY};
 use crate::state::{AppState, Popup};
 use crate::ui::{ARROWS, LEFT_RIGHT, MID_DOT, UP_DOWN};
 
@@ -23,6 +24,7 @@ impl<'a> HintLine<'a> {
         }
 
         let mut left = Vec::new();
+        let status = state.pane.status(&state.data.session);
 
         match &state.popup {
             Some(popup) => {
@@ -119,7 +121,7 @@ impl<'a> HintLine<'a> {
                         }
                         Pane::Chat(..) => {
                             left.extend(left_keybind("Esc", "Hub"));
-                            if !state.data.streaming.is_streaming() {
+                            if status.is_current() && !state.data.streaming.is_streaming() {
                                 for (key, action) in chat_keybinds(state) {
                                     left.push(Span::from(MID_DOT));
                                     left.extend(left_keybind(key, action));
@@ -129,6 +131,10 @@ impl<'a> HintLine<'a> {
                         Pane::Worker(..) => {
                             left.extend(left_keybind("Esc", "Hub"));
                         }
+                    }
+                    if status.has_jump() {
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind(JUMP_KEY, JUMP_ACTION));
                     }
                 }
             }
@@ -163,12 +169,13 @@ impl<'a> HintLine<'a> {
             }
         }
 
-        let locked = state.data.session.active_locked();
-        if !locked && !state.data.session.active_checkpoint().1.nodes().is_empty() {
+        let undoable = status.is_current() && !state.data.session.active_locked();
+        let active = state.data.session.active_checkpoint().1;
+        if undoable && !active.nodes().is_empty() {
             right.extend(right_keybind("Z", icons::undo()));
         }
 
-        if !locked && !state.data.session.active_checkpoint().1.undone().is_empty() {
+        if undoable && !active.undone().is_empty() {
             right.extend(right_keybind("Y", icons::redo()));
         }
 

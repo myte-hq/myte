@@ -9,6 +9,7 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 use crate::action::{Action, Edit, Scroll, Select};
 use crate::components::find::FindView;
 use crate::components::transcript::TranscriptView;
+use crate::pane::status::{JUMP_ACTION, JUMP_KEY};
 use crate::session::CheckpointId;
 use crate::state::{AppData, Effect, TextInputState};
 use crate::ui::wrap::{bordered_inner, bordered_lines, wrap_and_tint};
@@ -102,12 +103,12 @@ impl MainChat {
             return self.find.on_action(action);
         }
         let awaiting = data.session.awaiting_at(anchor);
-        let locked = data.session.is_locked(anchor);
-        if let Some(scroll) = key_scroll(&action, awaiting, locked) {
+        let read_only = data.session.is_locked(anchor) || data.session.cursor != *anchor;
+        if let Some(scroll) = key_scroll(&action, awaiting, read_only) {
             self.transcript.on_scroll(scroll);
             return None;
         }
-        if locked {
+        if read_only {
             return None;
         }
         match action {
@@ -232,12 +233,16 @@ impl MainChat {
         let awaiting = data.session.awaiting_at(anchor);
         let width = area.width as usize;
         let locked = data.session.is_locked(anchor);
+        let active = data.session.cursor == *anchor;
+        let read_only = locked || !active;
 
         let panel = if locked {
             let stamp = (data.session.tree.get(anchor))
                 .and_then(|checkpoint| checkpoint.stamp())
                 .unwrap_or_default();
-            locked_lines(stamp, width)
+            locked_lines(stamp, !active, width)
+        } else if !active {
+            inactive_lines(width)
         } else {
             awaiting_lines(
                 awaiting,
@@ -247,7 +252,7 @@ impl MainChat {
                 width,
             )
         };
-        let takes_text = !locked && awaiting.accepts_text();
+        let takes_text = !read_only && awaiting.accepts_text();
         let input_lines = if takes_text {
             render_input_lines(&self.input.text, width)
         } else {
@@ -292,19 +297,43 @@ impl MainChat {
 }
 
 /// The panel that takes the place of the input on a locked checkpoint.
-fn locked_lines(stamp: &str, width: usize) -> Vec<Line<'static>> {
+/// With `jump`, it names the key to the chat of the cursor.
+fn locked_lines(stamp: &str, jump: bool, width: usize) -> Vec<Line<'static>> {
+    let mut lines = vec![
+        Line::from(stamp.to_string().magenta()),
+        Line::from("This checkpoint is stamped. Its chat is read-only. Branch from it in the hub."),
+    ];
+    lines.extend(jump.then(jump_line));
     bordered_lines(
-        Text::from(vec![
-            Line::from(stamp.to_string().magenta()),
-            Line::from(
-                "This checkpoint is stamped. Its chat is read-only. Branch from it in the hub.",
-            ),
-        ]),
+        Text::from(lines),
         width,
         Some(vec!["Locked".yellow().bold()]),
         Style::new().fg(Color::Gray),
         Style::default(),
     )
+}
+
+/// The panel that takes the place of the input on an open checkpoint that is not the cursor.
+fn inactive_lines(width: usize) -> Vec<Line<'static>> {
+    bordered_lines(
+        Text::from(vec![
+            Line::from("This is not the active checkpoint. Its chat is read-only."),
+            jump_line(),
+        ]),
+        width,
+        Some(vec!["Inactive".yellow().bold()]),
+        Style::new().fg(Color::Gray),
+        Style::default(),
+    )
+}
+
+fn jump_line() -> Line<'static> {
+    Line::from(vec![
+        JUMP_KEY.green(),
+        ": ".gray(),
+        JUMP_ACTION.bold(),
+        " chat".bold(),
+    ])
 }
 
 /// The panel above the input that shows what the next round accepts.
@@ -491,10 +520,10 @@ fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_
 }
 
 /// The scroll of `action` in the main chat. A text input keeps the plain keys, and a
-/// choice list keeps Up/Down and Prev/Next.
-fn key_scroll(action: &Action, awaiting: &Awaiting, locked: bool) -> Option<Scroll> {
+/// choice list keeps Up/Down and Prev/Next. A read-only chat is a pager.
+fn key_scroll(action: &Action, awaiting: &Awaiting, read_only: bool) -> Option<Scroll> {
     match awaiting {
-        _ if locked => action.pager_scroll(),
+        _ if read_only => action.pager_scroll(),
         _ if awaiting.accepts_text() => match action {
             Action::Scroll(scroll) => Some(scroll.clone()),
             _ => None,
