@@ -178,7 +178,6 @@ impl Hub {
             Action::Edit(Edit::Type('c')) if selected == session.cursor => {
                 Some(Effect::OpenNewCheckpoint)
             }
-            Action::Edit(Edit::Type('t')) => Some(Effect::Show(Pane::Timeline(selected))),
             _ => None,
         }
     }
@@ -361,8 +360,8 @@ fn render_keys(enter: &'static str) -> Vec<Line<'static>> {
         (LEFT_RIGHT, "Parent / child"),
         ("^P/^N", "Previous / next leaf"),
         ("Enter", enter),
+        ("Tab", "Timeline of selected"),
         ("c", "New child of active"),
-        ("t", "Timeline of selected"),
     ];
     let key_width = keys.iter().map(|(key, _)| key.width()).max().unwrap_or(0);
     let lines = keys

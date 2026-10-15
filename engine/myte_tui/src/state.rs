@@ -431,6 +431,18 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::Undo => undo_node(state),
         Global::Redo => redo_node(state),
         Global::JumpActive => jump_active(state),
+        Global::ToggleTimeline => toggle_timeline(state),
+    }
+}
+
+/// Tab: see [`PaneState::toggle_timeline`]. A popup or the console keeps the shown pane,
+/// as with the pane history.
+fn toggle_timeline(state: &mut AppState) {
+    if state.popup.is_some() || state.data.show_console {
+        return;
+    }
+    if let Some(pane) = state.pane.toggle_timeline(&state.data) {
+        init_and_show(state, pane);
     }
 }
 
@@ -1116,7 +1128,7 @@ mod tests {
 
         let mut state = app();
         let root = state.data.session.cursor.clone();
-        state.on_action(Action::Edit(Edit::Type('t')));
+        state.on_action(Action::Global(Global::ToggleTimeline));
         assert_eq!(state.pane.shown(), &Pane::Timeline(root.clone()));
         state.on_action(Action::Global(Global::Close));
         state
@@ -1125,6 +1137,30 @@ mod tests {
             .create_checkpoint(GameMode::Edit, "Done".to_string(), None, false);
 
         state.on_action(Action::Global(Global::Back));
+        assert_eq!(state.pane.shown(), &Pane::Timeline(root));
+    }
+
+    #[test]
+    fn tab_goes_from_the_hub_to_the_timeline_then_swaps_it_with_the_chat() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_toggle_timeline_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        state.pane.show(Pane::SessionSelect);
+        state.on_action(Action::Global(Global::ToggleTimeline));
+        assert_eq!(state.pane.shown(), &Pane::SessionSelect);
+
+        state.pane.show(Pane::SessionHub);
+        state.on_action(Action::Global(Global::ToggleTimeline));
+        assert_eq!(state.pane.shown(), &Pane::Timeline(root.clone()));
+        state.on_action(Action::Global(Global::ToggleTimeline));
+        assert_eq!(state.pane.shown(), &Pane::Chat(root.clone()));
+        state.on_action(Action::Global(Global::ToggleTimeline));
+        assert_eq!(state.pane.shown(), &Pane::Timeline(root.clone()));
+
+        state.pane.show(Pane::Worker(root.clone(), WorkerId::new()));
+        state.on_action(Action::Global(Global::ToggleTimeline));
         assert_eq!(state.pane.shown(), &Pane::Timeline(root));
     }
 
@@ -1567,7 +1603,7 @@ mod tests {
         state.on_action(Action::Edit(Edit::Type('c')));
         assert!(state.popup.is_none(), "c needs the selection on the cursor");
 
-        state.on_action(Action::Edit(Edit::Type('t')));
+        state.on_action(Action::Global(Global::ToggleTimeline));
         assert_eq!(state.pane.shown(), &Pane::Timeline(root));
         state.on_action(Action::Global(Global::Back));
         assert_eq!(

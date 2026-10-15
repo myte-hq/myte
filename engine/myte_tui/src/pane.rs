@@ -176,6 +176,26 @@ impl PaneState {
         !matches!(self.shown, Pane::Inspect(..)) && self.status(session).is_current()
     }
 
+    /// The pane that Tab shows: the timeline of the hub selection, the timeline of a chat
+    /// with the agent of the chat selected, or the chat of the agent selected in a timeline.
+    pub fn toggle_timeline(&mut self, data: &AppData) -> Option<Pane> {
+        match &self.shown {
+            Pane::SessionHub => Some(Pane::Timeline(
+                self.session_hub.selection(&data.session).clone(),
+            )),
+            Pane::Chat(anchor) => {
+                self.timeline.select_agent(data, anchor, None);
+                Some(Pane::Timeline(anchor.clone()))
+            }
+            Pane::Worker(anchor, id) => {
+                self.timeline.select_agent(data, anchor, Some(id));
+                Some(Pane::Timeline(anchor.clone()))
+            }
+            Pane::Timeline(anchor) => Some(self.timeline.chat(data, anchor)),
+            Pane::SessionSelect | Pane::Inspect(..) => None,
+        }
+    }
+
     /// Put the hub selection on the cursor.
     pub fn select_cursor(&mut self, session: &Session) {
         self.session_hub.select(session.cursor.clone());

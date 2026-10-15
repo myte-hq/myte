@@ -117,10 +117,14 @@ impl<'a> HintLine<'a> {
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind(LEFT_RIGHT, "Select agent"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("Enter", "Open chat"));
+                            left.extend(left_keybind("Tab", "Agent chat"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("Enter", "Main chat"));
                         }
                         Pane::Chat(..) => {
                             left.extend(left_keybind("Esc", "Hub"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("Tab", "Timeline"));
                             if status.is_current() && !state.data.streaming.is_streaming() {
                                 for (key, action) in chat_keybinds(state) {
                                     left.push(Span::from(MID_DOT));
@@ -130,6 +134,8 @@ impl<'a> HintLine<'a> {
                         }
                         Pane::Worker(..) => {
                             left.extend(left_keybind("Esc", "Hub"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("Tab", "Timeline"));
                         }
                     }
                     if status.has_jump() {

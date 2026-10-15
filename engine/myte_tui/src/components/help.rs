@@ -142,8 +142,11 @@ impl Help {
                 Line::from(keybind("Enter", "Go to the selected checkpoint")),
                 Line::from(keybind("Enter (on active)", "Open the chat")),
                 Line::from(keybind("Enter (on agent)", "Open the chat of that agent")),
+                Line::from(keybind(
+                    "Tab",
+                    "Show the timeline of the selected checkpoint",
+                )),
                 Line::from(keybind("c", "Create a child of the active checkpoint")),
-                Line::from(keybind("t", "Show the timeline of the selected checkpoint")),
                 Line::from(keybind(
                     "Ctrl + F",
                     "Search the lore of the active checkpoint",
@@ -162,6 +165,10 @@ impl Help {
                 Line::from(""),
                 Line::from("In the chat".gray().italic()),
                 Line::from(keybind("Enter", "Send, confirm, start or retry the round")),
+                Line::from(keybind(
+                    "Tab",
+                    "Show the timeline, on the column of this agent",
+                )),
                 Line::from(keybind(UP_DOWN, "Move in the choice list")),
                 Line::from(keybind("Enter (on choice)", "Choose/clear the choice")),
                 Line::from(keybind("Enter (on submit)", "Send the chosen choices")),
@@ -189,7 +196,8 @@ impl Help {
                 Line::from(""),
                 Line::from("In the timeline".gray().italic()),
                 Line::from(keybind(LEFT_RIGHT, "Select an agent column")),
-                Line::from(keybind("Enter", "Open the chat of the selected agent")),
+                Line::from(keybind("Tab", "Open the chat of the selected agent")),
+                Line::from(keybind("Enter", "Open the main chat")),
                 Line::from(
                     "  After 1 s with no key, the view follows new events. A key returns it."
                         .gray(),

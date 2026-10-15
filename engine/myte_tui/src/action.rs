@@ -61,6 +61,9 @@ pub enum Global {
     ShowConfig,
     /// From a stale view, show the current version of it.
     JumpActive,
+    /// Show the timeline of the hub selection or of the shown chat,
+    /// or the main chat of the shown timeline.
+    ToggleTimeline,
 }
 
 /// Selection actions

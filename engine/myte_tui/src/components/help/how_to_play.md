@@ -12,4 +12,4 @@ In the Chat, the agent can ask for a message, a choice from a list, or a confirm
 
 Each view stays on the checkpoint or the lore entry that it shows, also when the agent opens a new checkpoint. An old view shows a tip at the bottom right of its border. Press Ctrl + G to go to the active version of the view.
 
-The other views help you follow the agents and debug them. The timeline shows each event of a checkpoint, one column per agent. Ctrl + F searches a chat and the context that the agent gets. Ctrl + L shows the log console.
+The other views help you follow the agents and debug them. The timeline shows each event of a checkpoint, one column per agent. Press Tab in the Hub to open it. Press Tab again to go between it and the Chat. Ctrl + F searches a chat and the context that the agent gets. Ctrl + L shows the log console.

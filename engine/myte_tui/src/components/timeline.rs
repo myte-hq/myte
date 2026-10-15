@@ -39,7 +39,8 @@ const MIN_CELL_WIDTH: u16 = 27;
 /// only when the anchor is the cursor.
 /// Each row is an event, each column is an agent. The master column stays pinned.
 /// Left and Right select an agent, and the worker columns scroll to keep it in view.
-/// Enter opens the chat of the selected agent.
+/// Enter opens the main chat. Tab opens the chat of the selected agent, and Tab from a chat
+/// selects its agent. The selection stays when the timeline is left.
 ///
 /// While a round streams into the anchor, the view drifts: each new event moves the view to
 /// the bottom and to the column of the event. The selection stays, and Left or Right shows
@@ -82,6 +83,28 @@ impl Timeline {
         self.follow = Follow::default();
     }
 
+    /// The chat of the selected agent.
+    pub fn chat(&mut self, data: &AppData, anchor: &CheckpointId) -> Pane {
+        let table = table(&mut self.committed, data, anchor);
+        chat(&table, self.selected, anchor)
+    }
+
+    /// Select the column of `worker`, or the master column for `None`.
+    /// A worker with no column keeps the selection.
+    pub fn select_agent(
+        &mut self,
+        data: &AppData,
+        anchor: &CheckpointId,
+        worker: Option<&WorkerId>,
+    ) {
+        let table = table(&mut self.committed, data, anchor);
+        if let Some(column) =
+            (0..table.agent_count()).find(|&column| table.agent(column).id.as_ref() == worker)
+        {
+            self.selected = column;
+        }
+    }
+
     pub fn on_action(
         &mut self,
         action: Action,
@@ -99,14 +122,7 @@ impl Timeline {
                 self.selected = (self.selected + 1).min(last);
                 self.follow.drift = None;
             }
-            Action::Submit => {
-                let anchor = anchor.clone();
-                let pane = match &table.agent(self.selected.min(last)).id {
-                    None => Pane::Chat(anchor),
-                    Some(id) => Pane::Worker(anchor, id.clone()),
-                };
-                return Some(Effect::Show(pane));
-            }
+            Action::Submit => return Some(Effect::Show(Pane::Chat(anchor.clone()))),
             _ => {
                 if let Some(scroll) = action.pager_scroll() {
                     self.scroll.process(scroll);
@@ -207,6 +223,15 @@ fn shown(first_worker: &mut usize, target: usize, count: usize, width: u16) -> V
 }
 
 /// The table of the anchor checkpoint. The committed part comes from the cache.
+/// The chat of the agent in `column`. A column past the last agent means the last agent.
+fn chat(table: &Table, column: usize, anchor: &CheckpointId) -> Pane {
+    let column = column.min(table.agent_count() - 1);
+    match &table.agent(column).id {
+        None => Pane::Chat(anchor.clone()),
+        Some(id) => Pane::Worker(anchor.clone(), id.clone()),
+    }
+}
+
 fn table<'a>(
     memo: &'a mut Memo<NodesKey, Committed>,
     data: &'a AppData,
@@ -936,6 +961,25 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_selects_its_column_and_the_column_picks_the_chat() {
+        let mut data = app_data(Session::default());
+        let mut timeline = Timeline::default();
+        let anchor = data.session.cursor.clone();
+        feed(&mut data, None, live_events()[0].clone());
+        let ids = [WorkerId::new(), WorkerId::new()];
+        start(&mut data, &ids[0], "alpha");
+        start(&mut data, &ids[1], "bravo");
+        let bravo = Pane::Worker(anchor.clone(), ids[1].clone());
+
+        timeline.select_agent(&data, &anchor, Some(&ids[1]));
+        assert_eq!(timeline.chat(&data, &anchor), bravo);
+        timeline.select_agent(&data, &anchor, Some(&WorkerId::new()));
+        assert_eq!(timeline.chat(&data, &anchor), bravo);
+        timeline.select_agent(&data, &anchor, None);
+        assert_eq!(timeline.chat(&data, &anchor), Pane::Chat(anchor.clone()));
+    }
+
+    #[test]
     fn the_active_view_drifts_to_new_events_until_the_round_ends() {
         let mut data = app_data(Session::default());
         let mut timeline = Timeline::default();
@@ -959,7 +1003,11 @@ mod tests {
         start(&mut data, &WorkerId::new(), "delta");
         assert!(head(&mut timeline, &data).contains("delta"));
         let effect = timeline.on_action(Action::Submit, &data, &anchor);
-        assert!(matches!(effect, Some(Effect::Show(Pane::Worker(_, id))) if id == ids[0]));
+        assert!(matches!(effect, Some(Effect::Show(Pane::Chat(id))) if id == anchor));
+        assert_eq!(
+            timeline.chat(&data, &anchor),
+            Pane::Worker(anchor.clone(), ids[0].clone())
+        );
 
         let end = StreamEvent::End {
             output: crate::state::streaming::tests::output(
