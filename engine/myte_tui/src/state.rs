@@ -568,7 +568,7 @@ fn create_checkpoint(state: &mut AppState, mode: GameMode, stamp: String, messag
     state
         .data
         .session
-        .create_checkpoint(mode, stamp, message, Author::User, true);
+        .create_checkpoint(mode, stamp, message, Author::User);
     state.data.streaming.reset();
     state.pane.clear_chat_input();
     state.pane.select_cursor(&state.data.session);
@@ -1109,7 +1109,7 @@ mod tests {
         assert!(matches!(child.mode, GameMode::Play));
         assert!(matches!(
             state.data.session.awaiting(),
-            Awaiting::Kickoff { context, message, author: Author::User, allow_custom_message: true }
+            Awaiting::Kickoff { context, message, author: Author::User }
                 if context.is_empty() && message.as_deref() == Some("Open with the guards.")
         ));
     }
@@ -1126,7 +1126,6 @@ mod tests {
             "Done".to_string(),
             None,
             Author::User,
-            false,
         );
         let child = state.data.session.cursor.clone();
 
@@ -1167,7 +1166,6 @@ mod tests {
             "Done".to_string(),
             None,
             Author::User,
-            false,
         );
 
         state.on_action(Action::Global(Global::Back));
@@ -1236,11 +1234,10 @@ mod tests {
             }
             if matches!(keys, Keys::InterruptWaitUndo) {
                 while state.data.streaming.is_streaming() {
-                    let event =
-                        tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
-                            .await
-                            .expect("the round must end after an interrupt")
-                            .unwrap();
+                    let event = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+                        .await
+                        .expect("the round must end after an interrupt")
+                        .unwrap();
                     state.on_round_event(event);
                 }
                 assert_eq!(state.data.session.active_checkpoint().1.nodes().len(), 2);
@@ -1542,7 +1539,6 @@ mod tests {
             "Done".to_string(),
             None,
             Author::User,
-            false,
         );
         let child = state.data.session.cursor.clone();
 
@@ -1583,7 +1579,6 @@ mod tests {
             "Done".to_string(),
             None,
             Author::User,
-            false,
         );
         let border = bottom_border(&mut state);
         assert!(border.contains("Locked · Ctrl+G: Active"), "{border}");
@@ -1597,23 +1592,11 @@ mod tests {
         let mut state = app();
         let session = &mut state.data.session;
         let root = session.cursor.clone();
-        session.create_checkpoint(
-            GameMode::Edit,
-            "Fork".to_string(),
-            None,
-            Author::User,
-            false,
-        );
+        session.create_checkpoint(GameMode::Edit, "Fork".to_string(), None, Author::User);
         let a = session.cursor.clone();
         session.append_round(completed());
         session.move_cursor(&root);
-        session.create_checkpoint(
-            GameMode::Edit,
-            "Fork".to_string(),
-            None,
-            Author::User,
-            false,
-        );
+        session.create_checkpoint(GameMode::Edit, "Fork".to_string(), None, Author::User);
         let b = session.cursor.clone();
         session.append_round(completed());
 
@@ -1661,7 +1644,6 @@ mod tests {
             message: None,
             author: "Lore Master".to_string(),
             game_mode: None,
-            allow_custom_message: false,
         };
         let end = myte_dm::session::RoundEnd::Completed { op: Some(op) };
         let next = Awaiting::Message.next(&end);
@@ -1715,7 +1697,6 @@ mod tests {
             "Fork".to_string(),
             None,
             Author::User,
-            false,
         );
         state.pane.show(Pane::Chat(child.clone()));
         agent_checkpoint(&mut state);
@@ -1767,7 +1748,6 @@ mod tests {
             "Done".to_string(),
             None,
             Author::User,
-            false,
         );
         state.on_action(Action::Select(crate::action::Select::Up));
         assert!(!view_status(&mut state).is_current());

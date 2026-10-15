@@ -245,10 +245,7 @@ fn chat_keybinds(state: &AppState) -> Vec<(&'static str, &'static str)> {
     match awaiting {
         Awaiting::Message | Awaiting::FollowUp if typed => vec![("Enter", "Send message")],
         Awaiting::Message | Awaiting::FollowUp => Vec::new(),
-        Awaiting::Choice {
-            allow_text_input: true,
-            ..
-        } if typed => vec![("Enter", "Send message")],
+        Awaiting::Choice { .. } if typed => vec![("Enter", "Send message")],
         Awaiting::Choice { .. } => {
             let mut keys = vec![(UP_DOWN, "Move")];
             keys.extend(
@@ -261,10 +258,7 @@ fn chat_keybinds(state: &AppState) -> Vec<(&'static str, &'static str)> {
         }
         Awaiting::Commit { .. } if typed => vec![("Enter", "Discuss")],
         Awaiting::Commit { .. } => vec![("Enter", "Confirm")],
-        Awaiting::Kickoff {
-            allow_custom_message: true,
-            ..
-        } if typed => vec![("Enter", "Send message")],
+        Awaiting::Kickoff { .. } if typed => vec![("Enter", "Send message")],
         Awaiting::Kickoff { .. } => vec![("Enter", "Start round")],
         Awaiting::Recover { auto: false, .. } => {
             vec![("Enter", "Retry"), ("Ctrl+Z", "Undo")]

@@ -31,8 +31,7 @@
 //!   Workers get no session tools.
 //! - **The engine owns the rules.** The engine computes `Awaiting` and checks each reply.
 //!   The backend reads the stored `Awaiting` to know which input to show. It needs no rules of its own.
-//! - **The user confirms each round.** The exceptions are `Recover`, and `Kickoff` if the
-//!   backend chooses to start it on its own.
+//! - **The user confirms each round.** The exception is `Recover`.
 //!
 //! # Round protocol
 //!
@@ -52,16 +51,15 @@
 //!
 //! Each `Awaiting` accepts a fixed set of replies. [`Awaiting::accepts`] checks the pair.
 //! `Reply::Message` is the manual override: the engine accepts it for every `Awaiting`
-//! that the user answers, except a `Choice` with `allow_text_input` set to false,
-//! and a `Kickoff` with `allow_custom_message` set to false.
+//! that the user answers.
 //!
 //! | `Awaiting` | Valid replies                               | Backend may start it without the user |
 //! |------------|---------------------------------------------|---------------------------------------|
 //! | `Message`  | `Message`                                   | no                                    |
 //! | `FollowUp` | `Message`                                   | no                                    |
-//! | `Choice`   | `Choice`, `Message` (if text allowed)       | no                                    |
+//! | `Choice`   | `Choice`, `Message`                         | no                                    |
 //! | `Commit`   | `Confirm`, `Message` (back to discussion)   | no                                    |
-//! | `Kickoff`  | `Continue`, `Message` (if custom allowed)   | yes, or wait. A backend choice.       |
+//! | `Kickoff`  | `Continue`, `Message`                       | no                                    |
 //! | `Recover`  | `Continue`                                  | only when its `auto` is true          |
 //! | `Nothing`  | none                                        | no                                    |
 //!
@@ -136,7 +134,7 @@
 //! and becomes the note of the kickoff round, so it shows up once, like any other input.
 //! The kickoff input is one note: the context, a [`NOTE_FOLD`], then the message.
 //! The heading of the message names its [`Author`].
-//! When `allow_custom_message` is set, the user can answer the kickoff with a message.
+//! The user can answer the kickoff with a message.
 //! The message of the user replaces the message of the kickoff in the same note.
 //!
 //! The engine does not check the shape of the history, and no history shape blocks a round.
@@ -157,7 +155,7 @@
 //!   The engine rule [`kickoff_context`] builds it: the text of the last assistant message.
 //! - The *message* holds instructions for the first round of the child.
 //!   The caller writes it: the agent through the op, or the user. It is optional.
-//!   With `allow_custom_message`, the user can replace it when the kickoff round starts.
+//!   The user can replace it when the kickoff round starts.
 //!
 //! The round that sets the op ends with [`Awaiting::Nothing`]: the parent takes no more rounds.
 //! The session owner stores the stamp on the parent, builds the context from the parent chat,
@@ -262,18 +260,13 @@ pub enum SessionOp {
         author: String,
         /// The game mode of the child checkpoint. `None` keeps the parent mode.
         game_mode: Option<GameMode>,
-        /// See [`Awaiting::Kickoff`].
-        #[serde(default)]
-        allow_custom_message: bool,
     },
     /// Present the user with a list of choices and let them pick one or multiple.
-    /// Optionally also let them enter text instead of restricting input to the given choices.
+    /// The user can also answer with a free text message instead.
     Choices {
         choices: Vec<String>,
         /// If true, allow multiple choice selections.
         multiple_choice: bool,
-        /// If false, the UI hides the text input, and the engine rejects a message reply.
-        allow_text_input: bool,
     },
 }
 
@@ -289,18 +282,18 @@ pub enum Awaiting {
     /// See [follow-up](self#follow-up).
     FollowUp,
     /// A pick from a list of choices, set by [`SessionOp::Choices`].
+    /// The user can also answer with a free text message.
     Choice {
         choices: Vec<String>,
         /// If true, the user can pick more than one choice.
         multiple_choice: bool,
-        /// If true, the user can also answer with a free text message.
-        allow_text_input: bool,
     },
     /// A confirmation of a proposed character action (play mode).
     Commit { action: CharacterAction },
     /// A round that the engine starts with no user reply, for example the first round
     /// of a new checkpoint. The input of the round is one engine note that holds
     /// the context and the message. See [checkpoints](self#checkpoints).
+    /// The user can answer with a free text message. It replaces `message`.
     Kickoff {
         /// Built by the engine, see [`kickoff_context`]. Can be empty.
         context: String,
@@ -308,9 +301,6 @@ pub enum Awaiting {
         message: Option<String>,
         /// Who wrote `message`.
         author: Author,
-        /// If true, the user can answer with a free text message. It replaces `message`.
-        #[serde(default)]
-        allow_custom_message: bool,
     },
     /// A recovery round after a failed round. See [recovery](self#recovery).
     Recover {
@@ -381,16 +371,10 @@ impl Awaiting {
             self,
             Awaiting::Message
                 | Awaiting::FollowUp
-                | Awaiting::Choice {
-                    allow_text_input: true,
-                    ..
-                }
+                | Awaiting::Choice { .. }
                 // A message about a proposed action does not confirm it. `Reply::Confirm` does.
                 | Awaiting::Commit { .. }
-                | Awaiting::Kickoff {
-                    allow_custom_message: true,
-                    ..
-                }
+                | Awaiting::Kickoff { .. }
         )
     }
 
@@ -403,11 +387,9 @@ impl Awaiting {
                 Some(SessionOp::Choices {
                     choices,
                     multiple_choice,
-                    allow_text_input,
                 }) => Awaiting::Choice {
                     choices: choices.clone(),
                     multiple_choice: *multiple_choice,
-                    allow_text_input: *allow_text_input,
                 },
                 Some(SessionOp::Checkpoint { .. }) => Awaiting::Nothing,
             },
@@ -672,11 +654,10 @@ mod tests {
         assert_eq!(history_load(HISTORY_BASE, 2), HistoryLoad::Light);
     }
 
-    fn choice(multiple_choice: bool, allow_text_input: bool) -> Awaiting {
+    fn choice(multiple_choice: bool) -> Awaiting {
         Awaiting::Choice {
             choices: (0..CHOICE_COUNT).map(|i| format!("Option {i}")).collect(),
             multiple_choice,
-            allow_text_input,
         }
     }
 
@@ -729,34 +710,27 @@ mod tests {
     }
 
     #[test]
-    fn single_choice_accepts_only_single_pick() {
-        assert_accepts_exactly(&choice(false, false), &["pick_first", "pick_last"]);
+    fn single_choice_accepts_a_single_pick_and_message() {
+        assert_accepts_exactly(&choice(false), &["pick_first", "pick_last", "message"]);
     }
 
     #[test]
-    fn single_choice_with_text_accepts_message() {
+    fn multiple_choice_accepts_any_in_bounds_picks_and_message() {
         assert_accepts_exactly(
-            &choice(false, true),
-            &["pick_first", "pick_last", "message"],
+            &choice(true),
+            &[
+                "pick_first",
+                "pick_last",
+                "pick_none",
+                "pick_many",
+                "message",
+            ],
         );
     }
 
     #[test]
-    fn multiple_choice_accepts_any_in_bounds_picks() {
-        assert_accepts_exactly(
-            &choice(true, false),
-            &["pick_first", "pick_last", "pick_none", "pick_many"],
-        );
-    }
-
-    #[test]
-    fn kickoff_accepts_only_continue() {
-        assert_accepts_exactly(&kickoff(), &["continue"]);
-    }
-
-    #[test]
-    fn custom_kickoff_accepts_continue_and_message() {
-        assert_accepts_exactly(&custom_kickoff(), &["continue", "message"]);
+    fn kickoff_accepts_continue_and_message() {
+        assert_accepts_exactly(&kickoff(), &["continue", "message"]);
     }
 
     #[test]
@@ -776,25 +750,6 @@ mod tests {
             author: Author::Persona {
                 name: "Lore Master".to_string(),
             },
-            allow_custom_message: false,
-        }
-    }
-
-    fn custom_kickoff() -> Awaiting {
-        let Awaiting::Kickoff {
-            context,
-            message,
-            author,
-            ..
-        } = kickoff()
-        else {
-            unreachable!()
-        };
-        Awaiting::Kickoff {
-            context,
-            message,
-            author,
-            allow_custom_message: true,
         }
     }
 
@@ -861,7 +816,7 @@ mod tests {
 
     #[test]
     fn completed_without_op_awaits_message() {
-        let next = choice(false, false).next(&RoundEnd::Completed { op: None });
+        let next = choice(false).next(&RoundEnd::Completed { op: None });
         assert!(matches!(next, Awaiting::Message));
     }
 
@@ -870,20 +825,17 @@ mod tests {
         let op = SessionOp::Choices {
             choices: vec!["A".to_string(), "B".to_string()],
             multiple_choice: true,
-            allow_text_input: false,
         };
         let next = Awaiting::Message.next(&RoundEnd::Completed { op: Some(op) });
         let Awaiting::Choice {
             choices,
             multiple_choice,
-            allow_text_input,
         } = next
         else {
             panic!("expected a choice, got {next:?}");
         };
         assert_eq!(choices, ["A", "B"]);
         assert!(multiple_choice);
-        assert!(!allow_text_input);
     }
 
     #[test]
@@ -893,7 +845,6 @@ mod tests {
             message: None,
             author: "Lore Master".to_string(),
             game_mode: Some(GameMode::Play),
-            allow_custom_message: false,
         };
         let next = Awaiting::Message.next(&RoundEnd::Completed { op: Some(op) });
         assert!(matches!(next, Awaiting::Nothing));
@@ -1011,7 +962,7 @@ mod tests {
     #[test]
     fn play_mode_other_uses_action_master() {
         let action = masters::action_master().name;
-        for awaiting in [Awaiting::Message, choice(false, true), kickoff()] {
+        for awaiting in [Awaiting::Message, choice(false), kickoff()] {
             assert_eq!(
                 master_persona(&awaiting, &GameMode::Play).name,
                 action,
@@ -1046,13 +997,13 @@ mod tests {
 
     #[test]
     fn single_pick_text_is_the_choice() {
-        let text = input_text_of(&choice(false, false), &pick(&[1])).unwrap();
+        let text = input_text_of(&choice(false), &pick(&[1])).unwrap();
         assert_eq!(text, "Option 1");
     }
 
     #[test]
     fn many_picks_text_lists_the_choices() {
-        let text = input_text_of(&choice(true, false), &pick(&[0, 2])).unwrap();
+        let text = input_text_of(&choice(true), &pick(&[0, 2])).unwrap();
         assert_eq!(text, "- Option 0\n- Option 2");
     }
 
@@ -1076,8 +1027,8 @@ mod tests {
     }
 
     #[test]
-    fn a_custom_kickoff_message_replaces_the_message_in_the_same_note() {
-        let text = input_text_of(&custom_kickoff(), &message("We sneak in.")).unwrap();
+    fn a_kickoff_message_of_the_user_replaces_the_message_in_the_same_note() {
+        let text = input_text_of(&kickoff(), &message("We sneak in.")).unwrap();
         assert!(text.contains("## Context\n\nThe gate opens."), "{text}");
         assert!(
             text.ends_with("## Message from the user\n\nWe sneak in."),
@@ -1092,7 +1043,6 @@ mod tests {
             context: " ".to_string(),
             message: None,
             author: Author::Engine,
-            allow_custom_message: false,
         };
         let text = input_text_of(&awaiting, &Reply::Continue).unwrap();
         assert!(!text.contains("##"), "{text}");
@@ -1168,9 +1118,8 @@ mod tests {
             (Awaiting::Message, Reply::Continue),
             (Awaiting::Nothing, message("hi")),
             (Awaiting::Nothing, Reply::Continue),
-            (kickoff(), message("hi")),
-            (choice(false, false), pick(&[0, 1])),
-            (choice(false, false), message("hi")),
+            (recover(Awaiting::Message), message("hi")),
+            (choice(false), pick(&[0, 1])),
         ];
         for (awaiting, reply) in cases {
             let result = input_message(&awaiting, &reply);

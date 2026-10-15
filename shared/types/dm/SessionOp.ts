@@ -23,10 +23,6 @@ export type SessionOp =
        * The game mode of the child checkpoint. `None` keeps the parent mode.
        */
       game_mode: GameMode | null
-      /**
-       * See [`Awaiting::Kickoff`].
-       */
-      allow_custom_message: boolean
     }
   | {
       type: "choices"
@@ -35,8 +31,4 @@ export type SessionOp =
        * If true, allow multiple choice selections.
        */
       multiple_choice: boolean
-      /**
-       * If false, the UI hides the text input, and the engine rejects a message reply.
-       */
-      allow_text_input: boolean
     }

@@ -1174,7 +1174,7 @@ mod session_tool_tests {
                 MockStreamEvent::tool_call(
                     "tc_cp",
                     "open_checkpoint",
-                    json!({ "stamp": "At the gate", "instructions": "Open with the guards.", "allow_custom_message": false }),
+                    json!({ "stamp": "At the gate", "instructions": "Open with the guards." }),
                 ),
                 MockStreamEvent::final_response_with_total_tokens(0),
             ],
@@ -1219,7 +1219,7 @@ mod session_tool_tests {
                 MockStreamEvent::tool_call(
                     "tc_choice",
                     "offer_choices",
-                    json!({ "choices": ["Stay", "Leave"], "multiple_choice": false, "allow_text_input": true }),
+                    json!({ "choices": ["Stay", "Leave"], "multiple_choice": false }),
                 ),
                 MockStreamEvent::final_response_with_total_tokens(0),
             ],
@@ -1227,7 +1227,7 @@ mod session_tool_tests {
                 MockStreamEvent::tool_call(
                     "tc_cp",
                     "open_checkpoint",
-                    json!({ "stamp": "At the gate", "game_mode": "play", "allow_custom_message": true }),
+                    json!({ "stamp": "At the gate", "game_mode": "play" }),
                 ),
                 MockStreamEvent::final_response_with_total_tokens(0),
             ],
@@ -1261,7 +1261,7 @@ mod session_tool_tests {
                 MockStreamEvent::tool_call(
                     "tc_choice",
                     "offer_choices",
-                    json!({ "choices": ["Rest", "Push on"], "multiple_choice": true, "allow_text_input": false }),
+                    json!({ "choices": ["Rest", "Push on"], "multiple_choice": true }),
                 ),
                 MockStreamEvent::final_response_with_total_tokens(0),
             ],
@@ -1282,14 +1282,12 @@ mod session_tool_tests {
         let Awaiting::Choice {
             choices,
             multiple_choice,
-            allow_text_input,
         } = &output.next
         else {
             panic!("expected a choice awaiting, got {:?}", output.next);
         };
         assert_eq!(*choices, ["Rest".to_string(), "Push on".to_string()]);
         assert!(multiple_choice);
-        assert!(!allow_text_input);
     }
 
     #[test]
@@ -1361,7 +1359,7 @@ mod silent_round_tests {
         MockStreamEvent::tool_call(
             call_id,
             "offer_choices",
-            json!({ "choices": ["Stay", "Leave"], "multiple_choice": false, "allow_text_input": true }),
+            json!({ "choices": ["Stay", "Leave"], "multiple_choice": false }),
         )
     }
 

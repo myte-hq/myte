@@ -8,11 +8,10 @@ export function acceptsText(awaiting: Awaiting): boolean {
   switch (awaiting.type) {
     case "message":
     case "follow_up":
-    case "commit":
-      return true
     case "choice":
-      return awaiting.allow_text_input
+    case "commit":
     case "kickoff":
+      return true
     case "recover":
     case "nothing":
       return false

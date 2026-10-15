@@ -1341,13 +1341,7 @@ pub(crate) mod tests {
         let mut session = Session::default();
         session.append_round(round(0, None));
         let root = session.cursor.clone();
-        session.create_checkpoint(
-            GameMode::Edit,
-            "Gate".to_string(),
-            None,
-            Author::User,
-            false,
-        );
+        session.create_checkpoint(GameMode::Edit, "Gate".to_string(), None, Author::User);
         let mut data = app_data(session);
         for event in live_events() {
             feed(&mut data, None, event);
@@ -1375,13 +1369,8 @@ pub(crate) mod tests {
         check(&mut view, &data, 60);
         let parent = cached(&view);
 
-        data.session.create_checkpoint(
-            GameMode::Edit,
-            "Gate".to_string(),
-            None,
-            Author::User,
-            false,
-        );
+        data.session
+            .create_checkpoint(GameMode::Edit, "Gate".to_string(), None, Author::User);
         data.session.append_round(round(1, None));
         check(&mut view, &data, 60);
         let child = data.session.cursor.clone();

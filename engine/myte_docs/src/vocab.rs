@@ -82,8 +82,8 @@
 //! ## Reply
 //!
 //! The answer to an awaiting, sent in the prompt input. A message reply is the
-//! manual override: every awaiting that the user answers accepts it, except a
-//! choice that does not allow text input. See [`myte_dm::session::Reply`].
+//! manual override: every awaiting that the user answers accepts it.
+//! See [`myte_dm::session::Reply`].
 //!
 //! ## Kickoff
 //!
@@ -91,8 +91,7 @@
 //! one engine note with two parts: a context that the engine builds, and an
 //! optional message that the caller writes. The first round of a child checkpoint
 //! is a kickoff: its context is the last assistant text of the parent chat.
-//! The backend may start it on its own. A kickoff can allow a custom message:
-//! the user then writes a message that replaces the message of the caller.
+//! The user starts it as is, or writes a message that replaces the message of the caller.
 //!
 //! # Campaign
 //!

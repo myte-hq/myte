@@ -557,7 +557,6 @@ fn key_scroll(action: &Action, awaiting: &Awaiting, read_only: bool) -> Option<S
             Action::Scroll(scroll) => Some(scroll.clone()),
             _ => None,
         },
-        Awaiting::Choice { .. } => action.view_scroll(),
         _ => action.pager_scroll(),
     }
 }
@@ -632,11 +631,10 @@ fn build_input_field(input_lines: Vec<Line<'_>>, border_color: Color) -> impl Wi
 mod reply_tests {
     use super::*;
 
-    fn choice(multiple_choice: bool, allow_text_input: bool) -> Awaiting {
+    fn choice(multiple_choice: bool) -> Awaiting {
         Awaiting::Choice {
             choices: vec!["a".into(), "b".into(), "c".into()],
             multiple_choice,
-            allow_text_input,
         }
     }
 
@@ -676,7 +674,7 @@ mod reply_tests {
 
     #[test]
     fn single_choice_picks_with_two_presses() {
-        let awaiting = choice(false, false);
+        let awaiting = choice(false);
         let mut chat = MainChat::default();
         assert!(press(&mut chat, &awaiting, "je").is_none());
         assert_eq!(sent(press(&mut chat, &awaiting, "e")), Some(vec![1]));
@@ -684,7 +682,7 @@ mod reply_tests {
 
     #[test]
     fn single_choice_replaces_the_selection() {
-        let awaiting = choice(false, false);
+        let awaiting = choice(false);
         let mut chat = MainChat::default();
         press(&mut chat, &awaiting, "ekke");
         assert_eq!(sent(press(&mut chat, &awaiting, "e")), Some(vec![1]));
@@ -692,7 +690,7 @@ mod reply_tests {
 
     #[test]
     fn single_choice_deselect_keeps_the_cursor() {
-        let awaiting = choice(false, false);
+        let awaiting = choice(false);
         let mut chat = MainChat::default();
         press(&mut chat, &awaiting, "ekkke");
         assert_eq!(chat.choice.cursor(3), 0);
@@ -701,7 +699,7 @@ mod reply_tests {
 
     #[test]
     fn multiple_choice_select_keeps_the_cursor() {
-        let awaiting = choice(true, false);
+        let awaiting = choice(true);
         let mut chat = MainChat::default();
         press(&mut chat, &awaiting, "je");
         assert_eq!(chat.choice.cursor(3), 1);
@@ -709,14 +707,14 @@ mod reply_tests {
 
     #[test]
     fn single_choice_submit_without_a_selection_sends_nothing() {
-        let awaiting = choice(false, false);
+        let awaiting = choice(false);
         let mut chat = MainChat::default();
         assert!(press(&mut chat, &awaiting, "jjje").is_none());
     }
 
     #[test]
     fn multiple_choice_sends_the_selection_in_order() {
-        let awaiting = choice(true, false);
+        let awaiting = choice(true);
         let mut chat = MainChat::default();
         press(&mut chat, &awaiting, "jjekke");
         assert_eq!(sent(press(&mut chat, &awaiting, "jjje")), Some(vec![0, 2]));
@@ -724,14 +722,14 @@ mod reply_tests {
 
     #[test]
     fn multiple_choice_with_no_selection_sends_an_empty_pick() {
-        let awaiting = choice(true, false);
+        let awaiting = choice(true);
         let mut chat = MainChat::default();
         assert_eq!(sent(press(&mut chat, &awaiting, "jjje")), Some(vec![]));
     }
 
     #[test]
     fn choice_enter_names_what_enter_does() {
-        let awaiting = choice(false, true);
+        let awaiting = choice(false);
         let mut chat = MainChat::default();
         assert_eq!(chat.choice_enter(&awaiting), Some("Choose"));
         press(&mut chat, &awaiting, "jjj");
@@ -746,7 +744,7 @@ mod reply_tests {
 
     #[test]
     fn space_is_enter_only_on_a_shown_panel_with_empty_input() {
-        let awaiting = choice(false, true);
+        let awaiting = choice(false);
         assert!(MainChat::default().space_is_enter(&awaiting, false));
         assert!(!MainChat::default().space_is_enter(&awaiting, true));
         assert!(!MainChat::default().space_is_enter(&Awaiting::Message, false));
@@ -755,7 +753,7 @@ mod reply_tests {
 
     #[test]
     fn typed_text_sends_from_any_row() {
-        let awaiting = choice(true, true);
+        let awaiting = choice(true);
         let mut chat = typed("my own idea");
         assert!(matches!(
             press(&mut chat, &awaiting, "e"),
@@ -764,12 +762,11 @@ mod reply_tests {
     }
 
     #[test]
-    fn typed_text_overrides_only_where_allowed() {
+    fn typed_text_overrides_a_choice() {
         assert!(matches!(
-            typed("my own idea").reply(&choice(false, true)),
+            typed("my own idea").reply(&choice(false)),
             Some(Reply::Message { .. })
         ));
-        assert!(typed("my own idea").reply(&choice(false, false)).is_none());
     }
 
     #[test]
@@ -779,28 +776,23 @@ mod reply_tests {
     }
 
     #[test]
-    fn kickoff_and_recover_continue() {
-        let kickoff = Awaiting::Kickoff {
-            context: String::new(),
-            message: Some("The gate.".into()),
-            author: Author::User,
-            allow_custom_message: false,
-        };
-        let recover = recover();
-        assert!(matches!(typed("x").reply(&kickoff), Some(Reply::Continue)));
+    fn recover_continues_even_with_typed_text() {
         assert!(matches!(
-            MainChat::default().reply(&recover),
+            typed("x").reply(&recover()),
+            Some(Reply::Continue)
+        ));
+        assert!(matches!(
+            MainChat::default().reply(&recover()),
             Some(Reply::Continue)
         ));
     }
 
     #[test]
-    fn typed_text_overrides_a_custom_kickoff() {
+    fn typed_text_overrides_a_kickoff() {
         let kickoff = Awaiting::Kickoff {
             context: String::new(),
             message: Some("The gate.".into()),
             author: Author::User,
-            allow_custom_message: true,
         };
         assert!(matches!(
             typed(" We sneak in. ").reply(&kickoff),
@@ -817,19 +809,12 @@ mod reply_tests {
         let awaitings = [
             Awaiting::Message,
             Awaiting::FollowUp,
-            choice(false, false),
-            choice(true, true),
+            choice(false),
+            choice(true),
             Awaiting::Kickoff {
                 context: "c".into(),
                 message: None,
                 author: Author::User,
-                allow_custom_message: false,
-            },
-            Awaiting::Kickoff {
-                context: "c".into(),
-                message: None,
-                author: Author::User,
-                allow_custom_message: true,
             },
             recover(),
             Awaiting::Nothing,
@@ -854,9 +839,8 @@ mod reply_tests {
             )
         };
         assert!(!scrolls(&j, &Awaiting::Message, false));
-        assert!(!scrolls(&j, &choice(false, true), false));
-        assert!(scrolls(&j, &choice(false, false), false));
-        assert!(!scrolls(&down, &choice(false, false), false));
+        assert!(!scrolls(&j, &choice(false), false));
+        assert!(!scrolls(&down, &choice(false), false));
         assert!(scrolls(&down, &recover(), false));
         assert!(scrolls(&j, &Awaiting::Message, true));
         assert!(scrolls(&down, &Awaiting::Message, true));

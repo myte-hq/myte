@@ -66,7 +66,6 @@ impl Default for Checkpoint {
                     "Introduce the user to Myte in this newly created empty session.".to_string(),
                 ),
                 author: Author::Engine,
-                allow_custom_message: true,
             },
             nodes: Vec::new(),
             redo: Vec::new(),

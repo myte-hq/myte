@@ -766,7 +766,6 @@ pub(crate) mod tests {
             message: Some("Open with the guards.".to_string()),
             author: "Lore Master".to_string(),
             game_mode: Some(GameMode::Play),
-            allow_custom_message: true,
         };
         let end = RoundEnd::Completed { op: Some(op) };
         let next = Awaiting::Message.next(&end);
@@ -788,7 +787,7 @@ pub(crate) mod tests {
         assert!(child.nodes().is_empty());
         assert!(matches!(
             session.awaiting(),
-            Awaiting::Kickoff { context, message, author, allow_custom_message: true }
+            Awaiting::Kickoff { context, message, author }
                 if context == "partial"
                     && message.as_deref() == Some("Open with the guards.")
                     && *author == Author::Persona { name: "Lore Master".to_string() }
@@ -803,7 +802,6 @@ pub(crate) mod tests {
         let op = || SessionOp::Choices {
             choices: vec!["A".to_string(), "B".to_string()],
             multiple_choice: true,
-            allow_text_input: false,
         };
         let end = RoundEnd::Completed { op: Some(op()) };
         let next = Awaiting::Message.next(&end);
@@ -821,7 +819,6 @@ pub(crate) mod tests {
             session.awaiting(),
             Awaiting::Choice {
                 multiple_choice: true,
-                allow_text_input: false,
                 ..
             }
         ));

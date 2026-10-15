@@ -139,15 +139,11 @@ pub struct CheckpointToolArgs {
     /// At this point, the agent will have forgotten all of the chat history you can see.
     /// It is usually recommended to ask for a resume of recent session events, or a relevant call to action for the player(s).
     /// You may also instruct the agent to read up on the relevant lore using `search`, `inspect` and `insight` tools.
+    /// The user can replace your instructions with a message of their own before the kickoff starts.
+    /// Your final text still goes to the new checkpoint as context.
     pub instructions: Option<String>,
     /// The game mode of the child checkpoint: "edit" or "play". Omit it to keep the current mode.
     pub game_mode: Option<GameMode>,
-    /// If true, the user can replace your instructions with a message of their own before the kickoff starts.
-    /// Your final text still goes to the new checkpoint as context.
-    /// Set it to true when the next chapter is open and the user should steer it: your instructions are a suggestion.
-    /// Set it to false when your instructions carry what the new checkpoint must know to stay coherent:
-    /// a scene in progress, a pending consequence, or a task the user asked you to finish.
-    pub allow_custom_message: bool,
 }
 
 /// Session tool that sets [`SessionOp::Checkpoint`]: stamp and close the current
@@ -201,7 +197,6 @@ impl Tool for CheckpointTool {
             message,
             author: self.env.persona.to_string(),
             game_mode: args.game_mode,
-            allow_custom_message: args.allow_custom_message,
         });
         Ok(set_op_result("Checkpoint", replaced.is_some()))
     }
@@ -214,8 +209,6 @@ pub struct ChoicesToolArgs {
     pub choices: Vec<String>,
     /// If true, the user may pick more than one choice, or none at all.
     pub multiple_choice: bool,
-    /// If false, the text input hides and the user can only pick.
-    pub allow_text_input: bool,
 }
 
 /// Session tool that sets [`SessionOp::Choices`]: the user answers the final
@@ -241,8 +234,8 @@ impl Tool for ChoicesTool {
         format!(
             "End your answer with a list of choices instead of free text. After your final \
              message, the user answers by picking. With multiple_choice set, several picks are \
-             allowed, and no pick at all. With allow_text_input set to false, the text input \
-             hides and only a pick counts. {SESSION_TOOLS_NOTE}"
+             allowed, and no pick at all. The user can also write free text instead of a pick. \
+             {SESSION_TOOLS_NOTE}"
         )
     }
 
@@ -273,7 +266,6 @@ impl Tool for ChoicesTool {
         let replaced = self.env.state.set_op(SessionOp::Choices {
             choices,
             multiple_choice: args.multiple_choice,
-            allow_text_input: args.allow_text_input,
         });
         Ok(set_op_result("Choices", replaced.is_some()))
     }
@@ -487,7 +479,6 @@ mod session_tool_tests {
                 stamp: " At the gate ".to_string(),
                 instructions: Some(" Open with the guards. ".to_string()),
                 game_mode: Some(GameMode::Play),
-                allow_custom_message: true,
             },
         );
 
@@ -497,7 +488,6 @@ mod session_tool_tests {
             message,
             author,
             game_mode,
-            allow_custom_message,
         }) = state.take_op()
         else {
             panic!("expected a checkpoint op");
@@ -506,7 +496,6 @@ mod session_tool_tests {
         assert_eq!(message.as_deref(), Some("Open with the guards."));
         assert_eq!(author, "Lore Master");
         assert!(matches!(game_mode, Some(GameMode::Play)));
-        assert!(allow_custom_message);
         assert!(state.take_op().is_none());
     }
 
@@ -518,7 +507,6 @@ mod session_tool_tests {
             ChoicesToolArgs {
                 choices: vec!["A".to_string()],
                 multiple_choice: false,
-                allow_text_input: true,
             },
         )
         .unwrap();
@@ -528,7 +516,6 @@ mod session_tool_tests {
                 stamp: "At the gate".to_string(),
                 instructions: None,
                 game_mode: None,
-                allow_custom_message: false,
             },
         )
         .unwrap();
@@ -553,7 +540,6 @@ mod session_tool_tests {
                 stamp: "   ".to_string(),
                 instructions: None,
                 game_mode: None,
-                allow_custom_message: false,
             },
         );
 
@@ -570,7 +556,6 @@ mod session_tool_tests {
                 stamp: "At the gate".to_string(),
                 instructions: Some("  ".to_string()),
                 game_mode: None,
-                allow_custom_message: false,
             },
         )
         .unwrap();
@@ -591,7 +576,6 @@ mod session_tool_tests {
                 ChoicesToolArgs {
                     choices,
                     multiple_choice: false,
-                    allow_text_input: false,
                 },
             );
             assert!(result.is_err());
@@ -607,7 +591,6 @@ mod session_tool_tests {
             ChoicesToolArgs {
                 choices: vec!["Stay".to_string(), " Leave ".to_string()],
                 multiple_choice: true,
-                allow_text_input: false,
             },
         );
 
@@ -615,14 +598,12 @@ mod session_tool_tests {
         let Some(SessionOp::Choices {
             choices,
             multiple_choice,
-            allow_text_input,
         }) = state.take_op()
         else {
             panic!("expected a choices op");
         };
         assert_eq!(choices, ["Stay", "Leave"]);
         assert!(multiple_choice);
-        assert!(!allow_text_input);
     }
 }
 

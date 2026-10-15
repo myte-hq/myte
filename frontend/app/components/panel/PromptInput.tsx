@@ -65,7 +65,7 @@ export default function PromptInput({ awaiting, value, onChange, onSend, onCance
       header: (
         <Notice title="Kickoff">{message ?? (context || "No message and no context.")}</Notice>
       ),
-      label: "Start",
+      label: typedReply ? "Send" : "Start",
     }))
     .with({ type: "recover" }, ({ failure }) => ({
       header: <Notice title="The last round failed">{failure}</Notice>,

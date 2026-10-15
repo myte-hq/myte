@@ -733,7 +733,6 @@ mod tests {
             "At the gate".to_string(),
             None,
             Author::User,
-            false,
         );
         data.session.append_round(edit("The Mill"));
         let child = data.session.cursor.clone();

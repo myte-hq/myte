@@ -51,7 +51,6 @@ export const conversation = {
         context,
         message: op.message,
         author: { type: "persona", name: op.author },
-        allow_custom_message: op.allow_custom_message,
       }
       return
     }

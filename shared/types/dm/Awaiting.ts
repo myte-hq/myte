@@ -17,10 +17,6 @@ export type Awaiting =
        * If true, the user can pick more than one choice.
        */
       multiple_choice: boolean
-      /**
-       * If true, the user can also answer with a free text message.
-       */
-      allow_text_input: boolean
     }
   | { type: "commit"; action: CharacterAction }
   | {
@@ -37,10 +33,6 @@ export type Awaiting =
        * Who wrote `message`.
        */
       author: Author
-      /**
-       * If true, the user can answer with a free text message. It replaces `message`.
-       */
-      allow_custom_message: boolean
     }
   | {
       type: "recover"

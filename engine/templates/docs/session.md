@@ -32,16 +32,13 @@ A kickoff is a round that the engine starts with an engine note. The note can ho
 
 When the chat before the kickoff is empty, the checkpoint is new. The context is the final reply of the parent checkpoint. The message holds instructions from whoever opened the checkpoint. Honor both, and start the new chapter from them.
 
-A kickoff can let the user replace the message with their own text. Then the message comes from the user. The user leads: start the new chapter from their text, and use the context for continuity.
+Before a kickoff starts, the user can replace the message with their own text. Then the message comes from the user. The user leads: start the new chapter from their text, and use the context for continuity.
 
-When you open a checkpoint, `allow_custom_message` sets this:
-
-- Set it to true when the next chapter is open, and the user should pick where it goes. For example, the end of a quest, a pause between scenes, or a finished line of edit work. Your instructions are then a suggestion.
-- Set it to false when the new checkpoint must go on from where this one stopped. For example, a scene in progress, a consequence that is due, or a task that the user asked you to finish. A replaced message loses your instructions, and the context holds only your final reply.
+When you open a checkpoint, your instructions are a suggestion. A replaced message loses them, but your final reply always reaches the new checkpoint as context. Put what the new checkpoint must know into your final reply. For example, a scene in progress, a consequence that is due, or a task that the user asked you to finish.
 
 ## Choices
 
-`offer_choices` ends your answer with a pick list instead of free text. Use it when the session reaches a real fork that the user must decide. Set `multiple_choice` when several picks make sense together. Keep `allow_text_input` on, unless only a pick is valid.
+`offer_choices` ends your answer with a pick list. The user can also answer with free text instead of a pick. Use it when the session reaches a real fork that the user must decide. Set `multiple_choice` when several picks make sense together.
 
 ## One session op per round
 

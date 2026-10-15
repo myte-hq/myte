@@ -902,7 +902,6 @@ mod tests {
             "At the gate".to_string(),
             None,
             Author::User,
-            false,
         );
         check(&mut timeline, &mut data, 160);
         data.session.move_cursor(&root);
@@ -937,13 +936,7 @@ mod tests {
         let mut session = Session::default();
         session.append_round(round(0, None));
         let root = session.cursor.clone();
-        session.create_checkpoint(
-            GameMode::Edit,
-            "Gate".to_string(),
-            None,
-            Author::User,
-            false,
-        );
+        session.create_checkpoint(GameMode::Edit, "Gate".to_string(), None, Author::User);
         let mut data = app_data(session);
         feed(&mut data, None, live_events()[0].clone());
         let screen = |anchor: &CheckpointId| {
@@ -1035,13 +1028,7 @@ mod tests {
     fn a_timeline_off_the_cursor_never_drifts() {
         let mut session = Session::default();
         let root = session.cursor.clone();
-        session.create_checkpoint(
-            GameMode::Edit,
-            "Gate".to_string(),
-            None,
-            Author::User,
-            false,
-        );
+        session.create_checkpoint(GameMode::Edit, "Gate".to_string(), None, Author::User);
         let mut data = app_data(session);
         let mut timeline = Timeline::default();
         feed(&mut data, None, live_events()[0].clone());
