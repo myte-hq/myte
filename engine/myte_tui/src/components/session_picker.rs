@@ -16,17 +16,21 @@ pub struct SessionPicker {
 }
 
 impl SessionPicker {
-    pub fn input(&self) -> &str {
-        self.picker.raw()
-    }
-
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         let choices = &data.session_dir;
-        let count = matches(choices, self.picker.query()).len();
+        let count = entries(choices, self.picker.query()).len();
         match self.picker.on_action(action, count)? {
             Action::Submit => submit(choices, &mut self.picker),
-            Action::SubmitNew => submit_new(choices, &mut self.picker),
             _ => None,
+        }
+    }
+
+    /// What Enter does on the selected row, if anything.
+    pub fn enter_hint(&self, data: &AppData) -> Option<&'static str> {
+        let entries = entries(&data.session_dir, self.picker.query());
+        match entries.get(self.picker.selected(entries.len())?)? {
+            Entry::Session(item) => is_enterable(item).then_some("Open"),
+            Entry::Create => Some("Create"),
         }
     }
 
@@ -55,11 +59,42 @@ impl SessionPicker {
     }
 }
 
+enum Entry<'a> {
+    Session(&'a SessionListItem),
+    Create,
+}
+
+/// The selectable rows: the best match, then the create row, then the other matches.
+/// The create row shows only for a valid key that is not taken.
+fn entries<'a>(choices: &'a [SessionListItem], query: &str) -> Vec<Entry<'a>> {
+    let mut entries: Vec<Entry> = matches(choices, query)
+        .into_iter()
+        .map(Entry::Session)
+        .collect();
+    if is_valid_key(query) && !is_taken(choices, query) {
+        entries.insert(entries.len().min(1), Entry::Create);
+    }
+    entries
+}
+
+/// Matches rank exact, then prefix, then substring. Inside a rank, sessions
+/// that open come before files that do not.
 fn matches<'a>(choices: &'a [SessionListItem], query: &str) -> Vec<&'a SessionListItem> {
-    choices
+    let mut matches: Vec<_> = choices
         .iter()
         .filter(|item| item.key.contains(query))
-        .collect()
+        .collect();
+    matches.sort_by_key(|item| {
+        let rank = if item.key == query {
+            0
+        } else if item.key.starts_with(query) {
+            1
+        } else {
+            2
+        };
+        (rank, !is_enterable(item))
+    });
+    matches
 }
 
 fn is_enterable(item: &SessionListItem) -> bool {
@@ -74,22 +109,15 @@ fn is_taken(choices: &[SessionListItem], query: &str) -> bool {
     })
 }
 
-/// Enter opens the selected session. A selected row that is not a session does nothing.
-/// With no selection, Enter opens the first matching session, else creates the typed key.
-/// An empty query with no selection does nothing.
+/// Enter acts on the selected row. A row that is not a session does nothing.
 fn submit(choices: &[SessionListItem], picker: &mut Picker) -> Option<Effect> {
     let query = picker.query();
-    let matches = matches(choices, query);
-    let effect = match picker.selected(matches.len()) {
-        Some(at) => {
-            is_enterable(matches[at]).then(|| Effect::EnterSession(matches[at].key.clone()))
+    let entries = entries(choices, query);
+    let effect = match entries.get(picker.selected(entries.len())?)? {
+        Entry::Session(item) => {
+            is_enterable(item).then(|| Effect::EnterSession(item.key.clone()))
         }
-        None if query.is_empty() => None,
-        None => match matches.iter().find(|item| is_enterable(item)) {
-            Some(item) => Some(Effect::EnterSession(item.key.clone())),
-            None if is_valid_key(query) => Some(Effect::EnterSession(query.to_string())),
-            None => None,
-        },
+        Entry::Create => Some(Effect::EnterSession(query.to_string())),
     };
     if effect.is_some() {
         picker.clear();
@@ -97,53 +125,26 @@ fn submit(choices: &[SessionListItem], picker: &mut Picker) -> Option<Effect> {
     effect
 }
 
-/// Ctrl+Enter creates under the typed key, even when a match would
-/// hijack plain Enter. Taken keys and invalid keys do nothing.
-fn submit_new(choices: &[SessionListItem], picker: &mut Picker) -> Option<Effect> {
-    let query = picker.query().to_string();
-    if is_valid_key(&query) && !is_taken(choices, &query) {
-        picker.clear();
-        return Some(Effect::EnterSession(query));
-    }
-    None
-}
-
 fn rows<'a>(choices: &'a [SessionListItem], picker: &Picker) -> PickerRows<'a> {
     let query = picker.query();
-    let matches = matches(choices, query);
     let mut rows = PickerRows {
-        results: matches
-            .iter()
-            .map(|session| render_list_item(session))
+        results: entries(choices, query)
+            .into_iter()
+            .map(|entry| match entry {
+                Entry::Session(item) => render_list_item(item),
+                Entry::Create => Line::from(vec![
+                    Span::from("+ New session ").green().italic(),
+                    Span::from(query.to_string()).green().bold(),
+                ]),
+            })
             .collect(),
         ..Default::default()
     };
-
-    // Matched sessions block Enter from creating under the typed key.
-    // Ctrl+Enter is the escape hatch; a taken key keeps the hint hidden.
-    if !matches.is_empty() && is_valid_key(query) && !is_taken(choices, query) {
+    if !query.is_empty() && !is_valid_key(query) {
         rows.after.push(Line::from(Span::styled(
-            "Ctrl+Enter: New session",
-            Style::default().fg(Color::Gray).italic(),
+            "Invalid session key",
+            Style::default().fg(Color::Red).italic(),
         )));
-    }
-
-    // Zero matches on a non-empty query: Enter would create a fresh
-    // session under that key. Valid keys show a create hint, invalid
-    // keys show why Enter does nothing.
-    if matches.is_empty() && !query.is_empty() {
-        let (text, style) = if is_valid_key(query) {
-            (
-                "Enter: New session",
-                Style::default().fg(Color::Green).italic(),
-            )
-        } else {
-            (
-                "Invalid session key",
-                Style::default().fg(Color::Red).italic(),
-            )
-        };
-        rows.after.push(Line::from(Span::styled(text, style)));
     }
     rows
 }
@@ -201,7 +202,7 @@ mod tests {
     }
 
     fn select(picker: &mut Picker, choices: &[SessionListItem], steps: usize) {
-        let count = matches(choices, picker.query()).len();
+        let count = entries(choices, picker.query()).len();
         for _ in 0..steps {
             picker.on_action(Action::Select(Select::Next), count);
         }
@@ -211,41 +212,90 @@ mod tests {
         matches!(effect, Some(Effect::EnterSession(k)) if k == key)
     }
 
+    fn has_create(choices: &[SessionListItem], query: &str) -> bool {
+        entries(choices, query)
+            .iter()
+            .any(|entry| matches!(entry, Entry::Create))
+    }
+
+    fn keys(choices: &[SessionListItem], query: &str) -> Vec<String> {
+        entries(choices, query)
+            .iter()
+            .map(|entry| match entry {
+                Entry::Session(item) => item.key.clone(),
+                Entry::Create => "+".to_string(),
+            })
+            .collect()
+    }
+
     #[test]
-    fn ctrl_enter_creates_despite_substring_match() {
+    fn enter_opens_the_best_match() {
         let choices = [valid("foobar")];
         let mut state = input("foo");
-        let effect = submit_new(&choices, &mut state);
-        assert!(entered(&effect, "foo"));
+        assert!(entered(&submit(&choices, &mut state), "foobar"));
         assert_eq!(state.raw(), "");
     }
 
     #[test]
-    fn ctrl_enter_blocked_on_taken_key() {
-        let choices = [valid("foo")];
-        let mut state = input(" foo ");
-        assert!(submit_new(&choices, &mut state).is_none());
-        assert_eq!(state.raw(), " foo ");
+    fn the_create_row_sits_below_the_best_match() {
+        let choices = [valid("foobar")];
+        let mut state = input("foo");
+        select(&mut state, &choices, 1);
+        assert!(entered(&submit(&choices, &mut state), "foo"));
     }
 
     #[test]
-    fn ctrl_enter_blocked_on_unparsable_session_file() {
+    fn the_create_row_comes_first_with_no_matches() {
+        let mut state = input("foo");
+        assert!(entered(&submit(&[], &mut state), "foo"));
+    }
+
+    #[test]
+    fn matches_rank_exact_then_prefix_then_substring() {
+        let choices = [valid("afoo"), valid("foobar"), valid("foo")];
+        assert_eq!(keys(&choices, "foo"), ["foo", "foobar", "afoo"]);
+    }
+
+    #[test]
+    fn sessions_rank_before_files_that_do_not_open() {
+        let choices = [
+            SessionListItem {
+                key: "foo-bad".to_string(),
+                kind: SessionListItemKind::Invalid {
+                    error: "bad json".to_string(),
+                },
+            },
+            valid("foo-ok"),
+        ];
+        assert_eq!(keys(&choices, "foo"), ["foo-ok", "+", "foo-bad"]);
+    }
+
+    #[test]
+    fn no_create_row_on_a_taken_key() {
+        let choices = [valid("foo")];
+        assert!(!has_create(&choices, "foo"));
+    }
+
+    #[test]
+    fn no_create_row_on_an_unparsable_session_file() {
         let choices = [SessionListItem {
             key: "foo".to_string(),
             kind: SessionListItemKind::Invalid {
                 error: "bad json".to_string(),
             },
         }];
+        assert!(!has_create(&choices, "foo"));
         let mut state = input("foo");
-        assert!(submit_new(&choices, &mut state).is_none());
+        assert!(submit(&choices, &mut state).is_none());
     }
 
     #[test]
-    fn ctrl_enter_blocked_on_invalid_or_empty_key() {
+    fn no_create_row_on_an_invalid_or_empty_key() {
+        assert!(!has_create(&[], "fo.o"));
+        assert!(!has_create(&[], ""));
         let mut state = input("fo.o");
-        assert!(submit_new(&[], &mut state).is_none());
-        state = input("");
-        assert!(submit_new(&[], &mut state).is_none());
+        assert!(submit(&[], &mut state).is_none());
+        assert_eq!(state.raw(), "fo.o");
     }
 
     #[test]
@@ -255,23 +305,15 @@ mod tests {
             kind: SessionListItemKind::OtherFileExtension,
         }];
         let mut state = input("foo");
-        let effect = submit_new(&choices, &mut state);
-        assert!(entered(&effect, "foo"));
+        select(&mut state, &choices, 1);
+        assert!(entered(&submit(&choices, &mut state), "foo"));
     }
 
     #[test]
-    fn enter_with_no_selection_opens_the_first_session() {
-        let choices = [valid("foo-a"), valid("foo-b")];
-        let mut state = input("foo");
-        assert!(entered(&submit(&choices, &mut state), "foo-a"));
-        assert_eq!(state.raw(), "");
-    }
-
-    #[test]
-    fn enter_with_an_empty_query_and_no_selection_does_nothing() {
-        let choices = [valid("foo")];
+    fn enter_with_an_empty_query_opens_the_first_session() {
+        let choices = [valid("foo"), valid("bar")];
         let mut state = input("");
-        assert!(submit(&choices, &mut state).is_none());
+        assert!(entered(&submit(&choices, &mut state), "foo"));
     }
 
     #[test]
@@ -280,14 +322,6 @@ mod tests {
         let mut state = input("foo");
         select(&mut state, &choices, 2);
         assert!(entered(&submit(&choices, &mut state), "foo-b"));
-    }
-
-    #[test]
-    fn enter_on_a_selected_session_with_an_empty_query_opens_it() {
-        let choices = [valid("foo"), valid("bar")];
-        let mut state = input("");
-        select(&mut state, &choices, 2);
-        assert!(entered(&submit(&choices, &mut state), "bar"));
     }
 
     #[test]
@@ -302,7 +336,7 @@ mod tests {
             valid("foo-ok"),
         ];
         let mut state = input("foo");
-        select(&mut state, &choices, 1);
+        select(&mut state, &choices, 2);
         assert!(submit(&choices, &mut state).is_none());
         assert_eq!(state.raw(), "foo");
     }

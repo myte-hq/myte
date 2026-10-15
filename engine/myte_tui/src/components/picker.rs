@@ -1,8 +1,7 @@
 //! A text query over a list of results, with a selection.
 //!
-//! Ctrl+N and Ctrl+P move the selection over all results and wrap. An edit of the query
-//! clears the selection. With no selection, Enter does what the owner picks as the
-//! default, for example "open the first match".
+//! Up/Down and Ctrl+N/P move the selection over all results and wrap. An edit of the
+//! query moves the selection back to the first result.
 
 use myte_core::icons;
 use ratatui::prelude::*;
@@ -15,7 +14,7 @@ use crate::ui::SELECTED_BG;
 #[derive(Default)]
 pub struct Picker {
     input: TextInputState,
-    selected: Option<usize>,
+    selected: usize,
 }
 
 /// The rows of a picker list: hint rows before and after the results.
@@ -40,12 +39,12 @@ impl Picker {
 
     /// The selected result, when it is one of `count` results.
     pub fn selected(&self, count: usize) -> Option<usize> {
-        self.selected.filter(|&at| at < count)
+        (self.selected < count).then_some(self.selected)
     }
 
     pub fn clear(&mut self) {
         self.input.clear();
-        self.selected = None;
+        self.selected = 0;
     }
 
     /// Apply edits and selection steps over `count` results.
@@ -54,10 +53,10 @@ impl Picker {
         match action {
             Action::Edit(edit) => {
                 self.input.process(edit);
-                self.selected = None;
+                self.selected = 0;
             }
-            Action::Select(Select::Next) => self.step(count, true),
-            Action::Select(Select::Prev) => self.step(count, false),
+            Action::Select(Select::Next | Select::Down) => self.step(count, true),
+            Action::Select(Select::Prev | Select::Up) => self.step(count, false),
             other => return Some(other),
         }
         None
@@ -65,15 +64,14 @@ impl Picker {
 
     fn step(&mut self, count: usize, forward: bool) {
         if count == 0 {
-            self.selected = None;
+            self.selected = 0;
             return;
         }
-        self.selected = Some(match (self.selected(count), forward) {
-            (None, true) => 0,
-            (None, false) => count - 1,
-            (Some(at), true) => (at + 1) % count,
-            (Some(at), false) => (at + count - 1) % count,
-        });
+        let at = self.selected(count).unwrap_or(0);
+        self.selected = match forward {
+            true => (at + 1) % count,
+            false => (at + count - 1) % count,
+        };
     }
 
     /// Draw the query line, then `rows`. The list scrolls to keep the selection in view.
@@ -137,11 +135,21 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_clears_the_selection() {
+    fn up_and_down_step_like_prev_and_next() {
+        let mut picker = Picker::default();
+        picker.on_action(Action::Select(Select::Down), 3);
+        assert_eq!(picker.selected(3), Some(1));
+        picker.on_action(Action::Select(Select::Up), 3);
+        picker.on_action(Action::Select(Select::Up), 3);
+        assert_eq!(picker.selected(3), Some(2));
+    }
+
+    #[test]
+    fn an_edit_selects_the_first_result() {
         let mut picker = Picker::default();
         picker.on_action(Action::Select(Select::Next), 3);
         picker.on_action(Action::Edit(Edit::Type('a')), 3);
-        assert_eq!(picker.selected(3), None);
+        assert_eq!(picker.selected(3), Some(0));
         assert_eq!(picker.query(), "a");
     }
 
@@ -150,8 +158,7 @@ mod tests {
         let mut picker = Picker::default();
         picker.on_action(Action::Select(Select::Prev), 5);
         assert_eq!(picker.selected(2), None);
-        picker.on_action(Action::Select(Select::Next), 0);
-        assert_eq!(picker.selected(5), None);
+        assert_eq!(picker.selected(0), None);
     }
 
     #[test]

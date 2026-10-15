@@ -1,5 +1,5 @@
 //! Search the lorebook of the active campaign, with the `search` tool. Enter inspects
-//! the selected result, else the first one.
+//! the selected result.
 
 use std::collections::HashSet;
 
@@ -32,7 +32,7 @@ impl LoreSearch {
         let hits = results.hits();
         match self.picker.on_action(action, hits.len())? {
             Action::Submit => {
-                let at = self.picker.selected(hits.len()).unwrap_or(0);
+                let at = self.picker.selected(hits.len())?;
                 let (id, _) = hits.get(at)?;
                 Some(Effect::Inspect(id.clone()))
             }
@@ -141,11 +141,11 @@ mod tests {
         let screen = text(&draw(80, 20, |frame| search.render(frame, &data)));
         assert!(screen.contains("Brannoc"), "{screen}");
         assert!(screen.contains("Ferry Bell"), "{screen}");
-        assert!(screen.contains("2 results"), "{screen}");
+        assert!(screen.contains("1/2"), "{screen}");
     }
 
     #[test]
-    fn enter_with_no_selection_inspects_the_first_hit() {
+    fn enter_inspects_the_first_hit_by_default() {
         let (data, ferryman, _) = data();
         let mut search = LoreSearch::default();
         search_for(&mut search, &data, "ferry");

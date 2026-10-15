@@ -46,7 +46,7 @@ impl<'a> HintLine<'a> {
                     Popup::Help(..) => {}
                     Popup::Search(..) => {
                         left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind("Ctrl+N/P", "Select"));
+                        left.extend(left_keybind(UP_DOWN, "Select"));
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind("Enter", "Inspect"));
                     }
@@ -193,17 +193,13 @@ fn menu_hints(menu: &Menu, state: &AppState, left: &mut Vec<Span<'static>>) {
             }
             keys
         }
-        Some(SubMenu::Sessions(picker)) if picker.input().trim().is_empty() => vec![
-            keybind("Esc", leave),
-            keybind("Ctrl+N/P", "Select"),
-            keybind("Enter", "Open"),
-        ],
-        Some(SubMenu::Sessions(..)) => vec![
-            keybind("Esc", leave),
-            keybind("Ctrl+N/P", "Select"),
-            keybind("Enter", "Open or create"),
-            keybind("Ctrl+Enter", "Create new"),
-        ],
+        Some(SubMenu::Sessions(picker)) => {
+            let mut keys = vec![keybind("Esc", leave), keybind(UP_DOWN, "Select")];
+            if let Some(enter) = picker.enter_hint(&state.data) {
+                keys.push(keybind("Enter", enter));
+            }
+            keys
+        }
         Some(SubMenu::Settings(config)) if config.picker_open() => vec![
             keybind("Esc", "Close list"),
             keybind(UP_DOWN, "Move"),
