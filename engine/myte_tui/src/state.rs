@@ -427,7 +427,7 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::Quit => save_and_quit(state),
         Global::Cancel => cancel_streaming(state),
         Global::Interrupt => interrupt_streaming(state),
-        Global::Undo | Global::Redo if !view_is_current(state) => {}
+        Global::Undo | Global::Redo if !state.pane.allows_undo(&state.data.session) => {}
         Global::Undo => undo_node(state),
         Global::Redo => redo_node(state),
         Global::JumpActive => jump_active(state),
@@ -1351,6 +1351,28 @@ mod tests {
         state.data.session.redo();
         assert_eq!(view_status(&mut state), ViewStatus::Current);
         assert_eq!(state.pane.shown(), &edited);
+    }
+
+    #[test]
+    fn inspect_takes_no_undo_or_redo() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_inspect_undo_test");
+
+        let (mut state, ferryman, _) = lore_app();
+        state.data.session.append_round(completed());
+        state.data.session.append_round(completed());
+        state.data.session.undo();
+        search_and_enter(&mut state, "brannoc");
+
+        state.on_action(Action::Global(Global::Undo));
+        state.on_action(Action::Global(Global::Redo));
+        let (_, checkpoint) = state.data.session.active_checkpoint();
+        assert_eq!(checkpoint.nodes().len(), 1);
+        assert_eq!(checkpoint.undone().len(), 1);
+        assert_eq!(state.pane.shown(), &inspect(&state, ferryman));
+        let hints = screen(&mut state);
+        let hints = hints.lines().last().unwrap();
+        assert!(!hints.contains("Z:") && !hints.contains("Y:"), "{hints}");
     }
 
     #[test]

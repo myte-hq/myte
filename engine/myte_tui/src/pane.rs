@@ -170,6 +170,12 @@ impl PaneState {
         status::status(&self.shown, session, self.session_hub.selection(session))
     }
 
+    /// Undo and redo run only on a current view that undo cannot make stale. Undo changes
+    /// the head campaign, so an inspect view would go stale and then block the redo.
+    pub fn allows_undo(&self, session: &Session) -> bool {
+        !matches!(self.shown, Pane::Inspect(..)) && self.status(session).is_current()
+    }
+
     /// Put the hub selection on the cursor.
     pub fn select_cursor(&mut self, session: &Session) {
         self.session_hub.select(session.cursor.clone());

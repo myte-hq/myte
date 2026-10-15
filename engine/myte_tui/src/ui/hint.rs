@@ -169,7 +169,8 @@ impl<'a> HintLine<'a> {
             }
         }
 
-        let undoable = status.is_current() && !state.data.session.active_locked();
+        let undoable =
+            state.pane.allows_undo(&state.data.session) && !state.data.session.active_locked();
         let active = state.data.session.active_checkpoint().1;
         if undoable && !active.nodes().is_empty() {
             right.extend(right_keybind("Z", icons::undo()));
