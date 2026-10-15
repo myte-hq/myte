@@ -79,10 +79,8 @@ impl Pane {
 
     pub fn breadcrumbs(&self) -> &'static [&'static str] {
         match self {
-            Pane::SessionHub => &["Session"],
-            Pane::Chat(..) | Pane::Inspect(..) | Pane::Timeline(..) | Pane::Worker(..) => {
-                &["Session", "Hub"]
-            }
+            Pane::SessionHub => &[],
+            Pane::Chat(..) | Pane::Inspect(..) | Pane::Timeline(..) | Pane::Worker(..) => &["Hub"],
         }
     }
 
