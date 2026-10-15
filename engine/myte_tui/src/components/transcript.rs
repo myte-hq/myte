@@ -38,6 +38,7 @@ use std::sync::Arc;
 use myte_dm::message::{
     AssistantContent, Message, Reasoning, ToolCall, ToolResult, ToolResultContent, UserContent,
 };
+use myte_dm::session::split_note;
 use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
 use ratatui::text::ToSpan;
@@ -52,7 +53,7 @@ const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
 const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
 
 /// The rows of an engine note that stay visible while tool calls are folded.
-const FOLDED_NOTE_LINES: usize = 3;
+const FOLDED_NOTE_LINES: usize = 5;
 
 /// How often a debug build checks the live round, in syncs. See [`TranscriptView::audit`].
 #[cfg(debug_assertions)]
@@ -698,12 +699,17 @@ fn tool_call_lines(
 }
 
 /// An engine note: a bordered box with the `engine` label, apart from the text of the user.
-/// A folded note keeps its first [`FOLDED_NOTE_LINES`] rows and ends with an ellipsis.
+/// A folded note shows only its message, see [`split_note`]. When the message has more
+/// than [`FOLDED_NOTE_LINES`] rows, it keeps the first rows and ends with an ellipsis.
 fn note_lines(text: &str, width: usize, folded: bool) -> Vec<Line<'static>> {
     let border = Style::new().fg(Color::Magenta);
     let base = Style::new().italic().fg(Color::Gray);
     let inner = bordered_inner(width);
-    let mut content = wrap_and_tint(markdown::render(text, inner), inner, base);
+    let shown = match split_note(text) {
+        (_, Some(message)) if folded => message,
+        _ => text,
+    };
+    let mut content = wrap_and_tint(markdown::render(shown, inner), inner, base);
     if folded && content.len() > FOLDED_NOTE_LINES {
         content.truncate(FOLDED_NOTE_LINES);
         content.push(Line::from("…"));
@@ -824,7 +830,7 @@ fn scalar_span(value: &serde_json::Value) -> Span<'static> {
 pub(crate) mod tests {
     use myte_dm::event::{HarnessEvent, PromptEvent, StreamEvent};
     use myte_dm::message::ToolFunction;
-    use myte_dm::session::{Awaiting, GameMode, RoundEnd};
+    use myte_dm::session::{Author, Awaiting, GameMode, RoundEnd};
     use serde_json::json;
 
     use super::*;
@@ -1335,7 +1341,13 @@ pub(crate) mod tests {
         let mut session = Session::default();
         session.append_round(round(0, None));
         let root = session.cursor.clone();
-        session.create_checkpoint(GameMode::Edit, "Gate".to_string(), None, false);
+        session.create_checkpoint(
+            GameMode::Edit,
+            "Gate".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         let mut data = app_data(session);
         for event in live_events() {
             feed(&mut data, None, event);
@@ -1363,8 +1375,13 @@ pub(crate) mod tests {
         check(&mut view, &data, 60);
         let parent = cached(&view);
 
-        data.session
-            .create_checkpoint(GameMode::Edit, "Gate".to_string(), None, false);
+        data.session.create_checkpoint(
+            GameMode::Edit,
+            "Gate".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         data.session.append_round(round(1, None));
         check(&mut view, &data, 60);
         let child = data.session.cursor.clone();
@@ -1465,5 +1482,43 @@ pub(crate) mod tests {
             feed(&mut data, Some(&worker), event);
             check(&mut view, &data, 60);
         }
+    }
+
+    fn note_rows(text: &str, folded: bool) -> Vec<String> {
+        note_lines(text, 40, folded)
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_folded_note_shows_only_its_message() {
+        let note = "Kickoff.\n\n## Context\n\nThe gate opens.\n\n---\n\nWe sneak in.";
+        let folded = note_rows(note, true).join("\n");
+        assert!(folded.contains("We sneak in."), "{folded}");
+        assert!(!folded.contains("The gate opens."), "{folded}");
+        assert!(!folded.contains('…'), "{folded}");
+
+        let open = note_rows(note, false).join("\n");
+        assert!(open.contains("The gate opens."), "{open}");
+        assert!(open.contains("We sneak in."), "{open}");
+    }
+
+    #[test]
+    fn a_folded_note_keeps_at_most_its_row_cap() {
+        let note = (0..20)
+            .map(|n| format!("Row {n}."))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let open = note_rows(&note, false).len();
+        let folded = note_rows(&note, true);
+        assert!(folded.len() < open);
+        assert!(folded.join("\n").contains('…'));
+        assert!(!folded.join("\n").contains("Row 19."));
     }
 }

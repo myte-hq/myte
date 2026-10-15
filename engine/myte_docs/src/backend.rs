@@ -132,7 +132,8 @@
 //!   checkpoint with the stamp of the op. Build the context from the chat of the active checkpoint
 //!   with [`kickoff_context`](myte_dm::session::kickoff_context). Append a child checkpoint seeded
 //!   from the active campaign, with an empty chat. Its initial `Awaiting` is a `Kickoff` with the
-//!   context, the message and the `allow_custom_message` of the op. Use the `game_mode` of the op, or the parent mode when it
+//!   context, the message and the `allow_custom_message` of the op. Its author is
+//!   `Author::Persona` with the `author` name of the op. Use the `game_mode` of the op, or the parent mode when it
 //!   is `None`. Move the cursor to the child.
 //! - **Choices.** Nothing to apply on the tree. The next `Awaiting` carries the choices.
 //!

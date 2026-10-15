@@ -456,7 +456,7 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
 pub(crate) mod tests {
     use super::*;
     use myte_dm::message::{AssistantContent, UserContent};
-    use myte_dm::session::{GameMode, RoundEnd, SessionOp};
+    use myte_dm::session::{Author, GameMode, RoundEnd, SessionOp};
     use std::collections::HashMap;
 
     pub(crate) fn output(end: RoundEnd, next: Awaiting) -> PromptOutput {
@@ -764,6 +764,7 @@ pub(crate) mod tests {
         let op = SessionOp::Checkpoint {
             stamp: "At the gate".to_string(),
             message: Some("Open with the guards.".to_string()),
+            author: "Lore Master".to_string(),
             game_mode: Some(GameMode::Play),
             allow_custom_message: true,
         };
@@ -787,8 +788,10 @@ pub(crate) mod tests {
         assert!(child.nodes().is_empty());
         assert!(matches!(
             session.awaiting(),
-            Awaiting::Kickoff { context, message, allow_custom_message: true }
-                if context == "partial" && message.as_deref() == Some("Open with the guards.")
+            Awaiting::Kickoff { context, message, author, allow_custom_message: true }
+                if context == "partial"
+                    && message.as_deref() == Some("Open with the guards.")
+                    && *author == Author::Persona { name: "Lore Master".to_string() }
         ));
     }
 

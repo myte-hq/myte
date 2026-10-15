@@ -3,7 +3,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use myte_core::campaign::Campaign;
 use myte_dm::message::Message;
-use myte_dm::session::{Awaiting, GameMode, HistoryLoad, SessionOp, history_load, kickoff_context};
+use myte_dm::session::{
+    Author, Awaiting, GameMode, HistoryLoad, SessionOp, history_load, kickoff_context,
+};
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
 
@@ -287,7 +289,8 @@ impl Session {
     /// Stamp and lock the active checkpoint, then open a child of it in the given game mode
     /// and move the cursor there. The child is seeded from the active campaign. Its first round
     /// is a kickoff with the context of the parent chat and the message.
-    /// With `allow_custom_message`, the user can replace the message when the kickoff starts.
+    /// The `author` wrote the message. With `allow_custom_message`, the user can replace
+    /// the message when the kickoff starts.
     ///
     /// A locked checkpoint keeps its first stamp: each further child is a branch with
     /// the same stamp and context. See the checkpoints chapter of [`myte_dm::session`].
@@ -296,6 +299,7 @@ impl Session {
         mode: GameMode,
         stamp: String,
         message: Option<String>,
+        author: Author,
         allow_custom_message: bool,
     ) {
         let parent = self.active_checkpoint_mut();
@@ -303,6 +307,7 @@ impl Session {
         let initial = Awaiting::Kickoff {
             context: kickoff_context(parent.chat(None)),
             message,
+            author,
             allow_custom_message,
         };
         let new_checkpoint = checkpoint::spawn_child(
@@ -324,13 +329,23 @@ impl Session {
             SessionOp::Checkpoint {
                 stamp,
                 message,
+                author,
                 game_mode,
                 allow_custom_message,
             } => {
                 let mode = game_mode
                     .clone()
                     .unwrap_or_else(|| self.active_game_mode().clone());
-                self.create_checkpoint(mode, stamp.clone(), message.clone(), *allow_custom_message);
+                let author = Author::Persona {
+                    name: author.clone(),
+                };
+                self.create_checkpoint(
+                    mode,
+                    stamp.clone(),
+                    message.clone(),
+                    author,
+                    *allow_custom_message,
+                );
             }
             SessionOp::Choices { .. } => {}
         }
@@ -425,11 +440,29 @@ mod tests {
         let mut session = Session::default();
         let root = session.cursor.clone();
         session.append_round(said("The gate opens."));
-        session.create_checkpoint(GameMode::Edit, "At the gate".to_string(), None, false);
+        session.create_checkpoint(
+            GameMode::Edit,
+            "At the gate".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         session.append_round(said("The hall is dark."));
-        session.create_checkpoint(GameMode::Play, "In the hall".to_string(), None, false);
+        session.create_checkpoint(
+            GameMode::Play,
+            "In the hall".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         session.move_cursor(&root);
-        session.create_checkpoint(GameMode::Edit, "At the gate".to_string(), None, false);
+        session.create_checkpoint(
+            GameMode::Edit,
+            "At the gate".to_string(),
+            None,
+            Author::User,
+            false,
+        );
 
         let doc = facts_doc(&session);
         assert_eq!(
@@ -497,6 +530,7 @@ mod tests {
             GameMode::Play,
             "At the gate".to_string(),
             Some("Open with the guards.".to_string()),
+            Author::User,
             false,
         );
 
@@ -506,7 +540,7 @@ mod tests {
         assert!(child.nodes().is_empty());
         assert!(matches!(
             session.awaiting(),
-            Awaiting::Kickoff { context, message, allow_custom_message: false }
+            Awaiting::Kickoff { context, message, author: Author::User, allow_custom_message: false }
                 if context == "The gate opens."
                     && message.as_deref() == Some("Open with the guards.")
         ));
@@ -521,7 +555,13 @@ mod tests {
         let mut session = Session::default();
         let root = session.cursor.clone();
         session.append_round(completed());
-        session.create_checkpoint(GameMode::Edit, "Done".to_string(), None, false);
+        session.create_checkpoint(
+            GameMode::Edit,
+            "Done".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         let child = session.cursor.clone();
 
         assert_eq!(session.children(&root), vec![&child]);
@@ -538,10 +578,22 @@ mod tests {
         let mut session = Session::default();
         let root = session.cursor.clone();
         session.append_round(said("The gate opens."));
-        session.create_checkpoint(GameMode::Edit, "At the gate".to_string(), None, false);
+        session.create_checkpoint(
+            GameMode::Edit,
+            "At the gate".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         session.move_cursor(&root);
 
-        session.create_checkpoint(GameMode::Edit, "Elsewhere".to_string(), None, false);
+        session.create_checkpoint(
+            GameMode::Edit,
+            "Elsewhere".to_string(),
+            None,
+            Author::User,
+            false,
+        );
 
         assert_eq!(session.children(&root).len(), 2);
         assert_eq!(session.tree[&root].stamp(), Some("At the gate"));
@@ -557,6 +609,7 @@ mod tests {
         let op = SessionOp::Checkpoint {
             stamp: "At the gate".to_string(),
             message: None,
+            author: "Lore Master".to_string(),
             game_mode: None,
             allow_custom_message: false,
         };

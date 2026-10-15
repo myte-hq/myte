@@ -1135,7 +1135,7 @@ mod session_tool_tests {
         let (_dropped, rx) = futures::channel::mpsc::unbounded();
         drop(_dropped);
         let state = RoundState::new(Campaign::default());
-        let session_env = SessionToolEnv::new(state.clone());
+        let session_env = SessionToolEnv::new(state.clone(), "Lore Master");
         let round = RoundHandles {
             state: state.clone(),
             ledger: RoundLedger::new(),
@@ -1324,7 +1324,7 @@ mod silent_round_tests {
         let (_dropped, rx) = futures::channel::mpsc::unbounded();
         drop(_dropped);
         let state = RoundState::new(Campaign::default());
-        let session_env = SessionToolEnv::new(state.clone());
+        let session_env = SessionToolEnv::new(state.clone(), "Lore Master");
         let round = RoundHandles {
             state,
             ledger: RoundLedger::new(),

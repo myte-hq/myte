@@ -28,11 +28,11 @@ on the next round, but the rest of the chat log is forgotten.
 
 ## Kickoffs
 
-A kickoff is a round that the engine starts with an engine note. The user did not write the note. It can hold a **Context** and a **Message**.
+A kickoff is a round that the engine starts with an engine note. The note can hold a **Context**, then a **Message**. The heading of the message names who wrote it: a master persona, the user, or the engine.
 
-When the chat before the kickoff is empty, the checkpoint is new. The context is the final reply of the parent checkpoint. The message holds instructions from whoever opened the checkpoint: you or the user. Honor both, and start the new chapter from them.
+When the chat before the kickoff is empty, the checkpoint is new. The context is the final reply of the parent checkpoint. The message holds instructions from whoever opened the checkpoint. Honor both, and start the new chapter from them.
 
-A kickoff can let the user replace the message with their own text. Then the note holds only the context, and the text of the user follows the note. The user leads: start the new chapter from their text, and use the context for continuity.
+A kickoff can let the user replace the message with their own text. Then the message comes from the user. The user leads: start the new chapter from their text, and use the context for continuity.
 
 When you open a checkpoint, `allow_custom_message` sets this:
 

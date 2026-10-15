@@ -481,7 +481,7 @@ impl AgentFactory {
             .record_context(env.worker_id.as_ref(), agent_cx.clone());
 
         let cmd_env = env.cmd_env();
-        let session_env = env.session_env();
+        let session_env = env.session_env(persona.name);
         let mut server = ToolServer::new();
         for tool in persona.tools {
             server = server.registered_tool(tool);

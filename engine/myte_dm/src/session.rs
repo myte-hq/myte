@@ -134,10 +134,10 @@
 //!
 //! A kickoff never goes into the chat by itself. It travels in [`Awaiting::Kickoff`]
 //! and becomes the note of the kickoff round, so it shows up once, like any other input.
-//! The user did not write it, so the kickoff input is a note and holds no user text.
+//! The kickoff input is one note: the context, a [`NOTE_FOLD`], then the message.
+//! The heading of the message names its [`Author`].
 //! When `allow_custom_message` is set, the user can answer the kickoff with a message.
-//! The message of the user replaces the message of the kickoff: the input holds the
-//! note with the context only, then the text of the user.
+//! The message of the user replaces the message of the kickoff in the same note.
 //!
 //! The engine does not check the shape of the history, and no history shape blocks a round.
 //! The chat records what happened, and rig makes a valid request from it each time:
@@ -258,6 +258,8 @@ pub enum SessionOp {
         stamp: String,
         /// Instructions for the first round of the child, see [`Awaiting::Kickoff`].
         message: Option<String>,
+        /// The name of the master persona that set the op. It writes the message.
+        author: String,
         /// The game mode of the child checkpoint. `None` keeps the parent mode.
         game_mode: Option<GameMode>,
         /// See [`Awaiting::Kickoff`].
@@ -304,6 +306,8 @@ pub enum Awaiting {
         context: String,
         /// Supplied by the caller.
         message: Option<String>,
+        /// Who wrote `message`.
+        author: Author,
         /// If true, the user can answer with a free text message. It replaces `message`.
         #[serde(default)]
         allow_custom_message: bool,
@@ -323,6 +327,30 @@ pub enum Awaiting {
     /// No round. The checkpoint is closed, and its children continue from it.
     /// See [checkpoints](self#checkpoints).
     Nothing,
+}
+
+/// Who wrote the message of a kickoff. The kickoff note names the author.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export_to = "dm/")]
+pub enum Author {
+    User,
+    /// A master persona, through [`SessionOp::Checkpoint`].
+    Persona {
+        name: String,
+    },
+    /// The engine itself, for example the first kickoff of a new session.
+    Engine,
+}
+
+impl std::fmt::Display for Author {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Author::User => f.write_str("the user"),
+            Author::Persona { name } => f.write_str(name),
+            Author::Engine => f.write_str("the engine"),
+        }
+    }
 }
 
 impl Awaiting {
@@ -443,10 +471,7 @@ pub fn input_message(awaiting: &Awaiting, reply: &Reply) -> HarnessResult<Messag
             vec![note(INTERRUPT_NOTE.to_string()), text(message.clone())]
         }
         (Awaiting::Kickoff { context, .. }, Reply::Message { text: message }) => {
-            vec![
-                note(kickoff_note(context, None, true)),
-                text(message.clone()),
-            ]
+            vec![note(kickoff_note(context, Some(message), &Author::User))]
         }
         (_, Reply::Message { text: message }) => vec![text(message.clone())],
         (Awaiting::Choice { choices, .. }, Reply::Choice { picked }) => {
@@ -455,11 +480,14 @@ pub fn input_message(awaiting: &Awaiting, reply: &Reply) -> HarnessResult<Messag
         (Awaiting::Commit { action }, Reply::Confirm) => vec![text(action.to_string())],
         (
             Awaiting::Kickoff {
-                context, message, ..
+                context,
+                message,
+                author,
+                ..
             },
             Reply::Continue,
         ) => {
-            vec![note(kickoff_note(context, message.as_deref(), false))]
+            vec![note(kickoff_note(context, message.as_deref(), author))]
         }
         (Awaiting::Recover { failure, .. }, Reply::Continue) => vec![note(recovery_note(failure))],
         _ => unreachable!("accepts() admits only the pairs above"),
@@ -483,20 +511,32 @@ const INTERRUPT_NOTE: &str = "The user interrupted the previous round. \
      The history above holds the work done before the interrupt. Tool calls with no result did not finish. \
      Read the message of the user below before you continue.";
 
-fn kickoff_note(context: &str, message: Option<&str>, overruled: bool) -> String {
-    let mut note =
-        "Kickoff: the engine starts this round. The user did not write this note.".to_string();
-    if overruled {
-        note.push_str(
-            " The user replaced the message of this kickoff with their own message, below this note. \
-             Follow the message of the user.",
-        );
+/// The separator between the two parts of a note: the part above it is background,
+/// the part below it is the message. A client can show only the message, see [`split_note`].
+/// The blank lines make the `---` a thematic break, not a setext heading.
+pub const NOTE_FOLD: &str = "\n\n---\n\n";
+
+/// Split a note at its last [`NOTE_FOLD`]: the background, then the message.
+/// A note with no fold is all background.
+pub fn split_note(note: &str) -> (&str, Option<&str>) {
+    match note.rsplit_once(NOTE_FOLD) {
+        Some((background, message)) => (background, Some(message)),
+        None => (note, None),
     }
-    let parts = [("Context", Some(context)), ("Message", message)];
-    for (title, text) in parts {
-        if let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) {
-            note.push_str(&format!("\n\n## {title}\n\n{text}"));
-        }
+}
+
+const KICKOFF_NOTE: &str = "Kickoff: the engine starts this round with this note. \
+     Follow the message at the end of the note.";
+
+fn kickoff_note(context: &str, message: Option<&str>, author: &Author) -> String {
+    let mut note = KICKOFF_NOTE.to_string();
+    let context = context.trim();
+    if !context.is_empty() {
+        note.push_str(&format!("\n\n## Context\n\n{context}"));
+    }
+    if let Some(message) = message.map(str::trim).filter(|message| !message.is_empty()) {
+        note.push_str(NOTE_FOLD);
+        note.push_str(&format!("## Message from {author}\n\n{message}"));
     }
     note
 }
@@ -733,13 +773,19 @@ mod tests {
         Awaiting::Kickoff {
             context: "The gate opens.".to_string(),
             message: Some("The party reaches the gate.".to_string()),
+            author: Author::Persona {
+                name: "Lore Master".to_string(),
+            },
             allow_custom_message: false,
         }
     }
 
     fn custom_kickoff() -> Awaiting {
         let Awaiting::Kickoff {
-            context, message, ..
+            context,
+            message,
+            author,
+            ..
         } = kickoff()
         else {
             unreachable!()
@@ -747,6 +793,7 @@ mod tests {
         Awaiting::Kickoff {
             context,
             message,
+            author,
             allow_custom_message: true,
         }
     }
@@ -844,6 +891,7 @@ mod tests {
         let op = SessionOp::Checkpoint {
             stamp: "At the gate".to_string(),
             message: None,
+            author: "Lore Master".to_string(),
             game_mode: Some(GameMode::Play),
             allow_custom_message: false,
         };
@@ -1020,31 +1068,22 @@ mod tests {
 
     #[test]
     fn kickoff_input_is_a_note_with_the_context_then_the_message() {
-        let message = input_message(&kickoff(), &Reply::Continue).unwrap();
-        let Message::User { content } = &message else {
-            panic!("expected a user message, got {message:?}");
-        };
-        let [UserContent::Note { text }] = &content[..] else {
-            panic!("expected one note, got {content:?}");
-        };
+        let text = input_text_of(&kickoff(), &Reply::Continue).unwrap();
         assert!(text.ends_with(
-            "## Context\n\nThe gate opens.\n\n## Message\n\nThe party reaches the gate."
+            "## Context\n\nThe gate opens.\n\n---\n\n\
+             ## Message from Lore Master\n\nThe party reaches the gate."
         ));
     }
 
     #[test]
-    fn a_custom_kickoff_message_replaces_the_message_and_keeps_the_context() {
-        let message = input_message(&custom_kickoff(), &message("We sneak in.")).unwrap();
-        let Message::User { content } = &message else {
-            panic!("expected a user message, got {message:?}");
-        };
-        let [UserContent::Note { text: note }, UserContent::Text { text }] = &content[..] else {
-            panic!("expected a note and a text, got {content:?}");
-        };
-        assert!(note.contains("The user replaced the message of this kickoff"));
-        assert!(note.ends_with("## Context\n\nThe gate opens."), "{note}");
-        assert!(!note.contains("The party reaches the gate."), "{note}");
-        assert_eq!(text, "We sneak in.");
+    fn a_custom_kickoff_message_replaces_the_message_in_the_same_note() {
+        let text = input_text_of(&custom_kickoff(), &message("We sneak in.")).unwrap();
+        assert!(text.contains("## Context\n\nThe gate opens."), "{text}");
+        assert!(
+            text.ends_with("## Message from the user\n\nWe sneak in."),
+            "{text}"
+        );
+        assert!(!text.contains("The party reaches the gate."), "{text}");
     }
 
     #[test]
@@ -1052,10 +1091,32 @@ mod tests {
         let awaiting = Awaiting::Kickoff {
             context: " ".to_string(),
             message: None,
+            author: Author::Engine,
             allow_custom_message: false,
         };
         let text = input_text_of(&awaiting, &Reply::Continue).unwrap();
         assert!(!text.contains("##"), "{text}");
+        assert!(!text.contains(NOTE_FOLD), "{text}");
+    }
+
+    #[test]
+    fn split_note_cuts_at_the_last_fold() {
+        let text = input_text_of(&kickoff(), &Reply::Continue).unwrap();
+        let (background, message) = split_note(&text);
+        assert!(background.ends_with("The gate opens."), "{background}");
+        assert_eq!(
+            message,
+            Some("## Message from Lore Master\n\nThe party reaches the gate.")
+        );
+
+        let note = "A\n\n---\n\nB\n\n---\n\nC";
+        assert_eq!(split_note(note), ("A\n\n---\n\nB", Some("C")));
+    }
+
+    #[test]
+    fn split_note_ignores_a_setext_heading() {
+        let note = "Title\n---\n\nBody";
+        assert_eq!(split_note(note), (note, None));
     }
 
     fn assistant(content: Vec<AssistantContent>) -> Message {

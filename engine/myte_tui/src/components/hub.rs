@@ -674,7 +674,7 @@ fn render_checkpoint(
 #[cfg(test)]
 mod tests {
     use myte_core::campaign::Campaign;
-    use myte_dm::session::GameMode;
+    use myte_dm::session::{Author, GameMode};
 
     use super::*;
     use crate::components::transcript::tests::round;
@@ -728,8 +728,13 @@ mod tests {
         assert!(check(&mut hub, &mut data, 120).contains("The Gate Keep"));
 
         let root = data.session.cursor.clone();
-        data.session
-            .create_checkpoint(GameMode::Play, "At the gate".to_string(), None, false);
+        data.session.create_checkpoint(
+            GameMode::Play,
+            "At the gate".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         data.session.append_round(edit("The Mill"));
         let child = data.session.cursor.clone();
         assert!(!check(&mut hub, &mut data, 120).contains("The Mill"));

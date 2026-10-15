@@ -107,11 +107,13 @@ fn cmd_result_header(record: &CommandRecord) -> String {
 #[derive(Clone)]
 pub struct SessionToolEnv {
     state: RoundState,
+    /// The name of the master persona that owns the session tools.
+    persona: &'static str,
 }
 
 impl SessionToolEnv {
-    pub(crate) fn new(state: RoundState) -> Self {
-        Self { state }
+    pub(crate) fn new(state: RoundState, persona: &'static str) -> Self {
+        Self { state, persona }
     }
 }
 
@@ -197,6 +199,7 @@ impl Tool for CheckpointTool {
         let replaced = self.env.state.set_op(SessionOp::Checkpoint {
             stamp: stamp.to_string(),
             message,
+            author: self.env.persona.to_string(),
             game_mode: args.game_mode,
             allow_custom_message: args.allow_custom_message,
         });
@@ -297,8 +300,8 @@ impl AgentToolEnv {
         }
     }
 
-    pub fn session_env(&self) -> SessionToolEnv {
-        SessionToolEnv::new(self.factory.state().clone())
+    pub fn session_env(&self, persona: &'static str) -> SessionToolEnv {
+        SessionToolEnv::new(self.factory.state().clone(), persona)
     }
 
     pub fn child_env(&self, id: &WorkerId) -> Self {
@@ -465,7 +468,7 @@ mod session_tool_tests {
 
     fn bench() -> (RoundState, SessionToolEnv) {
         let state = RoundState::new(Campaign::default());
-        let env = SessionToolEnv::new(state.clone());
+        let env = SessionToolEnv::new(state.clone(), "Lore Master");
         (state, env)
     }
 
@@ -492,6 +495,7 @@ mod session_tool_tests {
         let Some(SessionOp::Checkpoint {
             stamp,
             message,
+            author,
             game_mode,
             allow_custom_message,
         }) = state.take_op()
@@ -500,6 +504,7 @@ mod session_tool_tests {
         };
         assert_eq!(stamp, "At the gate");
         assert_eq!(message.as_deref(), Some("Open with the guards."));
+        assert_eq!(author, "Lore Master");
         assert!(matches!(game_mode, Some(GameMode::Play)));
         assert!(allow_custom_message);
         assert!(state.take_op().is_none());

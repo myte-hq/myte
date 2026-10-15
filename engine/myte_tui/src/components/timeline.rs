@@ -830,7 +830,7 @@ fn end_span(end: &RoundEnd) -> Span<'static> {
 #[cfg(test)]
 mod tests {
     use myte_dm::event::{HarnessEvent, StreamEvent};
-    use myte_dm::session::{Awaiting, GameMode, RoundEnd};
+    use myte_dm::session::{Author, Awaiting, GameMode, RoundEnd};
 
     use super::*;
     use crate::components::transcript::tests::{feed, live_events, round};
@@ -897,8 +897,13 @@ mod tests {
         check(&mut timeline, &mut data, 160);
 
         let root = data.session.cursor.clone();
-        data.session
-            .create_checkpoint(GameMode::Edit, "At the gate".to_string(), None, false);
+        data.session.create_checkpoint(
+            GameMode::Edit,
+            "At the gate".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         check(&mut timeline, &mut data, 160);
         data.session.move_cursor(&root);
         check(&mut timeline, &mut data, 160);
@@ -932,7 +937,13 @@ mod tests {
         let mut session = Session::default();
         session.append_round(round(0, None));
         let root = session.cursor.clone();
-        session.create_checkpoint(GameMode::Edit, "Gate".to_string(), None, false);
+        session.create_checkpoint(
+            GameMode::Edit,
+            "Gate".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         let mut data = app_data(session);
         feed(&mut data, None, live_events()[0].clone());
         let screen = |anchor: &CheckpointId| {
@@ -1024,7 +1035,13 @@ mod tests {
     fn a_timeline_off_the_cursor_never_drifts() {
         let mut session = Session::default();
         let root = session.cursor.clone();
-        session.create_checkpoint(GameMode::Edit, "Gate".to_string(), None, false);
+        session.create_checkpoint(
+            GameMode::Edit,
+            "Gate".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         let mut data = app_data(session);
         let mut timeline = Timeline::default();
         feed(&mut data, None, live_events()[0].clone());

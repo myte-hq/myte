@@ -4,7 +4,7 @@ use myte_core::campaign::Campaign;
 use myte_core::id::Id;
 use myte_dm::message::Message;
 use myte_dm::round::CommandRecord;
-use myte_dm::session::{Awaiting, GameMode, RoundEnd};
+use myte_dm::session::{Author, Awaiting, GameMode, RoundEnd};
 use myte_dm::tools::WorkerId;
 use myte_dm::usage::TokenUsage;
 use serde::{Deserialize, Serialize};
@@ -65,6 +65,7 @@ impl Default for Checkpoint {
                 message: Some(
                     "Introduce the user to Myte in this newly created empty session.".to_string(),
                 ),
+                author: Author::Engine,
                 allow_custom_message: true,
             },
             nodes: Vec::new(),

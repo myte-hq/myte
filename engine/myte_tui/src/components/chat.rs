@@ -1,7 +1,7 @@
 use myte_core::icons;
 use std::collections::BTreeSet;
 
-use myte_dm::session::{Awaiting, FailureCause, Reply};
+use myte_dm::session::{Author, Awaiting, FailureCause, Reply};
 use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
@@ -13,7 +13,7 @@ use crate::pane::status::{JUMP_ACTION, JUMP_KEY};
 use crate::session::CheckpointId;
 use crate::state::{AppData, Effect, TextInputState};
 use crate::ui::wrap::{bordered_inner, bordered_lines, wrap_and_tint};
-use crate::ui::{INTERACTIVE, fit, markdown};
+use crate::ui::{INTERACTIVE, MID_DOT, fit, markdown};
 
 pub struct MainChat {
     pub input: TextInputState,
@@ -381,9 +381,12 @@ fn awaiting_lines(
             Text::from(action.to_string()),
         ),
         Awaiting::Kickoff {
-            context, message, ..
+            context,
+            message,
+            author,
+            ..
         } => (
-            vec!["Kickoff".magenta().bold()],
+            kickoff_label(author, message.is_some(), overridden),
             kickoff_body(context, message.as_deref(), overridden, width),
         ),
         Awaiting::FollowUp => (
@@ -483,6 +486,22 @@ fn choice_lines(
         }
     }
     lines
+}
+
+/// The label of a kickoff panel, with the author of the message that the round sends.
+/// While typed text overrides the message, the author is the user.
+fn kickoff_label(author: &Author, has_message: bool, overridden: bool) -> Vec<Span<'static>> {
+    let author = match (overridden, has_message) {
+        (true, _) => Some(&Author::User),
+        (false, true) => Some(author),
+        (false, false) => None,
+    };
+    let mut label = vec!["Kickoff".magenta().bold()];
+    if let Some(author) = author {
+        label.push(MID_DOT.into());
+        label.push(author.to_string().gray());
+    }
+    label
 }
 
 /// The message of a kickoff, then a one-line preview of its context. When typed text
@@ -764,6 +783,7 @@ mod reply_tests {
         let kickoff = Awaiting::Kickoff {
             context: String::new(),
             message: Some("The gate.".into()),
+            author: Author::User,
             allow_custom_message: false,
         };
         let recover = recover();
@@ -779,6 +799,7 @@ mod reply_tests {
         let kickoff = Awaiting::Kickoff {
             context: String::new(),
             message: Some("The gate.".into()),
+            author: Author::User,
             allow_custom_message: true,
         };
         assert!(matches!(
@@ -801,11 +822,13 @@ mod reply_tests {
             Awaiting::Kickoff {
                 context: "c".into(),
                 message: None,
+                author: Author::User,
                 allow_custom_message: false,
             },
             Awaiting::Kickoff {
                 context: "c".into(),
                 message: None,
+                author: Author::User,
                 allow_custom_message: true,
             },
             recover(),
@@ -837,5 +860,25 @@ mod reply_tests {
         assert!(scrolls(&down, &recover(), false));
         assert!(scrolls(&j, &Awaiting::Message, true));
         assert!(scrolls(&down, &Awaiting::Message, true));
+    }
+
+    fn label_text(spans: Vec<Span<'static>>) -> String {
+        spans.iter().map(|span| span.content.as_ref()).collect()
+    }
+
+    #[test]
+    fn the_kickoff_label_names_the_author_of_the_sent_message() {
+        let persona = Author::Persona {
+            name: "Lore Master".into(),
+        };
+        assert_eq!(
+            label_text(kickoff_label(&persona, true, false)),
+            "Kickoff · Lore Master"
+        );
+        assert_eq!(
+            label_text(kickoff_label(&persona, true, true)),
+            "Kickoff · the user"
+        );
+        assert_eq!(label_text(kickoff_label(&persona, false, false)), "Kickoff");
     }
 }

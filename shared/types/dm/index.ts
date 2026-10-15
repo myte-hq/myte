@@ -2,6 +2,7 @@
 // Run `bun run typegen` to regenerate.
 export * from "./AgentContext"
 export * from "./AssistantContent"
+export * from "./Author"
 export * from "./Awaiting"
 export * from "./CharacterAction"
 export * from "./CommandRecord"

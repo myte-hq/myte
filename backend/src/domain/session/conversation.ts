@@ -46,7 +46,13 @@ export const conversation = {
       history = []
       if (output.campaign) campaign = output.campaign
       if (op.game_mode) mode = op.game_mode
-      awaiting = { type: "kickoff", context, message: op.message }
+      awaiting = {
+        type: "kickoff",
+        context,
+        message: op.message,
+        author: { type: "persona", name: op.author },
+        allow_custom_message: op.allow_custom_message,
+      }
       return
     }
     history.push(...output.new_messages)

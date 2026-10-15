@@ -16,6 +16,10 @@ export type SessionOp =
        */
       message: string | null
       /**
+       * The name of the master persona that set the op. It writes the message.
+       */
+      author: string
+      /**
        * The game mode of the child checkpoint. `None` keeps the parent mode.
        */
       game_mode: GameMode | null

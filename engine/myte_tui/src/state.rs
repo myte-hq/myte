@@ -8,7 +8,7 @@ use myte_dm::event::StreamEvent;
 use myte_dm::harness::Harness;
 use myte_dm::prompt::PromptInput;
 use myte_dm::provider::{ProviderChoice, auth};
-use myte_dm::session::{Awaiting, GameMode, Reply};
+use myte_dm::session::{Author, Awaiting, GameMode, Reply};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
@@ -568,7 +568,7 @@ fn create_checkpoint(state: &mut AppState, mode: GameMode, stamp: String, messag
     state
         .data
         .session
-        .create_checkpoint(mode, stamp, message, true);
+        .create_checkpoint(mode, stamp, message, Author::User, true);
     state.data.streaming.reset();
     state.pane.clear_chat_input();
     state.pane.select_cursor(&state.data.session);
@@ -1109,7 +1109,7 @@ mod tests {
         assert!(matches!(child.mode, GameMode::Play));
         assert!(matches!(
             state.data.session.awaiting(),
-            Awaiting::Kickoff { context, message, allow_custom_message: true }
+            Awaiting::Kickoff { context, message, author: Author::User, allow_custom_message: true }
                 if context.is_empty() && message.as_deref() == Some("Open with the guards.")
         ));
     }
@@ -1121,10 +1121,13 @@ mod tests {
 
         let mut state = app();
         let root = state.data.session.cursor.clone();
-        state
-            .data
-            .session
-            .create_checkpoint(GameMode::Edit, "Done".to_string(), None, false);
+        state.data.session.create_checkpoint(
+            GameMode::Edit,
+            "Done".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         let child = state.data.session.cursor.clone();
 
         state.on_action(Action::Select(crate::action::Select::Up));
@@ -1159,10 +1162,13 @@ mod tests {
         state.on_action(Action::Global(Global::ToggleTimeline));
         assert_eq!(state.pane.shown(), &Pane::Timeline(root.clone()));
         state.on_action(Action::Global(Global::Close));
-        state
-            .data
-            .session
-            .create_checkpoint(GameMode::Edit, "Done".to_string(), None, false);
+        state.data.session.create_checkpoint(
+            GameMode::Edit,
+            "Done".to_string(),
+            None,
+            Author::User,
+            false,
+        );
 
         state.on_action(Action::Global(Global::Back));
         assert_eq!(state.pane.shown(), &Pane::Timeline(root));
@@ -1531,10 +1537,13 @@ mod tests {
         let worker = Pane::Worker(root.clone(), WorkerId::new());
         state.pane.show(worker.clone());
         assert_eq!(view_status(&mut state), ViewStatus::Current);
-        state
-            .data
-            .session
-            .create_checkpoint(GameMode::Edit, "Done".to_string(), None, false);
+        state.data.session.create_checkpoint(
+            GameMode::Edit,
+            "Done".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         let child = state.data.session.cursor.clone();
 
         state.on_action(Action::Global(Global::JumpActive));
@@ -1569,10 +1578,13 @@ mod tests {
         state.pane.show(Pane::Chat(root));
         assert!(!bottom_border(&mut state).contains("Ctrl+G"));
 
-        state
-            .data
-            .session
-            .create_checkpoint(GameMode::Edit, "Done".to_string(), None, false);
+        state.data.session.create_checkpoint(
+            GameMode::Edit,
+            "Done".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         let border = bottom_border(&mut state);
         assert!(border.contains("Locked · Ctrl+G: Active"), "{border}");
     }
@@ -1585,11 +1597,23 @@ mod tests {
         let mut state = app();
         let session = &mut state.data.session;
         let root = session.cursor.clone();
-        session.create_checkpoint(GameMode::Edit, "Fork".to_string(), None, false);
+        session.create_checkpoint(
+            GameMode::Edit,
+            "Fork".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         let a = session.cursor.clone();
         session.append_round(completed());
         session.move_cursor(&root);
-        session.create_checkpoint(GameMode::Edit, "Fork".to_string(), None, false);
+        session.create_checkpoint(
+            GameMode::Edit,
+            "Fork".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         let b = session.cursor.clone();
         session.append_round(completed());
 
@@ -1635,6 +1659,7 @@ mod tests {
         let op = myte_dm::session::SessionOp::Checkpoint {
             stamp: "At the gate".to_string(),
             message: None,
+            author: "Lore Master".to_string(),
             game_mode: None,
             allow_custom_message: false,
         };
@@ -1685,10 +1710,13 @@ mod tests {
 
         let child = state.data.session.cursor.clone();
         state.data.session.move_cursor(&root);
-        state
-            .data
-            .session
-            .create_checkpoint(GameMode::Edit, "Fork".to_string(), None, false);
+        state.data.session.create_checkpoint(
+            GameMode::Edit,
+            "Fork".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         state.pane.show(Pane::Chat(child.clone()));
         agent_checkpoint(&mut state);
         assert_eq!(state.pane.shown(), &Pane::Chat(child));
@@ -1734,10 +1762,13 @@ mod tests {
         redirect_data_dir("myte_tui_hub_jump_test");
 
         let mut state = app();
-        state
-            .data
-            .session
-            .create_checkpoint(GameMode::Edit, "Done".to_string(), None, false);
+        state.data.session.create_checkpoint(
+            GameMode::Edit,
+            "Done".to_string(),
+            None,
+            Author::User,
+            false,
+        );
         state.on_action(Action::Select(crate::action::Select::Up));
         assert!(!view_status(&mut state).is_current());
         state.on_action(Action::Global(Global::JumpActive));
