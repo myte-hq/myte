@@ -97,6 +97,12 @@ pub struct SearchResults<'c> {
     hits: Vec<(LoreId, LoreRef<'c>)>,
 }
 
+impl<'c> SearchResults<'c> {
+    pub fn hits(&self) -> &[(LoreId, LoreRef<'c>)] {
+        &self.hits
+    }
+}
+
 impl Print for SearchResults<'_> {
     fn print<'a>(&'a self, doc: &mut Document<'a>) {
         if self.hits.is_empty() {

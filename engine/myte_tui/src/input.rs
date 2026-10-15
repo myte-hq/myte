@@ -89,6 +89,8 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
 fn alt_bindings(ev: KeyEvent) -> Option<Action> {
     match ev.code {
         KeyCode::Enter => Some(Action::Edit(Edit::Type('\n'))),
+        KeyCode::Left => Some(Action::Global(Global::Back)),
+        KeyCode::Right => Some(Action::Global(Global::Forward)),
         // TODO: Find a better bind
         KeyCode::Char('y') => Some(Action::Edit(Edit::Copy)),
         _ => None,

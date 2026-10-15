@@ -1,5 +1,10 @@
 //! Shared helpers for tests.
 
+use myte_core::campaign::Campaign;
+use myte_core::entry::Stored;
+use myte_core::field::NameField;
+use myte_core::lore::item::Item;
+use myte_core::lore::{Character, LoreId};
 use myte_dm::provider::ProviderChoice;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -23,6 +28,24 @@ pub fn app_data(session: Session) -> AppData {
         show_console: false,
         auth_error: None,
     }
+}
+
+/// A lorebook with a ferryman, then a bell. Returns the IDs in lorebook order.
+pub fn lorebook() -> (Campaign, LoreId, LoreId) {
+    let mut campaign = Campaign::default();
+    let ferryman = Character {
+        name: NameField::new("Brannoc".into()),
+        description: Some("A tired ferryman.".into()),
+        personality: None,
+        background: None,
+    }
+    .insert_new(&mut campaign);
+    let bell = Item {
+        name: NameField::new("Ferry Bell".into()),
+        description: Some("It rings at the crossing.".into()),
+    }
+    .insert_new(&mut campaign);
+    (campaign, ferryman.into(), bell.into())
 }
 
 /// Draw one frame of `width` by `height` cells and return the cells.

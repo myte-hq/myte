@@ -3,6 +3,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use color_eyre::eyre::Result;
+use myte_core::lore::LoreId;
 use myte_dm::event::StreamEvent;
 use myte_dm::harness::Harness;
 use myte_dm::prompt::PromptInput;
@@ -13,6 +14,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::action::{Action, Global};
 use crate::components::console::ConsoleState;
 use crate::components::help::Help;
+use crate::components::lore_search::LoreSearch;
 use crate::components::new_checkpoint::NewCheckpoint;
 use crate::components::save_as::SaveAs;
 use crate::components::settings::SettingsMenu;
@@ -72,6 +74,7 @@ pub enum Popup {
     NewCheckpoint(NewCheckpoint),
     Help(Help),
     Config(Box<SettingsMenu>),
+    Search(LoreSearch),
 }
 
 impl AppState {
@@ -169,6 +172,7 @@ impl AppState {
                     Some(Popup::NewCheckpoint(popup)) => popup.on_action(action),
                     Some(Popup::Help(popup)) => popup.on_action(action),
                     Some(Popup::Config(popup)) => popup.on_action(action),
+                    Some(Popup::Search(popup)) => popup.on_action(action, &self.data),
                     None if self.data.show_console => self.console.on_action(action, &self.data),
                     None => self.pane.on_action(action, &self.data),
                 };
@@ -293,6 +297,8 @@ pub enum Effect {
         message: Option<String>,
     },
     Show(Pane),
+    /// Close the popup and inspect a lore entry.
+    Inspect(LoreId),
     EnterSession(SessionKey),
     SaveSessionAs(SessionKey),
     ContinueActiveSession,
@@ -315,6 +321,10 @@ impl Effect {
                 message,
             } => create_checkpoint(state, mode, stamp, message),
             Effect::Show(pane) => init_and_show(state, pane),
+            Effect::Inspect(id) => {
+                state.popup = None;
+                init_and_show(state, Pane::Inspect(id));
+            }
             Effect::EnterSession(key) => enter_session(state, key),
             Effect::ContinueActiveSession => state.pane.show(Pane::SessionHub),
             Effect::SaveSessionAs(new_key) => save_session_as(state, new_key),
@@ -326,18 +336,29 @@ impl Effect {
 }
 
 fn init_and_show(state: &mut AppState, pane: Pane) {
-    if pane == Pane::SessionSelect {
-        let reloaded = persistence::find_sessions();
-        match reloaded {
-            Ok(dir) => {
-                state.data.session_dir = dir;
-            }
-            Err(err) => {
-                tracing::error!("{err}");
-            }
+    state.pane.show(pane);
+    on_shown(state);
+}
+
+/// Load what the shown pane reads. Every change of pane that is not a plain
+/// [`PaneState::show`] goes through here too.
+fn on_shown(state: &mut AppState) {
+    if *state.pane.shown() == Pane::SessionSelect {
+        match persistence::find_sessions() {
+            Ok(dir) => state.data.session_dir = dir,
+            Err(err) => tracing::error!("{err}"),
         }
     }
-    state.pane.show(pane);
+}
+
+/// Alt+Left and Alt+Right. A popup or the console keeps the shown pane.
+fn walk_history(state: &mut AppState, step: fn(&mut PaneState) -> bool) {
+    if state.popup.is_some() || state.data.show_console {
+        return;
+    }
+    if step(&mut state.pane) {
+        on_shown(state);
+    }
 }
 
 fn save_session_as(state: &mut AppState, new_key: SessionKey) {
@@ -378,11 +399,9 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::ShowReasoning => state.data.show_reasoning = !state.data.show_reasoning,
         Global::ShowToolCalls => state.data.show_tool_calls = !state.data.show_tool_calls,
         Global::ShowConsole => state.data.show_console = !state.data.show_console,
-        Global::Find => {
-            if state.popup.is_none() && !state.data.show_console {
-                state.pane.toggle_find();
-            }
-        }
+        Global::Find => toggle_find(state),
+        Global::Back => walk_history(state, PaneState::back),
+        Global::Forward => walk_history(state, PaneState::forward),
         Global::ShowHelp => toggle_help(state),
         Global::ShowConfig => toggle_config(state),
         Global::SaveAs => open_save_as(state),
@@ -392,6 +411,21 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::Interrupt => interrupt_streaming(state),
         Global::Undo => undo_node(state),
         Global::Redo => redo_node(state),
+    }
+}
+
+/// Ctrl+F: find in a chat pane, or search the lorebook from the hub and from inspect.
+fn toggle_find(state: &mut AppState) {
+    match &state.popup {
+        Some(Popup::Search(..)) => state.popup = None,
+        Some(..) => {}
+        None if state.data.show_console => {}
+        None => match state.pane.shown() {
+            Pane::SessionHub | Pane::Inspect(..) => {
+                state.popup = Some(Popup::Search(LoreSearch::default()))
+            }
+            _ => state.pane.toggle_find(),
+        },
     }
 }
 
@@ -690,6 +724,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
     state.data.session = session;
     state.data.streaming.reset();
     state.remember_session();
+    state.pane.clear_history();
     state.pane.show(Pane::SessionHub);
     tracing::info!(
         "Session entered: {}",
@@ -1037,5 +1072,96 @@ mod tests {
         let (_, checkpoint) = state.data.session.active_checkpoint();
         assert_eq!(checkpoint.nodes().len(), 1);
         assert!(checkpoint.undone().is_empty());
+    }
+
+    fn lore_app() -> (AppState, myte_core::lore::LoreId, myte_core::lore::LoreId) {
+        let mut state = app();
+        let (campaign, ferryman, bell) = crate::testing::lorebook();
+        state.data.session = Session::new(Box::new(campaign));
+        (state, ferryman, bell)
+    }
+
+    fn search_and_enter(state: &mut AppState, query: &str) {
+        state.on_action(Action::Global(Global::Find));
+        for ch in query.chars() {
+            state.on_action(Action::Edit(Edit::Type(ch)));
+        }
+        state.on_action(Action::Submit);
+    }
+
+    #[test]
+    fn ctrl_f_on_the_hub_searches_lore_and_enter_inspects() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_lore_search_test");
+
+        let (mut state, ferryman, bell) = lore_app();
+        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        state.on_action(Action::Global(Global::Find));
+        assert!(matches!(state.popup, Some(Popup::Search(..))));
+        state.on_action(Action::Global(Global::Find));
+        assert!(state.popup.is_none(), "Ctrl+F closes the search");
+
+        search_and_enter(&mut state, "brannoc");
+        assert!(state.popup.is_none());
+        assert_eq!(state.pane.shown(), &Pane::Inspect(ferryman));
+
+        search_and_enter(&mut state, "bell");
+        assert_eq!(state.pane.shown(), &Pane::Inspect(bell));
+
+        state.on_action(Action::Global(Global::Close));
+        assert_eq!(state.pane.shown(), &Pane::SessionHub, "Esc zooms out");
+    }
+
+    #[test]
+    fn back_walks_the_inspected_entries_and_the_zoom_out() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_history_test");
+
+        let (mut state, ferryman, bell) = lore_app();
+        search_and_enter(&mut state, "brannoc");
+        search_and_enter(&mut state, "bell");
+        state.on_action(Action::Global(Global::Close));
+
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(state.pane.shown(), &Pane::Inspect(bell.clone()));
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(state.pane.shown(), &Pane::Inspect(ferryman));
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        state.on_action(Action::Global(Global::Forward));
+        state.on_action(Action::Global(Global::Forward));
+        assert_eq!(state.pane.shown(), &Pane::Inspect(bell));
+    }
+
+    #[test]
+    fn a_popup_keeps_the_pane_history_inert() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_history_popup_test");
+
+        let (mut state, ferryman, _) = lore_app();
+        search_and_enter(&mut state, "brannoc");
+        state.on_action(Action::Global(Global::Find));
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(state.pane.shown(), &Pane::Inspect(ferryman));
+        assert!(state.popup.is_some());
+    }
+
+    #[test]
+    fn entering_another_session_forgets_the_history() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_history_session_test");
+
+        let (mut state, ..) = lore_app();
+        search_and_enter(&mut state, "brannoc");
+        state.on_action(Action::Global(Global::Close));
+        state.on_action(Action::Global(Global::Close));
+        assert_eq!(state.pane.shown(), &Pane::SessionSelect);
+        enter_via_picker(&mut state, "other");
+        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(state.pane.shown(), &Pane::SessionSelect);
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(state.pane.shown(), &Pane::SessionSelect);
     }
 }

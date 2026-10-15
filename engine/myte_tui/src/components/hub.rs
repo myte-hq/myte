@@ -20,7 +20,7 @@ use crate::pane::Pane;
 use crate::session::{Checkpoint, CheckpointId, NodeId, NodesKey, Session, SessionIdentity};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::wrap::{bordered_inner, bordered_lines};
-use crate::ui::{LEFT_RIGHT, UP_DOWN, age, draw_lines, fit, markdown};
+use crate::ui::{LEFT_RIGHT, SELECTED_BG, UP_DOWN, age, draw_lines, fit, markdown};
 
 /// Width of the side column: the key panel, the checkpoint tree and the checkpoint card,
 /// borders included.
@@ -31,8 +31,6 @@ const SIDE_INNER: usize = SIDE_WIDTH as usize - 4;
 
 /// Widest tree lead before it gets cut from the left.
 const MAX_LEAD: usize = 14;
-
-const SELECTED_BG: Color = Color::Indexed(237);
 
 /// The checkpoint tree and the panels of the selected checkpoint.
 ///

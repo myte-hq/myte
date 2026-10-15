@@ -48,6 +48,12 @@ impl<'a> HintLine<'a> {
                         left.extend(left_keybind("Enter", "Create"));
                     }
                     Popup::Help(..) => {}
+                    Popup::Search(..) => {
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("Ctrl+N/P", "Select"));
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("Enter", "Inspect"));
+                    }
                     Popup::Config(config) if config.picker_open() => {
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind(UP_DOWN, "Move"));
@@ -84,6 +90,8 @@ impl<'a> HintLine<'a> {
                         Pane::SessionSelect => {
                             left.extend(left_keybind("Esc", "Exit app"));
                             left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("Ctrl+N/P", "Select"));
+                            left.push(Span::from(MID_DOT));
                             if state.pane.picker_input().trim().is_empty() {
                                 left.extend(left_keybind("Enter", "Continue session"));
                             } else {
@@ -97,7 +105,11 @@ impl<'a> HintLine<'a> {
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind(ARROWS, "Select checkpoint"));
                         }
-                        Pane::Campaign => {}
+                        Pane::Inspect(..) => {
+                            left.extend(left_keybind("Esc", "Hub"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind(UP_DOWN, "Scroll"));
+                        }
                         Pane::Timeline => {
                             left.extend(left_keybind("Esc", "Hub"));
                             left.push(Span::from(MID_DOT));
@@ -133,6 +145,9 @@ impl<'a> HintLine<'a> {
 
         let mut right = Vec::new();
         right.push("Ctrl+ ".gray());
+        if matches!(state.pane.shown(), Pane::SessionHub | Pane::Inspect(..)) {
+            right.extend(right_keybind("F", icons::search()));
+        }
         if matches!(state.pane.shown(), Pane::Chat | Pane::Worker(..)) {
             right.extend(right_keybind("F", icons::find()));
             if state.data.show_tool_calls {

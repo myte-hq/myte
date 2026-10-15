@@ -21,6 +21,9 @@ pub const INTERACTIVE: Color = Color::Green;
 /// The default style of a selected line: reversed colors on [`INTERACTIVE`].
 pub const SELECTED: Style = Style::new().fg(Color::Black).bg(INTERACTIVE);
 
+/// The background of a selected row in a list of styled rows.
+pub const SELECTED_BG: Color = Color::Indexed(237);
+
 /// Arrow key glyphs for key hints.
 pub const UP: &str = icons::key_up();
 pub const DOWN: &str = icons::key_down();
@@ -152,6 +155,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
             Popup::NewCheckpoint(p) => p.render(frame),
             Popup::Help(p) => p.render(frame),
             Popup::Config(p) => p.render(frame),
+            Popup::Search(p) => p.render(frame, &state.data),
         }
     }
 }

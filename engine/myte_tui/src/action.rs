@@ -51,8 +51,12 @@ pub enum Global {
     ShowReasoning,
     ShowToolCalls,
     ShowConsole,
-    /// Open or close find in the shown chat pane.
+    /// Open or close find in the shown chat pane, or the lore search.
     Find,
+    /// Show the previous pane in the pane history.
+    Back,
+    /// Show the next pane in the pane history, after a [`Global::Back`].
+    Forward,
     ShowHelp,
     ShowConfig,
 }

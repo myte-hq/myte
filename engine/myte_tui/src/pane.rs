@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use myte_core::lore::LoreId;
+use myte_core::text::Label;
 use myte_dm::session::Awaiting;
 use myte_dm::tools::WorkerId;
 use ratatui::Frame;
@@ -11,6 +13,7 @@ use ratatui::widgets::{Block, BorderType, Borders};
 use crate::action::Action;
 use crate::components::chat::{MainChat, WorkerChat};
 use crate::components::hub::Hub;
+use crate::components::inspect::InspectView;
 use crate::components::session_picker::SessionPicker;
 use crate::components::timeline::Timeline;
 use crate::state::{AppData, Effect};
@@ -24,9 +27,8 @@ pub enum Pane {
     SessionSelect,
     /// Session hub view - shows session stats and lists checkpoints.
     SessionHub,
-    /// Browse campaign state
-    #[expect(dead_code, reason = "campaign pane WIP")]
-    Campaign,
+    /// One lore entry of the active campaign.
+    Inspect(LoreId),
     /// Read-only table of the rounds of the active checkpoint: one row per event,
     /// one column per agent.
     Timeline,
@@ -41,7 +43,7 @@ impl Pane {
         match self {
             Pane::SessionSelect => "Sessions",
             Pane::SessionHub => "Hub",
-            Pane::Campaign => "Campaign",
+            Pane::Inspect(..) => "Inspect",
             Pane::Timeline => "Timeline",
             Pane::Chat => "Chat",
             Pane::Worker(..) => "Worker Output",
@@ -52,7 +54,9 @@ impl Pane {
         match self {
             Pane::SessionSelect => &[],
             Pane::SessionHub => &["Session"],
-            Pane::Chat | Pane::Campaign | Pane::Timeline | Pane::Worker(..) => &["Session", "Hub"],
+            Pane::Chat | Pane::Inspect(..) | Pane::Timeline | Pane::Worker(..) => {
+                &["Session", "Hub"]
+            }
         }
     }
 
@@ -60,21 +64,32 @@ impl Pane {
         match self {
             Pane::SessionSelect => None,
             Pane::SessionHub => Some(Pane::SessionSelect),
-            Pane::Campaign | Pane::Chat | Pane::Timeline | Pane::Worker(..) => {
+            Pane::Inspect(..) | Pane::Chat | Pane::Timeline | Pane::Worker(..) => {
                 Some(Pane::SessionHub)
             }
         }
     }
 }
 
+/// The most panes that each history stack remembers. The oldest pane goes first.
+const HISTORY: usize = 64;
+
 /// Tracks the currently shown pane and holds the internal component state of all panes.
+///
+/// The pane history is separate from zoom out: Esc goes to the parent pane, Back goes to
+/// the pane shown before. Each change of pane adds to the history, a zoom out too.
 #[derive(Default)]
 pub struct PaneState {
     /// Marks the currently shown pane.
     shown: Pane,
+    /// The panes shown before, newest last.
+    back: Vec<Pane>,
+    /// The panes left with Back, newest last. A new pane clears them.
+    forward: Vec<Pane>,
 
     session_picker: SessionPicker,
     session_hub: Hub,
+    inspect: InspectView,
     timeline: Timeline,
     main_chat: MainChat,
     worker_chat: HashMap<WorkerId, WorkerChat>,
@@ -97,6 +112,40 @@ impl PaneState {
     }
 
     pub fn show(&mut self, pane: Pane) {
+        if pane != self.shown {
+            remember(&mut self.back, self.shown.clone());
+            self.forward.clear();
+        }
+        self.enter(pane);
+    }
+
+    /// Show the pane shown before. Returns false when there is none.
+    pub fn back(&mut self) -> bool {
+        let Some(pane) = self.back.pop() else {
+            return false;
+        };
+        remember(&mut self.forward, self.shown.clone());
+        self.enter(pane);
+        true
+    }
+
+    /// Show the pane left with the last Back. Returns false when there is none.
+    pub fn forward(&mut self) -> bool {
+        let Some(pane) = self.forward.pop() else {
+            return false;
+        };
+        remember(&mut self.back, self.shown.clone());
+        self.enter(pane);
+        true
+    }
+
+    /// Forget the pane history. The panes of one session mean nothing in another.
+    pub fn clear_history(&mut self) {
+        self.back.clear();
+        self.forward.clear();
+    }
+
+    fn enter(&mut self, pane: Pane) {
         if pane == Pane::Timeline {
             self.timeline.on_show();
         }
@@ -173,7 +222,7 @@ impl PaneState {
         match &self.shown {
             Pane::SessionSelect => self.session_picker.on_action(action, data),
             Pane::SessionHub => self.session_hub.on_action(action, data),
-            Pane::Campaign => None,
+            Pane::Inspect(..) => self.inspect.on_action(action),
             Pane::Timeline => self.timeline.on_action(action, data),
             Pane::Chat => self.main_chat.on_action(action, data),
             Pane::Worker(worker_id) => self
@@ -190,6 +239,13 @@ impl PaneState {
             spans.push(bread.gray());
         }
         spans.push(self.shown.title().bold());
+        if let Pane::Inspect(id) = &self.shown {
+            let campaign = data.session.active_campaign();
+            spans.push(match campaign.lore.find(id) {
+                Some(entry) => format!("{} {}", id.kind().icon(), entry.short_label()).magenta(),
+                None => id.to_string().red(),
+            });
+        }
 
         let block = pane_block(
             itertools::intersperse(spans, MID_DOT.gray()).collect::<Vec<_>>(),
@@ -201,7 +257,7 @@ impl PaneState {
         match &self.shown {
             Pane::SessionSelect => self.session_picker.render(frame, inner, data, focused),
             Pane::SessionHub => self.session_hub.render(frame, inner, data, focused),
-            Pane::Campaign => {}
+            Pane::Inspect(id) => self.inspect.render(frame, inner, data, id),
             Pane::Chat => self.main_chat.render(frame, inner, data, focused),
             Pane::Timeline => self.timeline.render(frame, inner, data),
             Pane::Worker(id) => self
@@ -213,6 +269,13 @@ impl PaneState {
     }
 }
 
+fn remember(stack: &mut Vec<Pane>, pane: Pane) {
+    if stack.len() == HISTORY {
+        stack.remove(0);
+    }
+    stack.push(pane);
+}
+
 fn pane_block<'a, T>(title: T, focused: bool) -> Block<'a>
 where
     T: Into<Line<'a>>,
@@ -222,4 +285,62 @@ where
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(if focused { INTERACTIVE } else { Color::Gray }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn panes() -> PaneState {
+        PaneState::new(Pane::SessionHub)
+    }
+
+    #[test]
+    fn back_and_forward_walk_the_shown_panes() {
+        let mut panes = panes();
+        panes.show(Pane::Timeline);
+        panes.show(Pane::Chat);
+        assert!(panes.back());
+        assert_eq!(panes.shown(), &Pane::Timeline);
+        assert!(panes.back());
+        assert_eq!(panes.shown(), &Pane::SessionHub);
+        assert!(!panes.back());
+        assert!(panes.forward());
+        assert!(panes.forward());
+        assert_eq!(panes.shown(), &Pane::Chat);
+        assert!(!panes.forward());
+    }
+
+    #[test]
+    fn a_new_pane_clears_forward() {
+        let mut panes = panes();
+        panes.show(Pane::Chat);
+        panes.back();
+        panes.show(Pane::Timeline);
+        assert!(!panes.forward());
+        assert!(panes.back());
+        assert_eq!(panes.shown(), &Pane::SessionHub);
+    }
+
+    #[test]
+    fn showing_the_shown_pane_adds_nothing() {
+        let mut panes = panes();
+        panes.show(Pane::SessionHub);
+        assert!(!panes.back());
+    }
+
+    #[test]
+    fn the_history_drops_its_oldest_pane() {
+        let mut panes = panes();
+        for _ in 0..HISTORY {
+            panes.show(Pane::Chat);
+            panes.show(Pane::Timeline);
+        }
+        let mut steps = 0;
+        while panes.back() {
+            steps += 1;
+        }
+        assert_eq!(steps, HISTORY);
+        assert_eq!(panes.shown(), &Pane::Timeline);
+    }
 }
