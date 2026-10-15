@@ -132,7 +132,7 @@
 //!   checkpoint with the stamp of the op. Build the context from the chat of the active checkpoint
 //!   with [`kickoff_context`](myte_dm::session::kickoff_context). Append a child checkpoint seeded
 //!   from the active campaign, with an empty chat. Its initial `Awaiting` is a `Kickoff` with the
-//!   context and the message of the op. Use the `game_mode` of the op, or the parent mode when it
+//!   context, the message and the `allow_custom_message` of the op. Use the `game_mode` of the op, or the parent mode when it
 //!   is `None`. Move the cursor to the child.
 //! - **Choices.** Nothing to apply on the tree. The next `Awaiting` carries the choices.
 //!
@@ -146,7 +146,9 @@
 //! - **Commit.** The proposed action with a confirm button. A message takes the turn back to
 //!   discussion.
 //! - **Kickoff.** Show the message and the context. Start the round with `Continue`, or wait for
-//!   the user to start it. This is a backend choice.
+//!   the user to start it. This is a backend choice. When `allow_custom_message` is set, also show
+//!   a text input, and wait for the user. Typed text replaces the message: send it as a `Message`
+//!   reply, and gray out the message while the input holds text.
 //! - **Nothing.** No input: the checkpoint is locked. Show its stamp, and offer a branch.
 //! - **Recover.** When `auto` is true, start a recovery round at once with `Continue`. When
 //!   `auto` is false, wait for the user to start it. Show the failure message from the

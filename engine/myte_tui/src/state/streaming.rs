@@ -765,6 +765,7 @@ pub(crate) mod tests {
             stamp: "At the gate".to_string(),
             message: Some("Open with the guards.".to_string()),
             game_mode: Some(GameMode::Play),
+            allow_custom_message: true,
         };
         let end = RoundEnd::Completed { op: Some(op) };
         let next = Awaiting::Message.next(&end);
@@ -786,7 +787,7 @@ pub(crate) mod tests {
         assert!(child.nodes().is_empty());
         assert!(matches!(
             session.awaiting(),
-            Awaiting::Kickoff { context, message }
+            Awaiting::Kickoff { context, message, allow_custom_message: true }
                 if context == "partial" && message.as_deref() == Some("Open with the guards.")
         ));
     }

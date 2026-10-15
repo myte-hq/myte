@@ -63,6 +63,7 @@ impl Default for Checkpoint {
                 message: Some(
                     "Introduce the user to Myte in this newly created empty session.".to_string(),
                 ),
+                allow_custom_message: true,
             },
             nodes: Vec::new(),
             redo: Vec::new(),

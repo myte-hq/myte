@@ -32,6 +32,10 @@ export type Awaiting =
        * Supplied by the caller.
        */
       message: string | null
+      /**
+       * If true, the user can answer with a free text message. It replaces `message`.
+       */
+      allow_custom_message: boolean
     }
   | {
       type: "recover"

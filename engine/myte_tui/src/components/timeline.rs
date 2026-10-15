@@ -876,7 +876,7 @@ mod tests {
 
         let root = data.session.cursor.clone();
         data.session
-            .create_checkpoint(GameMode::Edit, "At the gate".to_string(), None);
+            .create_checkpoint(GameMode::Edit, "At the gate".to_string(), None, false);
         check(&mut timeline, &mut data, 160);
         data.session.move_cursor(&root);
         check(&mut timeline, &mut data, 160);

@@ -1174,7 +1174,7 @@ mod session_tool_tests {
                 MockStreamEvent::tool_call(
                     "tc_cp",
                     "open_checkpoint",
-                    json!({ "stamp": "At the gate", "instructions": "Open with the guards." }),
+                    json!({ "stamp": "At the gate", "instructions": "Open with the guards.", "allow_custom_message": false }),
                 ),
                 MockStreamEvent::final_response_with_total_tokens(0),
             ],
@@ -1191,6 +1191,7 @@ mod session_tool_tests {
             stamp,
             message,
             game_mode,
+            ..
         }) = output.session_op()
         else {
             panic!("expected a checkpoint op, got {:?}", output.end);
@@ -1226,7 +1227,7 @@ mod session_tool_tests {
                 MockStreamEvent::tool_call(
                     "tc_cp",
                     "open_checkpoint",
-                    json!({ "stamp": "At the gate", "game_mode": "play" }),
+                    json!({ "stamp": "At the gate", "game_mode": "play", "allow_custom_message": true }),
                 ),
                 MockStreamEvent::final_response_with_total_tokens(0),
             ],

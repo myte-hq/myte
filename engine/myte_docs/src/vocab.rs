@@ -91,7 +91,8 @@
 //! one engine note with two parts: a context that the engine builds, and an
 //! optional message that the caller writes. The first round of a child checkpoint
 //! is a kickoff: its context is the last assistant text of the parent chat.
-//! The backend may start it on its own.
+//! The backend may start it on its own. A kickoff can allow a custom message:
+//! the user then writes a message that replaces the message of the caller.
 //!
 //! # Campaign
 //!

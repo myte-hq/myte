@@ -463,7 +463,10 @@ fn create_checkpoint(state: &mut AppState, mode: GameMode, stamp: String, messag
         tracing::warn!("cannot create a checkpoint while streaming");
         return;
     }
-    state.data.session.create_checkpoint(mode, stamp, message);
+    state
+        .data
+        .session
+        .create_checkpoint(mode, stamp, message, true);
     state.data.streaming.reset();
     state.pane.clear_chat_input();
     state.data.autosave_session();
@@ -971,7 +974,7 @@ mod tests {
         assert!(matches!(child.mode, GameMode::Play));
         assert!(matches!(
             state.data.session.awaiting(),
-            Awaiting::Kickoff { context, message }
+            Awaiting::Kickoff { context, message, allow_custom_message: true }
                 if context.is_empty() && message.as_deref() == Some("Open with the guards.")
         ));
     }
@@ -986,7 +989,7 @@ mod tests {
         state
             .data
             .session
-            .create_checkpoint(GameMode::Edit, "Done".to_string(), None);
+            .create_checkpoint(GameMode::Edit, "Done".to_string(), None, false);
         let child = state.data.session.cursor.clone();
 
         state.on_action(Action::Select(crate::action::Select::Up));

@@ -52,17 +52,18 @@
 //!
 //! Each `Awaiting` accepts a fixed set of replies. [`Awaiting::accepts`] checks the pair.
 //! `Reply::Message` is the manual override: the engine accepts it for every `Awaiting`
-//! that the user answers, except a `Choice` with `allow_text_input` set to false.
+//! that the user answers, except a `Choice` with `allow_text_input` set to false,
+//! and a `Kickoff` with `allow_custom_message` set to false.
 //!
-//! | `Awaiting` | Valid replies                             | Backend may start it without the user |
-//! |------------|-------------------------------------------|---------------------------------------|
-//! | `Message`  | `Message`                                 | no                                    |
-//! | `FollowUp` | `Message`                                 | no                                    |
-//! | `Choice`   | `Choice`, `Message` (if text allowed)     | no                                    |
-//! | `Commit`   | `Confirm`, `Message` (back to discussion) | no                                    |
-//! | `Kickoff`  | `Continue`                                | yes, or wait. A backend choice.       |
-//! | `Recover`  | `Continue`                                | only when its `auto` is true          |
-//! | `Nothing`  | none                                      | no                                    |
+//! | `Awaiting` | Valid replies                               | Backend may start it without the user |
+//! |------------|---------------------------------------------|---------------------------------------|
+//! | `Message`  | `Message`                                   | no                                    |
+//! | `FollowUp` | `Message`                                   | no                                    |
+//! | `Choice`   | `Choice`, `Message` (if text allowed)       | no                                    |
+//! | `Commit`   | `Confirm`, `Message` (back to discussion)   | no                                    |
+//! | `Kickoff`  | `Continue`, `Message` (if custom allowed)   | yes, or wait. A backend choice.       |
+//! | `Recover`  | `Continue`                                  | only when its `auto` is true          |
+//! | `Nothing`  | none                                        | no                                    |
 //!
 //! The engine picks the master persona from the game mode and the `Awaiting`:
 //!
@@ -134,6 +135,9 @@
 //! A kickoff never goes into the chat by itself. It travels in [`Awaiting::Kickoff`]
 //! and becomes the note of the kickoff round, so it shows up once, like any other input.
 //! The user did not write it, so the kickoff input is a note and holds no user text.
+//! When `allow_custom_message` is set, the user can answer the kickoff with a message.
+//! The message of the user replaces the message of the kickoff: the input holds the
+//! note with the context only, then the text of the user.
 //!
 //! The engine does not check the shape of the history, and no history shape blocks a round.
 //! The chat records what happened, and rig makes a valid request from it each time:
@@ -153,6 +157,7 @@
 //!   The engine rule [`kickoff_context`] builds it: the text of the last assistant message.
 //! - The *message* holds instructions for the first round of the child.
 //!   The caller writes it: the agent through the op, or the user. It is optional.
+//!   With `allow_custom_message`, the user can replace it when the kickoff round starts.
 //!
 //! The round that sets the op ends with [`Awaiting::Nothing`]: the parent takes no more rounds.
 //! The session owner stores the stamp on the parent, builds the context from the parent chat,
@@ -255,6 +260,9 @@ pub enum SessionOp {
         message: Option<String>,
         /// The game mode of the child checkpoint. `None` keeps the parent mode.
         game_mode: Option<GameMode>,
+        /// See [`Awaiting::Kickoff`].
+        #[serde(default)]
+        allow_custom_message: bool,
     },
     /// Present the user with a list of choices and let them pick one or multiple.
     /// Optionally also let them enter text instead of restricting input to the given choices.
@@ -296,6 +304,9 @@ pub enum Awaiting {
         context: String,
         /// Supplied by the caller.
         message: Option<String>,
+        /// If true, the user can answer with a free text message. It replaces `message`.
+        #[serde(default)]
+        allow_custom_message: bool,
     },
     /// A recovery round after a failed round. See [recovery](self#recovery).
     Recover {
@@ -348,6 +359,10 @@ impl Awaiting {
                 }
                 // A message about a proposed action does not confirm it. `Reply::Confirm` does.
                 | Awaiting::Commit { .. }
+                | Awaiting::Kickoff {
+                    allow_custom_message: true,
+                    ..
+                }
         )
     }
 
@@ -427,13 +442,24 @@ pub fn input_message(awaiting: &Awaiting, reply: &Reply) -> HarnessResult<Messag
         (Awaiting::FollowUp, Reply::Message { text: message }) => {
             vec![note(INTERRUPT_NOTE.to_string()), text(message.clone())]
         }
+        (Awaiting::Kickoff { context, .. }, Reply::Message { text: message }) => {
+            vec![
+                note(kickoff_note(context, None, true)),
+                text(message.clone()),
+            ]
+        }
         (_, Reply::Message { text: message }) => vec![text(message.clone())],
         (Awaiting::Choice { choices, .. }, Reply::Choice { picked }) => {
             vec![text(picked_text(choices, picked))]
         }
         (Awaiting::Commit { action }, Reply::Confirm) => vec![text(action.to_string())],
-        (Awaiting::Kickoff { context, message }, Reply::Continue) => {
-            vec![note(kickoff_note(context, message.as_deref()))]
+        (
+            Awaiting::Kickoff {
+                context, message, ..
+            },
+            Reply::Continue,
+        ) => {
+            vec![note(kickoff_note(context, message.as_deref(), false))]
         }
         (Awaiting::Recover { failure, .. }, Reply::Continue) => vec![note(recovery_note(failure))],
         _ => unreachable!("accepts() admits only the pairs above"),
@@ -457,9 +483,15 @@ const INTERRUPT_NOTE: &str = "The user interrupted the previous round. \
      The history above holds the work done before the interrupt. Tool calls with no result did not finish. \
      Read the message of the user below before you continue.";
 
-fn kickoff_note(context: &str, message: Option<&str>) -> String {
+fn kickoff_note(context: &str, message: Option<&str>, overruled: bool) -> String {
     let mut note =
         "Kickoff: the engine starts this round. The user did not write this note.".to_string();
+    if overruled {
+        note.push_str(
+            " The user replaced the message of this kickoff with their own message, below this note. \
+             Follow the message of the user.",
+        );
+    }
     let parts = [("Context", Some(context)), ("Message", message)];
     for (title, text) in parts {
         if let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) {
@@ -683,6 +715,11 @@ mod tests {
     }
 
     #[test]
+    fn custom_kickoff_accepts_continue_and_message() {
+        assert_accepts_exactly(&custom_kickoff(), &["continue", "message"]);
+    }
+
+    #[test]
     fn recover_accepts_only_continue() {
         assert_accepts_exactly(&recover(Awaiting::Message), &["continue"]);
     }
@@ -696,6 +733,21 @@ mod tests {
         Awaiting::Kickoff {
             context: "The gate opens.".to_string(),
             message: Some("The party reaches the gate.".to_string()),
+            allow_custom_message: false,
+        }
+    }
+
+    fn custom_kickoff() -> Awaiting {
+        let Awaiting::Kickoff {
+            context, message, ..
+        } = kickoff()
+        else {
+            unreachable!()
+        };
+        Awaiting::Kickoff {
+            context,
+            message,
+            allow_custom_message: true,
         }
     }
 
@@ -793,6 +845,7 @@ mod tests {
             stamp: "At the gate".to_string(),
             message: None,
             game_mode: Some(GameMode::Play),
+            allow_custom_message: false,
         };
         let next = Awaiting::Message.next(&RoundEnd::Completed { op: Some(op) });
         assert!(matches!(next, Awaiting::Nothing));
@@ -980,10 +1033,26 @@ mod tests {
     }
 
     #[test]
+    fn a_custom_kickoff_message_replaces_the_message_and_keeps_the_context() {
+        let message = input_message(&custom_kickoff(), &message("We sneak in.")).unwrap();
+        let Message::User { content } = &message else {
+            panic!("expected a user message, got {message:?}");
+        };
+        let [UserContent::Note { text: note }, UserContent::Text { text }] = &content[..] else {
+            panic!("expected a note and a text, got {content:?}");
+        };
+        assert!(note.contains("The user replaced the message of this kickoff"));
+        assert!(note.ends_with("## Context\n\nThe gate opens."), "{note}");
+        assert!(!note.contains("The party reaches the gate."), "{note}");
+        assert_eq!(text, "We sneak in.");
+    }
+
+    #[test]
     fn a_kickoff_note_leaves_out_empty_parts() {
         let awaiting = Awaiting::Kickoff {
             context: " ".to_string(),
             message: None,
+            allow_custom_message: false,
         };
         let text = input_text_of(&awaiting, &Reply::Continue).unwrap();
         assert!(!text.contains("##"), "{text}");

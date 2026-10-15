@@ -719,7 +719,7 @@ mod tests {
 
         let root = data.session.cursor.clone();
         data.session
-            .create_checkpoint(GameMode::Play, "At the gate".to_string(), None);
+            .create_checkpoint(GameMode::Play, "At the gate".to_string(), None, false);
         data.session.append_round(edit("The Mill"));
         assert!(check(&mut hub, &mut data, 120).contains("The Mill"));
         data.session.move_cursor(&root);

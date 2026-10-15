@@ -331,9 +331,11 @@ fn awaiting_lines(
             vec!["Proposed action".green().bold()],
             Text::from(action.to_string()),
         ),
-        Awaiting::Kickoff { context, message } => (
+        Awaiting::Kickoff {
+            context, message, ..
+        } => (
             vec!["Kickoff".magenta().bold()],
-            kickoff_body(context, message.as_deref(), width),
+            kickoff_body(context, message.as_deref(), overridden, width),
         ),
         Awaiting::FollowUp => (
             vec!["Interrupted".yellow().bold()],
@@ -434,8 +436,14 @@ fn choice_lines(
     lines
 }
 
-/// The message of a kickoff, then a one-line preview of its context.
-fn kickoff_body<'a>(context: &str, message: Option<&'a str>, width: usize) -> Text<'a> {
+/// The message of a kickoff, then a one-line preview of its context. When typed text
+/// overrides the message, all rows are gray.
+fn kickoff_body<'a>(
+    context: &str,
+    message: Option<&'a str>,
+    overridden: bool,
+    width: usize,
+) -> Text<'a> {
     let mut body = message
         .map(|message| markdown::render(message, bordered_inner(width)))
         .unwrap_or_default();
@@ -455,6 +463,11 @@ fn kickoff_body<'a>(context: &str, message: Option<&'a str>, width: usize) -> Te
         body.lines.push(Line::from(
             "No message and no context.".dark_gray().italic(),
         ));
+    }
+    if overridden {
+        for span in body.lines.iter_mut().flat_map(|line| line.spans.iter_mut()) {
+            span.style = Style::new().dark_gray();
+        }
     }
     body
 }
@@ -690,11 +703,29 @@ mod reply_tests {
         let kickoff = Awaiting::Kickoff {
             context: String::new(),
             message: Some("The gate.".into()),
+            allow_custom_message: false,
         };
         let recover = recover();
         assert!(matches!(typed("x").reply(&kickoff), Some(Reply::Continue)));
         assert!(matches!(
             MainChat::default().reply(&recover),
+            Some(Reply::Continue)
+        ));
+    }
+
+    #[test]
+    fn typed_text_overrides_a_custom_kickoff() {
+        let kickoff = Awaiting::Kickoff {
+            context: String::new(),
+            message: Some("The gate.".into()),
+            allow_custom_message: true,
+        };
+        assert!(matches!(
+            typed(" We sneak in. ").reply(&kickoff),
+            Some(Reply::Message { text }) if text == "We sneak in."
+        ));
+        assert!(matches!(
+            MainChat::default().reply(&kickoff),
             Some(Reply::Continue)
         ));
     }
@@ -709,6 +740,12 @@ mod reply_tests {
             Awaiting::Kickoff {
                 context: "c".into(),
                 message: None,
+                allow_custom_message: false,
+            },
+            Awaiting::Kickoff {
+                context: "c".into(),
+                message: None,
+                allow_custom_message: true,
             },
             recover(),
             Awaiting::Nothing,

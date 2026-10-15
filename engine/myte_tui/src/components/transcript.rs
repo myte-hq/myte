@@ -1303,7 +1303,7 @@ pub(crate) mod tests {
         let parent = cached(&view);
 
         data.session
-            .create_checkpoint(GameMode::Edit, "Gate".to_string(), None);
+            .create_checkpoint(GameMode::Edit, "Gate".to_string(), None, false);
         data.session.append_round(round(1, None));
         check(&mut view, &data, 60);
         let child = data.session.cursor.clone();

@@ -140,6 +140,12 @@ pub struct CheckpointToolArgs {
     pub instructions: Option<String>,
     /// The game mode of the child checkpoint: "edit" or "play". Omit it to keep the current mode.
     pub game_mode: Option<GameMode>,
+    /// If true, the user can replace your instructions with a message of their own before the kickoff starts.
+    /// Your final text still goes to the new checkpoint as context.
+    /// Set it to true when the next chapter is open and the user should steer it: your instructions are a suggestion.
+    /// Set it to false when your instructions carry what the new checkpoint must know to stay coherent:
+    /// a scene in progress, a pending consequence, or a task the user asked you to finish.
+    pub allow_custom_message: bool,
 }
 
 /// Session tool that sets [`SessionOp::Checkpoint`]: stamp and close the current
@@ -192,6 +198,7 @@ impl Tool for CheckpointTool {
             stamp: stamp.to_string(),
             message,
             game_mode: args.game_mode,
+            allow_custom_message: args.allow_custom_message,
         });
         Ok(set_op_result("Checkpoint", replaced.is_some()))
     }
@@ -477,6 +484,7 @@ mod session_tool_tests {
                 stamp: " At the gate ".to_string(),
                 instructions: Some(" Open with the guards. ".to_string()),
                 game_mode: Some(GameMode::Play),
+                allow_custom_message: true,
             },
         );
 
@@ -485,6 +493,7 @@ mod session_tool_tests {
             stamp,
             message,
             game_mode,
+            allow_custom_message,
         }) = state.take_op()
         else {
             panic!("expected a checkpoint op");
@@ -492,6 +501,7 @@ mod session_tool_tests {
         assert_eq!(stamp, "At the gate");
         assert_eq!(message.as_deref(), Some("Open with the guards."));
         assert!(matches!(game_mode, Some(GameMode::Play)));
+        assert!(allow_custom_message);
         assert!(state.take_op().is_none());
     }
 
@@ -513,6 +523,7 @@ mod session_tool_tests {
                 stamp: "At the gate".to_string(),
                 instructions: None,
                 game_mode: None,
+                allow_custom_message: false,
             },
         )
         .unwrap();
@@ -537,6 +548,7 @@ mod session_tool_tests {
                 stamp: "   ".to_string(),
                 instructions: None,
                 game_mode: None,
+                allow_custom_message: false,
             },
         );
 
@@ -553,6 +565,7 @@ mod session_tool_tests {
                 stamp: "At the gate".to_string(),
                 instructions: Some("  ".to_string()),
                 game_mode: None,
+                allow_custom_message: false,
             },
         )
         .unwrap();
