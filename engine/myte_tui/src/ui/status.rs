@@ -1,6 +1,7 @@
 use myte_core::icons;
 use std::time::Duration;
 
+use myte_dm::session::GameMode;
 use myte_dm::usage::TokenUsage;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
@@ -37,6 +38,10 @@ impl<'a> StatusLine<'a> {
             left.push(Span::from(key).fg(Color::Cyan).italic());
         }
         left.push(title);
+        left.push(match data.session.active_game_mode() {
+            GameMode::Edit => "edit".yellow(),
+            GameMode::Play => "play".green(),
+        });
 
         let mut right = Vec::new();
 

@@ -188,7 +188,8 @@ fn chat_keybinds(state: &AppState) -> Vec<(&'static str, &'static str)> {
     let typed = !state.pane.chat_input().trim().is_empty();
     let awaiting = state.data.session.awaiting();
     match awaiting {
-        Awaiting::Message | Awaiting::FollowUp => vec![("Enter", "Send message")],
+        Awaiting::Message | Awaiting::FollowUp if typed => vec![("Enter", "Send message")],
+        Awaiting::Message | Awaiting::FollowUp => Vec::new(),
         Awaiting::Choice {
             allow_text_input: true,
             ..
