@@ -721,10 +721,10 @@ mod tests {
         data.session.append_round(round(1, None));
         assert!(check(&mut hub, &mut data, 120).contains("The Gate Keep"));
 
-        data.session.undo();
-        data.session.undo();
+        data.session.undo(&mut String::new());
+        data.session.undo(&mut String::new());
         assert!(!check(&mut hub, &mut data, 120).contains("The Gate Keep"));
-        data.session.redo();
+        data.session.redo(&mut String::new());
         assert!(check(&mut hub, &mut data, 120).contains("The Gate Keep"));
 
         let root = data.session.cursor.clone();

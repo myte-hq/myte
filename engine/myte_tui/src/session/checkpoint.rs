@@ -28,6 +28,8 @@ pub(crate) static NOTHING: Awaiting = Awaiting::Nothing;
 /// The seed and the nodes are private: they never change after they are made.
 /// The render caches key their lines by node ID and rely on this.
 /// Undo and redo move whole nodes, and a new node always gets a new ID.
+/// The one exception is [`Round::input`]: undo and redo swap it with the chat input.
+/// No view renders it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Checkpoint {
     /// Creation timestamp.
@@ -190,15 +192,17 @@ impl Checkpoint {
         true
     }
 
-    /// Rewind the latest live node onto the redo stack. Returns false at the checkpoint root
-    /// and on a locked checkpoint. Clears the error: it belongs to the state before the move.
-    pub fn undo(&mut self) -> bool {
+    /// Rewind the latest live node onto the redo stack, and swap its [`Round::input`] with
+    /// `input`. Returns false at the checkpoint root and on a locked checkpoint.
+    /// Clears the error: it belongs to the state before the move.
+    pub fn undo(&mut self, input: &mut String) -> bool {
         if self.is_locked() {
             return false;
         }
         self.error = None;
         match self.nodes.pop() {
-            Some(node) => {
+            Some(mut node) => {
+                node.swap_input(input);
                 self.redo.push(node);
                 true
             }
@@ -206,15 +210,16 @@ impl Checkpoint {
         }
     }
 
-    /// Restore the most recently undone node. Returns false when the redo stack is empty.
-    /// Clears the error, as undo does.
-    pub fn redo(&mut self) -> bool {
+    /// Restore the most recently undone node, and swap its [`Round::input`] with `input`.
+    /// Returns false when the redo stack is empty. Clears the error, as undo does.
+    pub fn redo(&mut self, input: &mut String) -> bool {
         if self.is_locked() {
             return false;
         }
         self.error = None;
         match self.redo.pop() {
-            Some(node) => {
+            Some(mut node) => {
+                node.swap_input(input);
                 self.nodes.push(node);
                 true
             }
@@ -278,6 +283,7 @@ pub fn spawn_child(
 ///
 /// A node is read-only once made: the fields are private, and the getters lend shared
 /// references only. So a [`Round`] inside a node cannot change either.
+/// Only undo and redo swap [`Round::input`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Node {
     id: NodeId,
@@ -307,6 +313,13 @@ impl Node {
             NodeKind::Lock { .. } => None,
         }
     }
+
+    /// A lock never moves through undo or redo, so it needs no input.
+    fn swap_input(&mut self, input: &mut String) {
+        if let NodeKind::Round(round) = &mut self.kind {
+            std::mem::swap(&mut round.input, input);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -332,6 +345,10 @@ pub struct Round {
     pub end: RoundEnd,
     /// What the next round accepts.
     pub next: Awaiting,
+    /// The chat input text on the far side of this round. On a live round, it is the text
+    /// from just before the round started. On an undone round, it is the text from just
+    /// before the undo.
+    pub input: String,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -390,6 +407,7 @@ pub(crate) mod tests {
             stats: None,
             end,
             next,
+            input: String::new(),
         }
     }
 
@@ -409,29 +427,56 @@ pub(crate) mod tests {
     #[test]
     fn undo_redo_moves_nodes_in_order() {
         let mut checkpoint = Checkpoint::default();
-        assert!(!checkpoint.undo());
+        assert!(!checkpoint.undo(&mut String::new()));
 
         checkpoint.append_round(completed());
         checkpoint.append_round(failed(&Awaiting::Message));
 
-        assert!(checkpoint.undo());
+        assert!(checkpoint.undo(&mut String::new()));
         assert_eq!(checkpoint.nodes().len(), 1);
-        assert!(checkpoint.undo());
+        assert!(checkpoint.undo(&mut String::new()));
         assert!(checkpoint.nodes().is_empty());
         assert_eq!(checkpoint.undone().len(), 2);
 
-        assert!(checkpoint.redo());
+        assert!(checkpoint.redo(&mut String::new()));
         assert!(matches!(checkpoint.awaiting(), Awaiting::Message));
-        assert!(checkpoint.redo());
+        assert!(checkpoint.redo(&mut String::new()));
         assert!(matches!(checkpoint.awaiting(), Awaiting::Recover { .. }));
-        assert!(!checkpoint.redo());
+        assert!(!checkpoint.redo(&mut String::new()));
+    }
+
+    #[test]
+    fn undo_and_redo_swap_the_input() {
+        let mut checkpoint = Checkpoint::default();
+        checkpoint.append_round(Round {
+            input: "first".to_string(),
+            ..completed()
+        });
+        checkpoint.append_round(Round {
+            input: "second".to_string(),
+            ..completed()
+        });
+
+        let mut input = "draft".to_string();
+        assert!(checkpoint.undo(&mut input));
+        assert_eq!(input, "second");
+        assert!(checkpoint.undo(&mut input));
+        assert_eq!(input, "first");
+        assert!(!checkpoint.undo(&mut input));
+        assert_eq!(input, "first");
+
+        assert!(checkpoint.redo(&mut input));
+        assert_eq!(input, "second");
+        assert!(checkpoint.redo(&mut input));
+        assert_eq!(input, "draft");
+        assert_eq!(checkpoint.rounds().last().unwrap().input, "second");
     }
 
     #[test]
     fn append_clobbers_redo_stack() {
         let mut checkpoint = Checkpoint::default();
         checkpoint.append_round(completed());
-        checkpoint.undo();
+        checkpoint.undo(&mut String::new());
 
         checkpoint.append_round(failed(&Awaiting::Message));
 
@@ -441,7 +486,7 @@ pub(crate) mod tests {
             checkpoint.rounds().next().map(|round| &round.end),
             Some(RoundEnd::Failed { .. })
         ));
-        assert!(!checkpoint.redo());
+        assert!(!checkpoint.redo(&mut String::new()));
     }
 
     #[test]
@@ -452,11 +497,11 @@ pub(crate) mod tests {
         checkpoint.append_round(failed(&Awaiting::Message));
         assert!(matches!(checkpoint.awaiting(), Awaiting::Recover { .. }));
 
-        checkpoint.undo();
+        checkpoint.undo(&mut String::new());
         assert!(matches!(checkpoint.awaiting(), Awaiting::Message));
 
-        checkpoint.undo();
-        checkpoint.undo();
+        checkpoint.undo(&mut String::new());
+        checkpoint.undo(&mut String::new());
         assert!(matches!(checkpoint.awaiting(), Awaiting::Kickoff { .. }));
     }
 
@@ -471,7 +516,7 @@ pub(crate) mod tests {
         checkpoint.error = Some("no engine".to_string());
         assert_eq!(checkpoint.failure(), Some("no engine"));
 
-        checkpoint.undo();
+        checkpoint.undo(&mut String::new());
         assert_eq!(checkpoint.failure(), None);
     }
 
@@ -486,7 +531,7 @@ pub(crate) mod tests {
         });
         assert!(!std::ptr::eq(checkpoint.active_campaign(), seed));
 
-        checkpoint.undo();
+        checkpoint.undo(&mut String::new());
         assert!(std::ptr::eq(checkpoint.active_campaign(), seed));
     }
 
@@ -507,8 +552,8 @@ pub(crate) mod tests {
         assert!(checkpoint.campaign_at(Some(&plain)).is_none());
         assert!(!checkpoint.is_undone(&edit));
 
-        checkpoint.undo();
-        checkpoint.undo();
+        checkpoint.undo(&mut String::new());
+        checkpoint.undo(&mut String::new());
         assert!(checkpoint.campaign_at(Some(&edit)).is_some());
         assert!(checkpoint.is_undone(&edit));
 
@@ -521,7 +566,7 @@ pub(crate) mod tests {
     fn a_lock_closes_the_checkpoint_for_good() {
         let mut checkpoint = Checkpoint::default();
         checkpoint.append_round(completed());
-        checkpoint.undo();
+        checkpoint.undo(&mut String::new());
         assert_eq!(checkpoint.stamp(), None);
 
         assert!(checkpoint.lock("At the gate".to_string()));
@@ -531,8 +576,8 @@ pub(crate) mod tests {
 
         assert!(!checkpoint.lock("Elsewhere".to_string()));
         assert!(!checkpoint.append_round(completed()));
-        assert!(!checkpoint.undo());
-        assert!(!checkpoint.redo());
+        assert!(!checkpoint.undo(&mut String::new()));
+        assert!(!checkpoint.redo(&mut String::new()));
         assert_eq!(checkpoint.stamp(), Some("At the gate"));
         assert_eq!(checkpoint.nodes().len(), 1);
     }

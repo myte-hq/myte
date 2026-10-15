@@ -11,7 +11,7 @@ use myte_dm::harness::{Harness, HarnessResult, Interrupt, InterruptHandle};
 use myte_dm::message::Message;
 use myte_dm::prompt::{PromptInput, PromptOutput};
 use myte_dm::round::{AgentContext, CommandRecord, RoundStep};
-use myte_dm::session::{self, Awaiting, Reply};
+use myte_dm::session::{self, Awaiting};
 use myte_dm::tools::WorkerId;
 use myte_dm::usage::TokenUsage;
 use tokio_util::sync::CancellationToken;
@@ -61,9 +61,10 @@ pub struct Streaming {
     /// Identifies the round in flight. Events tagged with an older
     /// generation belong to a dead round and are dropped on arrival.
     pub generation: u64,
-    /// Input text of the round in flight. True cancel forgets the round but
-    /// restores the prompt to the input field for editing and resubmitting.
-    pub last_input: Option<String>,
+    /// The chat input text from just before the round in flight started.
+    /// The committed round keeps it as [`Round::input`] for undo.
+    /// A cancel puts it back into the input field, as an undo of the committed round would.
+    pub input_before: String,
     /// Interrupts the round in flight. An interrupt takes it, so a second interrupt does nothing.
     pub interrupt: Option<InterruptHandle>,
     /// Increases on each change to the live messages. Views compare it to skip unchanged frames.
@@ -137,7 +138,7 @@ impl Streaming {
             steps: Vec::new(),
             cancel_token: CancellationToken::new(),
             generation: 0,
-            last_input: None,
+            input_before: String::new(),
             interrupt: None,
             revision: 0,
         }
@@ -248,6 +249,7 @@ impl Streaming {
     pub fn begin_streaming(
         &mut self,
         prompt: PromptInput,
+        input_before: String,
         harness: Arc<Harness>,
     ) -> HarnessResult<()> {
         let input = session::input_message(&prompt.awaiting, &prompt.reply)?;
@@ -256,10 +258,7 @@ impl Streaming {
         self.reset();
         self.generation += 1;
         let generation = self.generation;
-        self.last_input = match &prompt.reply {
-            Reply::Message { text } => Some(text.clone()),
-            _ => None,
-        };
+        self.input_before = input_before;
         self.master = LiveAgent {
             fold: TranscriptFold::new(input),
             status: StreamingStatus::Waiting,
@@ -436,6 +435,7 @@ impl Streaming {
             stats,
             end: output.end,
             next: output.next,
+            input: std::mem::take(&mut self.input_before),
         });
         if let Some(op) = session_op {
             session.apply_session_op(&op);

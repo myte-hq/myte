@@ -153,9 +153,9 @@ impl<'a> HintLine<'a> {
 
         if state.data.streaming.is_streaming() {
             if state.data.streaming.interrupt.is_some() {
-                right.extend(right_keybind("I", icons::paused()));
+                right.extend(right_keybind("C", icons::paused()));
             }
-            right.extend(right_keybind("C", icons::stopped()));
+            right.extend(right_keybind("Z", icons::stopped()));
         }
 
         right.extend(right_keybind("O", icons::config()));

@@ -60,8 +60,7 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
         KeyCode::Char('p') => Some(Action::Select(Select::Prev)),
 
         KeyCode::Char('q') => Some(Action::Global(Global::Quit)),
-        KeyCode::Char('c') => Some(Action::Global(Global::Cancel)),
-        KeyCode::Char('i') => Some(Action::Global(Global::Interrupt)),
+        KeyCode::Char('c') => Some(Action::Global(Global::Interrupt)),
         KeyCode::Char('z') => Some(Action::Global(Global::Undo)),
         KeyCode::Char('y') => Some(Action::Global(Global::Redo)),
         KeyCode::Char('s') => Some(Action::Global(Global::SaveAs)),

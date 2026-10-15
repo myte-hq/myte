@@ -423,8 +423,9 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::Export => toggle_sub_menu(state, Sub::Export),
         Global::Close => context_aware_close(state),
         Global::Quit => save_and_quit(state),
-        Global::Cancel => cancel_streaming(state),
         Global::Interrupt => interrupt_streaming(state),
+        Global::Undo if state.data.streaming.is_streaming() => cancel_streaming(state),
+        Global::Redo if state.data.streaming.is_streaming() => {}
         Global::Undo | Global::Redo if !state.pane.allows_undo(&state.data.session) => {}
         Global::Undo => undo_node(state),
         Global::Redo => redo_node(state),
@@ -621,21 +622,20 @@ fn save_and_quit(state: &mut AppState) {
 }
 
 /// True cancel: forget the round in flight. `reset` drops the task and the folds,
-/// so nothing commits. A typed prompt goes back into the input field.
+/// so nothing commits. The input field gets the text from before the round. So a
+/// cancel ends where an interrupt and an undo of the committed round end.
 fn cancel_streaming(state: &mut AppState) {
     if !state.data.streaming.is_streaming() {
         return;
     }
-    let prompt = state.data.streaming.last_input.take();
+    let input = std::mem::take(&mut state.data.streaming.input_before);
     state.data.streaming.reset();
-    if let Some(text) = prompt {
-        state.pane.set_chat_input(text);
-    }
+    state.pane.set_chat_input(input);
 }
 
 /// Interrupt: stop the round and keep what happened. The engine ends the
 /// stream with an interrupted `End`, which commits like any other round.
-/// Unlike a cancel, the prompt does not go back into the input: it is in the chat.
+/// The prompt does not go back into the input: it is in the chat.
 fn interrupt_streaming(state: &mut AppState) {
     let streaming = &mut state.data.streaming;
     if !streaming.is_streaming() {
@@ -643,7 +643,6 @@ fn interrupt_streaming(state: &mut AppState) {
     }
     if let Some(interrupt) = streaming.interrupt.take() {
         tracing::info!("interrupting the round");
-        streaming.last_input = None;
         interrupt.interrupt();
     }
 }
@@ -657,22 +656,27 @@ fn abort_round(state: &mut AppState, message: String) {
     state.data.session.active_checkpoint_mut().error = Some(message);
 }
 
-/// Undo rewinds the active checkpoint by one node. A round in flight dies
-/// through the true-cancel path first, so its fold can never commit onto
-/// the rewound state.
+/// Undo rewinds the active checkpoint by one node. The chat input gets the text
+/// from before the round, and the round keeps the current text for redo.
+/// While a round streams, undo cancels it instead: see [`cancel_streaming`].
 fn undo_node(state: &mut AppState) {
-    cancel_streaming(state);
     state.pane.reset_choice();
-    state.data.session.undo();
+    let mut input = state.pane.chat_input().to_string();
+    if state.data.session.undo(&mut input) {
+        state.pane.set_chat_input(input);
+    }
     state.data.autosave_session();
 }
 
-/// Redo restores the most recently undone node. A round in flight dies
-/// first, for the same reason as undo.
+/// Redo restores the most recently undone node. The chat input gets the text from
+/// before the undo, and the round keeps the current text for the next undo.
+/// Redo does nothing while a round streams.
 fn redo_node(state: &mut AppState) {
-    cancel_streaming(state);
     state.pane.reset_choice();
-    state.data.session.redo();
+    let mut input = state.pane.chat_input().to_string();
+    if state.data.session.redo(&mut input) {
+        state.pane.set_chat_input(input);
+    }
     state.data.autosave_session();
 }
 
@@ -706,10 +710,11 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
         session.active_campaign().clone(),
         serde_json::to_value(session.prompt_facts()).expect("prompt facts serialize to JSON"),
     );
+    let input = state.pane.chat_input().to_string();
     let result = state
         .data
         .streaming
-        .begin_streaming(prompt, state.harness.clone());
+        .begin_streaming(prompt, input, state.harness.clone());
     let checkpoint = state.data.session.active_checkpoint_mut();
     match result {
         Ok(()) => {
@@ -935,7 +940,7 @@ mod tests {
         state
             .data
             .streaming
-            .begin_streaming(prompt, state.harness.clone())
+            .begin_streaming(prompt, "draft".to_string(), state.harness.clone())
             .unwrap();
     }
 
@@ -1030,7 +1035,6 @@ mod tests {
         // The test runtime has one thread: the round task has not run yet.
         interrupt_streaming(&mut state);
         assert!(state.data.streaming.interrupt.is_none());
-        assert!(state.data.streaming.last_input.is_none());
 
         while state.data.streaming.is_streaming() {
             let event = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
@@ -1193,28 +1197,106 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn undo_cancels_streaming_and_rewinds_the_last_node() {
+    #[expect(
+        clippy::await_holding_lock,
+        reason = "ENV_LOCK serializes environment access across test threads, each test has its own runtime"
+    )]
+    async fn undo_while_streaming_ends_where_interrupt_and_undo_end() {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_undo_test");
 
+        #[derive(Clone, Copy)]
+        enum Keys {
+            Undo,
+            InterruptThenUndo,
+            InterruptWaitUndo,
+        }
+
+        async fn run(keys: Keys) -> AppState {
+            let (mut state, mut rx) = app_with_events();
+            state.data.session.append_round(completed());
+            state.pane.set_chat_input("hello".to_string());
+            submit_reply(
+                &mut state,
+                Reply::Message {
+                    text: "hello".to_string(),
+                },
+            );
+            assert!(state.data.streaming.is_streaming());
+            assert!(state.pane.chat_input().is_empty());
+
+            if !matches!(keys, Keys::Undo) {
+                state.on_action(Action::Global(Global::Interrupt));
+            }
+            if matches!(keys, Keys::InterruptWaitUndo) {
+                while state.data.streaming.is_streaming() {
+                    let event =
+                        tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+                            .await
+                            .expect("the round must end after an interrupt")
+                            .unwrap();
+                    state.on_round_event(event);
+                }
+                assert_eq!(state.data.session.active_checkpoint().1.nodes().len(), 2);
+            }
+            state.on_action(Action::Global(Global::Undo));
+            state
+        }
+
+        for keys in [Keys::Undo, Keys::InterruptThenUndo, Keys::InterruptWaitUndo] {
+            let state = run(keys).await;
+            assert!(!state.data.streaming.is_streaming());
+            assert_eq!(state.pane.chat_input(), "hello");
+            assert_eq!(state.data.session.active_checkpoint().1.nodes().len(), 1);
+            assert!(matches!(state.data.session.awaiting(), Awaiting::Message));
+        }
+    }
+
+    #[tokio::test]
+    async fn redo_does_nothing_while_streaming() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_redo_streaming_test");
+
         let mut state = app();
         state.data.session.append_round(completed());
-
+        state.data.session.undo(&mut String::new());
         start_draft(&mut state);
+
+        state.on_action(Action::Global(Global::Redo));
+
         assert!(state.data.streaming.is_streaming());
-
-        state.on_action(Action::Global(Global::Undo));
-
-        assert!(!state.data.streaming.is_streaming());
-        assert_eq!(state.pane.chat_input(), "draft");
         let (_, checkpoint) = state.data.session.active_checkpoint();
         assert!(checkpoint.nodes().is_empty());
         assert_eq!(checkpoint.undone().len(), 1);
+    }
 
+    #[tokio::test]
+    async fn undo_and_redo_swap_the_chat_input_with_the_round() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_undo_input_test");
+
+        let mut state = app();
+        start_draft(&mut state);
+        state.on_round_event(TaggedRoundEvent {
+            generation: state.data.streaming.generation,
+            event: RoundEvent::Stream(StreamEvent::End {
+                output: crate::state::streaming::tests::output(
+                    myte_dm::session::RoundEnd::Completed { op: None },
+                    Awaiting::Message,
+                ),
+            }),
+        });
+        state.pane.set_chat_input("next idea".to_string());
+
+        state.on_action(Action::Global(Global::Undo));
+        assert_eq!(state.pane.chat_input(), "draft");
+
+        state.pane.set_chat_input("draft, edited".to_string());
         state.on_action(Action::Global(Global::Redo));
-        let (_, checkpoint) = state.data.session.active_checkpoint();
-        assert_eq!(checkpoint.nodes().len(), 1);
-        assert!(checkpoint.undone().is_empty());
+        assert_eq!(state.pane.chat_input(), "next idea");
+
+        state.on_action(Action::Global(Global::Undo));
+        assert_eq!(state.pane.chat_input(), "draft, edited");
     }
 
     fn lore_app() -> (AppState, myte_core::lore::LoreId, myte_core::lore::LoreId) {
@@ -1405,14 +1487,14 @@ mod tests {
         });
         search_and_enter(&mut state, "brannoc");
         let edited = inspect(&state, ferryman.clone());
-        state.data.session.undo();
+        state.data.session.undo(&mut String::new());
         let seed = inspect(&state, ferryman.clone());
 
         assert_eq!(
             view_status(&mut state),
             stale(StaleReason::Undone, Some(seed))
         );
-        state.data.session.redo();
+        state.data.session.redo(&mut String::new());
         assert_eq!(view_status(&mut state), ViewStatus::Current);
         assert_eq!(state.pane.shown(), &edited);
     }
@@ -1425,7 +1507,7 @@ mod tests {
         let (mut state, ferryman, _) = lore_app();
         state.data.session.append_round(completed());
         state.data.session.append_round(completed());
-        state.data.session.undo();
+        state.data.session.undo(&mut String::new());
         search_and_enter(&mut state, "brannoc");
 
         state.on_action(Action::Global(Global::Undo));

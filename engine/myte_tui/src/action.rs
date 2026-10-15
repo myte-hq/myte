@@ -42,7 +42,6 @@ impl Action {
 pub enum Global {
     Close,
     Quit,
-    Cancel,
     Interrupt,
     Undo,
     Redo,

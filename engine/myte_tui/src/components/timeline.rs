@@ -891,9 +891,9 @@ mod tests {
         data.streaming.on_stream_event(end, &mut data.session);
         check(&mut timeline, &mut data, 160);
 
-        data.session.undo();
+        data.session.undo(&mut String::new());
         check(&mut timeline, &mut data, 160);
-        data.session.redo();
+        data.session.redo(&mut String::new());
         check(&mut timeline, &mut data, 160);
 
         let root = data.session.cursor.clone();

@@ -189,16 +189,16 @@ impl Session {
         }
     }
 
-    /// Rewind the active checkpoint by one node. Returns false at the checkpoint root,
-    /// and on a locked checkpoint.
-    pub fn undo(&mut self) -> bool {
-        self.active_checkpoint_mut().undo()
+    /// Rewind the active checkpoint by one node, and swap its input with the chat `input`.
+    /// Returns false at the checkpoint root, and on a locked checkpoint.
+    pub fn undo(&mut self, input: &mut String) -> bool {
+        self.active_checkpoint_mut().undo(input)
     }
 
-    /// Restore the most recently undone node on the active checkpoint.
-    /// Returns false on a locked checkpoint.
-    pub fn redo(&mut self) -> bool {
-        self.active_checkpoint_mut().redo()
+    /// Restore the most recently undone node on the active checkpoint, and swap its input
+    /// with the chat `input`. Returns false on a locked checkpoint.
+    pub fn redo(&mut self, input: &mut String) -> bool {
+        self.active_checkpoint_mut().redo(input)
     }
 
     /// The checkpoint with no parent.
@@ -447,8 +447,8 @@ mod tests {
         let mut session = Session::default();
         session.append_round(said("The gate opens."));
         session.append_round(said("The gate closes."));
-        session.undo();
-        session.undo();
+        session.undo(&mut String::new());
+        session.undo(&mut String::new());
 
         let doc = facts_doc(&session);
         assert!(current(&doc).contains(
@@ -529,7 +529,7 @@ mod tests {
 
         assert!(session.move_cursor(&root));
         assert!(session.active_locked());
-        assert!(!session.undo());
+        assert!(!session.undo(&mut String::new()));
         assert_eq!(session.active_checkpoint().1.rounds().count(), 1);
     }
 

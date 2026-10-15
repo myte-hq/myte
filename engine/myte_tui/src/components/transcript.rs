@@ -1319,13 +1319,13 @@ pub(crate) mod tests {
         check(&mut view, &data, 60);
         let before = cached(&view);
 
-        data.session.undo();
-        data.session.undo();
+        data.session.undo(&mut String::new());
+        data.session.undo(&mut String::new());
         check(&mut view, &data, 60);
         assert!(same(&cached(&view), &before[..2]));
 
-        data.session.redo();
-        data.session.redo();
+        data.session.redo(&mut String::new());
+        data.session.redo(&mut String::new());
         check(&mut view, &data, 60);
         assert!(same(&cached(&view), &before));
     }
