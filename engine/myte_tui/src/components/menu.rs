@@ -16,7 +16,7 @@ use crate::state::{AppData, Effect};
 use crate::ui::{INTERACTIVE, SELECTED};
 
 /// The display width of each menu button.
-const BUTTON_WIDTH: usize = 22;
+const BUTTON_WIDTH: usize = 28;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entry {
@@ -52,8 +52,8 @@ impl Entry {
     fn bind(self) -> &'static str {
         match self {
             Entry::Resume => "Esc",
-            Entry::Sessions => "",
-            Entry::Settings => "Ctrl+O",
+            Entry::Sessions => "Ctrl+O",
+            Entry::Settings => "Ctrl+V",
             Entry::Export => "Ctrl+E",
             Entry::SaveAs => "Ctrl+S",
             Entry::Quit => "Ctrl+Q",
@@ -243,8 +243,8 @@ impl Menu {
 
 /// The number and the label on the left, the key bind on the right.
 fn button(number: usize, entry: Entry) -> String {
-    let left = format!(" {number} {}", entry.label());
-    let right = format!("{} ", entry.bind());
+    let left = format!("  {number}  {}", entry.label());
+    let right = format!("{}  ", entry.bind());
     let gap = BUTTON_WIDTH.saturating_sub(left.len() + right.len());
     format!("{left}{}{right}", " ".repeat(gap))
 }

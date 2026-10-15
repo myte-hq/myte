@@ -72,7 +72,8 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
         KeyCode::Char('e') => Some(Action::Global(Global::Export)),
         KeyCode::Char('r') => Some(Action::Global(Global::ShowReasoning)),
         KeyCode::Char('h') => Some(Action::Global(Global::ShowHelp)),
-        KeyCode::Char('o') => Some(Action::Global(Global::ShowConfig)),
+        KeyCode::Char('o') => Some(Action::Global(Global::ShowSessions)),
+        KeyCode::Char('v') => Some(Action::Global(Global::ShowConfig)),
 
         KeyCode::Char('w') => Some(Action::Edit(Edit::EraseWord)),
         KeyCode::Char('x') => Some(Action::Edit(Edit::Clear)),

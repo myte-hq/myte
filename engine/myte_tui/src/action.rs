@@ -48,6 +48,8 @@ pub enum Global {
     Undo,
     Redo,
     SaveAs,
+    /// Open or close the session picker. Does nothing while a round streams.
+    ShowSessions,
     /// Open or close the export of the active campaign.
     Export,
     ShowReasoning,

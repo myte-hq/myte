@@ -416,6 +416,8 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::Back => walk_history(state, PaneState::back),
         Global::Forward => walk_history(state, PaneState::forward),
         Global::ShowHelp => toggle_help(state),
+        Global::ShowSessions if state.data.streaming.is_streaming() => {}
+        Global::ShowSessions => toggle_sub_menu(state, Sub::Sessions),
         Global::ShowConfig => toggle_sub_menu(state, Sub::Settings),
         Global::SaveAs => toggle_sub_menu(state, Sub::SaveAs),
         Global::Export => toggle_sub_menu(state, Sub::Export),
@@ -480,7 +482,7 @@ fn toggle_help(state: &mut AppState) {
     }
 }
 
-/// Ctrl+O, Ctrl+S and Ctrl+E. Over the menu or over no popup, open the sub-menu.
+/// Ctrl+O, Ctrl+V, Ctrl+E and Ctrl+S. Over the menu or over no popup, open the sub-menu.
 /// When it is open, close it as Esc does, but without the inner close of the settings.
 fn toggle_sub_menu(state: &mut AppState, sub: Sub) {
     match &mut state.popup {
@@ -1734,6 +1736,8 @@ mod tests {
         redirect_data_dir("myte_tui_menu_standalone_test");
 
         let mut state = app();
+        state.on_action(Action::Global(Global::ShowSessions));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Sessions), true)));
         state.on_action(Action::Global(Global::Export));
         assert_eq!(open_menu(&state), Some((Some(Sub::Export), true)));
         state.on_action(Action::Global(Global::SaveAs));
@@ -1778,7 +1782,11 @@ mod tests {
 
         let mut state = app();
         start_draft(&mut state);
+        state.on_action(Action::Global(Global::ShowSessions));
+        assert!(state.popup.is_none(), "Ctrl+O waits for the round");
         state.on_action(Action::Global(Global::Close));
+        state.on_action(Action::Global(Global::ShowSessions));
+        assert_eq!(open_menu(&state), Some((None, false)));
         state.on_action(Action::Edit(Edit::Type('2')));
         assert_eq!(open_menu(&state), Some((None, false)));
         state.on_action(Action::Submit);

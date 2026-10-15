@@ -73,7 +73,7 @@ impl<'a> StatusLine<'a> {
         }
 
         if data.auth_error.is_some() {
-            right.push(Span::from("sign-in failed, Ctrl+O").fg(Color::Red));
+            right.push(Span::from("sign-in failed, Ctrl+V").fg(Color::Red));
         }
 
         let worker_count = data.streaming.running_workers();

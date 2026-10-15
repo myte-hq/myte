@@ -108,8 +108,9 @@ impl Help {
                 Line::from(keybind("Ctrl + Z", "Undo last node, cancel round")),
                 Line::from(keybind("Ctrl + Y", "Redo undone node, cancel round")),
                 Line::from(keybind("Ctrl + S", "Save session as new name")),
+                Line::from(keybind("Ctrl + O", "Open sessions")),
                 Line::from(keybind("Ctrl + E", "Export the active campaign")),
-                Line::from(keybind("Ctrl + O", "Show/hide provider settings")),
+                Line::from(keybind("Ctrl + V", "Show/hide provider settings")),
                 Line::from(keybind("Ctrl + L", "Show/hide console")),
                 Line::from(keybind("Ctrl + H", "Show/hide help")),
                 Line::from(keybind(
@@ -124,7 +125,7 @@ impl Help {
                 Line::from(keybind("1 - 6", "Use the entry with that number")),
                 Line::from(keybind("Esc", "Close the menu")),
                 Line::from(
-                    "  Esc in an entry goes back to the menu. Ctrl + O, S or E open their entry alone."
+                    "  Esc in an entry goes back to the menu. Ctrl + O, V, E or S open their entry alone."
                         .gray(),
                 ),
                 Line::from(""),

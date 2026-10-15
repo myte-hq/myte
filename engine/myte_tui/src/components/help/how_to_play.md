@@ -1,6 +1,6 @@
-Before you play, open the provider settings with Ctrl + O. Pick a provider, sign in or give an API key, and choose the models.
+Before you play, open the provider settings with Ctrl + V. Pick a provider, sign in or give an API key, and choose the models.
 
-Myte opens the last session in the Hub. Press Esc in the Hub to open the menu, then choose Sessions. Type a name to open or create a named session. Myte saves all sessions automatically.
+Myte opens the last session in the Hub. Press Ctrl + O, or open the menu with Esc and choose Sessions. Type a name to open or create a named session. Myte saves all sessions automatically.
 
 Each session is a tree of checkpoints. A checkpoint is in edit mode or in play mode. When a checkpoint closes, it gets a stamp: a label for what happened in it. Then a child checkpoint starts from its context. The agent can close a checkpoint, or you can press "c" in the Hub.
 
