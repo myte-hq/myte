@@ -6,6 +6,7 @@ use ratatui::style::{Color, Stylize};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
+use crate::session::CheckpointId;
 use crate::session::transcript::WorkerRun;
 use crate::state::AppData;
 use crate::state::streaming::{Streaming, StreamingStatus};
@@ -21,28 +22,36 @@ pub struct AgentRow {
     pub depth: usize,
 }
 
-/// The agents of the round in flight, or else of the latest round of the active checkpoint.
+/// The agents of the round in flight, or else of the latest round of a checkpoint.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgentTree {
     /// Names the round.
     pub label: String,
+    /// `true` for the round in flight. Only its agents show a live status.
+    pub live: bool,
     /// The master first, then the workers in depth-first start order.
     pub rows: Vec<AgentRow>,
 }
 
 impl AgentTree {
-    /// `None` when no round is in flight and the active checkpoint has no rounds.
-    pub fn of(data: &AppData) -> Option<Self> {
+    /// The tree of `checkpoint`. The round in flight counts only when `checkpoint` is the
+    /// cursor. `None` when no such round is in flight and the checkpoint has no rounds.
+    pub fn of(data: &AppData, checkpoint: &CheckpointId) -> Option<Self> {
         let streaming = &data.streaming;
-        if streaming.is_streaming() {
+        if streaming.is_streaming() && data.session.cursor == *checkpoint {
             let master = streaming.context(None).map(|context| &context.persona);
             let workers: Vec<_> = streaming
                 .workers()
                 .map(|live| (live.id, live.run))
                 .collect();
-            return Some(Self::build("Live round".to_string(), master, &workers));
+            return Some(Self::build(
+                "Live round".to_string(),
+                true,
+                master,
+                &workers,
+            ));
         }
-        let checkpoint = data.session.active_checkpoint().1;
+        let checkpoint = data.session.tree.get(checkpoint)?;
         let count = checkpoint.rounds().count();
         let round = checkpoint.rounds().last()?;
         let master = round
@@ -51,10 +60,20 @@ impl AgentTree {
             .as_ref()
             .map(|context| &context.persona);
         let workers: Vec<_> = round.transcript.workers.iter().collect();
-        Some(Self::build(format!("Round {count}"), master, &workers))
+        Some(Self::build(
+            format!("Round {count}"),
+            false,
+            master,
+            &workers,
+        ))
     }
 
-    fn build(label: String, master: Option<&String>, workers: &[(&WorkerId, &WorkerRun)]) -> Self {
+    fn build(
+        label: String,
+        live: bool,
+        master: Option<&String>,
+        workers: &[(&WorkerId, &WorkerRun)],
+    ) -> Self {
         let mut rows = vec![AgentRow {
             id: None,
             name: master.map_or("Master", |name| name.as_str()).to_string(),
@@ -62,7 +81,7 @@ impl AgentTree {
             depth: 0,
         }];
         push_children(workers, None, 1, &mut rows);
-        Self { label, rows }
+        Self { label, live, rows }
     }
 }
 
@@ -103,7 +122,11 @@ pub fn render_agent_tree(
         .iter()
         .enumerate()
         .map(|(i, row)| {
-            let line = agent_line(row, streaming.status_for(row.id.as_ref()), width);
+            let status = match tree.live {
+                true => streaming.status_for(row.id.as_ref()),
+                false => &StreamingStatus::Ready,
+            };
+            let line = agent_line(row, status, width);
             if selected == Some(i) {
                 line.bg(selected_bg)
             } else {
@@ -180,7 +203,8 @@ mod tests {
         session.append_round(completed());
         session.append_round(round);
 
-        let tree = AgentTree::of(&app_data(session)).unwrap();
+        let data = app_data(session);
+        let tree = AgentTree::of(&data, &data.session.cursor).unwrap();
         assert_eq!(tree.label, "Round 2");
         let rows: Vec<_> = tree
             .rows
@@ -201,6 +225,7 @@ mod tests {
 
     #[test]
     fn an_empty_checkpoint_has_no_tree() {
-        assert!(AgentTree::of(&app_data(Session::default())).is_none());
+        let data = app_data(Session::default());
+        assert!(AgentTree::of(&data, &data.session.cursor).is_none());
     }
 }

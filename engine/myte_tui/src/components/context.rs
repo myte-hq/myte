@@ -5,8 +5,8 @@
 //! The head line names the round and the sizes of the context and of the messages. The agent
 //! does not get it, so it is not part of the rows, and find pins it above them.
 //!
-//! The latest round is the round in flight, else the last round node of the checkpoint that
-//! holds the agent. A node never changes after it is made, and the round in flight gets its
+//! The latest round is the round in flight, else the last round node of the anchor checkpoint
+//! that holds the agent. The round in flight counts only when the anchor is the cursor. A node never changes after it is made, and the round in flight gets its
 //! context once, so the page builds again only when its source, its context or the width
 //! changes.
 
@@ -17,7 +17,7 @@ use ratatui::prelude::*;
 use unicode_width::UnicodeWidthStr;
 
 use crate::session::transcript::context_bytes;
-use crate::session::{NodeId, Round, SessionIdentity};
+use crate::session::{CheckpointId, NodeId, Round, SessionIdentity};
 use crate::state::AppData;
 use crate::ui::MID_DOT;
 use crate::ui::markdown;
@@ -86,8 +86,8 @@ impl ContextView {
 
     /// Bring the rows up to date with `data`. Without a change, this costs one walk over
     /// the nodes of the checkpoint.
-    pub fn sync(&mut self, data: &AppData, width: u16) {
-        let (source, context) = latest(data, self.target.as_ref());
+    pub fn sync(&mut self, data: &AppData, anchor: &CheckpointId, width: u16) {
+        let (source, context) = latest(data, anchor, self.target.as_ref());
         let key = PageKey {
             session: data.session.identity(),
             source,
@@ -171,10 +171,12 @@ pub fn load_span(load: HistoryLoad) -> Span<'static> {
 /// The latest round of the agent, and its context.
 fn latest<'a>(
     data: &'a AppData,
+    anchor: &CheckpointId,
     target: Option<&WorkerId>,
 ) -> (Option<Source>, Option<&'a AgentContext>) {
     let streaming = &data.streaming;
-    let live = streaming.is_streaming()
+    let live = data.session.cursor == *anchor
+        && streaming.is_streaming()
         && target.is_none_or(|worker| streaming.workers().any(|live| live.id == worker));
     if live {
         return (
@@ -182,10 +184,10 @@ fn latest<'a>(
             streaming.context(target),
         );
     }
-    let rounds: Vec<(&NodeId, &Round)> = data
-        .session
-        .active_checkpoint()
-        .1
+    let Some(checkpoint) = data.session.tree.get(anchor) else {
+        return (None, None);
+    };
+    let rounds: Vec<(&NodeId, &Round)> = checkpoint
         .nodes()
         .iter()
         .filter_map(|node| node.round().map(|round| (node.id(), round)))
@@ -295,7 +297,7 @@ mod tests {
     fn the_head_line_is_not_a_row_and_names_the_load_of_the_history() {
         let data = app_data(session_with(&[Some("0123456789")]));
         let mut view = ContextView::new(None);
-        view.sync(&data, 80);
+        view.sync(&data, &data.session.cursor, 80);
         let bytes = "You are Lore Master.".len() + 10;
         assert!(head(&view).ends_with(&format!("context {bytes} B · messages 0 B · light")));
         assert!(!rows(&view).iter().any(|row| row.contains("Round 1")));
@@ -318,7 +320,7 @@ mod tests {
     fn the_docs_render_as_markdown_above_the_marker() {
         let data = app_data(session_with(&[Some("The **gate** opens.")]));
         let mut view = ContextView::new(None);
-        view.sync(&data, 40);
+        view.sync(&data, &data.session.cursor, 40);
         let rows = rows(&view);
         let at = |prefix: &str| rows.iter().position(|row| row.starts_with(prefix));
         assert!(at("━━ Preamble") < at("━━ Doc 1/1"), "{rows:?}");
@@ -331,7 +333,7 @@ mod tests {
     fn only_the_latest_round_shows() {
         let data = app_data(session_with(&[Some("first gate"), Some("second gate")]));
         let mut view = ContextView::new(None);
-        view.sync(&data, 80);
+        view.sync(&data, &data.session.cursor, 80);
         let rows = rows(&view);
         assert!(head(&view).contains("Round 2"));
         assert!(rows.iter().any(|row| row == "second gate"));
@@ -342,7 +344,7 @@ mod tests {
     fn a_latest_round_with_no_context_says_so() {
         let data = app_data(session_with(&[Some("a"), None]));
         let mut view = ContextView::new(None);
-        view.sync(&data, 80);
+        view.sync(&data, &data.session.cursor, 80);
         assert!(
             rows(&view)
                 .iter()
@@ -354,9 +356,9 @@ mod tests {
     fn the_round_in_flight_replaces_the_latest_round() {
         let mut data = app_data(session_with(&[Some("a")]));
         let mut view = ContextView::new(None);
-        view.sync(&data, 80);
+        view.sync(&data, &data.session.cursor, 80);
         let before = view.version();
-        view.sync(&data, 80);
+        view.sync(&data, &data.session.cursor, 80);
         assert_eq!(view.version(), before);
 
         for event in live_events() {
@@ -367,7 +369,7 @@ mod tests {
             context: context("Lore Master", "live gate"),
         });
         data.streaming.on_stream_event(event, &mut data.session);
-        view.sync(&data, 80);
+        view.sync(&data, &data.session.cursor, 80);
         assert_ne!(view.version(), before);
         let rows = rows(&view);
         assert!(head(&view).contains("Live round"));
@@ -385,7 +387,7 @@ mod tests {
         let data = app_data(session);
 
         let mut view = ContextView::new(Some(worker));
-        view.sync(&data, 80);
+        view.sync(&data, &data.session.cursor, 80);
         let rows = rows(&view);
         assert!(head(&view).contains("Round 1"));
         assert!(rows.iter().any(|row| row == "scout gate"));

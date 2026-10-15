@@ -9,6 +9,7 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 use crate::action::{Action, Edit, Scroll, Select};
 use crate::components::find::FindView;
 use crate::components::transcript::TranscriptView;
+use crate::session::CheckpointId;
 use crate::state::{AppData, Effect, TextInputState};
 use crate::ui::wrap::{bordered_inner, bordered_lines, wrap_and_tint};
 use crate::ui::{INTERACTIVE, fit, markdown};
@@ -91,12 +92,17 @@ impl ChoiceState {
 }
 
 impl MainChat {
-    pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
+    pub fn on_action(
+        &mut self,
+        action: Action,
+        data: &AppData,
+        anchor: &CheckpointId,
+    ) -> Option<Effect> {
         if self.find.is_open() {
             return self.find.on_action(action);
         }
-        let awaiting = data.session.awaiting();
-        let locked = data.session.active_locked();
+        let awaiting = data.session.awaiting_at(anchor);
+        let locked = data.session.is_locked(anchor);
         if let Some(scroll) = key_scroll(&action, awaiting, locked) {
             self.transcript.on_scroll(scroll);
             return None;
@@ -209,23 +215,27 @@ impl MainChat {
         }
     }
 
-    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
+    pub fn render(
+        &mut self,
+        frame: &mut Frame,
+        area: Rect,
+        data: &AppData,
+        anchor: &CheckpointId,
+        focused: bool,
+    ) {
         if self.find.is_open() {
             let area = area.inner(Margin::new(1, 0));
             self.find
-                .render(frame, area, data, &mut self.transcript, focused);
+                .render(frame, area, data, anchor, &mut self.transcript, focused);
             return;
         }
-        let awaiting = data.session.awaiting();
+        let awaiting = data.session.awaiting_at(anchor);
         let width = area.width as usize;
-        let locked = data.session.active_locked();
+        let locked = data.session.is_locked(anchor);
 
         let panel = if locked {
-            let stamp = data
-                .session
-                .active_checkpoint()
-                .1
-                .stamp()
+            let stamp = (data.session.tree.get(anchor))
+                .and_then(|checkpoint| checkpoint.stamp())
                 .unwrap_or_default();
             locked_lines(stamp, width)
         } else {
@@ -277,7 +287,7 @@ impl MainChat {
         }
 
         self.transcript
-            .render(frame, chat_area.inner(Margin::new(1, 0)), data)
+            .render(frame, chat_area.inner(Margin::new(1, 0)), data, anchor)
     }
 }
 
@@ -518,13 +528,20 @@ impl WorkerChat {
         None
     }
 
-    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, focused: bool) {
+    pub fn render(
+        &mut self,
+        frame: &mut Frame,
+        area: Rect,
+        data: &AppData,
+        anchor: &CheckpointId,
+        focused: bool,
+    ) {
         let area = area.inner(Margin::new(1, 0));
         if self.find.is_open() {
             self.find
-                .render(frame, area, data, &mut self.transcript, focused);
+                .render(frame, area, data, anchor, &mut self.transcript, focused);
         } else {
-            self.transcript.render(frame, area, data)
+            self.transcript.render(frame, area, data, anchor)
         }
     }
 }

@@ -19,7 +19,7 @@ pub type CheckpointId = Id<Checkpoint>;
 pub type NodeId = Id<Node>;
 
 /// What a locked checkpoint awaits.
-static NOTHING: Awaiting = Awaiting::Nothing;
+pub(crate) static NOTHING: Awaiting = Awaiting::Nothing;
 
 /// A node of the session tree. A new checkpoint marks a point to rewind to: before a key
 /// decision, a destructive campaign edit, a mode switch or the next seat turn.

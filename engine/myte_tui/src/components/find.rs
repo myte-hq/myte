@@ -20,7 +20,7 @@ use crate::action::{Action, Edit, Select};
 use crate::components::context::ContextView;
 use crate::components::transcript::TranscriptView;
 use crate::session::transcript::message_bytes;
-use crate::session::{NodeId, SessionIdentity};
+use crate::session::{CheckpointId, NodeId, SessionIdentity};
 use crate::state::{AppData, Effect, ScrollState, TextInputState};
 use crate::ui::find::{BufferId, Hit, Loc, Marks, Needle, draw_rows};
 
@@ -150,6 +150,7 @@ impl FindView {
         frame: &mut Frame,
         area: Rect,
         data: &AppData,
+        anchor: &CheckpointId,
         transcript: &mut TranscriptView,
         focused: bool,
     ) {
@@ -171,14 +172,14 @@ impl FindView {
         ])
         .areas(area);
 
-        transcript.sync(data, body.width);
-        context.sync(data, body.width);
+        transcript.sync(data, anchor, body.width);
+        context.sync(data, anchor, body.width);
 
         let at = (data.session.identity(), transcript.versions());
         let bytes = match history {
             Some(history) if history.at == at => history.bytes,
             _ => {
-                let bytes = history_bytes(data, target.as_ref());
+                let bytes = history_bytes(data, anchor, target.as_ref());
                 *history = Some(History { at, bytes });
                 bytes
             }
@@ -222,12 +223,17 @@ impl FindView {
     }
 }
 
-/// The bytes of the messages of the agent in the active checkpoint, the round in flight
-/// included. See [`message_bytes`].
-fn history_bytes(data: &AppData, target: Option<&WorkerId>) -> usize {
-    let committed = data.session.active_chat(target).into_iter();
-    let live = data.streaming.active_chat(target).iter();
-    committed.chain(live).map(message_bytes).sum()
+/// The bytes of the messages of the agent in the anchor checkpoint, the round in flight
+/// included when the anchor is the cursor. See [`message_bytes`].
+fn history_bytes(data: &AppData, anchor: &CheckpointId, target: Option<&WorkerId>) -> usize {
+    let committed = (data.session.tree.get(anchor))
+        .map(|checkpoint| checkpoint.chat(target))
+        .unwrap_or_default();
+    let live = match data.session.cursor == *anchor {
+        true => data.streaming.active_chat(target),
+        false => &[],
+    };
+    committed.into_iter().chain(live).map(message_bytes).sum()
 }
 
 impl Rows<'_> {
@@ -498,8 +504,15 @@ mod tests {
 
         fn render(&mut self, data: &AppData) -> String {
             text(&draw(80, 30, |frame| {
-                self.find
-                    .render(frame, frame.area(), data, &mut self.transcript, true)
+                let anchor = &data.session.cursor;
+                self.find.render(
+                    frame,
+                    frame.area(),
+                    data,
+                    anchor,
+                    &mut self.transcript,
+                    true,
+                )
             }))
         }
 
@@ -551,7 +564,7 @@ mod tests {
     fn the_head_line_counts_the_messages_and_follows_the_round_in_flight() {
         let mut data = data(1);
         let mut pane = Pane::open(None);
-        let committed = history_bytes(&data, None);
+        let committed = history_bytes(&data, &data.session.cursor, None);
         assert!(committed > 0);
         let screen = pane.render(&data);
         let first = screen.lines().next().unwrap();
@@ -563,7 +576,7 @@ mod tests {
         for event in live_events() {
             feed(&mut data, None, event);
         }
-        let live = history_bytes(&data, None);
+        let live = history_bytes(&data, &data.session.cursor, None);
         assert!(live > committed);
         let screen = pane.render(&data);
         let first = screen.lines().next().unwrap();

@@ -43,7 +43,7 @@ use ratatui::prelude::*;
 use ratatui::text::ToSpan;
 
 use crate::action::Scroll;
-use crate::session::{NodeId, Round, SessionIdentity};
+use crate::session::{Checkpoint, CheckpointId, NodeId, Round, SessionIdentity};
 use crate::state::{AppData, ScrollState};
 use crate::ui::wrap::{bordered_inner, bordered_lines, box_inner, box_lines, wrap_and_tint};
 use crate::ui::{MID_DOT, draw_lines, markdown};
@@ -89,13 +89,16 @@ impl ViewKey {
     }
 }
 
-/// The transcript of one agent, master or worker, on the active checkpoint.
+/// The transcript of one agent, master or worker, on one checkpoint: the anchor.
+/// The round in flight shows only when the anchor is the session cursor.
 pub struct TranscriptView {
     /// The worker to show. `None` shows the master agent.
     target: Option<WorkerId>,
     scroll: ScrollState,
     /// The session that `rounds` belongs to. `None` before the first sync.
     session: Option<SessionIdentity>,
+    /// The checkpoint that `layout` shows. `None` before the first sync.
+    anchor: Option<CheckpointId>,
     /// The lines of each committed round, joined with separators.
     rounds: HashMap<(NodeId, ViewKey), Lines>,
     layout: Layout,
@@ -107,7 +110,7 @@ pub struct TranscriptView {
     audits: usize,
 }
 
-/// The committed rounds of the active checkpoint, in order, for one view.
+/// The committed rounds of the anchor checkpoint, in order, for one view.
 #[derive(Default)]
 struct Layout {
     view: Option<ViewKey>,
@@ -125,8 +128,9 @@ struct Layout {
 /// The round in flight.
 #[derive(Default)]
 struct Live {
-    /// The streaming revision that `blocks` shows. `None` forces a sync.
-    revision: Option<u64>,
+    /// The streaming revision that `blocks` shows, or `Some(None)` when the view shows
+    /// no round in flight. `None` forces a sync.
+    revision: Option<Option<u64>>,
     view: Option<ViewKey>,
     blocks: Vec<Block>,
     /// Increases each time that `blocks` changes.
@@ -151,6 +155,7 @@ impl TranscriptView {
             target,
             scroll: ScrollState::default(),
             session: None,
+            anchor: None,
             rounds: HashMap::new(),
             layout: Layout::default(),
             live: Live::default(),
@@ -164,8 +169,8 @@ impl TranscriptView {
         self.scroll.process(scroll);
     }
 
-    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData) {
-        self.sync(data, area.width);
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, anchor: &CheckpointId) {
+        self.sync(data, anchor, area.width);
         self.scroll.readjust(area.height, self.height());
         draw_lines(
             frame,
@@ -214,9 +219,9 @@ impl TranscriptView {
         Some(self.layout.starts[entry])
     }
 
-    /// Bring the cache up to date with `data`. Without a change, this costs one walk
-    /// over the node IDs of the checkpoint.
-    pub fn sync(&mut self, data: &AppData, width: u16) {
+    /// Bring the cache up to date with `data`, for the `anchor` checkpoint. Without a change,
+    /// this costs one walk over the node IDs of the checkpoint.
+    pub fn sync(&mut self, data: &AppData, anchor: &CheckpointId, width: u16) {
         let view = ViewKey::new(data, width);
         if self.session != Some(data.session.identity()) {
             self.session = Some(data.session.identity());
@@ -224,13 +229,21 @@ impl TranscriptView {
             self.layout = Layout::default();
             self.layout_version += 1;
         }
+        if self.anchor.as_ref() != Some(anchor) {
+            self.anchor = Some(anchor.clone());
+            self.layout = Layout::default();
+            self.layout_version += 1;
+        }
         if self.layout.view.is_some_and(|old| old.width != width) {
             self.rounds.retain(|(_, cached), _| cached.width == width);
         }
 
-        let checkpoint = data.session.active_checkpoint().1;
-        let rounds = checkpoint
-            .nodes()
+        let nodes = data
+            .session
+            .tree
+            .get(anchor)
+            .map_or(&[][..], Checkpoint::nodes);
+        let rounds = nodes
             .iter()
             .filter_map(|node| node.round().map(|round| (node.id(), round)));
         let unchanged = self.layout.view == Some(view)
@@ -262,12 +275,14 @@ impl TranscriptView {
             self.layout_version += 1;
         }
 
-        self.live.sync(data.streaming.revision(), view, || {
+        let live = data.session.cursor == *anchor;
+        let revision = live.then(|| data.streaming.revision());
+        self.live.sync(revision, view, || {
             data.streaming.active_chat(self.target.as_ref())
         });
 
         #[cfg(debug_assertions)]
-        self.audit(data, view);
+        self.audit(data, nodes, live, view);
     }
 
     /// Debug builds only: render cached parts again with no cache, and panic when they
@@ -275,13 +290,24 @@ impl TranscriptView {
     /// [`LIVE_AUDIT_EVERY`]th sync also checks the live round, which changes most often.
     /// A difference means that a cache key misses a render input.
     #[cfg(debug_assertions)]
-    fn audit(&mut self, data: &AppData, view: ViewKey) {
+    fn audit(
+        &mut self,
+        data: &AppData,
+        checkpoint: &[crate::session::checkpoint::Node],
+        live: bool,
+        view: ViewKey,
+    ) {
         let target = self.target.as_ref();
         let turn = self.audits;
         self.audits += 1;
 
         if turn.is_multiple_of(LIVE_AUDIT_EVERY) {
-            let fresh = build_blocks(data.streaming.active_chat(target), view, &mut Spare::new());
+            let messages = if live {
+                data.streaming.active_chat(target)
+            } else {
+                &[]
+            };
+            let fresh = build_blocks(messages, view, &mut Spare::new());
             let fresh = fresh.iter().map(|block| &block.lines);
             assert!(
                 fresh.eq(self.live.blocks.iter().map(|block| &block.lines)),
@@ -294,13 +320,11 @@ impl TranscriptView {
         let Some(id) = (!nodes.is_empty()).then(|| &nodes[turn % nodes.len()]) else {
             return;
         };
-        let checkpoint = data.session.active_checkpoint().1;
         let round = checkpoint
-            .nodes()
             .iter()
             .find(|node| node.id() == id)
             .and_then(|node| node.round())
-            .expect("the layout lists the round nodes of the active checkpoint");
+            .expect("the layout lists the round nodes of the anchor checkpoint");
         let fresh = round_lines(round, target, view, &mut Spare::new());
         assert!(
             *fresh == *self.rounds[&(id.clone(), view)],
@@ -378,12 +402,21 @@ impl Layout {
 }
 
 impl Live {
-    fn sync<'a>(&mut self, revision: u64, view: ViewKey, messages: impl FnOnce() -> &'a [Message]) {
+    /// Show the round at `revision`, or no round with `None`.
+    fn sync<'a>(
+        &mut self,
+        revision: Option<u64>,
+        view: ViewKey,
+        messages: impl FnOnce() -> &'a [Message],
+    ) {
         if self.revision == Some(revision) && self.view == Some(view) {
             return;
         }
         let mut spare = self.take_spare(view);
-        self.blocks = build_blocks(messages(), view, &mut spare);
+        self.blocks = match revision {
+            Some(_) => build_blocks(messages(), view, &mut spare),
+            None => Vec::new(),
+        };
         self.version += 1;
         self.revision = Some(revision);
         self.view = Some(view);
@@ -1117,7 +1150,7 @@ pub(crate) mod tests {
 
     /// Sync the view, then compare it with the oracle at each offset.
     fn check(view: &mut TranscriptView, data: &AppData, width: u16) {
-        view.sync(data, width);
+        view.sync(data, &data.session.cursor, width);
         let expected = expected(data, view.target.as_ref(), width);
         assert_eq!(view.height(), expected.len());
         for offset in 0..=expected.len() {
@@ -1258,7 +1291,7 @@ pub(crate) mod tests {
         for event in live_events() {
             feed(&mut data, None, event);
         }
-        view.sync(&data, 50);
+        view.sync(&data, &data.session.cursor, 50);
         let live: Vec<*const Line> = view.live.blocks.iter().map(|b| b.lines.as_ptr()).collect();
 
         let messages = data.streaming.active_chat(None).to_vec();
@@ -1290,6 +1323,29 @@ pub(crate) mod tests {
         data.session.redo();
         check(&mut view, &data, 60);
         assert!(same(&cached(&view), &before));
+    }
+
+    #[test]
+    fn an_anchor_off_the_cursor_shows_its_rounds_and_no_live_round() {
+        let mut session = Session::default();
+        session.append_round(round(0, None));
+        let root = session.cursor.clone();
+        session.create_checkpoint(GameMode::Edit, "Gate".to_string(), None, false);
+        let mut data = app_data(session);
+        for event in live_events() {
+            feed(&mut data, None, event);
+        }
+        let mut view = TranscriptView::new(None);
+
+        view.sync(&data, &root, 60);
+        let messages = data.session.tree[&root].chat(None);
+        let expected = render_transcript(messages, false, false, 60);
+        assert_eq!(view.height(), expected.len());
+        assert_eq!(view.live_height(), 0);
+
+        view.sync(&data, &data.session.cursor, 60);
+        assert!(view.nodes().is_empty());
+        assert!(view.live_height() > 0);
     }
 
     #[test]
@@ -1364,8 +1420,8 @@ pub(crate) mod tests {
 
         let mut master = TranscriptView::new(None);
         let mut scout = TranscriptView::new(Some(worker.clone()));
-        master.sync(&data, 60);
-        scout.sync(&data, 60);
+        master.sync(&data, &data.session.cursor, 60);
+        scout.sync(&data, &data.session.cursor, 60);
         assert_eq!(scout.layout.slots, [0, 2]);
         check_located(&master);
         check_located(&scout);
@@ -1373,7 +1429,7 @@ pub(crate) mod tests {
         for event in live_events() {
             feed(&mut data, None, event);
         }
-        master.sync(&data, 60);
+        master.sync(&data, &data.session.cursor, 60);
         assert!(master.located_rows().any(|(slot, ..)| slot == 3));
         check_located(&master);
     }

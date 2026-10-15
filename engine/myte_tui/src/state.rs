@@ -1052,6 +1052,25 @@ mod tests {
         assert_eq!(state.pane.shown(), &Pane::Chat(child));
     }
 
+    #[test]
+    fn back_returns_to_the_timeline_that_the_user_left() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_anchor_back_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        state.on_action(Action::Edit(Edit::Type('t')));
+        assert_eq!(state.pane.shown(), &Pane::Timeline(root.clone()));
+        state.on_action(Action::Global(Global::Close));
+        state
+            .data
+            .session
+            .create_checkpoint(GameMode::Edit, "Done".to_string(), None, false);
+
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(state.pane.shown(), &Pane::Timeline(root));
+    }
+
     #[tokio::test]
     async fn undo_cancels_streaming_and_rewinds_the_last_node() {
         let _guard = ENV_LOCK.lock().unwrap();

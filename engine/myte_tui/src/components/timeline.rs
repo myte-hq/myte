@@ -20,7 +20,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::action::{Action, Select};
 use crate::memo::Memo;
 use crate::pane::Pane;
-use crate::session::checkpoint::NodeKind;
+use crate::session::checkpoint::{Node, NodeKind};
 use crate::session::{Checkpoint, CheckpointId, NodesKey, Transcript};
 use crate::state::streaming::{Streaming, StreamingStatus};
 use crate::state::{AppData, Effect, ScrollState};
@@ -38,7 +38,8 @@ const MIN_CELL_WIDTH: u16 = 27;
 /// How long the user must leave the timeline alone before new events move the view.
 const DRIFT_AFTER: Duration = Duration::from_secs(1);
 
-/// Read-only table of the rounds of the active checkpoint, the round in flight included.
+/// Read-only table of the rounds of one checkpoint: the anchor. The round in flight shows
+/// only when the anchor is the cursor.
 /// Each row is an event, each column is an agent. The master column stays pinned.
 /// Left and Right select an agent, and the worker columns scroll to keep it in view.
 /// Enter opens the chat of the selected agent.
@@ -98,7 +99,7 @@ impl Timeline {
             self.first_worker = drift.first_worker;
             return None;
         }
-        let table = Table::of(committed(&mut self.committed, data), &data.streaming);
+        let table = table(&mut self.committed, data, anchor);
         let last = table.agent_count() - 1;
         match action {
             Action::Select(Select::Left) => {
@@ -122,8 +123,8 @@ impl Timeline {
         None
     }
 
-    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData) {
-        let table = Table::of(committed(&mut self.committed, data), &data.streaming);
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, anchor: &CheckpointId) {
+        let table = table(&mut self.committed, data, anchor);
         let count = table.agent_count();
         self.selected = self.selected.min(count - 1);
         self.follow
@@ -227,10 +228,20 @@ fn shown(first_worker: &mut usize, target: usize, count: usize, width: u16) -> V
         .collect()
 }
 
-/// The committed part of the table, from the cache.
-fn committed<'a>(memo: &'a mut Memo<NodesKey, Committed>, data: &AppData) -> &'a Committed {
-    let (id, checkpoint) = data.session.active_checkpoint();
-    memo.get(data.session.nodes_key(id), || Committed::of(checkpoint))
+/// The table of the anchor checkpoint. The committed part comes from the cache.
+fn table<'a>(
+    memo: &'a mut Memo<NodesKey, Committed>,
+    data: &'a AppData,
+    anchor: &CheckpointId,
+) -> Table<'a> {
+    let nodes = data
+        .session
+        .tree
+        .get(anchor)
+        .map_or(&[][..], Checkpoint::nodes);
+    let committed = memo.get(data.session.nodes_key(anchor), || Committed::of(nodes));
+    let live = data.session.cursor == *anchor;
+    Table::of(committed, live.then_some(&data.streaming))
 }
 
 /// The row of `area` at `y`.
@@ -366,9 +377,8 @@ struct Committed {
 }
 
 impl Committed {
-    fn of(checkpoint: &Checkpoint) -> Self {
-        let steps = checkpoint
-            .nodes()
+    fn of(nodes: &[Node]) -> Self {
+        let steps = nodes
             .iter()
             .map(|node| {
                 let step = match node.kind() {
@@ -451,15 +461,16 @@ struct Table<'a> {
 }
 
 impl<'a> Table<'a> {
-    fn of(committed: &'a Committed, streaming: &Streaming) -> Self {
+    /// With no `streaming`, the table has no round in flight.
+    fn of(committed: &'a Committed, streaming: Option<&'a Streaming>) -> Self {
         let mut table = Self {
             committed,
             agents: Vec::new(),
             rows: Vec::new(),
         };
-        if !streaming.is_streaming() {
+        let Some(streaming) = streaming.filter(|streaming| streaming.is_streaming()) else {
             return table;
-        }
+        };
         let view = RoundView::live(streaming);
         let mut columns = committed.columns.clone();
         add_workers(
@@ -827,10 +838,10 @@ mod tests {
         crate::testing::age(&mut data.session);
         timeline.on_show();
         let cached = draw(width, 30, |frame| {
-            timeline.render(frame, frame.area(), data)
+            timeline.render(frame, frame.area(), data, &data.session.cursor)
         });
         let fresh = draw(width, 30, |frame| {
-            Timeline::default().render(frame, frame.area(), data)
+            Timeline::default().render(frame, frame.area(), data, &data.session.cursor)
         });
         assert_eq!(text(&cached), text(&fresh));
         assert_eq!(cached, fresh);
@@ -905,8 +916,29 @@ mod tests {
     }
 
     fn head(timeline: &mut Timeline, data: &AppData) -> String {
-        let buffer = draw(60, 10, |frame| timeline.render(frame, frame.area(), data));
+        let buffer = draw(60, 10, |frame| {
+            timeline.render(frame, frame.area(), data, &data.session.cursor)
+        });
         text(&buffer).lines().next().unwrap().to_string()
+    }
+
+    #[test]
+    fn a_timeline_off_the_cursor_shows_no_live_rows() {
+        let mut session = Session::default();
+        session.append_round(round(0, None));
+        let root = session.cursor.clone();
+        session.create_checkpoint(GameMode::Edit, "Gate".to_string(), None, false);
+        let mut data = app_data(session);
+        feed(&mut data, None, live_events()[0].clone());
+        let screen = |anchor: &CheckpointId| {
+            text(&draw(120, 30, |frame| {
+                Timeline::default().render(frame, frame.area(), &data, anchor)
+            }))
+        };
+        let stale = screen(&root);
+        assert!(stale.contains("Round 1"), "{stale}");
+        assert!(!stale.contains("live for"), "{stale}");
+        assert!(screen(&data.session.cursor).contains("live for"));
     }
 
     #[test]
@@ -985,7 +1017,7 @@ mod tests {
     /// The row of each text in the drawn timeline.
     fn rows_of<const N: usize>(data: &AppData, texts: [&str; N]) -> [usize; N] {
         let buffer = draw(120, 30, |frame| {
-            Timeline::default().render(frame, frame.area(), data)
+            Timeline::default().render(frame, frame.area(), data, &data.session.cursor)
         });
         let lines = text(&buffer);
         texts.map(|t| {

@@ -250,7 +250,7 @@ impl PaneState {
             Pane::SessionHub => self.session_hub.on_action(action, data),
             Pane::Inspect(..) => self.inspect.on_action(action),
             Pane::Timeline(anchor) => self.timeline.on_action(action, data, anchor),
-            Pane::Chat(..) => self.main_chat.on_action(action, data),
+            Pane::Chat(anchor) => self.main_chat.on_action(action, data, anchor),
             Pane::Worker(_, worker_id) => self
                 .worker_chat
                 .entry(worker_id.clone())
@@ -265,9 +265,10 @@ impl PaneState {
             spans.push(bread.gray());
         }
         spans.push(self.shown.title().bold());
-        if let Pane::Inspect(LoreAnchor { id, .. }) = &self.shown {
-            let campaign = data.session.active_campaign();
-            spans.push(match campaign.lore.find(id) {
+        if let Pane::Inspect(anchor) = &self.shown {
+            let id = &anchor.id;
+            let campaign = (data.session).campaign_at(&anchor.checkpoint, anchor.node.as_ref());
+            spans.push(match campaign.and_then(|campaign| campaign.lore.find(id)) {
                 Some(entry) => format!("{} {}", id.kind().icon(), entry.short_label()).magenta(),
                 None => id.to_string().red(),
             });
@@ -283,14 +284,14 @@ impl PaneState {
         match &self.shown {
             Pane::SessionSelect => self.session_picker.render(frame, inner, data, focused),
             Pane::SessionHub => self.session_hub.render(frame, inner, data, focused),
-            Pane::Inspect(anchor) => self.inspect.render(frame, inner, data, &anchor.id),
-            Pane::Chat(..) => self.main_chat.render(frame, inner, data, focused),
-            Pane::Timeline(..) => self.timeline.render(frame, inner, data),
-            Pane::Worker(_, id) => self
+            Pane::Inspect(anchor) => self.inspect.render(frame, inner, data, anchor),
+            Pane::Chat(anchor) => self.main_chat.render(frame, inner, data, anchor, focused),
+            Pane::Timeline(anchor) => self.timeline.render(frame, inner, data, anchor),
+            Pane::Worker(anchor, id) => self
                 .worker_chat
                 .entry(id.clone())
                 .or_insert_with(|| WorkerChat::new(id.clone()))
-                .render(frame, inner, data, focused),
+                .render(frame, inner, data, anchor, focused),
         }
     }
 }

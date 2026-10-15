@@ -1,4 +1,4 @@
-//! Inspect: one lore entry of the active campaign, in the format of the `inspect` tool.
+//! Inspect: one lore entry of one campaign version, in the format of the `inspect` tool.
 
 use myte_core::campaign::Campaign;
 use myte_core::command::Query;
@@ -9,6 +9,7 @@ use ratatui::prelude::*;
 
 use crate::action::Action;
 use crate::memo::Memo;
+use crate::pane::LoreAnchor;
 use crate::session::{CheckpointId, NodeId, SessionIdentity};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::wrap::wrap_and_tint;
@@ -21,7 +22,7 @@ pub struct InspectView {
     lines: Memo<InspectKey, Vec<Line<'static>>>,
 }
 
-/// The campaign comes from a round node of the active checkpoint, or from its seed.
+/// The campaign comes from a round node of the anchor checkpoint, or from its seed.
 #[derive(PartialEq)]
 struct InspectKey {
     session: SessionIdentity,
@@ -49,23 +50,29 @@ impl InspectView {
         None
     }
 
-    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, id: &LoreId) {
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, anchor: &LoreAnchor) {
+        let id = &anchor.id;
         if self.shown.as_ref() != Some(id) {
             self.shown = Some(id.clone());
             self.scroll = ScrollState::pager();
         }
         let area = area.inner(Margin::new(1, 0));
         let session = &data.session;
-        let (checkpoint_id, checkpoint) = session.active_checkpoint();
         let key = InspectKey {
             session: session.identity(),
-            checkpoint: checkpoint_id.clone(),
-            node: checkpoint.active_campaign_node().cloned(),
+            checkpoint: anchor.checkpoint.clone(),
+            node: anchor.node.clone(),
             id: id.clone(),
             width: area.width,
         };
-        let lines = self.lines.get(key, || {
-            inspect_lines(checkpoint.active_campaign(), id, area.width.into())
+        let campaign = session.campaign_at(&anchor.checkpoint, anchor.node.as_ref());
+        let lines = self.lines.get(key, || match campaign {
+            Some(campaign) => inspect_lines(campaign, id, area.width.into()),
+            None => vec![Line::from(
+                "This campaign version is gone: a newer round replaced it."
+                    .dark_gray()
+                    .italic(),
+            )],
         });
         self.scroll.readjust(area.height, lines.len());
         draw_lines(frame, area, lines.iter().skip(self.scroll.offset));
@@ -91,8 +98,9 @@ mod tests {
     use crate::testing::{app_data, draw, lorebook, text};
 
     fn render(view: &mut InspectView, data: &AppData, id: &LoreId) -> String {
+        let anchor = LoreAnchor::head(&data.session, id.clone());
         text(&draw(60, 20, |frame| {
-            view.render(frame, frame.area(), data, id)
+            view.render(frame, frame.area(), data, &anchor)
         }))
     }
 

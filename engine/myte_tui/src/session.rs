@@ -143,6 +143,13 @@ impl Session {
         self.active_checkpoint().1.awaiting()
     }
 
+    /// What the next round on a checkpoint accepts. An unknown ID awaits nothing.
+    pub fn awaiting_at(&self, id: &CheckpointId) -> &Awaiting {
+        self.tree
+            .get(id)
+            .map_or(&checkpoint::NOTHING, Checkpoint::awaiting)
+    }
+
     /// See [`NodesKey`]. An unknown ID gives the key of an empty checkpoint.
     pub fn nodes_key(&self, id: &CheckpointId) -> NodesKey {
         let nodes = self.tree.get(id).map_or(&[][..], Checkpoint::nodes);

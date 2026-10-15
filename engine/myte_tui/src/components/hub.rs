@@ -115,7 +115,7 @@ impl Hub {
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         let session = &data.session;
         let selected = self.sync(session);
-        let agents = AgentTree::of(data);
+        let agents = AgentTree::of(data, &selected);
         self.sync_agents(agents.as_ref());
         if let (Focus::Agents, Some(agents)) = (self.focus, &agents) {
             match action {
@@ -128,7 +128,7 @@ impl Hub {
                 }
                 Action::Select(_) => {}
                 Action::Submit => {
-                    let anchor = session.cursor.clone();
+                    let anchor = selected;
                     return Some(Effect::Show(match &agents.rows[self.agent].id {
                         None => Pane::Chat(anchor),
                         Some(id) => Pane::Worker(anchor, id.clone()),
@@ -170,9 +170,7 @@ impl Hub {
             }
             Action::Submit => Some(Effect::MoveCursor(selected)),
             Action::Edit(Edit::Type('c')) => Some(Effect::OpenNewCheckpoint),
-            Action::Edit(Edit::Type('t')) => {
-                Some(Effect::Show(Pane::Timeline(session.cursor.clone())))
-            }
+            Action::Edit(Edit::Type('t')) => Some(Effect::Show(Pane::Timeline(selected))),
             _ => None,
         }
     }
@@ -183,7 +181,7 @@ impl Hub {
         let checkpoint = &session.tree[&selected];
         let is_cursor = selected == session.cursor;
 
-        let agents = AgentTree::of(data);
+        let agents = AgentTree::of(data, &selected);
         self.sync_agents(agents.as_ref());
         let on_agents = self.focus == Focus::Agents;
 
@@ -356,7 +354,7 @@ fn render_keys(enter: &'static str) -> Vec<Line<'static>> {
         ("^P/^N", "Previous / next leaf"),
         ("Enter", enter),
         ("c", "New child of active"),
-        ("t", "Timeline of active"),
+        ("t", "Timeline of selected"),
     ];
     let key_width = keys.iter().map(|(key, _)| key.width()).max().unwrap_or(0);
     let lines = keys
