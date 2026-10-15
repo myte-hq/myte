@@ -158,8 +158,9 @@ impl<'a> HintLine<'a> {
             right.extend(right_keybind("Z", icons::stopped()));
         }
 
-        right.extend(right_keybind("O", icons::config()));
+        right.extend(right_keybind("V", icons::config()));
         right.extend(right_keybind("L", icons::console()));
+        right.extend(right_keybind("O", icons::session()));
         right.extend(right_keybind("H", icons::help()));
         right.extend(right_keybind("Q", icons::quit()));
 

@@ -249,6 +249,10 @@ pub const fn save() -> &'static str {
     "💾"
 }
 
+pub const fn session() -> &'static str {
+    "📂"
+}
+
 pub const fn config() -> &'static str {
     "⚙️"
 }
