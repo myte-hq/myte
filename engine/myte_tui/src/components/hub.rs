@@ -128,9 +128,10 @@ impl Hub {
                 }
                 Action::Select(_) => {}
                 Action::Submit => {
+                    let anchor = session.cursor.clone();
                     return Some(Effect::Show(match &agents.rows[self.agent].id {
-                        None => Pane::Chat,
-                        Some(id) => Pane::Worker(id.clone()),
+                        None => Pane::Chat(anchor),
+                        Some(id) => Pane::Worker(anchor, id.clone()),
                     }));
                 }
                 _ => return self.on_tree_action(action, data, selected),
@@ -164,10 +165,14 @@ impl Hub {
                 self.selected = Some(step(session, &selected, select));
                 None
             }
-            Action::Submit if selected == session.cursor => Some(Effect::Show(Pane::Chat)),
+            Action::Submit if selected == session.cursor => {
+                Some(Effect::Show(Pane::Chat(selected)))
+            }
             Action::Submit => Some(Effect::MoveCursor(selected)),
             Action::Edit(Edit::Type('c')) => Some(Effect::OpenNewCheckpoint),
-            Action::Edit(Edit::Type('t')) => Some(Effect::Show(Pane::Timeline)),
+            Action::Edit(Edit::Type('t')) => {
+                Some(Effect::Show(Pane::Timeline(session.cursor.clone())))
+            }
             _ => None,
         }
     }

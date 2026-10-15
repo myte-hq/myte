@@ -116,6 +116,22 @@ impl Checkpoint {
             .map(|node| &node.id)
     }
 
+    /// The campaign of the round of `node`, live or undone. `node == None` names the seed.
+    /// `None` when no node of this checkpoint has that ID and a campaign edit.
+    pub fn campaign_at(&self, node: Option<&NodeId>) -> Option<&Campaign> {
+        let Some(node) = node else {
+            return Some(&self.seed);
+        };
+        (self.nodes.iter().chain(&self.redo))
+            .find(|candidate| &candidate.id == node)
+            .and_then(|candidate| candidate.round()?.campaign.as_deref())
+    }
+
+    /// `true` when `node` is on the redo stack.
+    pub fn is_undone(&self, node: &NodeId) -> bool {
+        self.redo.iter().any(|candidate| &candidate.id == node)
+    }
+
     /// What the engine currently expects as its input format for the next round.
     /// A locked checkpoint awaits nothing.
     pub fn awaiting(&self) -> &Awaiting {
@@ -472,6 +488,33 @@ pub(crate) mod tests {
 
         checkpoint.undo();
         assert!(std::ptr::eq(checkpoint.active_campaign(), seed));
+    }
+
+    #[test]
+    fn campaign_at_finds_the_seed_live_and_undone_nodes() {
+        let mut checkpoint = Checkpoint::default();
+        let seed = checkpoint.campaign_at(None).unwrap() as *const Campaign;
+        assert!(std::ptr::eq(checkpoint.active_campaign(), seed));
+
+        checkpoint.append_round(Round {
+            campaign: Some(Box::default()),
+            ..completed()
+        });
+        checkpoint.append_round(completed());
+        let edit = checkpoint.active_campaign_node().unwrap().clone();
+        let plain = checkpoint.nodes()[1].id().clone();
+        assert!(checkpoint.campaign_at(Some(&edit)).is_some());
+        assert!(checkpoint.campaign_at(Some(&plain)).is_none());
+        assert!(!checkpoint.is_undone(&edit));
+
+        checkpoint.undo();
+        checkpoint.undo();
+        assert!(checkpoint.campaign_at(Some(&edit)).is_some());
+        assert!(checkpoint.is_undone(&edit));
+
+        checkpoint.append_round(completed());
+        assert!(checkpoint.campaign_at(Some(&edit)).is_none());
+        assert!(!checkpoint.is_undone(&edit));
     }
 
     #[test]

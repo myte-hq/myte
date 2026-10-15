@@ -20,7 +20,7 @@ use crate::components::save_as::SaveAs;
 use crate::components::settings::SettingsMenu;
 use crate::config::{self, ClientConfig};
 use crate::log::LogEntry;
-use crate::pane::{Pane, PaneState};
+use crate::pane::{LoreAnchor, Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, Session, SessionKey};
 use crate::state::streaming::{RoundEvent, Streaming, TaggedRoundEvent};
@@ -215,7 +215,7 @@ impl AppState {
         if self.data.streaming.is_streaming() {
             Some(Duration::from_millis(100))
         } else if self.data.show_console
-            || matches!(self.pane.shown(), Pane::SessionHub | Pane::Timeline)
+            || matches!(self.pane.shown(), Pane::SessionHub | Pane::Timeline(..))
         {
             Some(Duration::from_secs(1))
         } else {
@@ -323,7 +323,8 @@ impl Effect {
             Effect::Show(pane) => init_and_show(state, pane),
             Effect::Inspect(id) => {
                 state.popup = None;
-                init_and_show(state, Pane::Inspect(id));
+                let anchor = LoreAnchor::head(&state.data.session, id);
+                init_and_show(state, Pane::Inspect(anchor));
             }
             Effect::EnterSession(key) => enter_session(state, key),
             Effect::ContinueActiveSession => state.pane.show(Pane::SessionHub),
@@ -678,7 +679,9 @@ fn after_round(state: &mut AppState) {
 
 fn enter_session(state: &mut AppState, key: SessionKey) {
     if state.data.session_key.as_ref().is_some_and(|sk| sk == &key) {
-        state.pane.show(Pane::Chat);
+        state
+            .pane
+            .show(Pane::Chat(state.data.session.cursor.clone()));
         return;
     }
 
@@ -1046,7 +1049,7 @@ mod tests {
         assert_eq!(state.data.session.cursor, child);
 
         state.on_action(Action::Submit);
-        assert_eq!(state.pane.shown(), &Pane::Chat);
+        assert_eq!(state.pane.shown(), &Pane::Chat(child));
     }
 
     #[tokio::test]
@@ -1081,6 +1084,10 @@ mod tests {
         (state, ferryman, bell)
     }
 
+    fn inspect(state: &AppState, id: LoreId) -> Pane {
+        Pane::Inspect(LoreAnchor::head(&state.data.session, id))
+    }
+
     fn search_and_enter(state: &mut AppState, query: &str) {
         state.on_action(Action::Global(Global::Find));
         for ch in query.chars() {
@@ -1103,10 +1110,10 @@ mod tests {
 
         search_and_enter(&mut state, "brannoc");
         assert!(state.popup.is_none());
-        assert_eq!(state.pane.shown(), &Pane::Inspect(ferryman));
+        assert_eq!(state.pane.shown(), &inspect(&state, ferryman));
 
         search_and_enter(&mut state, "bell");
-        assert_eq!(state.pane.shown(), &Pane::Inspect(bell));
+        assert_eq!(state.pane.shown(), &inspect(&state, bell));
 
         state.on_action(Action::Global(Global::Close));
         assert_eq!(state.pane.shown(), &Pane::SessionHub, "Esc zooms out");
@@ -1123,14 +1130,14 @@ mod tests {
         state.on_action(Action::Global(Global::Close));
 
         state.on_action(Action::Global(Global::Back));
-        assert_eq!(state.pane.shown(), &Pane::Inspect(bell.clone()));
+        assert_eq!(state.pane.shown(), &inspect(&state, bell.clone()));
         state.on_action(Action::Global(Global::Back));
-        assert_eq!(state.pane.shown(), &Pane::Inspect(ferryman));
+        assert_eq!(state.pane.shown(), &inspect(&state, ferryman));
         state.on_action(Action::Global(Global::Back));
         assert_eq!(state.pane.shown(), &Pane::SessionHub);
         state.on_action(Action::Global(Global::Forward));
         state.on_action(Action::Global(Global::Forward));
-        assert_eq!(state.pane.shown(), &Pane::Inspect(bell));
+        assert_eq!(state.pane.shown(), &inspect(&state, bell));
     }
 
     #[test]
@@ -1142,7 +1149,7 @@ mod tests {
         search_and_enter(&mut state, "brannoc");
         state.on_action(Action::Global(Global::Find));
         state.on_action(Action::Global(Global::Back));
-        assert_eq!(state.pane.shown(), &Pane::Inspect(ferryman));
+        assert_eq!(state.pane.shown(), &inspect(&state, ferryman));
         assert!(state.popup.is_some());
     }
 

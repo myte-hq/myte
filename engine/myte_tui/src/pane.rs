@@ -16,10 +16,14 @@ use crate::components::hub::Hub;
 use crate::components::inspect::InspectView;
 use crate::components::session_picker::SessionPicker;
 use crate::components::timeline::Timeline;
+use crate::session::{CheckpointId, NodeId, Session};
 use crate::state::{AppData, Effect};
 use crate::ui::{INTERACTIVE, MID_DOT};
 
 /// Pane identifier, used to select pane component + data source.
+///
+/// Each pane that shows session content holds its anchor: the thing it shows. The anchor
+/// stays when the session cursor moves, so the pane history gives back the exact view.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub enum Pane {
     /// Session picker - replace loaded session or create new
@@ -27,15 +31,37 @@ pub enum Pane {
     SessionSelect,
     /// Session hub view - shows session stats and lists checkpoints.
     SessionHub,
-    /// One lore entry of the active campaign.
-    Inspect(LoreId),
-    /// Read-only table of the rounds of the active checkpoint: one row per event,
+    /// One lore entry of one campaign version.
+    Inspect(LoreAnchor),
+    /// Read-only table of the rounds of a checkpoint: one row per event,
     /// one column per agent.
-    Timeline,
-    /// Master agent chat
-    Chat,
-    /// View full worker chat history
-    Worker(WorkerId),
+    Timeline(CheckpointId),
+    /// Master agent chat of a checkpoint.
+    Chat(CheckpointId),
+    /// Full worker chat history, on the checkpoint that ran the worker.
+    Worker(CheckpointId, WorkerId),
+}
+
+/// A lore entry in one campaign version. A checkpoint and a node identify the version,
+/// see [`crate::session::Checkpoint::campaign_at`]. Nodes never change after they are made.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LoreAnchor {
+    pub checkpoint: CheckpointId,
+    /// The node of the round that made the campaign. `None` names the seed.
+    pub node: Option<NodeId>,
+    pub id: LoreId,
+}
+
+impl LoreAnchor {
+    /// The entry in the active campaign of the cursor checkpoint.
+    pub fn head(session: &Session, id: LoreId) -> Self {
+        let (checkpoint, active) = session.active_checkpoint();
+        Self {
+            checkpoint: checkpoint.clone(),
+            node: active.active_campaign_node().cloned(),
+            id,
+        }
+    }
 }
 
 impl Pane {
@@ -44,8 +70,8 @@ impl Pane {
             Pane::SessionSelect => "Sessions",
             Pane::SessionHub => "Hub",
             Pane::Inspect(..) => "Inspect",
-            Pane::Timeline => "Timeline",
-            Pane::Chat => "Chat",
+            Pane::Timeline(..) => "Timeline",
+            Pane::Chat(..) => "Chat",
             Pane::Worker(..) => "Worker Output",
         }
     }
@@ -54,7 +80,7 @@ impl Pane {
         match self {
             Pane::SessionSelect => &[],
             Pane::SessionHub => &["Session"],
-            Pane::Chat | Pane::Inspect(..) | Pane::Timeline | Pane::Worker(..) => {
+            Pane::Chat(..) | Pane::Inspect(..) | Pane::Timeline(..) | Pane::Worker(..) => {
                 &["Session", "Hub"]
             }
         }
@@ -64,7 +90,7 @@ impl Pane {
         match self {
             Pane::SessionSelect => None,
             Pane::SessionHub => Some(Pane::SessionSelect),
-            Pane::Inspect(..) | Pane::Chat | Pane::Timeline | Pane::Worker(..) => {
+            Pane::Inspect(..) | Pane::Chat(..) | Pane::Timeline(..) | Pane::Worker(..) => {
                 Some(Pane::SessionHub)
             }
         }
@@ -146,7 +172,7 @@ impl PaneState {
     }
 
     fn enter(&mut self, pane: Pane) {
-        if pane == Pane::Timeline {
+        if matches!(pane, Pane::Timeline(..)) {
             self.timeline.on_show();
         }
         self.shown = pane;
@@ -183,8 +209,8 @@ impl PaneState {
     /// Open or close find in the shown chat pane.
     pub fn toggle_find(&mut self) {
         match &self.shown {
-            Pane::Chat => self.main_chat.find.toggle(),
-            Pane::Worker(id) => self
+            Pane::Chat(..) => self.main_chat.find.toggle(),
+            Pane::Worker(_, id) => self
                 .worker_chat
                 .entry(id.clone())
                 .or_insert_with(|| WorkerChat::new(id.clone()))
@@ -197,8 +223,8 @@ impl PaneState {
     /// `true` while find is open in the shown chat pane.
     pub fn find_open(&self) -> bool {
         match &self.shown {
-            Pane::Chat => self.main_chat.find.is_open(),
-            Pane::Worker(id) => self
+            Pane::Chat(..) => self.main_chat.find.is_open(),
+            Pane::Worker(_, id) => self
                 .worker_chat
                 .get(id)
                 .is_some_and(|chat| chat.find.is_open()),
@@ -209,8 +235,8 @@ impl PaneState {
     /// Close find in the shown chat pane. Returns false when it was not open.
     pub fn close_find(&mut self) -> bool {
         match &self.shown {
-            Pane::Chat => self.main_chat.find.close(),
-            Pane::Worker(id) => self
+            Pane::Chat(..) => self.main_chat.find.close(),
+            Pane::Worker(_, id) => self
                 .worker_chat
                 .get_mut(id)
                 .is_some_and(|chat| chat.find.close()),
@@ -223,9 +249,9 @@ impl PaneState {
             Pane::SessionSelect => self.session_picker.on_action(action, data),
             Pane::SessionHub => self.session_hub.on_action(action, data),
             Pane::Inspect(..) => self.inspect.on_action(action),
-            Pane::Timeline => self.timeline.on_action(action, data),
-            Pane::Chat => self.main_chat.on_action(action, data),
-            Pane::Worker(worker_id) => self
+            Pane::Timeline(anchor) => self.timeline.on_action(action, data, anchor),
+            Pane::Chat(..) => self.main_chat.on_action(action, data),
+            Pane::Worker(_, worker_id) => self
                 .worker_chat
                 .entry(worker_id.clone())
                 .or_insert_with(|| WorkerChat::new(worker_id.clone()))
@@ -239,7 +265,7 @@ impl PaneState {
             spans.push(bread.gray());
         }
         spans.push(self.shown.title().bold());
-        if let Pane::Inspect(id) = &self.shown {
+        if let Pane::Inspect(LoreAnchor { id, .. }) = &self.shown {
             let campaign = data.session.active_campaign();
             spans.push(match campaign.lore.find(id) {
                 Some(entry) => format!("{} {}", id.kind().icon(), entry.short_label()).magenta(),
@@ -257,10 +283,10 @@ impl PaneState {
         match &self.shown {
             Pane::SessionSelect => self.session_picker.render(frame, inner, data, focused),
             Pane::SessionHub => self.session_hub.render(frame, inner, data, focused),
-            Pane::Inspect(id) => self.inspect.render(frame, inner, data, id),
-            Pane::Chat => self.main_chat.render(frame, inner, data, focused),
-            Pane::Timeline => self.timeline.render(frame, inner, data),
-            Pane::Worker(id) => self
+            Pane::Inspect(anchor) => self.inspect.render(frame, inner, data, &anchor.id),
+            Pane::Chat(..) => self.main_chat.render(frame, inner, data, focused),
+            Pane::Timeline(..) => self.timeline.render(frame, inner, data),
+            Pane::Worker(_, id) => self
                 .worker_chat
                 .entry(id.clone())
                 .or_insert_with(|| WorkerChat::new(id.clone()))
@@ -295,28 +321,36 @@ mod tests {
         PaneState::new(Pane::SessionHub)
     }
 
+    fn chat() -> Pane {
+        Pane::Chat(CheckpointId::from("a".to_string()))
+    }
+
+    fn timeline() -> Pane {
+        Pane::Timeline(CheckpointId::from("a".to_string()))
+    }
+
     #[test]
     fn back_and_forward_walk_the_shown_panes() {
         let mut panes = panes();
-        panes.show(Pane::Timeline);
-        panes.show(Pane::Chat);
+        panes.show(timeline());
+        panes.show(chat());
         assert!(panes.back());
-        assert_eq!(panes.shown(), &Pane::Timeline);
+        assert_eq!(panes.shown(), &timeline());
         assert!(panes.back());
         assert_eq!(panes.shown(), &Pane::SessionHub);
         assert!(!panes.back());
         assert!(panes.forward());
         assert!(panes.forward());
-        assert_eq!(panes.shown(), &Pane::Chat);
+        assert_eq!(panes.shown(), &chat());
         assert!(!panes.forward());
     }
 
     #[test]
     fn a_new_pane_clears_forward() {
         let mut panes = panes();
-        panes.show(Pane::Chat);
+        panes.show(chat());
         panes.back();
-        panes.show(Pane::Timeline);
+        panes.show(timeline());
         assert!(!panes.forward());
         assert!(panes.back());
         assert_eq!(panes.shown(), &Pane::SessionHub);
@@ -333,14 +367,14 @@ mod tests {
     fn the_history_drops_its_oldest_pane() {
         let mut panes = panes();
         for _ in 0..HISTORY {
-            panes.show(Pane::Chat);
-            panes.show(Pane::Timeline);
+            panes.show(chat());
+            panes.show(timeline());
         }
         let mut steps = 0;
         while panes.back() {
             steps += 1;
         }
         assert_eq!(steps, HISTORY);
-        assert_eq!(panes.shown(), &Pane::Timeline);
+        assert_eq!(panes.shown(), &timeline());
     }
 }

@@ -21,7 +21,7 @@ use crate::action::{Action, Select};
 use crate::memo::Memo;
 use crate::pane::Pane;
 use crate::session::checkpoint::NodeKind;
-use crate::session::{Checkpoint, NodesKey, Transcript};
+use crate::session::{Checkpoint, CheckpointId, NodesKey, Transcript};
 use crate::state::streaming::{Streaming, StreamingStatus};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::{age, fit};
@@ -86,7 +86,12 @@ impl Timeline {
         };
     }
 
-    pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
+    pub fn on_action(
+        &mut self,
+        action: Action,
+        data: &AppData,
+        anchor: &CheckpointId,
+    ) -> Option<Effect> {
         self.follow.last_input = Some(Instant::now());
         if let Some(drift) = self.follow.drift.take() {
             self.scroll.offset = drift.offset;
@@ -101,9 +106,10 @@ impl Timeline {
             }
             Action::Select(Select::Right) => self.selected = (self.selected + 1).min(last),
             Action::Submit => {
+                let anchor = anchor.clone();
                 let pane = match &table.agent(self.selected.min(last)).id {
-                    None => Pane::Chat,
-                    Some(id) => Pane::Worker(id.clone()),
+                    None => Pane::Chat(anchor),
+                    Some(id) => Pane::Worker(anchor, id.clone()),
                 };
                 return Some(Effect::Show(pane));
             }
@@ -921,6 +927,7 @@ mod tests {
     fn the_view_drifts_to_new_events_and_the_first_key_returns() {
         let mut data = app_data(Session::default());
         let mut timeline = Timeline::default();
+        let anchor = data.session.cursor.clone();
         feed(&mut data, None, live_events()[0].clone());
         let ids = [WorkerId::new(), WorkerId::new(), WorkerId::new()];
         start(&mut data, &ids[0], "alpha");
@@ -935,18 +942,18 @@ mod tests {
 
         assert!(
             timeline
-                .on_action(Action::Select(Select::Right), &data)
+                .on_action(Action::Select(Select::Right), &data, &anchor)
                 .is_none()
         );
         assert_eq!(timeline.selected, 0);
         let back = head(&mut timeline, &data);
         assert!(back.contains("alpha"), "{back}");
 
-        timeline.on_action(Action::Select(Select::Right), &data);
-        timeline.on_action(Action::Select(Select::Right), &data);
+        timeline.on_action(Action::Select(Select::Right), &data, &anchor);
+        timeline.on_action(Action::Select(Select::Right), &data, &anchor);
         assert!(head(&mut timeline, &data).contains("bravo"));
-        let effect = timeline.on_action(Action::Submit, &data);
-        assert!(matches!(effect, Some(Effect::Show(Pane::Worker(id))) if id == ids[1]));
+        let effect = timeline.on_action(Action::Submit, &data, &anchor);
+        assert!(matches!(effect, Some(Effect::Show(Pane::Worker(_, id))) if id == ids[1]));
 
         start(&mut data, &WorkerId::new(), "delta");
         head(&mut timeline, &data);

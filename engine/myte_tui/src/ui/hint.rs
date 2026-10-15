@@ -110,14 +110,14 @@ impl<'a> HintLine<'a> {
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind(UP_DOWN, "Scroll"));
                         }
-                        Pane::Timeline => {
+                        Pane::Timeline(..) => {
                             left.extend(left_keybind("Esc", "Hub"));
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind(LEFT_RIGHT, "Select agent"));
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind("Enter", "Open chat"));
                         }
-                        Pane::Chat => {
+                        Pane::Chat(..) => {
                             left.extend(left_keybind("Esc", "Hub"));
                             if !state.data.streaming.is_streaming() {
                                 for (key, action) in chat_keybinds(state) {
@@ -126,7 +126,7 @@ impl<'a> HintLine<'a> {
                                 }
                             }
                         }
-                        Pane::Worker(_worker_id) => {
+                        Pane::Worker(..) => {
                             left.extend(left_keybind("Esc", "Hub"));
                         }
                     }
@@ -148,7 +148,7 @@ impl<'a> HintLine<'a> {
         if matches!(state.pane.shown(), Pane::SessionHub | Pane::Inspect(..)) {
             right.extend(right_keybind("F", icons::search()));
         }
-        if matches!(state.pane.shown(), Pane::Chat | Pane::Worker(..)) {
+        if matches!(state.pane.shown(), Pane::Chat(..) | Pane::Worker(..)) {
             right.extend(right_keybind("F", icons::find()));
             if state.data.show_tool_calls {
                 right.extend(right_keybind("E", icons::hide_tool_calls()));

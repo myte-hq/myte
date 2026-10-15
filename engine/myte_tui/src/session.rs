@@ -154,6 +154,16 @@ impl Session {
         }
     }
 
+    /// The campaign of the round of `node` on a checkpoint, live or undone.
+    /// `node == None` names the seed. `None` for an unknown checkpoint or node.
+    pub fn campaign_at(
+        &self,
+        checkpoint: &CheckpointId,
+        node: Option<&NodeId>,
+    ) -> Option<&Campaign> {
+        self.tree.get(checkpoint)?.campaign_at(node)
+    }
+
     pub fn active_checkpoint_mut(&mut self) -> &mut Checkpoint {
         self.tree.get_mut(&self.cursor).unwrap()
     }
