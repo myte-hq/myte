@@ -35,18 +35,16 @@ const SEPARATOR_WIDTH: u16 = 3;
 /// when the agents leave room.
 const MIN_CELL_WIDTH: u16 = 27;
 
-/// How long the user must leave the timeline alone before new events move the view.
-const DRIFT_AFTER: Duration = Duration::from_secs(1);
-
 /// Read-only table of the rounds of one checkpoint: the anchor. The round in flight shows
 /// only when the anchor is the cursor.
 /// Each row is an event, each column is an agent. The master column stays pinned.
 /// Left and Right select an agent, and the worker columns scroll to keep it in view.
 /// Enter opens the chat of the selected agent.
 ///
-/// When a new event arrives and the user pressed no key for [`DRIFT_AFTER`], the view
-/// drifts: it shows the column of each new event and follows the bottom. The selection
-/// stays. The next key ends the drift, restores the view and does nothing else.
+/// While a round streams into the anchor, the view drifts: each new event moves the view to
+/// the bottom and to the column of the event. The selection stays, and Left or Right shows
+/// it again until the next event. When the round ends, the view shows the selected column.
+/// A timeline of another checkpoint has no round in flight, so it never drifts.
 ///
 /// The rows of the committed nodes are cached by the node list, see [`NodesKey`]. Nodes
 /// never change, so only this key matters. The round in flight and the age labels build at
@@ -78,13 +76,10 @@ impl Default for Timeline {
 }
 
 impl Timeline {
-    /// Start at the bottom, and wait [`DRIFT_AFTER`] before a drift.
+    /// Start at the bottom, with no drift.
     pub fn on_show(&mut self) {
         self.scroll.bottom();
-        self.follow = Follow {
-            last_input: Some(Instant::now()),
-            ..Follow::default()
-        };
+        self.follow = Follow::default();
     }
 
     pub fn on_action(
@@ -93,19 +88,17 @@ impl Timeline {
         data: &AppData,
         anchor: &CheckpointId,
     ) -> Option<Effect> {
-        self.follow.last_input = Some(Instant::now());
-        if let Some(drift) = self.follow.drift.take() {
-            self.scroll.offset = drift.offset;
-            self.first_worker = drift.first_worker;
-            return None;
-        }
         let table = table(&mut self.committed, data, anchor);
         let last = table.agent_count() - 1;
         match action {
             Action::Select(Select::Left) => {
-                self.selected = self.selected.min(last).saturating_sub(1)
+                self.selected = self.selected.min(last).saturating_sub(1);
+                self.follow.drift = None;
             }
-            Action::Select(Select::Right) => self.selected = (self.selected + 1).min(last),
+            Action::Select(Select::Right) => {
+                self.selected = (self.selected + 1).min(last);
+                self.follow.drift = None;
+            }
             Action::Submit => {
                 let anchor = anchor.clone();
                 let pane = match &table.agent(self.selected.min(last)).id {
@@ -127,15 +120,13 @@ impl Timeline {
         let table = table(&mut self.committed, data, anchor);
         let count = table.agent_count();
         self.selected = self.selected.min(count - 1);
-        self.follow
-            .update(table.live_counts(), self.scroll.offset, self.first_worker);
-        let target = match &self.follow.drift {
-            Some(drift) => {
-                self.scroll.bottom();
-                drift.column.min(count - 1)
-            }
-            None => self.selected,
-        };
+        if self.follow.update(table.is_live(), table.live_counts()) {
+            self.scroll.bottom();
+        }
+        let target = self
+            .follow
+            .drift
+            .map_or(self.selected, |column| column.min(count - 1));
         let shown = shown(&mut self.first_worker, target, count, area.width);
         let grid = Grid::new(&shown, area);
 
@@ -159,31 +150,27 @@ impl Timeline {
     }
 }
 
-/// Finds the new events of the round in flight, and starts or moves the drift.
+/// Finds the new events of the round in flight, and moves the drift.
 #[derive(Default)]
 struct Follow {
     /// The count of live events per column at the last draw. `None` until the first draw.
     seen: Option<Vec<usize>>,
-    /// `None` when the user pressed no key since the timeline was made.
-    last_input: Option<Instant>,
-    drift: Option<Drift>,
-}
-
-/// The view follows the events, and keeps the view to restore.
-struct Drift {
-    /// The column of the newest event.
-    column: usize,
-    offset: usize,
-    first_worker: usize,
+    /// The column of the newest event, while the view drifts.
+    drift: Option<usize>,
 }
 
 impl Follow {
-    /// Compare `counts` with the last draw. When a column got a new event and the user is
-    /// idle, drift to it. When more columns got one, the rightmost wins.
-    fn update(&mut self, counts: Vec<usize>, offset: usize, first_worker: usize) {
+    /// Compare `counts` with the last draw. Returns true when a column got a new event, and
+    /// drifts to it. When more columns got one, the rightmost wins.
+    /// With no round in flight, the drift ends.
+    fn update(&mut self, live: bool, counts: Vec<usize>) -> bool {
         let seen = self.seen.replace(counts);
+        if !live {
+            self.drift = None;
+            return false;
+        }
         let (Some(seen), Some(counts)) = (seen, &self.seen) else {
-            return;
+            return false;
         };
         let grown = counts
             .iter()
@@ -191,19 +178,10 @@ impl Follow {
             .rev()
             .find(|(column, n)| **n > seen.get(*column).copied().unwrap_or(0));
         let Some((column, _)) = grown else {
-            return;
+            return false;
         };
-        match &mut self.drift {
-            Some(drift) => drift.column = column,
-            None if self.last_input.is_none_or(|at| at.elapsed() >= DRIFT_AFTER) => {
-                self.drift = Some(Drift {
-                    column,
-                    offset,
-                    first_worker,
-                });
-            }
-            None => {}
-        }
+        self.drift = Some(column);
+        true
     }
 }
 
@@ -491,6 +469,11 @@ impl<'a> Table<'a> {
         self.committed.agents.len() + self.agents.len()
     }
 
+    /// `true` when the table has a round in flight. Its rows start with a divider.
+    fn is_live(&self) -> bool {
+        !self.rows.is_empty()
+    }
+
     fn agent(&self, column: usize) -> &Agent {
         let committed = &self.committed.agents;
         committed
@@ -521,7 +504,7 @@ impl<'a> Table<'a> {
 
     /// The agent names, their titles and a rule. The name of the selected agent shows
     /// reversed. A name marks the columns hidden next to it with ‹ and ›.
-    /// During a drift, the rule says how to return.
+    /// During a drift, the rule says so.
     fn draw_head(
         &self,
         frame: &mut Frame,
@@ -565,10 +548,7 @@ impl<'a> Table<'a> {
             Some(self.agent(column).title.as_str().gray())
         });
         let note = if drifting {
-            format!(
-                " {} following events · press a key to return ",
-                icons::dotted_circle()
-            )
+            format!(" {} following events ", icons::dotted_circle())
         } else {
             String::new()
         };
@@ -956,7 +936,7 @@ mod tests {
     }
 
     #[test]
-    fn the_view_drifts_to_new_events_and_the_first_key_returns() {
+    fn the_active_view_drifts_to_new_events_until_the_round_ends() {
         let mut data = app_data(Session::default());
         let mut timeline = Timeline::default();
         let anchor = data.session.cursor.clone();
@@ -972,27 +952,43 @@ mod tests {
         assert!(drifted.contains("charlie"), "{drifted}");
         assert_eq!(timeline.selected, 0);
 
-        assert!(
-            timeline
-                .on_action(Action::Select(Select::Right), &data, &anchor)
-                .is_none()
-        );
-        assert_eq!(timeline.selected, 0);
-        let back = head(&mut timeline, &data);
-        assert!(back.contains("alpha"), "{back}");
-
         timeline.on_action(Action::Select(Select::Right), &data, &anchor);
-        timeline.on_action(Action::Select(Select::Right), &data, &anchor);
-        assert!(head(&mut timeline, &data).contains("bravo"));
-        let effect = timeline.on_action(Action::Submit, &data, &anchor);
-        assert!(matches!(effect, Some(Effect::Show(Pane::Worker(_, id))) if id == ids[1]));
+        assert_eq!(timeline.selected, 1);
+        assert!(head(&mut timeline, &data).contains("alpha"));
 
         start(&mut data, &WorkerId::new(), "delta");
-        head(&mut timeline, &data);
-        assert!(
-            timeline.follow.drift.is_none(),
-            "the user pressed a key less than 1 s ago"
-        );
+        assert!(head(&mut timeline, &data).contains("delta"));
+        let effect = timeline.on_action(Action::Submit, &data, &anchor);
+        assert!(matches!(effect, Some(Effect::Show(Pane::Worker(_, id))) if id == ids[0]));
+
+        let end = StreamEvent::End {
+            output: crate::state::streaming::tests::output(
+                RoundEnd::Completed { op: None },
+                Awaiting::Message,
+            ),
+        };
+        data.streaming.on_stream_event(end, &mut data.session);
+        assert!(head(&mut timeline, &data).contains("alpha"));
+        assert!(timeline.follow.drift.is_none());
+    }
+
+    #[test]
+    fn a_timeline_off_the_cursor_never_drifts() {
+        let mut session = Session::default();
+        let root = session.cursor.clone();
+        session.create_checkpoint(GameMode::Edit, "Gate".to_string(), None, false);
+        let mut data = app_data(session);
+        let mut timeline = Timeline::default();
+        feed(&mut data, None, live_events()[0].clone());
+        let draw_root = |timeline: &mut Timeline, data: &AppData| {
+            draw(60, 10, |frame| {
+                timeline.render(frame, frame.area(), data, &root)
+            });
+        };
+        draw_root(&mut timeline, &data);
+        start(&mut data, &WorkerId::new(), "alpha");
+        draw_root(&mut timeline, &data);
+        assert!(timeline.follow.drift.is_none());
     }
 
     fn harness(data: &mut AppData, ev: HarnessEvent) {
