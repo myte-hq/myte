@@ -209,9 +209,21 @@ impl PaneState {
         self.forward.clear();
     }
 
+    /// Show `pane`. A pane other than the shown one starts with a fresh scroll:
+    /// a pager at the top, a chat or a timeline at the bottom.
     fn enter(&mut self, pane: Pane) {
-        if matches!(pane, Pane::Timeline(..)) {
-            self.timeline.on_show();
+        if pane != self.shown {
+            match &pane {
+                Pane::SessionSelect | Pane::SessionHub => {}
+                Pane::Inspect(..) => self.inspect.on_show(),
+                Pane::Timeline(..) => self.timeline.on_show(),
+                Pane::Chat(..) => self.main_chat.on_show(),
+                Pane::Worker(_, id) => self
+                    .worker_chat
+                    .entry(id.clone())
+                    .or_insert_with(|| WorkerChat::new(id.clone()))
+                    .on_show(),
+            }
         }
         self.shown = pane;
     }
@@ -406,6 +418,23 @@ mod tests {
         let mut panes = panes();
         panes.show(Pane::SessionHub);
         assert!(!panes.back());
+    }
+
+    #[test]
+    fn a_new_pane_starts_at_the_bottom_of_its_chat() {
+        let data = crate::testing::app_data(Session::default());
+        let mut panes = panes();
+        let chat = Pane::Chat(data.session.cursor.clone());
+        let scrolled = |panes: &PaneState| !panes.main_chat.transcript().scroll().sticky;
+        panes.show(chat.clone());
+        panes.on_action(Action::Scroll(crate::action::Scroll::PageUp), &data);
+        assert!(scrolled(&panes));
+
+        panes.show(chat.clone());
+        assert!(scrolled(&panes), "the shown pane keeps its scroll");
+        panes.show(Pane::SessionHub);
+        panes.show(chat);
+        assert!(!scrolled(&panes));
     }
 
     #[test]

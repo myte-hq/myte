@@ -17,8 +17,6 @@ use crate::ui::{draw_lines, markdown};
 
 pub struct InspectView {
     scroll: ScrollState,
-    /// The entry of the last render. A new entry starts at the top.
-    shown: Option<LoreId>,
     lines: Memo<InspectKey, Vec<Line<'static>>>,
 }
 
@@ -36,13 +34,17 @@ impl Default for InspectView {
     fn default() -> Self {
         Self {
             scroll: ScrollState::pager(),
-            shown: None,
             lines: Memo::default(),
         }
     }
 }
 
 impl InspectView {
+    /// Start at the top.
+    pub fn on_show(&mut self) {
+        self.scroll = ScrollState::pager();
+    }
+
     pub fn on_action(&mut self, action: Action) -> Option<Effect> {
         if let Some(scroll) = action.pager_scroll() {
             self.scroll.process(scroll);
@@ -52,10 +54,6 @@ impl InspectView {
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, anchor: &LoreAnchor) {
         let id = &anchor.id;
-        if self.shown.as_ref() != Some(id) {
-            self.shown = Some(id.clone());
-            self.scroll = ScrollState::pager();
-        }
         let area = area.inner(Margin::new(1, 0));
         let session = &data.session;
         let key = InspectKey {

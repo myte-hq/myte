@@ -165,6 +165,11 @@ impl TranscriptView {
         }
     }
 
+    /// Start at the bottom.
+    pub fn on_show(&mut self) {
+        self.scroll.bottom();
+    }
+
     pub fn on_scroll(&mut self, scroll: Scroll) {
         self.scroll.process(scroll);
     }

@@ -93,6 +93,16 @@ impl ChoiceState {
 }
 
 impl MainChat {
+    /// Start at the bottom.
+    pub fn on_show(&mut self) {
+        self.transcript.on_show();
+    }
+
+    #[cfg(test)]
+    pub fn transcript(&self) -> &TranscriptView {
+        &self.transcript
+    }
+
     pub fn on_action(
         &mut self,
         action: Action,
@@ -545,6 +555,11 @@ impl WorkerChat {
             transcript: TranscriptView::new(Some(target.clone())),
             find: FindView::new(Some(target)),
         }
+    }
+
+    /// Start at the bottom.
+    pub fn on_show(&mut self) {
+        self.transcript.on_show();
     }
 
     pub fn on_action(&mut self, action: Action) -> Option<Effect> {
