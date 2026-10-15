@@ -193,7 +193,11 @@ impl AppState {
         }
         match ev.event {
             RoundEvent::Stream(event) => {
+                let cursor = self.data.session.cursor.clone();
                 if self.data.on_stream_event(event) {
+                    if self.data.session.cursor != cursor {
+                        follow_chat(self, cursor);
+                    }
                     after_round(self);
                 }
             }
@@ -694,6 +698,20 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
             false
         }
     }
+}
+
+/// A checkpoint op of the agent moved the cursor away from `old`. A shown chat of `old`
+/// follows the cursor. No other pane follows. Alt+Left goes back to the old chat.
+/// The chat input belongs to the checkpoint left behind, as with a manual move.
+fn follow_chat(state: &mut AppState, old: CheckpointId) {
+    if *state.pane.shown() != Pane::Chat(old) {
+        return;
+    }
+    state.pane.close_find();
+    state.pane.clear_chat_input();
+    state
+        .pane
+        .show(Pane::Chat(state.data.session.cursor.clone()));
 }
 
 /// After a committed round: a failed round starts a recovery round at once when
@@ -1442,16 +1460,10 @@ mod tests {
         assert!(state.data.session.active_checkpoint().1.nodes().is_empty());
     }
 
-    #[tokio::test]
-    async fn an_agent_checkpoint_keeps_the_hub_selection_until_esc() {
-        let _guard = ENV_LOCK.lock().unwrap();
-        redirect_data_dir("myte_tui_hub_selection_test");
-
-        let mut state = app();
-        let root = state.data.session.cursor.clone();
-        screen(&mut state);
-        assert_eq!(view_status(&mut state), ViewStatus::Current);
-        start_draft(&mut state);
+    /// Run a round that ends with a checkpoint op. Returns the new cursor.
+    fn agent_checkpoint(state: &mut AppState) -> CheckpointId {
+        let old = state.data.session.cursor.clone();
+        start_draft(state);
         let op = myte_dm::session::SessionOp::Checkpoint {
             stamp: "At the gate".to_string(),
             message: None,
@@ -1466,8 +1478,64 @@ mod tests {
                 output: crate::state::streaming::tests::output(end, next),
             }),
         });
+        let new = state.data.session.cursor.clone();
+        assert_ne!(new, old);
+        new
+    }
+
+    #[tokio::test]
+    async fn the_chat_follows_an_agent_checkpoint() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_chat_follow_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        state.pane.show(Pane::Chat(root.clone()));
+        state.pane.toggle_find();
+        state.pane.set_chat_input("half a thought".to_string());
+
+        let child = agent_checkpoint(&mut state);
+        assert_eq!(state.pane.shown(), &Pane::Chat(child));
+        assert!(!state.pane.find_open());
+        assert!(state.pane.chat_input().is_empty());
+        assert_eq!(view_status(&mut state), ViewStatus::Current);
+
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(state.pane.shown(), &Pane::Chat(root));
+    }
+
+    #[tokio::test]
+    async fn only_the_chat_of_the_old_cursor_follows() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_chat_no_follow_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        state.pane.show(Pane::Timeline(root.clone()));
+        agent_checkpoint(&mut state);
+        assert_eq!(state.pane.shown(), &Pane::Timeline(root.clone()));
+
         let child = state.data.session.cursor.clone();
-        assert_ne!(child, root);
+        state.data.session.move_cursor(&root);
+        state
+            .data
+            .session
+            .create_checkpoint(GameMode::Edit, "Fork".to_string(), None, false);
+        state.pane.show(Pane::Chat(child.clone()));
+        agent_checkpoint(&mut state);
+        assert_eq!(state.pane.shown(), &Pane::Chat(child));
+    }
+
+    #[tokio::test]
+    async fn an_agent_checkpoint_keeps_the_hub_selection_until_esc() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_hub_selection_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        screen(&mut state);
+        assert_eq!(view_status(&mut state), ViewStatus::Current);
+        let child = agent_checkpoint(&mut state);
 
         let to_cursor = ViewStatus::Stale {
             reason: None,
