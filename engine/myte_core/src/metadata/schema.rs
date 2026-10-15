@@ -142,7 +142,7 @@ pub enum FieldKind {
 /// Float literals always land in Number, even 11.0, so serialize and
 /// deserialize are exact inverses. Leniency between number and integer
 /// is kind-directed and lives in `FieldValue::coerce`.
-#[derive(Debug, Display, Clone, Serialize, Deserialize, JsonSchema, TS)]
+#[derive(Debug, Display, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[ts(export_to = "core/")]
 #[serde(untagged)]
 #[display("{_0}")]

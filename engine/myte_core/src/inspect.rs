@@ -57,6 +57,7 @@ impl Query for Inspect {
     }
 }
 
+#[derive(Debug, PartialEq)]
 pub enum Inspection<'c> {
     NotFound(LoreId),
     Found {

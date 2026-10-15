@@ -92,7 +92,7 @@ macro_rules! entry {
         label = $($label:ident).+ $(,)?
     ) => {
         ::paste::paste! {
-            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+            #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
             #[ts(export_to = "core/")]
             $(#[$struct_attr])*
             $struct_vis struct $entry {
@@ -192,7 +192,7 @@ macro_rules! entry {
         singleton $(,)?
     ) => {
         ::paste::paste! {
-            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+            #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
             #[ts(export_to = "core/")]
             $(#[$struct_attr])*
             $struct_vis struct $entry {

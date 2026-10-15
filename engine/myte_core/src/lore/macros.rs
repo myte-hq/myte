@@ -226,7 +226,7 @@ macro_rules! lorebook {
         }
 
         /// Enumerates lore references for all lore kinds.
-        #[derive(Debug, ::derive_more::From)]
+        #[derive(Debug, PartialEq, ::derive_more::From)]
         pub enum LoreRef<'a> {
             $($kind(&'a $kind),)+
         }
