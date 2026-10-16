@@ -12,13 +12,12 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
 use crate::components::console::ConsoleState;
-use crate::components::export::{Export, Mode};
+use crate::components::create_branch::CreateBranch;
+use crate::components::export::{self, Export};
 use crate::components::help::Help;
 use crate::components::lore_search::LoreSearch;
 use crate::components::menu::{Menu, Sub, SubMenu};
-use crate::components::new_checkpoint::NewCheckpoint;
-use crate::components::save_as::SaveAs;
-use crate::components::session_picker::SessionPicker;
+use crate::components::sessions::{self, Sessions};
 use crate::components::settings::SettingsMenu;
 use crate::config::{self, ClientConfig};
 use crate::log::LogEntry;
@@ -26,7 +25,7 @@ use crate::pane::{LoreAnchor, Pane, PaneState};
 use crate::persistence::{
     self, ANON_KEY, CampaignListItem, SessionKind, SessionListItem, SessionListItemKind,
 };
-use crate::session::{CheckpointId, Session, SessionKey};
+use crate::session::{BRANCH_KICKOFF, CheckpointId, Session, SessionKey};
 use crate::state::streaming::{RoundEvent, Streaming, TaggedRoundEvent};
 use crate::tasks::{self, AbortOnDrop, TaskEvent};
 
@@ -114,7 +113,7 @@ impl Detail {
 
 pub enum Popup {
     Menu(Menu),
-    NewCheckpoint(NewCheckpoint),
+    CreateBranch(CreateBranch),
     Help(Help),
     Search(LoreSearch),
 }
@@ -224,7 +223,7 @@ impl AppState {
             _ => {
                 let effect = match &mut self.popup {
                     Some(Popup::Menu(popup)) => popup.on_action(action, &self.data),
-                    Some(Popup::NewCheckpoint(popup)) => popup.on_action(action),
+                    Some(Popup::CreateBranch(popup)) => popup.on_action(action),
                     Some(Popup::Help(popup)) => popup.on_action(action),
                     Some(Popup::Search(popup)) => popup.on_action(action, &self.data),
                     None if self.data.show_console => self.console.on_action(action, &self.data),
@@ -349,12 +348,11 @@ pub enum Effect {
     Quit,
     /// Start a round that answers the current `Awaiting` of the session.
     SendReply(Reply),
-    OpenNewCheckpoint,
-    /// Stamp and lock the active checkpoint, and open a child of it.
-    CreateCheckpoint {
+    OpenCreateBranch,
+    /// Stamp and lock the active checkpoint, and open a branch of it.
+    CreateBranch {
         mode: GameMode,
         stamp: String,
-        message: Option<String>,
     },
     /// Close the popup and show a pane.
     Show(Pane),
@@ -362,7 +360,9 @@ pub enum Effect {
     Replace(Pane),
     /// Close the popup and inspect a lore entry.
     Inspect(LoreAnchor),
+    /// Open the session with this key, or start a new one.
     EnterSession(SessionKey),
+    /// Write the session to the file of this key, and keep the key.
     SaveSessionAs(SessionKey),
     /// Write the campaign of the viewed checkpoint to a campaign file.
     ExportCampaign(String),
@@ -384,12 +384,8 @@ impl Effect {
         match self {
             Effect::Quit => save_and_quit(state),
             Effect::SendReply(reply) => submit_reply(state, reply),
-            Effect::OpenNewCheckpoint => open_new_checkpoint(state),
-            Effect::CreateCheckpoint {
-                mode,
-                stamp,
-                message,
-            } => create_checkpoint(state, mode, stamp, message),
+            Effect::OpenCreateBranch => open_create_branch(state),
+            Effect::CreateBranch { mode, stamp } => create_branch(state, mode, stamp),
             Effect::Show(pane) => {
                 state.popup = None;
                 state.pane.show(pane);
@@ -431,37 +427,17 @@ fn walk_history(state: &mut AppState, step: fn(&mut PaneState) -> bool) {
     step(&mut state.pane);
 }
 
-fn save_session_as(state: &mut AppState, new_key: SessionKey) {
-    state.popup = None; // NOTE: side effect; close assumes a save-as popup.
-
-    // Save-as copies: the new key becomes current,
-    // the old file stays on disk as an archive.
-    if let Err(err) = persistence::save_session(&state.data.session, &new_key) {
-        tracing::warn!("cannot save {new_key}: {err}");
+/// Save copies: the key becomes current, and the file of the old key stays on disk.
+/// Save writes an empty session too. The key of the anonymous session clears the key.
+fn save_session_as(state: &mut AppState, key: SessionKey) {
+    state.popup = None;
+    if let Err(err) = persistence::save_session(&state.data.session, &key) {
+        tracing::error!("cannot save the session to {key}: {err:#}");
+        return;
     }
-    state.data.session_key = Some(new_key.clone());
+    tracing::info!("session saved to {key}");
+    state.data.session_key = (key != ANON_KEY).then_some(key);
     state.remember_session();
-    if !state
-        .data
-        .session_dir
-        .iter()
-        .any(|item| item.key == *new_key)
-    {
-        state.data.session_dir.push(SessionListItem {
-            key: new_key.to_string(),
-            kind: SessionListItemKind::Valid {
-                title: state
-                    .data
-                    .session
-                    .active_campaign()
-                    .brief
-                    .title
-                    .as_ref()
-                    .map(|title| title.to_string()),
-                kind: SessionKind::default(),
-            },
-        });
-    }
 }
 
 fn handle_global_action(state: &mut AppState, action: Global) {
@@ -472,13 +448,13 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::Back => walk_history(state, PaneState::back),
         Global::Forward => walk_history(state, PaneState::forward),
         Global::ShowHelp => toggle_help(state),
-        Global::ShowSessions if state.data.streaming.is_streaming() => {}
-        Global::ShowSessions => toggle_sub_menu(state, Sub::Sessions),
-        Global::ShowConfig => toggle_sub_menu(state, Sub::Settings),
-        Global::SaveAs => toggle_sub_menu(state, Sub::SaveAs),
-        Global::Export => toggle_sub_menu(state, Sub::Export),
+        Global::Open if state.data.streaming.is_streaming() => {}
+        Global::Open => toggle_sub_menu(state, Sub::Open),
+        Global::Save => toggle_sub_menu(state, Sub::Save),
         Global::Import if state.data.streaming.is_streaming() => {}
         Global::Import => toggle_sub_menu(state, Sub::Import),
+        Global::Export => toggle_sub_menu(state, Sub::Export),
+        Global::ShowConfig => toggle_sub_menu(state, Sub::Settings),
         Global::Close => context_aware_close(state),
         Global::Quit => save_and_quit(state),
         Global::Interrupt => interrupt_streaming(state),
@@ -546,7 +522,7 @@ fn toggle_help(state: &mut AppState) {
     }
 }
 
-/// Ctrl+O, Ctrl+V, Ctrl+E, Ctrl+I and Ctrl+S. Over the menu or over no popup, open the sub-menu.
+/// Ctrl+O, Ctrl+S, Ctrl+I, Ctrl+E and Ctrl+V. Over the menu or over no popup, open the sub-menu.
 /// When it is open, close it as Esc does, but without the inner close of the settings.
 fn toggle_sub_menu(state: &mut AppState, sub: Sub) {
     match &mut state.popup {
@@ -561,27 +537,38 @@ fn toggle_sub_menu(state: &mut AppState, sub: Sub) {
 }
 
 fn open_sub_menu(state: &mut AppState, sub: Sub) {
-    let sub = match sub {
-        Sub::Sessions => {
-            match persistence::find_sessions() {
-                Ok(dir) => state.data.session_dir = dir,
-                Err(err) => tracing::error!("{err}"),
-            }
-            SubMenu::Sessions(SessionPicker::default())
-        }
-        Sub::Settings => return state.open_config(None),
-        Sub::Export => return open_export(state, Mode::Export),
-        Sub::Import => return open_export(state, Mode::Import),
-        Sub::SaveAs => {
-            SubMenu::SaveAs(SaveAs::new(state.data.session_key.as_deref().unwrap_or("")))
-        }
+    match sub {
+        Sub::Open => open_sessions(state, sessions::Mode::Open),
+        Sub::Save => open_sessions(state, sessions::Mode::Save),
+        Sub::Import => open_export(state, export::Mode::Import),
+        Sub::Export => open_export(state, export::Mode::Export),
+        Sub::Settings => state.open_config(None),
+    }
+}
+
+/// List the session files, then show the session picker in `mode`. An open picker switches
+/// its mode and keeps its query. A new save starts with the key of the current session.
+fn open_sessions(state: &mut AppState, mode: sessions::Mode) {
+    match persistence::find_sessions() {
+        Ok(dir) => state.data.session_dir = dir,
+        Err(err) => tracing::error!("{err}"),
+    }
+    if let Some(Popup::Menu(menu)) = &mut state.popup
+        && let Some(sessions) = menu.sessions_mut()
+    {
+        sessions.set_mode(mode);
+        return;
+    }
+    let query = match mode {
+        sessions::Mode::Open => "",
+        sessions::Mode::Save => state.data.session_key.as_deref().unwrap_or(""),
     };
-    state.show_sub_menu(sub);
+    state.show_sub_menu(SubMenu::Sessions(Sessions::new(mode, query)));
 }
 
 /// List the campaign files, then show the export popup in `mode`. An open export popup
 /// switches its mode and keeps its query. A new export starts with the key of the last export.
-fn open_export(state: &mut AppState, mode: Mode) {
+fn open_export(state: &mut AppState, mode: export::Mode) {
     match persistence::find_campaigns() {
         Ok(dir) => state.data.campaign_dir = dir,
         Err(err) => tracing::error!("{err}"),
@@ -593,8 +580,8 @@ fn open_export(state: &mut AppState, mode: Mode) {
         return;
     }
     let query = match mode {
-        Mode::Export => state.data.session.export_key.as_deref().unwrap_or(""),
-        Mode::Import => "",
+        export::Mode::Export => state.data.session.export_key.as_deref().unwrap_or(""),
+        export::Mode::Import => "",
     };
     state.show_sub_menu(SubMenu::Export(Export::new(mode, query)));
 }
@@ -680,41 +667,43 @@ fn apply_settings(state: &mut AppState, mut settings: ClientConfig) {
     tracing::info!("switched to {}", state.data.provider.label());
 }
 
-/// A new child of the viewed checkpoint. On a locked checkpoint, it is a branch.
-fn open_new_checkpoint(state: &mut AppState) {
+/// A new branch of the viewed checkpoint.
+fn open_create_branch(state: &mut AppState) {
     if state.popup.is_some() {
         return;
     }
     if state.data.streaming.is_streaming() {
-        tracing::warn!("cannot create a checkpoint while streaming");
+        tracing::warn!("cannot create a branch while streaming");
         return;
     }
     if !adopt(state) {
         return;
     }
     let (_, active) = state.data.session.active_checkpoint();
-    state.popup = Some(Popup::NewCheckpoint(NewCheckpoint::new(
+    state.popup = Some(Popup::CreateBranch(CreateBranch::new(
         active.mode.clone(),
         active.stamp(),
     )));
 }
 
-/// The draft of the parent goes: its chat is locked now. A hub of the parent moves to the
-/// new child.
-fn create_checkpoint(state: &mut AppState, mode: GameMode, stamp: String, message: Option<String>) {
+/// The branch kicks off with [`BRANCH_KICKOFF`]. The draft of the parent goes: its chat is
+/// locked now. A hub of the parent moves to the branch.
+fn create_branch(state: &mut AppState, mode: GameMode, stamp: String) {
     state.popup = None;
     if state.data.streaming.is_streaming() {
-        tracing::warn!("cannot create a checkpoint while streaming");
+        tracing::warn!("cannot create a branch while streaming");
         return;
     }
     if !adopt(state) {
         return;
     }
     let parent = state.data.session.cursor.clone();
-    state
-        .data
-        .session
-        .create_checkpoint(mode, stamp, message, Author::User);
+    state.data.session.create_checkpoint(
+        mode,
+        stamp,
+        Some(BRANCH_KICKOFF.to_string()),
+        Author::Engine,
+    );
     state.data.streaming.reset();
     state.pane.clear_draft(&parent);
     if *state.pane.shown() == Pane::Hub(parent) {
@@ -741,9 +730,12 @@ fn move_cursor(state: &mut AppState, id: CheckpointId) -> bool {
 }
 
 fn context_aware_close(state: &mut AppState) {
-    if let Some(Popup::Menu(menu)) = &mut state.popup
-        && menu.on_close()
-    {
+    let inner_close = match &mut state.popup {
+        Some(Popup::Menu(menu)) => menu.on_close(),
+        Some(Popup::CreateBranch(popup)) => popup.on_close(),
+        _ => false,
+    };
+    if inner_close {
         return;
     }
     if state.popup.is_some() {
@@ -920,7 +912,7 @@ fn after_round(state: &mut AppState) {
     }
 }
 
-/// The menu greys out Sessions while a round streams. The check here is a fallback.
+/// The menu greys out Open while a round streams. The check here is a fallback.
 fn enter_session(state: &mut AppState, key: SessionKey) {
     if state.data.session_key.as_ref().is_some_and(|sk| sk == &key) {
         state.popup = None;
@@ -1060,11 +1052,11 @@ mod tests {
         state.pane.set_chat_input(&cursor, text.to_string());
     }
 
-    /// Hub -> menu -> Sessions.
+    /// Hub -> menu -> Open.
     fn open_picker(state: &mut AppState) {
         state.on_action(Action::Global(Global::Close));
         state.on_action(Action::Edit(Edit::Type('2')));
-        assert_eq!(open_menu(state), Some((Some(Sub::Sessions), false)));
+        assert_eq!(open_menu(state), Some((Some(Sub::Open), false)));
     }
 
     /// The open sub-menu of the menu popup, and whether it is standalone.
@@ -1258,7 +1250,7 @@ mod tests {
     }
 
     #[test]
-    fn hub_key_stamps_the_checkpoint_and_opens_a_child() {
+    fn hub_key_stamps_the_checkpoint_and_opens_a_branch() {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_checkpoint_test");
 
@@ -1267,20 +1259,22 @@ mod tests {
         let root = state.data.session.cursor.clone();
 
         state.on_action(Action::Edit(Edit::Type('c')));
-        assert!(matches!(state.popup, Some(Popup::NewCheckpoint(..))));
+        assert!(matches!(state.popup, Some(Popup::CreateBranch(..))));
 
         let type_text = |state: &mut AppState, text: &str| {
             for ch in text.chars() {
                 state.on_action(Action::Edit(Edit::Type(ch)));
             }
         };
-        state.on_action(Action::Select(Select::Right));
         state.on_action(Action::Select(Select::Down));
-        type_text(&mut state, "Open with the guards.");
+        state.on_action(Action::Submit);
         state.on_action(Action::Submit);
         assert!(state.popup.is_some(), "a stamp is required");
 
         type_text(&mut state, "At the gate");
+        state.on_action(Action::Global(Global::Close));
+        assert!(state.popup.is_some(), "Esc goes back to the mode step");
+        state.on_action(Action::Submit);
         state.on_action(Action::Submit);
 
         assert!(state.popup.is_none());
@@ -1295,9 +1289,24 @@ mod tests {
         assert!(matches!(child.mode, GameMode::Play));
         assert!(matches!(
             state.data.session.awaiting(),
-            Awaiting::Kickoff { context, message, author: Author::User }
-                if context.is_empty() && message.as_deref() == Some("Open with the guards.")
+            Awaiting::Kickoff { context, message, author: Author::Engine }
+                if context.is_empty() && message.as_deref() == Some(BRANCH_KICKOFF)
         ));
+
+        state.pane.show(Pane::Hub(root.clone()));
+        state.on_action(Action::Edit(Edit::Type('c')));
+        state.on_action(Action::Submit);
+        assert!(
+            state.popup.is_none(),
+            "a locked checkpoint creates in one step"
+        );
+        assert_eq!(state.data.session.tree[&root].stamp(), Some("At the gate"));
+        let (_, branch) = state.data.session.active_checkpoint();
+        assert_eq!(branch.parent.as_ref(), Some(&root));
+        assert!(
+            matches!(branch.mode, GameMode::Edit),
+            "the popup starts on the mode of root"
+        );
     }
 
     #[test]
@@ -2036,12 +2045,12 @@ mod tests {
         state.on_action(Action::Global(Global::Close));
         state.on_action(Action::Edit(Edit::Type('j')));
         state.on_action(Action::Edit(Edit::Type(' ')));
-        assert_eq!(open_menu(&state), Some((Some(Sub::Sessions), false)));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Open), false)));
 
         state.on_action(Action::Global(Global::Close));
         assert_eq!(open_menu(&state), Some((None, false)));
         state.on_action(Action::Submit);
-        assert_eq!(open_menu(&state), Some((Some(Sub::Sessions), false)));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Open), false)));
     }
 
     #[test]
@@ -2064,12 +2073,12 @@ mod tests {
         redirect_data_dir("myte_tui_menu_standalone_test");
 
         let mut state = app();
-        state.on_action(Action::Global(Global::ShowSessions));
-        assert_eq!(open_menu(&state), Some((Some(Sub::Sessions), true)));
+        state.on_action(Action::Global(Global::Open));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Open), true)));
         state.on_action(Action::Global(Global::Export));
         assert_eq!(open_menu(&state), Some((Some(Sub::Export), true)));
-        state.on_action(Action::Global(Global::SaveAs));
-        assert_eq!(open_menu(&state), Some((Some(Sub::SaveAs), true)));
+        state.on_action(Action::Global(Global::Save));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Save), true)));
         state.on_action(Action::Global(Global::Close));
         assert!(state.popup.is_none());
     }
@@ -2104,16 +2113,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sessions_is_blocked_while_a_round_streams() {
+    async fn open_is_blocked_while_a_round_streams() {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_menu_streaming_test");
 
         let mut state = app();
         start_draft(&mut state);
-        state.on_action(Action::Global(Global::ShowSessions));
+        state.on_action(Action::Global(Global::Open));
         assert!(state.popup.is_none(), "Ctrl+O waits for the round");
         state.on_action(Action::Global(Global::Close));
-        state.on_action(Action::Global(Global::ShowSessions));
+        state.on_action(Action::Global(Global::Open));
         assert_eq!(open_menu(&state), Some((None, false)));
         state.on_action(Action::Edit(Edit::Type('2')));
         assert_eq!(open_menu(&state), Some((None, false)));
@@ -2224,6 +2233,42 @@ mod tests {
         assert!(state.popup.is_none(), "Ctrl+I waits for the round");
         state.on_action(Action::Global(Global::Export));
         assert_eq!(open_menu(&state), Some((Some(Sub::Export), true)));
+    }
+
+    #[test]
+    fn save_writes_the_session_and_keeps_its_key() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_session_save_test");
+
+        let mut state = app();
+        state.on_action(Action::Global(Global::Save));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Save), true)));
+        enter_via_picker(&mut state, "keep");
+        assert!(state.popup.is_none());
+        assert_eq!(state.data.session_key.as_deref(), Some("keep"));
+        assert!(persistence::session_exists("keep"));
+
+        state.on_action(Action::Global(Global::Save));
+        state.on_action(Action::Global(Global::Open));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Open), true)));
+        state.on_action(Action::Global(Global::Save));
+        state.on_action(Action::Global(Global::Close));
+
+        Effect::SaveSessionAs(ANON_KEY.to_string()).apply(&mut state);
+        assert_eq!(state.data.session_key, None);
+        assert!(persistence::session_exists(ANON_KEY));
+    }
+
+    #[test]
+    fn open_with_a_new_key_writes_nothing() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_session_open_test");
+
+        let mut state = app();
+        state.on_action(Action::Global(Global::Open));
+        enter_via_picker(&mut state, "fresh");
+        assert_eq!(state.data.session_key.as_deref(), Some("fresh"));
+        assert!(!persistence::session_exists("fresh"));
     }
 
     #[test]

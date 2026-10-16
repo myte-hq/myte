@@ -33,20 +33,21 @@ impl<'a> HintLine<'a> {
 
         match &state.popup {
             Some(Popup::Menu(menu)) => menu_hints(menu, state, &mut left),
+            Some(Popup::CreateBranch(popup)) => {
+                if popup.is_stamp_step() {
+                    left.extend(left_keybind("Esc", "Back"));
+                } else {
+                    left.extend(left_keybind("Esc", "Close popup"));
+                    left.push(Span::from(MID_DOT));
+                    left.extend(left_keybind(UP_DOWN, "Mode"));
+                }
+                left.push(Span::from(MID_DOT));
+                left.extend(left_keybind("Enter", popup.enter_hint()));
+            }
             Some(popup) => {
                 left.extend(left_keybind("Esc", "Close popup"));
                 match popup {
-                    Popup::Menu(..) => {}
-                    Popup::NewCheckpoint(popup) => {
-                        if popup.switches_fields() {
-                            left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind(UP_DOWN, "Field"));
-                        }
-                        left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind(LEFT_RIGHT, "Mode"));
-                        left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind("Enter", "Create"));
-                    }
+                    Popup::Menu(..) | Popup::CreateBranch(..) => {}
                     Popup::Help(..) => {}
                     Popup::Search(..) => {
                         left.push(Span::from(MID_DOT));
@@ -69,12 +70,6 @@ impl<'a> HintLine<'a> {
                     match state.pane.shown() {
                         Pane::Hub(..) => {
                             left.extend(left_keybind("Esc", "Menu"));
-                            left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind(LEFT_RIGHT, "Parent/child"));
-                            left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("Enter", "Chat"));
-                            left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("a", "Agents"));
                         }
                         Pane::Inspect(..) => {
                             left.extend(left_keybind("Esc", "Hub"));
@@ -177,7 +172,7 @@ impl<'a> HintLine<'a> {
             .into_iter()
             .filter(|&shortcut| shortcut.enabled(&state.data))
             .filter(|&shortcut| {
-                shortcut != Shortcut::SaveAs
+                shortcut != Shortcut::Save
                     || (!state.data.session.is_empty() && state.popup.is_none())
             })
             .flat_map(|shortcut| right_keybind(shortcut.key(), shortcut.icon()));
@@ -227,9 +222,9 @@ fn menu_hints(menu: &Menu, state: &AppState, left: &mut Vec<Span<'static>>) {
             }
             keys
         }
-        Some(SubMenu::Sessions(picker)) => {
+        Some(SubMenu::Sessions(sessions)) => {
             let mut keys = vec![keybind("Esc", leave), keybind(UP_DOWN, "Select")];
-            if let Some(enter) = picker.enter_hint(&state.data) {
+            if let Some(enter) = sessions.enter_hint(&state.data) {
                 keys.push(keybind("Enter", enter));
             }
             keys
@@ -264,7 +259,6 @@ fn menu_hints(menu: &Menu, state: &AppState, left: &mut Vec<Span<'static>>) {
             }
             keys
         }
-        Some(SubMenu::SaveAs(..)) => vec![keybind("Esc", leave), keybind("Enter", "Confirm")],
     }
     .into_iter();
     left.extend(keys.next().into_iter().flatten());

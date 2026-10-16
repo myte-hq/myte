@@ -63,7 +63,7 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
         KeyCode::Char('c') => Some(Action::Global(Global::Interrupt)),
         KeyCode::Char('z') => Some(Action::Global(Global::Undo)),
         KeyCode::Char('y') => Some(Action::Global(Global::Redo)),
-        KeyCode::Char('s') => Some(Action::Global(Global::SaveAs)),
+        KeyCode::Char('s') => Some(Action::Global(Global::Save)),
         KeyCode::Char('l') => Some(Action::Global(Global::ShowConsole)),
         KeyCode::Char('f') => Some(Action::Global(Global::Find)),
         KeyCode::Char('g') => Some(Action::Global(Global::JumpActive)),
@@ -72,7 +72,7 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
         KeyCode::Char('i') => Some(Action::Global(Global::Import)),
         KeyCode::Char('r') => Some(Action::Global(Global::CycleDetail)),
         KeyCode::Char('h') => Some(Action::Global(Global::ShowHelp)),
-        KeyCode::Char('o') => Some(Action::Global(Global::ShowSessions)),
+        KeyCode::Char('o') => Some(Action::Global(Global::Open)),
         KeyCode::Char('v') => Some(Action::Global(Global::ShowConfig)),
 
         KeyCode::Char('w') => Some(Action::Edit(Edit::EraseWord)),

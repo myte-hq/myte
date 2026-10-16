@@ -52,11 +52,6 @@ impl Picker {
         (self.selected < count).then_some(self.selected)
     }
 
-    pub fn clear(&mut self) {
-        self.input.clear();
-        self.selected = 0;
-    }
-
     /// Apply edits and selection steps over `count` results.
     /// Returns the actions that the picker does not use.
     pub fn on_action(&mut self, action: Action, count: usize) -> Option<Action> {

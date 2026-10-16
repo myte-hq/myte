@@ -1,8 +1,8 @@
 Before you play, open the provider settings with Ctrl + V. Pick a provider, sign in or give an API key, and choose the models.
 
-Myte opens the last session in the Hub. Press Ctrl + O, or open the menu with Esc and choose Sessions. Type a name to open or create a named session. Myte saves all sessions automatically.
+Myte opens the last session in the Hub. Press Ctrl + O, or open the menu with Esc and choose Open. Type a name to open a session or to create a new one. Myte saves all sessions automatically. A new session gets its file after the first round. Press Ctrl + S to save the session under another name.
 
-Each session is a tree of checkpoints. A checkpoint is in edit mode or in play mode. When a checkpoint closes, it gets a stamp: a label for what happened in it. Then a child checkpoint starts from its context. The agent can close a checkpoint, or you can press "c" in the Hub.
+Each session is a tree of checkpoints. A checkpoint is in edit mode or in play mode. When a checkpoint closes, it gets a stamp: a label for what happened in it. Then a child checkpoint starts from its context. The agent can close a checkpoint, or you can press "c" in the Hub to create a branch. First pick the game mode of the branch, then write the stamp of the current checkpoint. The branch asks the agent to read up on the lore. Before the kickoff starts, you can write your own message instead.
 
 A closed checkpoint takes no more rounds. To try another path, view an earlier checkpoint and press "c" to create a branch from it.
 

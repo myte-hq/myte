@@ -19,6 +19,12 @@ pub mod transcript;
 /// Session key, plain string.
 pub type SessionKey = String;
 
+/// The kickoff message of a branch that the user creates in the hub. The user can replace
+/// it before the kickoff round starts.
+pub const BRANCH_KICKOFF: &str = "The user opened this branch by hand. \
+     Before you reply, read up on the campaign: use `search` and `inspect` on the key lore entries. \
+     Then sum up where the campaign stands, and ask the user how to go on.";
+
 /// The session facts that each prompt carries, see `PromptInput::session`.
 /// The template `docs/session.md` renders them for master agents.
 ///

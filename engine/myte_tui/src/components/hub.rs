@@ -94,7 +94,7 @@ impl Hub {
                 view(session.children(anchor).get(at)?)
             }
             Action::Submit => Some(Effect::Show(Pane::Chat(anchor.clone()))),
-            Action::Edit(Edit::Type('c')) => Some(Effect::OpenNewCheckpoint),
+            Action::Edit(Edit::Type('c')) => Some(Effect::OpenCreateBranch),
             Action::Edit(Edit::Type('a')) => Some(Effect::Show(Pane::Agents(anchor.clone()))),
             _ => None,
         }
@@ -208,7 +208,7 @@ fn render_keys(locked: bool) -> Vec<Line<'static>> {
                 ),
                 ("Tab", "Timeline of agent actions"),
                 ("a", "List of agent runs"),
-                ("c", "Create a checkpoint branch"),
+                ("c", "Create Branch"),
             ],
         ),
         (
@@ -757,7 +757,7 @@ mod tests {
         ));
         assert!(matches!(
             press(key('c'), &root),
-            Some(Effect::OpenNewCheckpoint)
+            Some(Effect::OpenCreateBranch)
         ));
         assert!(matches!(
             press(key('a'), &root),

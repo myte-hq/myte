@@ -51,7 +51,7 @@ Set at most one session op per round. A second op replaces the first. A failed r
 Between your rounds, the user can:
 
 - Undo and redo rounds. Undo removes a round from the chat, and resets the campaign to the state before it.
-- Open a checkpoint, with a stamp and a message of their own.
+- Create a branch of the current checkpoint, with a stamp and a game mode. Its kickoff message asks you to read up on the lore. The user can replace it.
 - Go back to a locked checkpoint and open a branch from it.
 
 You cannot see other branches. You see only the chat of this checkpoint and the campaign.
@@ -61,7 +61,7 @@ You cannot see other branches. You see only the chat of this checkpoint and the 
 The user plays in a terminal app. Point the user to these screens when it helps:
 
 - **Status bar**: the campaign title.
-- **Hub**: one checkpoint, with a card for its parent, for itself and for each child, with their stamps. Also the campaign stats, the brief and the house rules in full. The stats count the entries per lore kind, the house rules, the location links and the locations in regions. In the hub, `c` opens a new checkpoint, Enter opens this chat and Tab opens the timeline.
+- **Hub**: one checkpoint, with a card for its parent, for itself and for each child, with their stamps. Also the campaign stats, the brief and the house rules in full. The stats count the entries per lore kind, the house rules, the location links and the locations in regions. In the hub, `c` creates a branch, Enter opens this chat and Tab opens the timeline.
 - **Lore search**: Ctrl+F in the hub or in Inspect. It lists the lore entries of the active checkpoint that match the typed text, as your `search` tool does. Enter opens the selected entry in Inspect.
 - **Inspect**: one lore entry with its fields and metadata, as your `inspect` tool shows it.
 - **Chat**: this conversation. Ctrl+R steps the detail: slim, then tool calls, then tool calls and reasoning.

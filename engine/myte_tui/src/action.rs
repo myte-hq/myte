@@ -45,9 +45,10 @@ pub enum Global {
     Interrupt,
     Undo,
     Redo,
-    SaveAs,
-    /// Open or close the session picker. Does nothing while a round streams.
-    ShowSessions,
+    /// Open or close the session picker in open mode. Does nothing while a round streams.
+    Open,
+    /// Open or close the session picker in save mode.
+    Save,
     /// Open or close the export of the viewed campaign.
     Export,
     /// Open or close the import into the viewed checkpoint. Does nothing while a round streams.
