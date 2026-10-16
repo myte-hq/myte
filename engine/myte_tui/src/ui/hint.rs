@@ -126,6 +126,13 @@ impl<'a> HintLine<'a> {
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind(JUMP_KEY, JUMP_ACTION));
                     }
+                    let viewed = state.pane.shown().checkpoint();
+                    let failed = (state.data.session.tree.get(viewed))
+                        .is_some_and(|checkpoint| checkpoint.failure().is_some());
+                    if failed && !state.data.streaming.is_streaming() {
+                        left.push(Span::from(MID_DOT));
+                        left.extend(["F12".red(), ": ".gray(), "Doctor".bold()]);
+                    }
                 }
                 if state.data.streaming.is_streaming() {
                     if state.data.streaming.interrupt.is_some() {

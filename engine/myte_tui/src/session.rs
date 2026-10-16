@@ -14,6 +14,7 @@ pub use crate::session::transcript::Transcript;
 use crate::session::transcript::{context_bytes, message_bytes};
 
 pub mod checkpoint;
+pub mod record;
 pub mod transcript;
 
 /// Session key, plain string.
@@ -34,6 +35,64 @@ pub const BRANCH_KICKOFF: &str = "The user opened this branch by hand. \
 #[derive(Debug, Serialize)]
 pub struct PromptFacts<'a> {
     pub checkpoint: CheckpointFacts<'a>,
+    /// The parent of a debug checkpoint. The template `docs/clinic.md` renders it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub patient: Option<PatientFacts<'a>>,
+}
+
+/// The checkpoint that the Dungeon Doctor examines: the parent of a debug checkpoint.
+/// The parent is locked, so these facts never change.
+#[derive(Debug, Serialize)]
+pub struct PatientFacts<'a> {
+    pub stamp: &'a str,
+    pub mode: &'a GameMode,
+    /// See [`Checkpoint::last_failure`].
+    pub failure: Option<&'a str>,
+    pub rounds: usize,
+    /// The undone nodes, which the lock keeps on record.
+    pub undone: usize,
+}
+
+/// Why the user called the Dungeon Doctor: the stamp of the patient, and the kickoff
+/// message of the debug checkpoint. See [`referral`].
+#[derive(Debug, PartialEq, Eq)]
+pub struct Referral {
+    pub stamp: String,
+    pub message: String,
+}
+
+/// The referral for `patient`, picked from its last nodes: a failure, then failed tool
+/// calls in the last round, then a checkup. The user can replace the message.
+pub fn referral(patient: &Checkpoint) -> Referral {
+    let (stamp, message) = if patient.last_failure().is_some() {
+        (
+            "Referred: failure",
+            "The user referred the patient to you after a failure. \
+             Find the cause of the last failure in the record. \
+             Then tell the user what went wrong, and propose a treatment.",
+        )
+    } else if patient
+        .rounds()
+        .last()
+        .is_some_and(record::round_has_tool_errors)
+    {
+        (
+            "Referred: tool errors",
+            "The user referred the patient to you. Tool calls failed in its last round. \
+             Examine each failed call in the record, and find out why it failed. \
+             Then tell the user what went wrong, and propose a treatment.",
+        )
+    } else {
+        (
+            "Referred: checkup",
+            "The user referred the patient to you. Nothing failed at the end of its record. \
+             Greet the user in one or two sentences, and ask what symptom they saw.",
+        )
+    };
+    Referral {
+        stamp: stamp.to_string(),
+        message: message.to_string(),
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -242,11 +301,10 @@ impl Session {
         children.into_iter().map(|(id, _)| id).collect()
     }
 
-    /// See [`PromptFacts`].
-    pub fn prompt_facts(&self) -> PromptFacts<'_> {
-        let (id, active) = self.active_checkpoint();
+    /// The stamps of the ancestors of `checkpoint`, root first.
+    fn stamp_path(&self, checkpoint: &Checkpoint) -> Vec<&str> {
         let mut path = Vec::new();
-        let mut parent = active.parent.as_ref();
+        let mut parent = checkpoint.parent.as_ref();
         while let Some(parent_id) = parent {
             let Some(checkpoint) = self.tree.get(parent_id) else {
                 break;
@@ -255,6 +313,28 @@ impl Session {
             parent = checkpoint.parent.as_ref();
         }
         path.reverse();
+        path
+    }
+
+    /// The parent of the active checkpoint, when the active checkpoint is in debug mode.
+    pub fn patient(&self) -> Option<&Checkpoint> {
+        let (_, active) = self.active_checkpoint();
+        if !matches!(active.mode, GameMode::Debug) {
+            return None;
+        }
+        self.tree.get(active.parent.as_ref()?)
+    }
+
+    /// The record of the patient, see [`Session::patient`] and [`record`].
+    pub fn patient_record(&self) -> Option<String> {
+        let patient = self.patient()?;
+        Some(record::render(patient, &self.stamp_path(patient)))
+    }
+
+    /// See [`PromptFacts`].
+    pub fn prompt_facts(&self) -> PromptFacts<'_> {
+        let (id, active) = self.active_checkpoint();
+        let path = self.stamp_path(active);
 
         let (branch, branches) = match &active.parent {
             Some(parent_id) => {
@@ -282,6 +362,13 @@ impl Session {
                     .count(),
                 history: history_load(history, context),
             },
+            patient: self.patient().map(|patient| PatientFacts {
+                stamp: patient.stamp().unwrap_or_default(),
+                mode: &patient.mode,
+                failure: patient.last_failure(),
+                rounds: patient.rounds().count(),
+                undone: patient.undone().len(),
+            }),
         }
     }
 
@@ -361,6 +448,7 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
+    use myte_dm::extra::ExtraContext;
     use myte_dm::message::AssistantContent;
     use myte_dm::prompt::PromptInput;
     use myte_dm::round::RoundState;
@@ -395,6 +483,91 @@ mod tests {
             &templating::create_tera_context(&round_cx, &state),
         )
         .unwrap()
+    }
+
+    /// Render `docs/clinic.md` for the active checkpoint, with its facts and its record.
+    fn clinic_doc(session: &Session) -> String {
+        let mut templates = Templates::new();
+        templates.insert(
+            "docs/clinic.md",
+            include_str!("../../templates/docs/clinic.md"),
+        );
+        let facts = serde_json::to_value(session.prompt_facts()).unwrap();
+        let input = PromptInput::new(
+            session.active_game_mode().clone(),
+            Awaiting::Message,
+            Reply::Message {
+                text: String::new(),
+            },
+            vec![],
+            Campaign::default(),
+            facts,
+        );
+        let extra = session
+            .patient_record()
+            .map(|record| ExtraContext::new(&record));
+        let state = RoundState::new(Campaign::default());
+        let tera = templating::create_tera_instance(&templates, &state).unwrap();
+        let round_cx = templating::create_round_context(&input, extra.as_ref());
+        tera.render(
+            "docs/clinic.md",
+            &templating::create_tera_context(&round_cx, &state),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_debug_checkpoint_gets_the_facts_and_the_record_of_its_patient() {
+        let mut session = Session::default();
+        assert!(session.patient_record().is_none());
+        let end = RoundEnd::Failed {
+            message: "boom".to_string(),
+            cause: myte_dm::session::FailureCause::Agent,
+        };
+        session.append_round(checkpoint::tests::round(
+            end.clone(),
+            Awaiting::Message.next(&end),
+        ));
+        let referral = referral(session.active_checkpoint().1);
+        assert_eq!(referral.stamp, "Referred: failure");
+
+        session.create_checkpoint(GameMode::Debug, referral.stamp, None, Author::Engine);
+        let record = session.patient_record().unwrap();
+        assert!(record.starts_with("# Patient\n"));
+
+        let doc = clinic_doc(&session);
+        assert!(doc.contains("- Stamp: Referred: failure"), "{doc}");
+        assert!(doc.contains("- Game mode: edit."), "{doc}");
+        assert!(doc.contains("- Last failure: boom"), "{doc}");
+        assert!(doc.contains(": Node 1 · Round · Master · failed"), "{doc}");
+
+        session.create_checkpoint(GameMode::Edit, "Healed".to_string(), None, Author::Engine);
+        assert!(session.patient_record().is_none());
+        assert!(session.prompt_facts().patient.is_none());
+    }
+
+    #[test]
+    fn a_referral_picks_tool_errors_then_a_checkup() {
+        let mut checkpoint = Checkpoint::default();
+        assert_eq!(referral(&checkpoint).stamp, "Referred: checkup");
+        let mut round = completed();
+        round
+            .transcript
+            .commands
+            .push(myte_dm::round::CommandRecord {
+                worker_id: None,
+                cmd_id: "c".to_string(),
+                name: "search".to_string(),
+                icon: String::new(),
+                summary: String::new(),
+                success: false,
+                mutated: false,
+                message: "bad".to_string(),
+            });
+        checkpoint.append_round(round);
+        assert_eq!(referral(&checkpoint).stamp, "Referred: tool errors");
+        checkpoint.append_round(completed());
+        assert_eq!(referral(&checkpoint).stamp, "Referred: checkup");
     }
 
     fn facts_doc(session: &Session) -> String {

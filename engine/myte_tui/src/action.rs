@@ -72,6 +72,8 @@ pub enum Global {
     ToggleAgentView,
     /// Show the agents of the viewed checkpoint.
     ShowAgents,
+    /// Refer the viewed checkpoint to the Dungeon Doctor. Does nothing while a round streams.
+    Doctor,
 }
 
 /// Selection actions

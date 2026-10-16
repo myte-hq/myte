@@ -163,17 +163,27 @@ impl Checkpoint {
     }
 
     /// The error to show for this checkpoint: the fault of a round that stopped, or the
-    /// failure that the next round recovers from. An import does not hide a fault.
+    /// failure that the next round recovers from. A locked checkpoint shows none.
     pub fn failure(&self) -> Option<&str> {
+        if self.is_locked() {
+            return None;
+        }
+        self.last_failure()
+    }
+
+    /// The error of the last node that is a fault or a round: the fault, or the failure
+    /// of the round. An import or a lock does not hide it.
+    pub fn last_failure(&self) -> Option<&str> {
         let last = (self.nodes.iter().rev())
             .map(|node| &node.kind)
-            .find(|kind| !matches!(kind, NodeKind::Import { .. }));
-        if let Some(NodeKind::Fault { message }) = last {
-            return Some(message);
-        }
-        match self.awaiting() {
-            Awaiting::Recover { failure, .. } => Some(failure.as_str()),
-            _ => None,
+            .find(|kind| matches!(kind, NodeKind::Round(..) | NodeKind::Fault { .. }));
+        match last? {
+            NodeKind::Fault { message } => Some(message),
+            NodeKind::Round(round) => match &round.end {
+                RoundEnd::Failed { message, .. } => Some(message),
+                _ => None,
+            },
+            NodeKind::Import { .. } | NodeKind::Lock { .. } => None,
         }
     }
 
@@ -593,6 +603,15 @@ pub(crate) mod tests {
         assert!(checkpoint.undo(&mut input));
         assert_eq!(input, "draft");
         assert_eq!(checkpoint.undone().len(), 2);
+    }
+
+    #[test]
+    fn a_lock_hides_the_failure_but_keeps_the_last_failure() {
+        let mut checkpoint = Checkpoint::default();
+        checkpoint.append_round(failed(&Awaiting::Message));
+        checkpoint.lock("Broken".to_string());
+        assert_eq!(checkpoint.failure(), None);
+        assert_eq!(checkpoint.last_failure(), Some("boom"));
     }
 
     #[test]

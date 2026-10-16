@@ -26,7 +26,7 @@ use crate::pane::{LoreAnchor, Pane, PaneState};
 use crate::persistence::{
     self, ANON_KEY, CampaignListItem, SessionKind, SessionListItem, SessionListItemKind,
 };
-use crate::session::{BRANCH_KICKOFF, CheckpointId, Session, SessionKey};
+use crate::session::{BRANCH_KICKOFF, CheckpointId, Session, SessionKey, referral};
 use crate::state::streaming::{RoundEvent, Streaming, TaggedRoundEvent};
 use crate::tasks::{self, AbortOnDrop, TaskEvent};
 
@@ -497,6 +497,7 @@ fn handle_global_action(state: &mut AppState, action: Global) {
             let pane = Pane::Agents(state.pane.shown().checkpoint().clone());
             show_from_global(state, Some(pane));
         }
+        Global::Doctor => refer_to_doctor(state),
     }
 }
 
@@ -740,31 +741,66 @@ fn open_create_branch(state: &mut AppState) {
     )));
 }
 
-/// The branch kicks off with [`BRANCH_KICKOFF`]. The draft of the parent goes: its chat is
-/// locked now. A hub of the parent moves to the branch.
+/// The branch kicks off with [`BRANCH_KICKOFF`], or with the [`referral`] message in debug
+/// mode. A hub of the parent moves to the branch.
 fn create_branch(state: &mut AppState, mode: GameMode, stamp: String) {
     state.popup = None;
-    if state.data.streaming.is_streaming() {
-        tracing::warn!("cannot create a branch while streaming");
+    let Some(parent) = open_branch(state, mode, Some(stamp)) else {
         return;
-    }
-    if !adopt(state) {
-        return;
-    }
-    let parent = state.data.session.cursor.clone();
-    state.data.session.create_checkpoint(
-        mode,
-        stamp,
-        Some(BRANCH_KICKOFF.to_string()),
-        Author::Engine,
-    );
-    state.data.streaming.reset();
-    state.pane.clear_draft(&parent);
+    };
     if *state.pane.shown() == Pane::Hub(parent) {
         let child = state.data.session.cursor.clone();
         state.pane.replace(Pane::Hub(child));
     }
+}
+
+/// F12, from any screen: lock the viewed checkpoint and open a debug branch of it, with the
+/// stamp and the message of its [`referral`]. The chat of the branch shows, and its kickoff
+/// waits for the user. Does nothing while a round streams.
+fn refer_to_doctor(state: &mut AppState) {
+    if state.data.streaming.is_streaming() {
+        tracing::warn!("the Dungeon Doctor waits until the round ends");
+        return;
+    }
+    state.popup = None;
+    state.data.show_console = false;
+    if open_branch(state, GameMode::Debug, None).is_some() {
+        let child = state.data.session.cursor.clone();
+        state.pane.show(Pane::Chat(child));
+    }
+}
+
+/// Lock the viewed checkpoint and open a branch of it. The branch kicks off with
+/// [`BRANCH_KICKOFF`], or with the [`referral`] message in debug mode. With no `stamp`, the
+/// stamp of the referral goes on the parent. A locked parent keeps its stamp. The draft of
+/// the parent goes: its chat is locked now. Returns the parent, or `None` while a round streams.
+fn open_branch(
+    state: &mut AppState,
+    mode: GameMode,
+    stamp: Option<String>,
+) -> Option<CheckpointId> {
+    if state.data.streaming.is_streaming() {
+        tracing::warn!("cannot create a branch while streaming");
+        return None;
+    }
+    if !adopt(state) {
+        return None;
+    }
+    let parent = state.data.session.cursor.clone();
+    let referral = referral(state.data.session.active_checkpoint().1);
+    let message = match mode {
+        GameMode::Debug => referral.message,
+        _ => BRANCH_KICKOFF.to_string(),
+    };
+    let stamp = stamp.unwrap_or(referral.stamp);
+    state
+        .data
+        .session
+        .create_checkpoint(mode, stamp, Some(message), Author::Engine);
+    state.data.streaming.reset();
+    state.pane.clear_draft(&parent);
     state.data.autosave_session();
+    Some(parent)
 }
 
 /// Move the session cursor. Each checkpoint keeps its chat draft.
@@ -917,7 +953,7 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
         tracing::warn!("the active checkpoint is locked: branch from it in the hub");
         return false;
     }
-    let prompt = PromptInput::new(
+    let mut prompt = PromptInput::new(
         session.active_game_mode().clone(),
         session.awaiting().clone(),
         reply,
@@ -925,6 +961,9 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
         session.active_campaign().clone(),
         serde_json::to_value(session.prompt_facts()).expect("prompt facts serialize to JSON"),
     );
+    if let Some(record) = session.patient_record() {
+        prompt = prompt.with_extra_context(record);
+    }
     let input = state.pane.chat_input(&session.cursor).to_string();
     let result = state
         .data
@@ -1391,6 +1430,54 @@ mod tests {
             matches!(branch.mode, GameMode::Edit),
             "the popup starts on the mode of root"
         );
+    }
+
+    #[test]
+    fn f12_refers_the_viewed_checkpoint_to_the_doctor() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_doctor_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        let end = myte_dm::session::RoundEnd::Failed {
+            message: "boom".to_string(),
+            cause: FailureCause::Setup,
+        };
+        let next = Awaiting::Message.next(&end);
+        state.data.session.append_round(round(end, next));
+        state.data.show_console = true;
+
+        state.on_action(Action::Global(Global::Doctor));
+
+        assert!(!state.data.show_console);
+        assert_eq!(
+            state.data.session.tree[&root].stamp(),
+            Some("Referred: failure")
+        );
+        let (child_id, child) = state.data.session.active_checkpoint();
+        assert_eq!(child.parent.as_ref(), Some(&root));
+        assert!(matches!(child.mode, GameMode::Debug));
+        assert_eq!(state.pane.shown(), &Pane::Chat(child_id.clone()));
+        let expected = referral(&state.data.session.tree[&root]).message;
+        assert!(matches!(
+            state.data.session.awaiting(),
+            Awaiting::Kickoff { message: Some(message), author: Author::Engine, .. }
+                if *message == expected
+        ));
+        let record = state.data.session.patient_record().unwrap();
+        assert!(record.contains("- Last failure: boom"));
+    }
+
+    #[tokio::test]
+    async fn f12_waits_while_a_round_streams() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_doctor_wait_test");
+
+        let mut state = app();
+        start_draft(&mut state);
+        state.on_action(Action::Global(Global::Doctor));
+        assert_eq!(state.data.session.tree.len(), 1);
+        assert!(!state.data.session.active_locked());
     }
 
     #[test]

@@ -119,6 +119,7 @@ impl Help {
                 )),
                 Line::from(keybind("Ctrl + G", "Go to the view of the active checkpoint")),
                 Line::from(keybind("Ctrl + A", "Show the agents of the viewed checkpoint")),
+                Line::from(keybind("F12", "Call the Dungeon Doctor on the viewed checkpoint")),
                 Line::from(""),
                 Line::from("In the menu".gray().italic()),
                 Line::from(keybind(format!("{UP_DOWN} / K / J"), "Move up/down")),
