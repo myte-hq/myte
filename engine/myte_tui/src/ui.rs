@@ -13,6 +13,22 @@ pub mod json;
 pub mod markdown;
 pub mod wrap;
 
+/// The widest a line of prose gets, in columns.
+pub const PROSE_WIDTH: usize = 80;
+
+/// The widest a reading column gets, in columns. Frames, tables and code blocks take all of it.
+pub const COLUMN_WIDTH: usize = 120;
+
+/// A column of `area`, at most `max` columns wide, centered with even margins.
+pub fn column(area: Rect, max: usize) -> Rect {
+    let width = area.width.min(u16::try_from(max).unwrap_or(u16::MAX));
+    Rect {
+        x: area.x + (area.width - width) / 2,
+        width,
+        ..area
+    }
+}
+
 /// Stylish middle dot separator for one-line listings.
 pub const MID_DOT: &str = " · ";
 

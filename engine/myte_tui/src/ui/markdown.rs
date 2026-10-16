@@ -16,6 +16,8 @@ use mermaid_text::{RenderOptions, render_with_options};
 use ratatui::prelude::*;
 use tui_markdown::{AlertKind, Options, StyleSheet, from_str_with_options};
 
+use crate::ui::wrap::{Measure, wrap_markdown};
+
 /// The markdown palette. Adjust colors and markers here.
 #[derive(Clone, Copy)]
 pub struct Styles;
@@ -190,6 +192,12 @@ pub fn render(text: &str, width: usize) -> Text<'_> {
     out
 }
 
+/// Render markdown into a column `width` columns wide, wrapped to [`Measure::of`] the column.
+/// `base` is the default style, as in [`wrap_markdown`].
+pub fn wrapped(text: &str, width: usize, base: Style) -> Vec<Line<'static>> {
+    wrap_markdown(render(text, width), Measure::of(width), base)
+}
+
 /// Add the lines of `next` to `out`, with one blank line between two blocks.
 fn append<'a>(out: &mut Text<'a>, next: Text<'a>) {
     if next.lines.is_empty() {
@@ -304,6 +312,7 @@ fn closes(line: &str, opening: &Opening) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::PROSE_WIDTH;
 
     fn plain(text: &Text) -> Vec<String> {
         text.lines.iter().map(ToString::to_string).collect()
@@ -382,5 +391,53 @@ mod tests {
         let fences = mermaid_fences(&tilde);
         assert_eq!(fences.len(), 1);
         assert_eq!(fences[0].body, format!("{FLOW}```\n"));
+    }
+
+    fn widest(lines: &[Line]) -> usize {
+        lines.iter().map(Line::width).max().unwrap_or(0)
+    }
+
+    fn words(n: usize) -> String {
+        vec!["word"; n].join(" ")
+    }
+
+    #[test]
+    fn prose_wraps_at_the_prose_width_in_a_wide_column() {
+        let lines = wrapped(&words(60), 120, Style::default());
+        assert_eq!(widest(&lines), PROSE_WIDTH);
+        assert!(lines.len() > 1);
+    }
+
+    #[test]
+    fn code_blocks_wrap_at_the_column_width() {
+        let text = format!("```\n{}\n```\n\nAfter.\n", words(30));
+        let lines = wrapped(&text, 120, Style::default());
+        assert_eq!(lines[1].width(), 120);
+        assert_eq!(lines.last().map(ToString::to_string), Some("After.".into()));
+    }
+
+    #[test]
+    fn prose_after_a_code_block_wraps_at_the_prose_width() {
+        let text = format!("```\nx\n```\n\n{}\n", words(60));
+        let lines = wrapped(&text, 120, Style::default());
+        assert_eq!(widest(&lines[3..]), PROSE_WIDTH, "{lines:?}");
+    }
+
+    #[test]
+    fn code_blocks_in_a_quote_wrap_at_the_column_width() {
+        let text = format!("> ```\n> {}\n> ```\n", words(30));
+        let lines = wrapped(&text, 120, Style::default());
+        assert!(widest(&lines) > PROSE_WIDTH, "{lines:?}");
+    }
+
+    #[test]
+    fn tables_keep_the_column_width() {
+        let cell = vec!["cell"; 4].join(" ");
+        let text = format!(
+            "| a | b | c | d |\n|---|---|---|---|\n| {cell} | {cell} | {cell} | {cell} |\n"
+        );
+        let lines = wrapped(&text, 120, Style::default());
+        assert!(widest(&lines) > PROSE_WIDTH);
+        assert!(widest(&lines) <= 120);
     }
 }

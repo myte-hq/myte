@@ -53,7 +53,7 @@ pub struct Section<'a> {
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Block<'a> {
-    /// Plain text paragraph, nicely formatted with word wrapping.
+    /// Plain text paragraph. Renderers wrap it to their own width.
     Paragraph(Cow<'a, str>),
     /// Block quote.
     Quote(Cow<'a, str>),
@@ -275,8 +275,7 @@ impl<'a> Document<'a> {
                             if !first {
                                 s.push('\n');
                             }
-                            s.push_str("- ");
-                            s.push_str(i);
+                            push_item(s, "- ", i);
                             first = false;
                         }
                     }
@@ -287,9 +286,7 @@ impl<'a> Document<'a> {
                             if !first {
                                 s.push('\n');
                             }
-                            s.push_str(&(n + 1).to_string());
-                            s.push_str(". ");
-                            s.push_str(i);
+                            push_item(s, &format!("{}. ", n + 1), i);
                             first = false;
                         }
                     }
@@ -304,6 +301,21 @@ impl<'a> Document<'a> {
             render_section(initial_depth, section, &mut s);
         }
         s
+    }
+}
+
+/// Push a list item: `marker`, then `text`. Each later line of `text` gets an indent
+/// as wide as `marker`, so that it stays inside the item. Blank lines stay blank.
+fn push_item(s: &mut String, marker: &str, text: &str) {
+    s.push_str(marker);
+    let mut lines = text.lines();
+    s.push_str(lines.next().unwrap_or_default());
+    for line in lines {
+        s.push('\n');
+        if !line.is_empty() {
+            s.push_str(&" ".repeat(marker.len()));
+            s.push_str(line);
+        }
     }
 }
 
@@ -350,5 +362,22 @@ mod tests {
         let mut doc = Document::new();
         doc.ordered_list(vec!["one", "two", "three"]);
         assert_eq!(doc.render_markdown(0), "1. one\n2. two\n3. three\n\n");
+    }
+
+    #[test]
+    fn list_indents_the_later_lines_of_an_item() {
+        let mut doc = Document::new();
+        doc.list(vec!["one\n\n# two", "three"]);
+        assert_eq!(doc.render_markdown(0), "- one\n\n  # two\n- three\n\n");
+    }
+
+    #[test]
+    fn ordered_list_indents_to_the_width_of_the_number() {
+        let mut doc = Document::new();
+        let items: Vec<&str> = std::iter::repeat_n("a\nb", 10).collect();
+        doc.ordered_list(items);
+        let md = doc.render_markdown(0);
+        assert!(md.starts_with("1. a\n   b\n2. a\n"), "{md}");
+        assert!(md.ends_with("10. a\n    b\n\n"), "{md}");
     }
 }

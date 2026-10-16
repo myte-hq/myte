@@ -1,6 +1,8 @@
 use ratatui::prelude::*;
 use unicode_width::UnicodeWidthStr;
 
+use crate::ui::PROSE_WIDTH;
+
 // ! AI Generated territory mostly. thread carefully
 // (accomplishes text wrapping with markdown formatting, pure magic)
 
@@ -41,15 +43,55 @@ fn graphemes_to_spans(graphemes: &[(String, Style)]) -> Vec<Span<'static>> {
     spans
 }
 
+/// The line widths of rendered markdown. Prose wraps at `prose`.
+/// Tables and code blocks wrap at `wide`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Measure {
+    pub prose: usize,
+    pub wide: usize,
+}
+
+impl Measure {
+    /// The measure of a column `width` columns wide: prose stops at [`PROSE_WIDTH`].
+    pub fn of(width: usize) -> Self {
+        Self {
+            prose: width.min(PROSE_WIDTH),
+            wide: width,
+        }
+    }
+}
+
+/// The delimiter line of a code block, as `markdown::Styles` draws it.
+/// A blockquote or a list adds a prefix of `>` and spaces before it.
+fn is_fence_line(graphemes: &[(String, Style)]) -> bool {
+    let text: String = graphemes.iter().map(|(s, _)| s.as_str()).collect();
+    text.trim_start_matches(|c: char| c == '>' || c.is_whitespace())
+        .starts_with("```")
+}
+
 /// Wrap a `Text` to `width` columns, applying `base` as a default style.
+/// Existing span and line styles override `base`. Returns owned lines.
+pub fn wrap_and_tint(text: Text, width: usize, base: Style) -> Vec<Line<'static>> {
+    wrap_markdown(
+        text,
+        Measure {
+            prose: width,
+            wide: width,
+        },
+        base,
+    )
+}
+
+/// Wrap rendered markdown to `measure`, applying `base` as a default style.
 /// Existing span and line styles override `base`. Returns owned lines.
 ///
 /// Table lines form a box frame that word wrap would destroy, so
 /// consecutive table lines are buffered and refit as a unit by
 /// [`refit_table_run`]. Other lines get greedy word wrap.
-pub fn wrap_and_tint(text: Text, width: usize, base: Style) -> Vec<Line<'static>> {
+pub fn wrap_markdown(text: Text, measure: Measure, base: Style) -> Vec<Line<'static>> {
     let mut result: Vec<Line> = Vec::new();
     let mut table_run: Vec<Vec<(String, Style)>> = Vec::new();
+    let mut in_code = false;
 
     for line in text.lines {
         // `styled_graphemes(base)` yields `base.patch(span.style)` per grapheme,
@@ -66,12 +108,15 @@ pub fn wrap_and_tint(text: Text, width: usize, base: Style) -> Vec<Line<'static>
             })
             .collect();
 
-        if !graphemes.is_empty() && is_table_line(&graphemes) {
+        if !in_code && !graphemes.is_empty() && is_table_line(&graphemes) {
             table_run.push(graphemes);
             continue;
         }
         if !table_run.is_empty() {
-            result.extend(refit_table_run(std::mem::take(&mut table_run), width));
+            result.extend(refit_table_run(
+                std::mem::take(&mut table_run),
+                measure.wide,
+            ));
         }
 
         if graphemes.is_empty() {
@@ -79,11 +124,17 @@ pub fn wrap_and_tint(text: Text, width: usize, base: Style) -> Vec<Line<'static>
             continue;
         }
 
+        let fence = is_fence_line(&graphemes);
+        let width = match in_code || fence {
+            true => measure.wide,
+            false => measure.prose,
+        };
+        in_code ^= fence;
         result.extend(wrap_line(graphemes, width));
     }
 
     if !table_run.is_empty() {
-        result.extend(refit_table_run(table_run, width));
+        result.extend(refit_table_run(table_run, measure.wide));
     }
 
     result

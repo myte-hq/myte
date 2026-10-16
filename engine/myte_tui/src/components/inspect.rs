@@ -12,8 +12,7 @@ use crate::memo::Memo;
 use crate::pane::LoreAnchor;
 use crate::session::{CheckpointId, NodeId, SessionIdentity};
 use crate::state::{AppData, Effect, ScrollState};
-use crate::ui::wrap::wrap_and_tint;
-use crate::ui::{draw_lines, markdown};
+use crate::ui::{COLUMN_WIDTH, column, draw_lines, markdown};
 
 pub struct InspectView {
     scroll: ScrollState,
@@ -54,7 +53,7 @@ impl InspectView {
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, anchor: &LoreAnchor) {
         let id = &anchor.id;
-        let area = area.inner(Margin::new(1, 0));
+        let area = column(area.inner(Margin::new(1, 0)), COLUMN_WIDTH);
         let session = &data.session;
         let key = InspectKey {
             session: session.identity(),
@@ -86,7 +85,7 @@ pub fn inspect_lines(campaign: &Campaign, id: &LoreId, width: usize) -> Vec<Line
     let mut doc = Document::new();
     inspection.print(&mut doc);
     let md = doc.render_markdown(0);
-    wrap_and_tint(markdown::render(&md, width), width, Style::default())
+    markdown::wrapped(&md, width, Style::default())
 }
 
 #[cfg(test)]

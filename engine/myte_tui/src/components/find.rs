@@ -23,6 +23,7 @@ use crate::session::transcript::message_bytes;
 use crate::session::{CheckpointId, NodeId, SessionIdentity};
 use crate::state::{AppData, Effect, ScrollState, TextInputState};
 use crate::ui::find::{BufferId, Hit, Loc, Marks, Needle, draw_rows};
+use crate::ui::{COLUMN_WIDTH, column};
 
 const FIND_LABEL: &str = "Find: ";
 
@@ -171,6 +172,8 @@ impl FindView {
             Constraint::Length(2),
         ])
         .areas(area);
+        let head = column(head, COLUMN_WIDTH);
+        let body = column(body, COLUMN_WIDTH);
 
         transcript.sync(data, anchor, body.width);
         context.sync(data, anchor, body.width);

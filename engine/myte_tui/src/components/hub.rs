@@ -23,7 +23,7 @@ use crate::pane::status::JUMP_KEY;
 use crate::session::{Checkpoint, CheckpointId, NodeId, NodesKey, SessionIdentity};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::wrap::{bordered_inner, bordered_lines};
-use crate::ui::{LEFT_RIGHT, MID_DOT, age, draw_lines, fit, markdown};
+use crate::ui::{LEFT_RIGHT, MID_DOT, PROSE_WIDTH, age, column, draw_lines, fit, markdown};
 
 /// Width of the side column: the key panel and the checkpoint cards, borders included.
 const SIDE_WIDTH: u16 = 40;
@@ -128,6 +128,7 @@ impl Hub {
             lead.push(Line::default());
             area
         };
+        let area = column(area, PROSE_WIDTH);
 
         let campaign_key = CampaignKey {
             session: session.identity(),
@@ -193,33 +194,51 @@ impl Hub {
 }
 
 fn render_keys(locked: bool) -> Vec<Line<'static>> {
-    let keys = [
+    let groups: [(Option<&str>, &[(&str, &str)]); 2] = [
         (
-            "Enter",
-            if locked {
-                "View the locked Main Chat"
-            } else {
-                "Play in the Main Chat"
-            },
+            None,
+            &[
+                (
+                    "Enter",
+                    if locked {
+                        "View the locked Main Chat"
+                    } else {
+                        "Play in the Main Chat"
+                    },
+                ),
+                ("Tab", "Timeline of agent actions"),
+                ("a", "List of agent runs"),
+                ("c", "Create a checkpoint branch"),
+            ],
         ),
-        ("Tab", "Timeline of agent actions"),
-        ("a", "List of agent runs"),
-        ("c", "Create a checkpoint branch"),
-        ("Switching between checkpoints:", ""),
-        (LEFT_RIGHT, "Parent / first child"),
-        ("1-9", "Child by number"),
+        (
+            Some("Switch checkpoints"),
+            &[
+                (LEFT_RIGHT, "Parent / first child"),
+                ("1-9", "Child by number"),
+            ],
+        ),
     ];
-    let key_width = keys.iter().map(|(key, _)| key.width()).max().unwrap_or(0);
-    let lines = keys
+    let key_width = groups
         .iter()
-        .map(|(key, action)| {
+        .flat_map(|(_, keys)| keys.iter())
+        .map(|(key, _)| key.width())
+        .max()
+        .unwrap_or(0);
+    let mut lines = Vec::new();
+    for (header, keys) in groups {
+        if let Some(header) = header {
+            lines.push(Line::default());
+            lines.push(Line::from(header.to_string().gray().italic()));
+        }
+        lines.extend(keys.iter().map(|(key, action)| {
             Line::from(vec![
                 format!("{key:>key_width$}").green().bold(),
                 "  ".into(),
                 action.to_string().into(),
             ])
-        })
-        .collect::<Vec<_>>();
+        }));
+    }
     bordered_lines(
         Text::from(lines),
         SIDE_WIDTH as usize,

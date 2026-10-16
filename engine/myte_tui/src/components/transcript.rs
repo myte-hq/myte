@@ -47,8 +47,8 @@ use crate::action::Scroll;
 use crate::session::{Checkpoint, CheckpointId, NodeId, Round, SessionIdentity};
 use crate::state::{AppData, ScrollState};
 use crate::ui::json::json_text;
-use crate::ui::wrap::{bordered_inner, bordered_lines, box_inner, box_lines, wrap_and_tint};
-use crate::ui::{MID_DOT, draw_lines, markdown};
+use crate::ui::wrap::{bordered_inner, bordered_lines, box_inner, box_lines};
+use crate::ui::{COLUMN_WIDTH, MID_DOT, column, draw_lines, markdown};
 
 pub const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
 pub const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
@@ -176,7 +176,9 @@ impl TranscriptView {
         self.scroll.process(scroll);
     }
 
+    /// Draw the view in a [`column`] of `area`.
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, anchor: &CheckpointId) {
+        let area = column(area, COLUMN_WIDTH);
         self.sync(data, anchor, area.width);
         self.scroll.readjust(area.height, self.height());
         draw_lines(
@@ -590,10 +592,14 @@ impl Item<'_> {
         let width = view.width.into();
         match self {
             Item::System(text) | Item::Text(text) => {
-                wrap_and_tint(markdown::render(text, width), width, Style::default())
+                markdown::wrapped(text, width, Style::default())
             }
             Item::UserText(text) => box_lines(
-                markdown::render(text, box_inner(width)),
+                Text::from(markdown::wrapped(
+                    text,
+                    box_inner(width),
+                    Style::default().bg(Color::Black),
+                )),
                 width,
                 Style::default().bg(Color::Black),
             ),
@@ -617,8 +623,8 @@ impl Item<'_> {
                         .italic(),
                 ]
             }
-            Item::Reasoning(reasoning) => wrap_and_tint(
-                markdown::render(&reasoning.text, width),
+            Item::Reasoning(reasoning) => markdown::wrapped(
+                &reasoning.text,
                 width,
                 Style::default().fg(Color::Gray).italic(),
             ),
@@ -710,7 +716,7 @@ fn note_lines(text: &str, width: usize, folded: bool) -> Vec<Line<'static>> {
         (_, Some(message)) if folded => message,
         _ => text,
     };
-    let mut content = wrap_and_tint(markdown::render(shown, inner), inner, base);
+    let mut content = markdown::wrapped(shown, inner, base);
     if folded && content.len() > FOLDED_NOTE_LINES {
         content.truncate(FOLDED_NOTE_LINES);
         content.push(Line::from("…"));
@@ -736,7 +742,7 @@ fn result_lines(result: &ToolResult, width: usize) -> Vec<Line<'static>> {
         match item {
             ToolResultContent::Text { text } => {
                 lines.extend(bordered_lines(
-                    markdown::render(text, bordered_inner(width)),
+                    Text::from(markdown::wrapped(text, bordered_inner(width), TOOL_CONTENT)),
                     width,
                     Some(vec![Span::styled("Result", style.bold())]),
                     style,
@@ -816,11 +822,7 @@ pub(crate) mod tests {
                     if !lines.is_empty() {
                         lines.push(Line::default());
                     }
-                    lines.extend(wrap_and_tint(
-                        markdown::render(content, width),
-                        width,
-                        Style::default(),
-                    ));
+                    lines.extend(markdown::wrapped(content, width, Style::default()));
                 }
                 Message::User { content } => {
                     for item in content {
@@ -839,7 +841,11 @@ pub(crate) mod tests {
                         match item {
                             UserContent::Text { text } => {
                                 lines.extend(box_lines(
-                                    markdown::render(text, box_inner(width)),
+                                    Text::from(markdown::wrapped(
+                                        text,
+                                        box_inner(width),
+                                        Style::default().bg(Color::Black),
+                                    )),
                                     width,
                                     Style::default().bg(Color::Black),
                                 ));
@@ -862,11 +868,7 @@ pub(crate) mod tests {
                         }
                         match item {
                             AssistantContent::Text { text } => {
-                                lines.extend(wrap_and_tint(
-                                    markdown::render(text, width),
-                                    width,
-                                    Style::default(),
-                                ));
+                                lines.extend(markdown::wrapped(text, width, Style::default()));
                             }
                             AssistantContent::Reasoning { reasoning } => {
                                 if show_reasoning {
@@ -883,8 +885,8 @@ pub(crate) mod tests {
                                                 .italic(),
                                         );
                                     } else {
-                                        lines.extend(wrap_and_tint(
-                                            markdown::render(&reasoning.text, width),
+                                        lines.extend(markdown::wrapped(
+                                            &reasoning.text,
                                             width,
                                             Style::default().fg(Color::Gray).italic(),
                                         ));

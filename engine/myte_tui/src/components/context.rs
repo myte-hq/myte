@@ -243,11 +243,7 @@ fn page_lines(has_round: bool, context: Option<&AgentContext>, width: usize) -> 
                     continue;
                 }
                 let text = doc.text.replace('\t', "    ");
-                lines.extend(wrap_and_tint(
-                    markdown::render(&text, width),
-                    width,
-                    Style::default(),
-                ));
+                lines.extend(markdown::wrapped(&text, width, Style::default()));
             }
             let count = context.tools.len();
             for (n, tool) in context.tools.iter().enumerate() {
@@ -261,11 +257,7 @@ fn page_lines(has_round: bool, context: Option<&AgentContext>, width: usize) -> 
                 lines.extend(wrap(Line::styled(header, HEADER)));
                 if !tool.description.trim().is_empty() {
                     let text = tool.description.replace('\t', "    ");
-                    lines.extend(wrap_and_tint(
-                        markdown::render(&text, width),
-                        width,
-                        Style::default(),
-                    ));
+                    lines.extend(markdown::wrapped(&text, width, Style::default()));
                     lines.push(Line::default());
                 }
                 lines.extend(bordered_lines(

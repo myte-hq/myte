@@ -13,7 +13,7 @@ use crate::pane::status::{JUMP_ACTION, JUMP_KEY};
 use crate::session::CheckpointId;
 use crate::state::{AppData, Effect, TextInputState};
 use crate::ui::wrap::{bordered_inner, bordered_lines, wrap_and_tint};
-use crate::ui::{INTERACTIVE, MID_DOT, fit, markdown};
+use crate::ui::{COLUMN_WIDTH, INTERACTIVE, MID_DOT, column, fit, markdown};
 
 pub struct MainChat {
     /// The draft of each checkpoint. Each chat keeps its own until a round sends it.
@@ -263,6 +263,7 @@ impl MainChat {
                 .render(frame, area, data, anchor, &mut self.transcript, focused);
             return;
         }
+        let area = column(area, COLUMN_WIDTH);
         let awaiting = data.session.awaiting_at(anchor);
         let width = area.width as usize;
         let locked = data.session.is_locked(anchor);
@@ -523,7 +524,13 @@ fn kickoff_body<'a>(
     width: usize,
 ) -> Text<'a> {
     let mut body = message
-        .map(|message| markdown::render(message, bordered_inner(width)))
+        .map(|message| {
+            Text::from(markdown::wrapped(
+                message,
+                bordered_inner(width),
+                Style::default(),
+            ))
+        })
         .unwrap_or_default();
     let context = context.trim();
     if !context.is_empty() {
