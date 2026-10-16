@@ -1,7 +1,6 @@
 use myte_core::icons;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::iter;
 
 use indexmap::IndexMap;
 
@@ -25,19 +24,27 @@ use crate::state::streaming::{Streaming, StreamingStatus};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::fit;
 
-const SEPARATOR: &str = " ┊ ";
+const SEPARATOR: &str = "┊";
 
-/// Display width of the separator between two cells.
+/// Display width of the separator next to a full cell.
 const SEPARATOR_WIDTH: u16 = 3;
 
-/// Narrowest agent cell, without the separator. Cells grow to fill the pane
+/// Display width of the separator between two folded cells.
+const NARROW_SEPARATOR_WIDTH: u16 = 1;
+
+/// Narrowest full agent cell, without the separator. Cells grow to fill the pane
 /// when the agents leave room.
 const MIN_CELL_WIDTH: u16 = 27;
 
+/// Width of a folded cell: three slots of two cells, one glyph each.
+/// A worker ID is six characters, so it fits the head of a folded cell.
+const FOLDED_WIDTH: u16 = 6;
+
 /// Read-only table of the rounds of one checkpoint: the anchor. The round in flight shows
 /// only when the anchor is the cursor.
-/// Each row is an event, each column is an agent. The master column stays pinned.
-/// Left and Right select an agent, and the worker columns scroll to keep it in view.
+/// Each row is an event, each column is an agent. When all agents fit, all show in full.
+/// Else only the column in view shows in full, and the others fold to their glyphs.
+/// Left and Right select an agent, and the folded columns scroll to keep it in view.
 /// The selection is the [`AgentSelection`] of the anchor, shared with the agents pane. A
 /// selected worker with no column shows the master selected. Enter opens the chat of the
 /// selected agent.
@@ -54,8 +61,8 @@ const MIN_CELL_WIDTH: u16 = 27;
 /// cache, see [`Memo::get`].
 pub struct Timeline {
     scroll: ScrollState,
-    /// The first worker in view right of the master, when the workers do not all fit.
-    first_worker: usize,
+    /// The first column in view, when the folded columns do not all fit.
+    first_column: usize,
     follow: Follow,
     committed: Memo<NodesKey, Committed>,
 }
@@ -66,7 +73,7 @@ impl Default for Timeline {
         scroll.bottom();
         Self {
             scroll,
-            first_worker: 0,
+            first_column: 0,
             follow: Follow::default(),
             committed: Memo::default(),
         }
@@ -127,8 +134,7 @@ impl Timeline {
             .follow
             .drift
             .map_or(selected, |column| column.min(count - 1));
-        let shown = shown(&mut self.first_worker, target, count, area.width);
-        let grid = Grid::new(&shown, area);
+        let grid = grid(&mut self.first_column, target, count, area);
 
         let [head_area, body_area] =
             Layout::vertical([Constraint::Length(3), Constraint::Fill(1)]).areas(area);
@@ -185,25 +191,25 @@ impl Follow {
     }
 }
 
-/// The columns to show in `width` cells: the master, then the workers in view.
-/// The workers in view always hold `target`. When one column fits,
-/// it shows `target` alone.
-fn shown(first_worker: &mut usize, target: usize, count: usize, width: u16) -> Vec<usize> {
-    let fits = width.saturating_sub(MIN_CELL_WIDTH) / (MIN_CELL_WIDTH + SEPARATOR_WIDTH) + 1;
-    let window = usize::from(fits - 1);
-    if window == 0 {
-        return vec![target];
+/// The grid of `count` columns in `area`. When all columns fit at [`MIN_CELL_WIDTH`],
+/// all show in full. Else `target` shows in full and the other columns fold.
+/// When the folded columns do not all fit, a window of columns shows. The window
+/// always holds `target`, and moves only to keep it in view.
+fn grid(first_column: &mut usize, target: usize, count: usize, area: Rect) -> Grid {
+    let all = usize::from(MIN_CELL_WIDTH + SEPARATOR_WIDTH) * count;
+    if all <= usize::from(area.width + SEPARATOR_WIDTH) {
+        *first_column = 0;
+        return Grid::new(&(0..count).collect::<Vec<_>>(), area);
     }
-    let workers = count - 1;
-    let mut first = *first_worker;
-    if let Some(worker) = target.checked_sub(1) {
-        first = first.clamp((worker + 1).saturating_sub(window), worker);
-    }
-    first = first.min(workers.saturating_sub(window));
-    *first_worker = first;
-    iter::once(0)
-        .chain((1..=workers).skip(first).take(window))
-        .collect()
+    let wide = 2 * (SEPARATOR_WIDTH - NARROW_SEPARATOR_WIDTH);
+    let folds =
+        area.width.saturating_sub(MIN_CELL_WIDTH + wide) / (FOLDED_WIDTH + NARROW_SEPARATOR_WIDTH);
+    let window = (usize::from(folds) + 1).min(count);
+    let first = (*first_column)
+        .clamp((target + 1).saturating_sub(window), target)
+        .min(count - window);
+    *first_column = first;
+    Grid::folded(&(first..first + window).collect::<Vec<_>>(), target, area)
 }
 
 /// The table of the anchor checkpoint. The committed part comes from the cache.
@@ -242,49 +248,149 @@ fn line_at(area: Rect, y: u16) -> Rect {
 /// The shown columns, each with a fixed x and width. Each cell draws in its own area,
 /// so a symbol that the terminal draws wider than measured cannot move the cells after it.
 struct Grid {
-    /// The column, x and width of each shown cell, left to right.
-    cells: Vec<(usize, u16, u16)>,
+    /// The shown cells, left to right.
+    cells: Vec<GridCell>,
+}
+
+struct GridCell {
+    column: usize,
+    x: u16,
+    width: u16,
+    folded: bool,
 }
 
 impl Grid {
-    /// Split `area` among `shown` columns. The first cells take the remainder
+    /// Split `area` among `shown` columns, all in full. The first cells take the remainder
     /// of the split, one column each.
     fn new(shown: &[usize], area: Rect) -> Self {
         let count = u16::try_from(shown.len()).unwrap_or(u16::MAX).max(1);
         let room = area.width.saturating_sub(SEPARATOR_WIDTH * (count - 1));
         let base = (room / count).max(MIN_CELL_WIDTH);
         let extra = room.saturating_sub(base * count);
-        let mut x = area.x;
-        let cells = shown
+        let widths = (0..count).map(|i| base + u16::from(i < extra));
+        Self::place(shown, None, widths, area)
+    }
+
+    /// Fold all `shown` columns but `full`, which takes the rest of `area`.
+    fn folded(shown: &[usize], full: usize, area: Rect) -> Self {
+        let folds = u16::try_from(shown.len().saturating_sub(1)).unwrap_or(u16::MAX);
+        let separators: u16 = shown
+            .windows(2)
+            .map(|pair| separator_width(pair.contains(&full)))
+            .sum();
+        let rest = area.width.saturating_sub(FOLDED_WIDTH * folds + separators);
+        let widths = shown
             .iter()
-            .zip(0..)
-            .map(|(column, i)| {
-                let width = base + u16::from(i < extra);
-                let cell = (*column, x, width);
-                x = x.saturating_add(width + SEPARATOR_WIDTH);
-                cell
-            })
-            .collect();
+            .map(|column| if *column == full { rest } else { FOLDED_WIDTH });
+        Self::place(shown, Some(full), widths, area)
+    }
+
+    /// Place `shown` columns left to right in `area`. All but `full` fold, if it is set.
+    fn place(
+        shown: &[usize],
+        full: Option<usize>,
+        widths: impl Iterator<Item = u16>,
+        area: Rect,
+    ) -> Self {
+        let folded = |column: usize| full.is_some_and(|full| full != column);
+        let mut x = area.x;
+        let mut cells = Vec::<GridCell>::new();
+        for (column, width) in shown.iter().copied().zip(widths) {
+            if let Some(last) = cells.last() {
+                let wide = !last.folded || !folded(column);
+                x = x.saturating_add(separator_width(wide));
+            }
+            cells.push(GridCell {
+                column,
+                x,
+                width,
+                folded: folded(column),
+            });
+            x = x.saturating_add(width);
+        }
         Self { cells }
     }
 
     fn columns(&self) -> impl Iterator<Item = usize> {
-        self.cells.iter().map(|(column, _, _)| *column)
+        self.cells.iter().map(|cell| cell.column)
     }
 
-    /// Draw one row in `line`. `cell` gives the content of a column, if any.
-    fn draw<'a>(&self, frame: &mut Frame, line: Rect, cell: impl Fn(usize) -> Option<Span<'a>>) {
-        for (i, (column, x, width)) in self.cells.iter().enumerate() {
-            if i > 0 {
-                let separator = Rect::new(x - SEPARATOR_WIDTH, line.y, SEPARATOR_WIDTH, 1);
-                frame.render_widget(SEPARATOR.dark_gray(), separator.intersection(line));
+    /// Draw the separators of one row in `line`, then each cell with `cell`.
+    fn draw(
+        &self,
+        frame: &mut Frame,
+        line: Rect,
+        mut cell: impl FnMut(&mut Frame, &GridCell, Rect),
+    ) {
+        let mut end = None;
+        for grid_cell in &self.cells {
+            if let Some(end) = end {
+                let x = end + (grid_cell.x - end) / 2;
+                let separator = Rect::new(x, line.y, 1, 1).intersection(line);
+                frame.render_widget(SEPARATOR.dark_gray(), separator);
             }
-            let Some(span) = cell(*column) else {
-                continue;
+            end = Some(grid_cell.x + grid_cell.width);
+            let area = Rect::new(grid_cell.x, line.y, grid_cell.width, 1).intersection(line);
+            cell(frame, grid_cell, area);
+        }
+    }
+}
+
+fn separator_width(wide: bool) -> u16 {
+    if wide {
+        SEPARATOR_WIDTH
+    } else {
+        NARROW_SEPARATOR_WIDTH
+    }
+}
+
+/// Draw `span` in `area`, cut to fit.
+fn draw_text(frame: &mut Frame, area: Rect, span: &Span) {
+    let text = fit(&span.content, area.width.into());
+    frame.render_widget(Span::styled(text, span.style), area);
+}
+
+/// One cell of a row: a glyph and a text. A folded column shows only the glyph.
+#[derive(Clone, Default, PartialEq)]
+struct Event {
+    /// One to three glyphs. A command has emojis, other events have plain symbols.
+    icon: String,
+    text: String,
+    style: Style,
+}
+
+impl Event {
+    fn new(icon: impl Into<String>, text: impl Into<String>, style: Style) -> Self {
+        Self {
+            icon: icon.into(),
+            text: text.into(),
+            style,
+        }
+    }
+
+    /// An event with no glyph. A folded column shows it as a dot.
+    fn plain(text: impl Into<String>, style: Style) -> Self {
+        Self::new("", text, style)
+    }
+
+    fn draw(&self, frame: &mut Frame, area: Rect, folded: bool) {
+        if !folded {
+            let text = match self.icon.as_str() {
+                "" => self.text.clone(),
+                icon => format!("{icon} {}", self.text),
             };
-            let area = Rect::new(*x, line.y, *width, 1).intersection(line);
-            let text = fit(&span.content, area.width.into());
-            frame.render_widget(Span::styled(text, span.style), area);
+            draw_text(frame, area, &Span::styled(text, self.style));
+            return;
+        }
+        let icon = match self.icon.as_str() {
+            "" if !self.text.is_empty() => icons::dot(),
+            icon => icon,
+        };
+        let icon = Span::raw(icon);
+        let glyphs = icon.styled_graphemes(Style::default());
+        for (glyph, x) in glyphs.zip((area.x..area.right()).step_by(2)) {
+            let slot = Rect::new(x, area.y, 2, 1).intersection(area);
+            frame.render_widget(Span::styled(glyph.symbol, self.style), slot);
         }
     }
 }
@@ -303,7 +409,7 @@ enum Row {
     /// Spans the full width, at the start of each round.
     Divider(RoundLabel),
     /// Events of one moment, at most one per column.
-    Events(Vec<(usize, Span<'static>)>),
+    Events(Vec<(usize, Event)>),
 }
 
 impl Row {
@@ -312,11 +418,11 @@ impl Row {
             Row::Divider(label) => {
                 frame.render_widget(label.divider(line.width.into()), line);
             }
-            Row::Events(cells) => grid.draw(frame, line, |column| {
-                cells
-                    .iter()
-                    .find(|(c, _)| *c == column)
-                    .map(|(_, span)| span.clone())
+            Row::Events(cells) => grid.draw(frame, line, |frame, grid_cell, area| {
+                let event = cells.iter().find(|(c, _)| *c == grid_cell.column);
+                if let Some((_, event)) = event {
+                    event.draw(frame, area, grid_cell.folded);
+                }
             }),
         }
     }
@@ -372,18 +478,18 @@ impl Committed {
                 }
                 Step::Lock(stamp) => {
                     rows.push(Row::Divider(RoundLabel::Locked(*at)));
-                    rows.push(Row::Events(vec![(0, stamp.to_string().magenta())]));
+                    let event = Event::plain(*stamp, Style::new().magenta());
+                    rows.push(Row::Events(vec![(0, event)]));
                 }
                 Step::Import(key) => {
                     rows.push(Row::Divider(RoundLabel::Imported(*at)));
-                    rows.push(Row::Events(vec![(0, key.to_string().cyan())]));
+                    let event = Event::plain(*key, Style::new().cyan());
+                    rows.push(Row::Events(vec![(0, event)]));
                 }
                 Step::Fault(message) => {
                     rows.push(Row::Divider(RoundLabel::Faulted(*at)));
-                    rows.push(Row::Events(vec![(
-                        0,
-                        format!("{} {message}", icons::failure()).red(),
-                    )]));
+                    let event = Event::new(icons::failure(), *message, Style::new().red());
+                    rows.push(Row::Events(vec![(0, event)]));
                 }
             }
         }
@@ -495,7 +601,8 @@ impl<'a> Table<'a> {
     }
 
     /// The agent names, their titles and a rule. The name of the selected agent shows
-    /// reversed. A name marks the columns hidden next to it with ‹ and ›.
+    /// reversed. A folded column shows the worker ID and the name instead.
+    /// The rule marks the columns hidden left and right with ‹ and ›.
     /// During a drift, the rule says so.
     fn draw_head(
         &self,
@@ -505,50 +612,57 @@ impl<'a> Table<'a> {
         selected: usize,
         drifting: bool,
     ) {
-        let columns = grid.columns().collect::<Vec<_>>();
-        let hidden_after = self.agent_count() - 1 - columns.last().copied().unwrap_or(0);
-        let names = columns
-            .iter()
-            .enumerate()
-            .map(|(i, column)| {
-                let next = i.checked_sub(1).map_or(0, |p| columns[p] + 1);
-                let hidden_before = column - next;
-                let mut name = self.agent(*column).name.clone();
-                if hidden_before > 0 {
-                    name = format!("{}{hidden_before} {name}", icons::caret_left());
-                }
-                if i + 1 == columns.len() && hidden_after > 0 {
-                    name = format!("{name} {hidden_after}{}", icons::caret_right());
-                }
-                let color = if *column == 0 {
-                    Color::Yellow
-                } else {
-                    Color::Cyan
-                };
-                let mut style = Style::new().fg(color).bold();
-                if *column == selected {
-                    style = style.reversed();
-                }
-                (*column, Span::styled(name, style))
-            })
-            .collect::<HashMap<_, _>>();
+        grid.draw(frame, line_at(area, area.y), |frame, cell, area| {
+            let agent = self.agent(cell.column);
+            let name = match (&agent.id, cell.folded) {
+                (Some(id), true) => id.to_string(),
+                _ => agent.name.clone(),
+            };
+            let color = if cell.column == 0 {
+                Color::Yellow
+            } else {
+                Color::Cyan
+            };
+            let mut style = Style::new().fg(color).bold();
+            if cell.column == selected {
+                style = style.reversed();
+            }
+            draw_text(frame, area, &Span::styled(name, style));
+        });
+        grid.draw(frame, line_at(area, area.y + 1), |frame, cell, area| {
+            let agent = self.agent(cell.column);
+            let title = match (&agent.id, cell.folded) {
+                (Some(_), true) => &agent.name,
+                (None, true) => "",
+                (_, false) => &agent.title,
+            };
+            draw_text(frame, area, &title.gray());
+        });
 
-        grid.draw(frame, line_at(area, area.y), |column| {
-            names.get(&column).cloned()
-        });
-        grid.draw(frame, line_at(area, area.y + 1), |column| {
-            Some(self.agent(column).title.as_str().gray())
-        });
+        let columns = grid.columns().collect::<Vec<_>>();
+        let hidden_before = columns.first().copied().unwrap_or(0);
+        let hidden_after = self.agent_count() - 1 - columns.last().copied().unwrap_or(0);
+        let before = match hidden_before {
+            0 => String::new(),
+            n => format!("{}{n} ", icons::caret_left()),
+        };
+        let after = match hidden_after {
+            0 => String::new(),
+            n => format!(" {n}{}", icons::caret_right()),
+        };
         let note = if drifting {
             format!(" {} following events ", icons::dotted_circle())
         } else {
             String::new()
         };
-        let rest = usize::from(area.width).saturating_sub(note.width() + 2);
+        let used = before.width() + note.width() + 2 + after.width();
+        let rest = usize::from(area.width).saturating_sub(used);
         let rule = Line::from(vec![
+            before.cyan(),
             "─".repeat(rest).dark_gray(),
             note.yellow().italic(),
             "──".dark_gray(),
+            after.cyan(),
         ]);
         frame.render_widget(rule, line_at(area, area.y + 2));
     }
@@ -572,7 +686,7 @@ struct RoundView<'a> {
     /// The steps of all agents, in the order they happened.
     steps: Cow<'a, [RoundStep]>,
     /// The last master cell: how the round ended, or the live master status.
-    tail: Option<Span<'static>>,
+    tail: Option<Event>,
 }
 
 struct WorkerView<'a> {
@@ -580,7 +694,7 @@ struct WorkerView<'a> {
     title: &'a str,
     parent: Option<&'a WorkerId>,
     /// The last cell of the worker: its end, or its live status.
-    tail: Span<'static>,
+    tail: Event,
 }
 
 impl<'a> RoundView<'a> {
@@ -592,7 +706,7 @@ impl<'a> RoundView<'a> {
                 name: &run.name,
                 title: &run.title,
                 parent: run.parent.as_ref(),
-                tail: format!("{} end", icons::stopped()).dark_gray(),
+                tail: end_event(),
             };
             (id, view)
         });
@@ -609,16 +723,16 @@ impl<'a> RoundView<'a> {
             workers: workers.collect(),
             commands: &transcript.commands,
             steps,
-            tail: Some(end_span(end)),
+            tail: Some(round_end_event(end)),
         }
     }
 
     fn live(streaming: &'a Streaming) -> Self {
         let workers = streaming.workers().map(|worker| {
             let tail = if worker.ended {
-                format!("{} end", icons::stopped()).dark_gray()
+                end_event()
             } else {
-                status_span(streaming.status_for(Some(worker.id)))
+                status_event(streaming.status_for(Some(worker.id)))
             };
             let name = match worker.run.name.as_str() {
                 "" => "worker",
@@ -637,7 +751,7 @@ impl<'a> RoundView<'a> {
             workers: workers.collect(),
             commands: streaming.commands(),
             steps: Cow::Borrowed(streaming.steps()),
-            tail: Some(status_span(streaming.status_for(None))),
+            tail: Some(status_event(streaming.status_for(None))),
         }
     }
 }
@@ -673,7 +787,7 @@ impl<'a> RoundWalk<'a> {
             .collect::<HashMap<_, _>>();
         let mut ended = HashSet::new();
         self.rows
-            .push(Row::Events(vec![(0, start_span(round.chat))]));
+            .push(Row::Events(vec![(0, start_event(round.chat))]));
 
         for step in round.steps.iter() {
             let cells = match step {
@@ -681,14 +795,15 @@ impl<'a> RoundWalk<'a> {
                     let Some(worker) = round.workers.get(worker_id) else {
                         continue;
                     };
+                    let cyan = Style::new().cyan();
                     vec![
                         (
                             self.column(worker.parent),
-                            format!("{} {}", icons::delegate(), worker.name).cyan(),
+                            Event::new(icons::delegate(), worker.name, cyan),
                         ),
                         (
                             self.column(Some(worker_id)),
-                            format!("{} start", icons::start()).cyan().bold(),
+                            Event::new(icons::start(), "start", cyan.bold()),
                         ),
                     ]
                 }
@@ -696,7 +811,10 @@ impl<'a> RoundWalk<'a> {
                     let Some(record) = commands.get(cmd_id.as_str()) else {
                         continue;
                     };
-                    vec![(self.column(record.worker_id.as_ref()), command_span(record))]
+                    vec![(
+                        self.column(record.worker_id.as_ref()),
+                        command_event(record),
+                    )]
                 }
                 RoundStep::WorkerEnd { worker_id } => {
                     let Some(worker) = round.workers.get(worker_id) else {
@@ -731,13 +849,10 @@ impl<'a> RoundWalk<'a> {
 }
 
 /// A live status as a cell, for example "⏵ Typing…".
-fn status_span(status: &StreamingStatus) -> Span<'static> {
+fn status_event(status: &StreamingStatus) -> Event {
     match status.displayed_message() {
-        Some(span) => Span::styled(
-            format!("{} {}", status_glyph(status), span.content),
-            span.style,
-        ),
-        None => Span::raw(""),
+        Some(span) => Event::new(status_glyph(status), span.content, span.style),
+        None => Event::default(),
     }
 }
 
@@ -755,25 +870,22 @@ fn status_glyph(status: &StreamingStatus) -> &'static str {
 }
 
 /// The first text that the user wrote in the round, or the first engine note.
-fn start_span(chat: &[Message]) -> Span<'static> {
+fn start_event(chat: &[Message]) -> Event {
     let content = chat.iter().find_map(|message| match message {
         Message::User { content } => Some(content),
         _ => None,
     });
     let text = content.and_then(|content| {
         content.iter().find_map(|c| match c {
-            UserContent::Text { text } => Some(text.clone()),
+            UserContent::Text { text } => Some(text.trim().to_string()),
             _ => None,
         })
     });
-    match text {
-        Some(text) => format!("{} {}", icons::start(), text.trim()).bold(),
-        None => format!("{} continue", icons::start()).bold(),
-    }
+    let text = text.unwrap_or_else(|| "continue".to_string());
+    Event::new(icons::start(), text, Style::new().bold())
 }
 
-fn command_span(record: &CommandRecord) -> Span<'static> {
-    let text = format!("{} {}", record.icon, record.summary);
+fn command_event(record: &CommandRecord) -> Event {
     let style = if !record.success {
         Style::new().red()
     } else if record.mutated {
@@ -781,21 +893,34 @@ fn command_span(record: &CommandRecord) -> Span<'static> {
     } else {
         Style::new()
     };
-    Span::styled(text, style)
+    Event::new(record.icon.as_str(), record.summary.as_str(), style)
 }
 
-fn end_span(end: &RoundEnd) -> Span<'static> {
-    match end {
-        RoundEnd::Completed { op: None } => format!("{} completed", icons::check()).green(),
+/// The end of a worker.
+fn end_event() -> Event {
+    Event::new(icons::stopped(), "end", Style::new().dark_gray())
+}
+
+/// The end of a round, in the master column.
+fn round_end_event(end: &RoundEnd) -> Event {
+    let (icon, text, style) = match end {
+        RoundEnd::Completed { op: None } => (icons::check(), "completed", Style::new().green()),
         RoundEnd::Completed {
             op: Some(SessionOp::Checkpoint { .. }),
-        } => format!("{} opened a checkpoint", icons::check()).magenta(),
+        } => (
+            icons::check(),
+            "opened a checkpoint",
+            Style::new().magenta(),
+        ),
         RoundEnd::Completed {
             op: Some(SessionOp::Choices { .. }),
-        } => format!("{} offered choices", icons::check()).cyan(),
-        RoundEnd::Failed { message, .. } => format!("{} {message}", icons::failure()).red(),
-        RoundEnd::Interrupted => format!("{} interrupted", icons::paused()).yellow(),
-    }
+        } => (icons::check(), "offered choices", Style::new().cyan()),
+        RoundEnd::Failed { message, .. } => {
+            (icons::failure(), message.as_str(), Style::new().red())
+        }
+        RoundEnd::Interrupted => (icons::paused(), "interrupted", Style::new().yellow()),
+    };
+    Event::new(icon, text, style)
 }
 
 #[cfg(test)]
@@ -928,8 +1053,10 @@ mod tests {
     #[test]
     fn an_emoji_cell_does_not_move_the_cells_after_it() {
         let grid = Grid::new(&[0, 1], Rect::new(0, 0, 57, 1));
-        let row = Row::Events(vec![(0, "✏️👤 Update a character".into()), (1, "x".into())]);
-        let plain = Row::Events(vec![(0, "ab Update a character".into()), (1, "x".into())]);
+        let x = || Event::plain("x", Style::new());
+        let update = |icon| Event::new(icon, "Update a character", Style::new());
+        let row = Row::Events(vec![(0, update("✏️👤")), (1, x())]);
+        let plain = Row::Events(vec![(0, update("ab")), (1, x())]);
         let lines = [row, plain].map(|row| {
             let buffer = draw(57, 1, |frame| row.draw(frame, &grid, frame.area()));
             let x = buffer.content.iter().position(|c| c.symbol() == "x");
@@ -937,6 +1064,84 @@ mod tests {
         });
         assert_eq!(lines[0], lines[1]);
         assert_eq!(lines[0], (Some(30), Some(28)));
+    }
+
+    #[test]
+    fn a_folded_cell_draws_each_glyph_in_its_own_slot() {
+        let grid = Grid::folded(&[0, 1, 2], 2, Rect::new(0, 0, 40, 1));
+        let style = Style::new();
+        let row = Row::Events(vec![
+            (0, Event::new("✏️👤🔗📌", "Update a character", style)),
+            (1, Event::new(icons::start(), "start", style)),
+            (2, Event::plain("x", style)),
+        ]);
+        let buffer = draw(40, 1, |frame| row.draw(frame, &grid, frame.area()));
+        let at = |x: u16| buffer[(x, 0)].symbol().to_string();
+        assert_eq!([at(0), at(2), at(4)], ["✏️", "👤", "🔗"]);
+        assert_eq!([at(6), at(7), at(14), at(16)], ["┊", "▶", "┊", "x"]);
+        assert!(!text(&buffer).contains("📌"));
+        assert!(!text(&buffer).contains("Update"));
+    }
+
+    fn screen(data: &AppData, selection: &AgentSelection, width: u16) -> Vec<String> {
+        let buffer = draw(width, 10, |frame| {
+            Timeline::default().render(frame, frame.area(), data, &data.session.cursor, selection)
+        });
+        text(&buffer).lines().map(str::to_string).collect()
+    }
+
+    fn workers(data: &mut AppData) -> [WorkerId; 5] {
+        feed(data, None, live_events()[0].clone());
+        let ids = [(); 5].map(|()| WorkerId::new());
+        for (id, name) in ids
+            .iter()
+            .zip(["alpha", "bravo", "charlie", "delta", "echo"])
+        {
+            start(data, id, name);
+        }
+        ids
+    }
+
+    #[test]
+    fn a_long_agent_list_folds_all_but_the_selected_column() {
+        let mut data = app_data(Session::default());
+        let ids = workers(&mut data);
+        let anchor = data.session.cursor.clone();
+        let mut selection = none();
+        selection.set(&anchor, Some(ids[1].clone()));
+
+        let wide = screen(&data, &selection, 200);
+        assert!(
+            wide[0].contains("alpha") && wide[0].contains("echo"),
+            "{wide:#?}"
+        );
+
+        let lines = screen(&data, &selection, 80);
+        assert!(lines[0].contains("Master"), "{lines:#?}");
+        assert!(lines[0].contains("bravo"), "{lines:#?}");
+        assert!(lines[0].contains(&ids[0].to_string()), "{lines:#?}");
+        assert!(!lines[0].contains("alpha"), "{lines:#?}");
+        assert!(lines[1].contains("alpha"), "{lines:#?}");
+        assert!(!lines[2].contains(icons::caret_left()), "{lines:#?}");
+    }
+
+    #[test]
+    fn the_rule_counts_the_folded_columns_out_of_view() {
+        let mut data = app_data(Session::default());
+        let ids = workers(&mut data);
+        let anchor = data.session.cursor.clone();
+        let mut selection = none();
+        let rule = |selection: &AgentSelection| screen(&data, selection, 40)[2].clone();
+
+        assert!(rule(&selection).ends_with("4›"), "{}", rule(&selection));
+        selection.set(&anchor, Some(ids[4].clone()));
+        assert!(rule(&selection).starts_with("‹4"), "{}", rule(&selection));
+        selection.set(&anchor, Some(ids[2].clone()));
+        let middle = rule(&selection);
+        assert!(
+            middle.starts_with("‹2") && middle.ends_with("2›"),
+            "{middle}"
+        );
     }
 
     #[test]
