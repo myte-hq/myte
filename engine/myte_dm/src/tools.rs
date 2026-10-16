@@ -364,14 +364,7 @@ pub fn worker_tool(persona_builder: fn() -> Persona, env: AgentToolEnv) -> Dynam
         _ => "Prompt a specialized worker to do tasks for you.",
     };
     let description = format!(
-        "
-        {intro}
-
-        Name: {name}
-        Description: {description}
-        ",
-        intro = intro,
-        name = name,
+        "{intro}\n\nName: {name}\nDescription: {description}",
         description = persona.description,
     );
     let parameters = json!(schema_for!(WorkerToolArgs));
