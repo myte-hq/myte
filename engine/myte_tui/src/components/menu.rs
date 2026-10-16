@@ -9,7 +9,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear};
 use unicode_width::UnicodeWidthStr;
 
 use crate::action::{Action, Edit, Select};
-use crate::components::export::Export;
+use crate::components::export::{Export, Mode};
 use crate::components::save_as::SaveAs;
 use crate::components::session_picker::SessionPicker;
 use crate::components::settings::SettingsMenu;
@@ -80,6 +80,7 @@ impl Entry {
             Shortcut::Sessions => Effect::OpenSubMenu(Sub::Sessions),
             Shortcut::Settings => Effect::OpenSubMenu(Sub::Settings),
             Shortcut::Export => Effect::OpenSubMenu(Sub::Export),
+            Shortcut::Import => Effect::OpenSubMenu(Sub::Import),
             Shortcut::SaveAs => Effect::OpenSubMenu(Sub::SaveAs),
             Shortcut::Console => Effect::ShowConsole,
             Shortcut::Help => Effect::ShowHelp,
@@ -94,6 +95,7 @@ pub enum Sub {
     Sessions,
     Settings,
     Export,
+    Import,
     SaveAs,
 }
 
@@ -109,7 +111,10 @@ impl SubMenu {
         match self {
             SubMenu::Sessions(..) => Sub::Sessions,
             SubMenu::Settings(..) => Sub::Settings,
-            SubMenu::Export(..) => Sub::Export,
+            SubMenu::Export(export) => match export.mode() {
+                Mode::Export => Sub::Export,
+                Mode::Import => Sub::Import,
+            },
             SubMenu::SaveAs(..) => Sub::SaveAs,
         }
     }
@@ -150,6 +155,13 @@ impl Menu {
         Entry::at(self.cursor).unwrap_or(Entry::Resume)
     }
 
+    pub fn export_mut(&mut self) -> Option<&mut Export> {
+        match &mut self.sub {
+            Some(SubMenu::Export(export)) => Some(export),
+            _ => None,
+        }
+    }
+
     pub fn settings_mut(&mut self) -> Option<&mut SettingsMenu> {
         match &mut self.sub {
             Some(SubMenu::Settings(settings)) => Some(settings),
@@ -178,7 +190,7 @@ impl Menu {
         match &mut self.sub {
             Some(SubMenu::Sessions(picker)) => picker.on_action(action, data),
             Some(SubMenu::Settings(settings)) => settings.on_action(action),
-            Some(SubMenu::Export(export)) => export.on_action(action),
+            Some(SubMenu::Export(export)) => export.on_action(action, data),
             Some(SubMenu::SaveAs(save_as)) => save_as.on_action(action),
             None => self.on_list_action(action, data),
         }
@@ -210,7 +222,7 @@ impl Menu {
         match &self.sub {
             Some(SubMenu::Sessions(picker)) => picker.render(frame, data),
             Some(SubMenu::Settings(settings)) => settings.render(frame),
-            Some(SubMenu::Export(export)) => export.render(frame),
+            Some(SubMenu::Export(export)) => export.render(frame, data),
             Some(SubMenu::SaveAs(save_as)) => save_as.render(frame),
             None => self.render_list(frame, data),
         }
@@ -300,8 +312,7 @@ mod tests {
             press(&mut menu, '2'),
             Some(Effect::OpenSubMenu(Sub::Sessions))
         ));
-        assert!(matches!(press(&mut menu, '8'), Some(Effect::Quit)));
-        assert!(press(&mut menu, '9').is_none());
+        assert!(matches!(press(&mut menu, '9'), Some(Effect::Quit)));
         assert!(press(&mut menu, '0').is_none());
         assert_eq!(menu.cursor(), Entry::Shortcut(Shortcut::Quit));
     }
@@ -321,12 +332,12 @@ mod tests {
     #[test]
     fn esc_leaves_a_nested_sub_menu_but_closes_a_standalone_one() {
         let mut menu = Menu::default();
-        menu.open(SubMenu::Export(Export));
+        menu.open(SubMenu::Export(Export::new(Mode::Export, "")));
         assert!(menu.on_close());
         assert!(menu.sub().is_none());
         assert!(!menu.on_close());
 
-        let mut menu = Menu::standalone(SubMenu::Export(Export));
+        let mut menu = Menu::standalone(SubMenu::Export(Export::new(Mode::Import, "")));
         assert!(!menu.on_close());
     }
 }

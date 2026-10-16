@@ -19,6 +19,7 @@ pub fn app_data(session: Session) -> AppData {
     let (pipe, _) = tokio::sync::mpsc::unbounded_channel();
     AppData {
         session_dir: Vec::new(),
+        campaign_dir: Vec::new(),
         session_key: None,
         session,
         streaming: Streaming::new(pipe),

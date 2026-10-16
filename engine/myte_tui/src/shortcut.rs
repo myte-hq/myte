@@ -9,16 +9,18 @@ pub enum Shortcut {
     Sessions,
     Settings,
     Export,
+    Import,
     SaveAs,
     Console,
     Help,
     Quit,
 }
 
-pub const SHORTCUTS: [Shortcut; 7] = [
+pub const SHORTCUTS: [Shortcut; 8] = [
     Shortcut::Sessions,
     Shortcut::Settings,
     Shortcut::Export,
+    Shortcut::Import,
     Shortcut::SaveAs,
     Shortcut::Console,
     Shortcut::Help,
@@ -32,6 +34,7 @@ impl Shortcut {
             Shortcut::Sessions => "O",
             Shortcut::Settings => "V",
             Shortcut::Export => "E",
+            Shortcut::Import => "I",
             Shortcut::SaveAs => "S",
             Shortcut::Console => "L",
             Shortcut::Help => "H",
@@ -44,6 +47,7 @@ impl Shortcut {
             Shortcut::Sessions => "Sessions",
             Shortcut::Settings => "Settings",
             Shortcut::Export => "Export",
+            Shortcut::Import => "Import",
             Shortcut::SaveAs => "Save as",
             Shortcut::Console => "Console",
             Shortcut::Help => "Help",
@@ -56,6 +60,7 @@ impl Shortcut {
             Shortcut::Sessions => icons::session(),
             Shortcut::Settings => icons::config(),
             Shortcut::Export => icons::export(),
+            Shortcut::Import => icons::import(),
             Shortcut::SaveAs => icons::save(),
             Shortcut::Console => icons::console(),
             Shortcut::Help => icons::help(),
@@ -64,7 +69,8 @@ impl Shortcut {
     }
 
     /// A session switch drops the round in flight, so Sessions waits for the round.
+    /// The round in flight would commit over an import, so Import waits too.
     pub fn enabled(self, data: &AppData) -> bool {
-        !(self == Shortcut::Sessions && data.streaming.is_streaming())
+        !(matches!(self, Shortcut::Sessions | Shortcut::Import) && data.streaming.is_streaming())
     }
 }

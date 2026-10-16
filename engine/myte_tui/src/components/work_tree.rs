@@ -32,6 +32,7 @@ pub struct AgentRow {
 pub enum RoundLabel {
     Round(usize, Timestamp),
     Locked(Timestamp),
+    Imported(Timestamp),
     Live(usize, Instant),
 }
 
@@ -40,6 +41,7 @@ impl RoundLabel {
         match self {
             RoundLabel::Round(n, at) => format!("Round {n} · {}", age(*at)),
             RoundLabel::Locked(at) => format!("Locked · {}", age(*at)),
+            RoundLabel::Imported(at) => format!("Imported · {}", age(*at)),
             RoundLabel::Live(n, started) => {
                 let elapsed = Duration::from_secs(started.elapsed().as_secs());
                 format!(
@@ -54,6 +56,7 @@ impl RoundLabel {
         match self {
             RoundLabel::Round(..) => Style::new().gray().bold(),
             RoundLabel::Locked(..) => Style::new().magenta().bold(),
+            RoundLabel::Imported(..) => Style::new().cyan().bold(),
             RoundLabel::Live(..) => Style::new().yellow().bold(),
         }
     }

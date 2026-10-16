@@ -12,7 +12,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
 use crate::components::console::ConsoleState;
-use crate::components::export::Export;
+use crate::components::export::{Export, Mode};
 use crate::components::help::Help;
 use crate::components::lore_search::LoreSearch;
 use crate::components::menu::{Menu, Sub, SubMenu};
@@ -23,7 +23,9 @@ use crate::components::settings::SettingsMenu;
 use crate::config::{self, ClientConfig};
 use crate::log::LogEntry;
 use crate::pane::{LoreAnchor, Pane, PaneState};
-use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
+use crate::persistence::{
+    self, ANON_KEY, CampaignListItem, SessionKind, SessionListItem, SessionListItemKind,
+};
 use crate::session::{CheckpointId, Session, SessionKey};
 use crate::state::streaming::{RoundEvent, Streaming, TaggedRoundEvent};
 use crate::tasks::{self, AbortOnDrop, TaskEvent};
@@ -59,6 +61,8 @@ pub struct AppState {
 /// The part of app state that components read.
 pub struct AppData {
     pub session_dir: Vec<SessionListItem>,
+    /// The campaign files, as the export popup last listed them.
+    pub campaign_dir: Vec<CampaignListItem>,
     pub session_key: Option<SessionKey>,
     pub session: Session,
     pub streaming: Streaming,
@@ -132,6 +136,7 @@ impl AppState {
             quit: false,
             data: AppData {
                 session_dir: persistence::find_sessions()?,
+                campaign_dir: Vec::new(),
                 session_key,
                 session,
                 streaming: Streaming::new(ev_pipe),
@@ -359,6 +364,10 @@ pub enum Effect {
     Inspect(LoreAnchor),
     EnterSession(SessionKey),
     SaveSessionAs(SessionKey),
+    /// Write the campaign of the viewed checkpoint to a campaign file.
+    ExportCampaign(String),
+    /// Replace the campaign of the viewed checkpoint with a campaign file.
+    ImportCampaign(String),
     /// Show a sub-menu of the main menu.
     OpenSubMenu(Sub),
     ClosePopup,
@@ -392,6 +401,8 @@ impl Effect {
             }
             Effect::EnterSession(key) => enter_session(state, key),
             Effect::SaveSessionAs(new_key) => save_session_as(state, new_key),
+            Effect::ExportCampaign(key) => export_campaign(state, key),
+            Effect::ImportCampaign(key) => import_campaign(state, key),
             Effect::OpenSubMenu(sub) => open_sub_menu(state, sub),
             Effect::ClosePopup => state.popup = None,
             Effect::ShowConsole => {
@@ -466,6 +477,8 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::ShowConfig => toggle_sub_menu(state, Sub::Settings),
         Global::SaveAs => toggle_sub_menu(state, Sub::SaveAs),
         Global::Export => toggle_sub_menu(state, Sub::Export),
+        Global::Import if state.data.streaming.is_streaming() => {}
+        Global::Import => toggle_sub_menu(state, Sub::Import),
         Global::Close => context_aware_close(state),
         Global::Quit => save_and_quit(state),
         Global::Interrupt => interrupt_streaming(state),
@@ -533,7 +546,7 @@ fn toggle_help(state: &mut AppState) {
     }
 }
 
-/// Ctrl+O, Ctrl+V, Ctrl+E and Ctrl+S. Over the menu or over no popup, open the sub-menu.
+/// Ctrl+O, Ctrl+V, Ctrl+E, Ctrl+I and Ctrl+S. Over the menu or over no popup, open the sub-menu.
 /// When it is open, close it as Esc does, but without the inner close of the settings.
 fn toggle_sub_menu(state: &mut AppState, sub: Sub) {
     match &mut state.popup {
@@ -557,12 +570,85 @@ fn open_sub_menu(state: &mut AppState, sub: Sub) {
             SubMenu::Sessions(SessionPicker::default())
         }
         Sub::Settings => return state.open_config(None),
-        Sub::Export => SubMenu::Export(Export),
+        Sub::Export => return open_export(state, Mode::Export),
+        Sub::Import => return open_export(state, Mode::Import),
         Sub::SaveAs => {
             SubMenu::SaveAs(SaveAs::new(state.data.session_key.as_deref().unwrap_or("")))
         }
     };
     state.show_sub_menu(sub);
+}
+
+/// List the campaign files, then show the export popup in `mode`. An open export popup
+/// switches its mode and keeps its query. A new export starts with the key of the last export.
+fn open_export(state: &mut AppState, mode: Mode) {
+    match persistence::find_campaigns() {
+        Ok(dir) => state.data.campaign_dir = dir,
+        Err(err) => tracing::error!("{err}"),
+    }
+    if let Some(Popup::Menu(menu)) = &mut state.popup
+        && let Some(export) = menu.export_mut()
+    {
+        export.set_mode(mode);
+        return;
+    }
+    let query = match mode {
+        Mode::Export => state.data.session.export_key.as_deref().unwrap_or(""),
+        Mode::Import => "",
+    };
+    state.show_sub_menu(SubMenu::Export(Export::new(mode, query)));
+}
+
+/// Export reads the viewed checkpoint, so the cursor stays. The session remembers the key.
+fn export_campaign(state: &mut AppState, key: String) {
+    state.popup = None;
+    let viewed = state.pane.shown().checkpoint();
+    let Some(checkpoint) = state.data.session.tree.get(viewed) else {
+        tracing::warn!("no checkpoint {viewed} in this session");
+        return;
+    };
+    if let Err(err) = persistence::save_campaign(checkpoint.active_campaign(), &key) {
+        tracing::error!("cannot export the campaign to {key}: {err:#}");
+        return;
+    }
+    tracing::info!("campaign exported to {key}");
+    state.data.session.export_key = Some(key);
+    state.data.autosave_session();
+}
+
+/// Import writes to the viewed checkpoint: the cursor moves there, as with undo. It moves
+/// only after the checks and the load, so a failed import keeps the cursor.
+/// The import is a node, so undo removes it again.
+fn import_campaign(state: &mut AppState, key: String) {
+    state.popup = None;
+    if state.data.streaming.is_streaming() {
+        tracing::warn!("cannot import a campaign while a round streams");
+        return;
+    }
+    if state
+        .data
+        .session
+        .is_locked(state.pane.shown().checkpoint())
+    {
+        tracing::warn!("this checkpoint is locked: branch from it in the hub");
+        return;
+    }
+    let campaign = match persistence::load_campaign(&key) {
+        Ok(campaign) => campaign,
+        Err(err) => {
+            tracing::error!("cannot import the campaign {key}: {err:#}");
+            return;
+        }
+    };
+    if !adopt(state) {
+        return;
+    }
+    state
+        .data
+        .session
+        .import_campaign(key.clone(), Box::new(campaign));
+    tracing::info!("campaign imported from {key}");
+    state.data.autosave_session();
 }
 
 /// Switch to the provider in `settings`. A round already in flight keeps the old harness,
@@ -2036,13 +2122,118 @@ mod tests {
     }
 
     #[test]
+    fn an_import_replaces_the_campaign_and_undo_reverts_it() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_campaign_import_test");
+
+        let (campaign, ferryman, _) = crate::testing::lorebook();
+        persistence::save_campaign(&campaign, "ferry").unwrap();
+        let mut state = app();
+        let has_ferryman =
+            |state: &AppState| (state.data.session.active_campaign().lore).exists(&ferryman);
+
+        state.on_action(Action::Global(Global::Import));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Import), true)));
+        enter_via_picker(&mut state, "fer");
+        assert!(state.popup.is_none());
+        assert!(has_ferryman(&state));
+
+        state.on_action(Action::Global(Global::Undo));
+        assert!(!has_ferryman(&state));
+        state.on_action(Action::Global(Global::Redo));
+        assert!(has_ferryman(&state));
+    }
+
+    #[test]
+    fn an_export_overwrites_and_the_next_export_starts_with_its_key() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_campaign_export_test");
+
+        let (campaign, ferryman, _) = crate::testing::lorebook();
+        let mut state = app();
+        state.data.session = Session::new(Box::new(campaign));
+        state.pane = PaneState::new(hub(&state));
+
+        state.on_action(Action::Global(Global::Export));
+        enter_via_picker(&mut state, "ferry");
+        assert!(state.popup.is_none());
+        assert_eq!(state.data.session.export_key.as_deref(), Some("ferry"));
+        assert!(
+            persistence::load_campaign("ferry")
+                .unwrap()
+                .lore
+                .exists(&ferryman)
+        );
+
+        persistence::save_campaign(&Campaign::default(), "ferry").unwrap();
+        state.on_action(Action::Global(Global::Export));
+        state.on_action(Action::Submit);
+        assert!(
+            persistence::load_campaign("ferry")
+                .unwrap()
+                .lore
+                .exists(&ferryman)
+        );
+
+        state.on_action(Action::Global(Global::Export));
+        state.on_action(Action::Global(Global::Import));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Import), true)));
+        state.on_action(Action::Global(Global::Export));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Export), true)));
+        state.on_action(Action::Global(Global::Export));
+        assert!(state.popup.is_none());
+    }
+
+    #[test]
+    fn the_cursor_moves_only_for_an_import_that_lands() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_campaign_adopt_test");
+
+        let mut state = app();
+        let session = &mut state.data.session;
+        let root = session.cursor.clone();
+        session.create_checkpoint(GameMode::Edit, "Fork".to_string(), None, Author::User);
+        let a = session.cursor.clone();
+        session.move_cursor(&root);
+        session.create_checkpoint(GameMode::Edit, "Fork".to_string(), None, Author::User);
+        let b = session.cursor.clone();
+        state.pane.show(Pane::Hub(a.clone()));
+
+        Effect::ImportCampaign("missing".to_string()).apply(&mut state);
+        assert_eq!(state.data.session.cursor, b);
+
+        state.pane.show(Pane::Hub(root.clone()));
+        persistence::save_campaign(&Campaign::default(), "ferry").unwrap();
+        Effect::ImportCampaign("ferry".to_string()).apply(&mut state);
+        assert_eq!(state.data.session.cursor, b, "the root is locked");
+
+        state.pane.show(Pane::Hub(a.clone()));
+        Effect::ImportCampaign("ferry".to_string()).apply(&mut state);
+        assert_eq!(state.data.session.cursor, a);
+        assert_eq!(state.data.session.tree[&a].nodes().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn import_is_blocked_while_a_round_streams() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_campaign_streaming_test");
+
+        let mut state = app();
+        start_draft(&mut state);
+        state.on_action(Action::Global(Global::Import));
+        assert!(state.popup.is_none(), "Ctrl+I waits for the round");
+        state.on_action(Action::Global(Global::Export));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Export), true)));
+    }
+
+    #[test]
     fn save_and_quit_from_the_menu() {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_menu_quit_test");
 
         let mut state = app();
         state.on_action(Action::Global(Global::Close));
-        state.on_action(Action::Edit(Edit::Type('8')));
+        state.on_action(Action::Edit(Edit::Type('9')));
         assert!(state.quit);
     }
 }

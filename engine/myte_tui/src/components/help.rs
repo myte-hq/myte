@@ -108,7 +108,8 @@ impl Help {
                 Line::from(keybind("Ctrl + Y", "Redo undone node")),
                 Line::from(keybind("Ctrl + S", "Save session as new name")),
                 Line::from(keybind("Ctrl + O", "Open sessions")),
-                Line::from(keybind("Ctrl + E", "Export the active campaign")),
+                Line::from(keybind("Ctrl + E", "Export the viewed campaign to a file")),
+                Line::from(keybind("Ctrl + I", "Import a campaign file, undo reverts it")),
                 Line::from(keybind("Ctrl + V", "Open/close provider settings")),
                 Line::from(keybind("Ctrl + L", "Open/close console")),
                 Line::from(keybind("Ctrl + H", "Open/close help")),
@@ -122,10 +123,10 @@ impl Help {
                 Line::from("In the menu".gray().italic()),
                 Line::from(keybind(format!("{UP_DOWN} / K / J"), "Move up/down")),
                 Line::from(keybind("Enter / Space", "Use the selected entry")),
-                Line::from(keybind("1 - 8", "Use the entry with that number")),
+                Line::from(keybind("1 - 9", "Use the entry with that number")),
                 Line::from(keybind("Esc", "Close the menu")),
                 Line::from(
-                    "  Esc in an entry goes back to the menu. Ctrl + O, V, E or S open their entry alone."
+                    "  Esc in an entry goes back to the menu. Ctrl + O, V, E, I or S open their entry alone."
                         .gray(),
                 ),
                 Line::from(""),

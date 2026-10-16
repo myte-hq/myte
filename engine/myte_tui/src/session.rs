@@ -84,6 +84,9 @@ pub struct Session {
     /// Cursor pointing at the current checkpoint.
     /// UI may view other checkpoints, but streaming only ever hits one at a time.
     pub cursor: CheckpointId,
+    /// The campaign file of the last export. The next export starts with it.
+    #[serde(default)]
+    pub export_key: Option<String>,
 }
 
 /// A clone is another session value: it gets its own identity.
@@ -93,6 +96,7 @@ impl Clone for Session {
             identity: SessionIdentity::mint(),
             tree: self.tree.clone(),
             cursor: self.cursor.clone(),
+            export_key: self.export_key.clone(),
         }
     }
 }
@@ -114,6 +118,7 @@ impl Session {
                 map
             },
             cursor: id,
+            export_key: None,
         }
     }
 
@@ -189,6 +194,12 @@ impl Session {
         if !self.active_checkpoint_mut().append_round(round) {
             tracing::warn!("the active checkpoint is locked: the round is dropped");
         }
+    }
+
+    /// Replace the campaign of the active checkpoint with an import node.
+    /// Returns false on a locked checkpoint.
+    pub fn import_campaign(&mut self, key: String, campaign: Box<Campaign>) -> bool {
+        self.active_checkpoint_mut().import(key, campaign)
     }
 
     /// Rewind the active checkpoint by one node, and swap its input with the chat `input`.

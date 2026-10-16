@@ -102,31 +102,32 @@ impl Checkpoint {
     /// Returns the the campaign snapshot this checkpoint will use
     /// as input for agent prompts and user commands.
     pub fn active_campaign(&self) -> &Campaign {
-        self.rounds()
+        self.nodes
+            .iter()
             .rev()
-            .find_map(|round| round.campaign.as_deref())
+            .find_map(Node::campaign)
             .unwrap_or(&self.seed)
     }
 
-    /// The node of the round whose campaign [`Checkpoint::active_campaign`] returns.
+    /// The node whose campaign [`Checkpoint::active_campaign`] returns.
     /// `None` when it returns the seed.
     pub fn active_campaign_node(&self) -> Option<&NodeId> {
         self.nodes
             .iter()
             .rev()
-            .find(|node| node.round().is_some_and(|round| round.campaign.is_some()))
+            .find(|node| node.campaign().is_some())
             .map(|node| &node.id)
     }
 
-    /// The campaign of the round of `node`, live or undone. `node == None` names the seed.
-    /// `None` when no node of this checkpoint has that ID and a campaign edit.
+    /// The campaign of `node`, live or undone. `node == None` names the seed.
+    /// `None` when no node of this checkpoint has that ID and a campaign.
     pub fn campaign_at(&self, node: Option<&NodeId>) -> Option<&Campaign> {
         let Some(node) = node else {
             return Some(&self.seed);
         };
         (self.nodes.iter().chain(&self.redo))
             .find(|candidate| &candidate.id == node)
-            .and_then(|candidate| candidate.round()?.campaign.as_deref())
+            .and_then(Node::campaign)
     }
 
     /// `true` when `node` is on the redo stack.
@@ -135,12 +136,16 @@ impl Checkpoint {
     }
 
     /// What the engine currently expects as its input format for the next round.
-    /// A locked checkpoint awaits nothing.
+    /// A locked checkpoint awaits nothing. An import keeps the `Awaiting` of the node before it.
     pub fn awaiting(&self) -> &Awaiting {
-        match self.nodes.last().map(|node| &node.kind) {
+        let last = (self.nodes.iter().rev())
+            .map(|node| &node.kind)
+            .find(|kind| !matches!(kind, NodeKind::Import { .. }));
+        match last {
             None => &self.initial,
             Some(NodeKind::Round(round)) => &round.next,
             Some(NodeKind::Lock { .. }) => &NOTHING,
+            Some(NodeKind::Import { .. }) => unreachable!("imports are skipped"),
         }
     }
 
@@ -171,6 +176,12 @@ impl Checkpoint {
     /// Returns false on a locked checkpoint.
     pub fn append_round(&mut self, round: Round) -> bool {
         self.push(NodeKind::Round(Box::new(round)))
+    }
+
+    /// Append an import node: `campaign` replaces the active campaign. Undo brings back the
+    /// campaign from before. Returns false on a locked checkpoint.
+    pub fn import(&mut self, key: String, campaign: Box<Campaign>) -> bool {
+        self.push(NodeKind::Import { key, campaign })
     }
 
     /// Lock this checkpoint with a stamp. Returns false when it is locked already:
@@ -310,11 +321,20 @@ impl Node {
     pub fn round(&self) -> Option<&Round> {
         match &self.kind {
             NodeKind::Round(round) => Some(round),
+            NodeKind::Lock { .. } | NodeKind::Import { .. } => None,
+        }
+    }
+
+    /// The campaign that this node sets: the edit of a round, or an import.
+    pub fn campaign(&self) -> Option<&Campaign> {
+        match &self.kind {
+            NodeKind::Round(round) => round.campaign.as_deref(),
+            NodeKind::Import { campaign, .. } => Some(campaign),
             NodeKind::Lock { .. } => None,
         }
     }
 
-    /// A lock never moves through undo or redo, so it needs no input.
+    /// Only a round holds an input. Other nodes leave `input` as it is.
     fn swap_input(&mut self, input: &mut String) {
         if let NodeKind::Round(round) = &mut self.kind {
             std::mem::swap(&mut round.input, input);
@@ -330,6 +350,12 @@ pub enum NodeKind {
     /// The stamp that closed the checkpoint. Always the last node: nothing
     /// appends after it, and undo cannot remove it.
     Lock { stamp: String },
+    /// A campaign that the user imported from the campaign file `key`. It replaces the
+    /// active campaign. The chat and the `Awaiting` stay as they are.
+    Import {
+        key: String,
+        campaign: Box<Campaign>,
+    },
 }
 
 /// One round on a checkpoint, as the engine ended it.
@@ -560,6 +586,62 @@ pub(crate) mod tests {
         checkpoint.append_round(completed());
         assert!(checkpoint.campaign_at(Some(&edit)).is_none());
         assert!(!checkpoint.is_undone(&edit));
+    }
+
+    #[test]
+    fn an_import_replaces_the_campaign_until_undo() {
+        let mut checkpoint = Checkpoint::default();
+        checkpoint.append_round(Round {
+            campaign: Some(Box::default()),
+            ..completed()
+        });
+        let edit = checkpoint.active_campaign() as *const Campaign;
+
+        let mut imported = Campaign::default();
+        imported.brief.title = Some("Imported".to_string().into());
+        assert!(checkpoint.import("saved".to_string(), Box::new(imported)));
+        assert_eq!(checkpoint.active_campaign().title(), Some("Imported"));
+        let import = checkpoint.active_campaign_node().unwrap().clone();
+        assert_eq!(&import, checkpoint.nodes()[1].id());
+        assert!(checkpoint.campaign_at(Some(&import)).is_some());
+
+        let mut input = "draft".to_string();
+        assert!(checkpoint.undo(&mut input));
+        assert_eq!(input, "draft");
+        assert!(std::ptr::eq(checkpoint.active_campaign(), edit));
+        assert!(checkpoint.is_undone(&import));
+
+        assert!(checkpoint.redo(&mut input));
+        assert_eq!(checkpoint.active_campaign().title(), Some("Imported"));
+    }
+
+    #[test]
+    fn an_import_keeps_the_awaiting_and_a_round_edit_replaces_it() {
+        let mut checkpoint = Checkpoint::default();
+        assert!(checkpoint.import("saved".to_string(), Box::default()));
+        assert!(matches!(checkpoint.awaiting(), Awaiting::Kickoff { .. }));
+
+        checkpoint.append_round(failed(&Awaiting::Message));
+        checkpoint.import("saved".to_string(), Box::default());
+        assert!(matches!(checkpoint.awaiting(), Awaiting::Recover { .. }));
+        assert_eq!(checkpoint.failure(), Some("boom"));
+
+        checkpoint.append_round(Round {
+            campaign: Some(Box::default()),
+            ..completed()
+        });
+        assert_eq!(
+            checkpoint.active_campaign_node(),
+            Some(checkpoint.nodes()[3].id())
+        );
+    }
+
+    #[test]
+    fn a_locked_checkpoint_refuses_an_import() {
+        let mut checkpoint = Checkpoint::default();
+        checkpoint.lock("Done".to_string());
+        assert!(!checkpoint.import("saved".to_string(), Box::default()));
+        assert_eq!(checkpoint.nodes().len(), 1);
     }
 
     #[test]

@@ -342,6 +342,7 @@ impl Committed {
                         Step::Round(RoundView::committed(&round.transcript, &round.end))
                     }
                     NodeKind::Lock { stamp } => Step::Lock(stamp),
+                    NodeKind::Import { key, .. } => Step::Import(key),
                 };
                 (node.at(), step)
             })
@@ -371,6 +372,10 @@ impl Committed {
                 Step::Lock(stamp) => {
                     rows.push(Row::Divider(RoundLabel::Locked(*at)));
                     rows.push(Row::Events(vec![(0, stamp.to_string().magenta())]));
+                }
+                Step::Import(key) => {
+                    rows.push(Row::Divider(RoundLabel::Imported(*at)));
+                    rows.push(Row::Events(vec![(0, key.to_string().cyan())]));
                 }
             }
         }
@@ -545,6 +550,8 @@ impl<'a> Table<'a> {
 enum Step<'a> {
     Round(RoundView<'a>),
     Lock(&'a str),
+    /// The key of the imported campaign file.
+    Import(&'a str),
 }
 
 /// One round as the walk reads it: a committed transcript, or the round in flight.

@@ -27,6 +27,16 @@ pub struct PickerRows<'a> {
 }
 
 impl Picker {
+    /// A picker with `query` typed in.
+    pub fn with_query(query: &str) -> Self {
+        Self {
+            input: TextInputState {
+                text: query.to_string(),
+            },
+            selected: 0,
+        }
+    }
+
     /// The query as typed.
     pub fn raw(&self) -> &str {
         &self.input.text

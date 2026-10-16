@@ -257,6 +257,10 @@ pub const fn export() -> &'static str {
     "📤"
 }
 
+pub const fn import() -> &'static str {
+    "📥"
+}
+
 pub const fn config() -> &'static str {
     "⚙️"
 }

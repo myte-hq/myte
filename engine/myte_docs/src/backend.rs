@@ -168,7 +168,8 @@
 //!
 //! Do not store the `Awaiting` as a separate checkpoint field. Derive it: the current `Awaiting`
 //! is the next `Awaiting` of the last round node in the active checkpoint, or `Nothing` after a
-//! lock. Undo removes a node, so the previous `Awaiting` comes back with no extra state.
+//! lock. A node that is not a round or a lock, such as an import, does not change it. Undo
+//! removes a node, so the previous `Awaiting` comes back with no extra state.
 //!
 //! A checkpoint with no nodes uses its initial `Awaiting`. The backend sets it:
 //!
@@ -206,6 +207,8 @@
 //!   through the campaign.
 //! - In play mode: the seat attribution.
 //! - Round nodes: one per finished round, each with its `RoundEnd` and next `Awaiting`.
+//! - Import nodes, optional: a campaign that the user loaded from outside the session. It
+//!   replaces the active campaign, and undo removes it like any other node.
 //! - A lock with a stamp, after the checkpoint gets its first child. The stamp labels the
 //!   checkpoint in the tree. A locked checkpoint takes no more rounds, and undo cannot remove
 //!   the lock: that keeps each child true to its parent. Further children are branches with the

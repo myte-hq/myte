@@ -48,8 +48,10 @@ pub enum Global {
     SaveAs,
     /// Open or close the session picker. Does nothing while a round streams.
     ShowSessions,
-    /// Open or close the export of the active campaign.
+    /// Open or close the export of the viewed campaign.
     Export,
+    /// Open or close the import into the viewed checkpoint. Does nothing while a round streams.
+    Import,
     /// Step to the next chat detail level, see [`crate::state::Detail`].
     CycleDetail,
     ShowConsole,

@@ -69,6 +69,7 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
         KeyCode::Char('g') => Some(Action::Global(Global::JumpActive)),
         KeyCode::Char('a') => Some(Action::Global(Global::ShowAgents)),
         KeyCode::Char('e') => Some(Action::Global(Global::Export)),
+        KeyCode::Char('i') => Some(Action::Global(Global::Import)),
         KeyCode::Char('r') => Some(Action::Global(Global::CycleDetail)),
         KeyCode::Char('h') => Some(Action::Global(Global::ShowHelp)),
         KeyCode::Char('o') => Some(Action::Global(Global::ShowSessions)),

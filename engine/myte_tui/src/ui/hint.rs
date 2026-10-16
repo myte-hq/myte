@@ -257,7 +257,13 @@ fn menu_hints(menu: &Menu, state: &AppState, left: &mut Vec<Span<'static>>) {
             ]);
             keys
         }
-        Some(SubMenu::Export(..)) => vec![keybind("Esc", leave)],
+        Some(SubMenu::Export(export)) => {
+            let mut keys = vec![keybind("Esc", leave), keybind(UP_DOWN, "Select")];
+            if let Some(enter) = export.enter_hint(&state.data) {
+                keys.push(keybind("Enter", enter));
+            }
+            keys
+        }
         Some(SubMenu::SaveAs(..)) => vec![keybind("Esc", leave), keybind("Enter", "Confirm")],
     }
     .into_iter();
