@@ -389,7 +389,7 @@ mod tests {
         );
         let state = RoundState::new(Campaign::default());
         let tera = templating::create_tera_instance(&templates, &state).unwrap();
-        let round_cx = templating::create_round_context(&input);
+        let round_cx = templating::create_round_context(&input, None);
         tera.render(
             "docs/session.md",
             &templating::create_tera_context(&round_cx, &state),

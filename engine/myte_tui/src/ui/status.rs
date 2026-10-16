@@ -46,6 +46,7 @@ impl<'a> StatusLine<'a> {
         left.push(match checkpoint.mode {
             GameMode::Edit => "edit".yellow(),
             GameMode::Play => "play".green(),
+            GameMode::Debug => "debug".red(),
         });
 
         let mut right = Vec::new();

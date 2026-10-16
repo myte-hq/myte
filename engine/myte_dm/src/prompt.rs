@@ -30,6 +30,11 @@ pub struct PromptInput {
     /// Templates read them as `session`, see [`crate::templating`]. `null` when there are none.
     #[ts(type = "unknown")]
     pub session: serde_json::Value,
+    /// A long text for the agents to read in slices, for example the record of a checkpoint.
+    /// It does not go into a context window. See [`crate::extra`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub extra_context: Option<String>,
 }
 
 impl PromptInput {
@@ -48,7 +53,14 @@ impl PromptInput {
             history,
             campaign,
             session,
+            extra_context: None,
         }
+    }
+
+    /// Attach a long text for the agents to read in slices, see [`crate::extra`].
+    pub fn with_extra_context(mut self, text: String) -> Self {
+        self.extra_context = Some(text);
+        self
     }
 }
 

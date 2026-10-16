@@ -70,6 +70,7 @@
 //! | Edit      | any              | lore master     |
 //! | Play      | `Commit`         | dungeon master  |
 //! | Play      | any other        | action master   |
+//! | Debug     | any              | dungeon doctor  |
 //!
 //! `Recover` uses the persona of the `Awaiting` it holds.
 //!
@@ -111,11 +112,11 @@
 //!
 //! # Ops per game mode
 //!
-//! | Op                        | Edit  | Play               |
-//! |---------------------------|-------|--------------------|
-//! | [`SessionOp::Checkpoint`] | agent | agent              |
-//! | [`SessionOp::Choices`]    | agent | agent              |
-//! | Propose action            | -     | action master only |
+//! | Op                        | Edit  | Play               | Debug |
+//! |---------------------------|-------|--------------------|-------|
+//! | [`SessionOp::Checkpoint`] | agent | agent              | agent |
+//! | [`SessionOp::Choices`]    | agent | agent              | agent |
+//! | Propose action            | -     | action master only | -     |
 //!
 //! Not built yet: the op that proposes an action. Nothing produces `Awaiting::Commit` so far.
 //!
@@ -242,6 +243,10 @@ pub enum GameMode {
     #[default]
     Edit,
     Play,
+    /// The Dungeon Doctor examines the parent checkpoint and heals the campaign.
+    /// The session owner hands it the record of the parent as extra context,
+    /// see [`crate::extra`].
+    Debug,
 }
 
 /// A request from the master agent to change the session. See the [module docs](self).
@@ -433,6 +438,7 @@ pub enum Reply {
 pub fn master_persona(awaiting: &Awaiting, mode: &GameMode) -> Persona {
     match awaiting {
         Awaiting::Recover { after, .. } => master_persona(after, mode),
+        _ if matches!(mode, GameMode::Debug) => masters::dungeon_doctor(),
         _ if matches!(mode, GameMode::Edit) => masters::lore_master(),
         Awaiting::Commit { .. } => masters::dungeon_master(),
         _ => masters::action_master(),
@@ -966,6 +972,18 @@ mod tests {
             assert_eq!(
                 master_persona(&awaiting, &GameMode::Play).name,
                 action,
+                "{awaiting:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn debug_mode_always_uses_dungeon_doctor() {
+        let doctor = masters::dungeon_doctor().name;
+        for awaiting in [Awaiting::Message, talk(), kickoff(), recover(talk())] {
+            assert_eq!(
+                master_persona(&awaiting, &GameMode::Debug).name,
+                doctor,
                 "{awaiting:?}"
             );
         }

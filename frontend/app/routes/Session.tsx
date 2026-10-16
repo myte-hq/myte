@@ -50,7 +50,12 @@ export async function loader({ params }: Route.LoaderArgs) {
   const sessionsBody = await sessionsRes.json()
 
   const rawGameMode = sessionBody.session?.[0]?.game_mode
-  const gameModeLabel = rawGameMode === "edit" ? "Editing" : "Playing"
+  const gameModeLabels: Record<string, string> = {
+    edit: "Editing",
+    play: "Playing",
+    debug: "In Surgery",
+  }
+  const gameModeLabel = gameModeLabels[rawGameMode] ?? "Playing"
 
   return {
     title: sessionBody.session?.[0]?.title ?? null,

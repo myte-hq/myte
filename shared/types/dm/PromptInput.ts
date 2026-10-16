@@ -32,4 +32,9 @@ export type PromptInput = {
    * Templates read them as `session`, see [`crate::templating`]. `null` when there are none.
    */
   session: unknown
+  /**
+   * A long text for the agents to read in slices, for example the record of a checkpoint.
+   * It does not go into a context window. See [`crate::extra`].
+   */
+  extra_context?: string
 }

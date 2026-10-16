@@ -310,6 +310,7 @@ fn card_summary(checkpoint: &Checkpoint, counts: &CardCounts) -> Vec<Line<'stati
     let mode = match checkpoint.mode {
         GameMode::Edit => "Edit".cyan(),
         GameMode::Play => "Play".green(),
+        GameMode::Debug => "Debug".red(),
     };
     let state = match checkpoint.stamp() {
         Some(stamp) => vec![stamp.to_string().magenta()],
@@ -347,6 +348,7 @@ fn card_details(checkpoint: &Checkpoint, counts: &CardCounts, locked: bool) -> V
         match checkpoint.mode {
             GameMode::Edit => "Editing Campaign".cyan(),
             GameMode::Play => "In Play".green(),
+            GameMode::Debug => "In Surgery".red(),
         },
     ]);
 

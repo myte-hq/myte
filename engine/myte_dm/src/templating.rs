@@ -5,6 +5,8 @@
 //! - `mode`: the game mode of the round, `edit` or `play`.
 //! - `session`: the session JSON of the [`PromptInput`],
 //!   the same for each agent of the round. `null` when the session owner sends none.
+//! - `extra`: the size and the outline of the extra context, see
+//!   [`ExtraSummary`](crate::extra::ExtraSummary). `null` when the round has none.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -13,6 +15,7 @@ use myte_core::document::Document;
 use myte_core::view::{self, CampaignView};
 use tera::Tera;
 
+use crate::extra::ExtraContext;
 use crate::prompt::PromptInput;
 use crate::round::RoundState;
 
@@ -33,12 +36,13 @@ pub fn create_tera_instance(templates: &Templates, state: &RoundState) -> tera::
     Ok(tera)
 }
 
-/// Create the [`tera::Context`] that all agents of a round share:
-/// the game mode and the session JSON of the input.
-pub fn create_round_context(input: &PromptInput) -> tera::Context {
+/// Create the [`tera::Context`] that all agents of a round share: the game mode,
+/// the session JSON of the input and the summary of its extra context.
+pub fn create_round_context(input: &PromptInput, extra: Option<&ExtraContext>) -> tera::Context {
     let mut tera_cx = tera::Context::new();
     tera_cx.insert("mode", &input.mode);
     tera_cx.insert("session", &input.session);
+    tera_cx.insert("extra", &extra.map(ExtraContext::summary));
     tera_cx
 }
 

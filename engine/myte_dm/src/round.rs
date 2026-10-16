@@ -24,6 +24,7 @@ use ts_rs::TS;
 
 use crate::config::{Config, Thinking};
 use crate::event::{CallBook, EventSink, PromptEvent};
+use crate::extra::ExtraContext;
 use crate::fold::TranscriptFold;
 use crate::message::{Message, ToolResult};
 use crate::persona::{Persona, Role};
@@ -387,6 +388,8 @@ pub struct AgentFactory {
     config: Arc<Config>,
     provider: ProviderClient,
     state: RoundState,
+    /// See [`crate::extra`].
+    extra: Option<Arc<ExtraContext>>,
 }
 
 /// The rendered templates and the tools of one agent, as the agent got them. `rig` sends
@@ -446,6 +449,7 @@ impl AgentFactory {
         config: Arc<Config>,
         provider: ProviderClient,
         state: RoundState,
+        extra: Option<Arc<ExtraContext>>,
     ) -> Self {
         Self {
             tera,
@@ -453,11 +457,17 @@ impl AgentFactory {
             config,
             provider,
             state,
+            extra,
         }
     }
 
     pub fn state(&self) -> &RoundState {
         &self.state
+    }
+
+    /// The extra context of the round, see [`crate::extra`].
+    pub fn extra(&self) -> Option<&Arc<ExtraContext>> {
+        self.extra.as_ref()
     }
 
     /// Render the preamble and context documents of a persona against the current campaign

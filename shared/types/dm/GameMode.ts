@@ -4,4 +4,4 @@
  * A checkpoint locks its game mode at creation.
  * The agent picks the mode of a new checkpoint through [`SessionOp::Checkpoint`].
  */
-export type GameMode = "edit" | "play"
+export type GameMode = "edit" | "play" | "debug"

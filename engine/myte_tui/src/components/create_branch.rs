@@ -11,7 +11,7 @@ use myte_dm::session::GameMode;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 
-use crate::action::{Action, Edit};
+use crate::action::{Action, Edit, Select};
 use crate::state::{Effect, TextInputState};
 use crate::ui::wrap::wrap_and_tint;
 use crate::ui::{INTERACTIVE, draw_lines};
@@ -21,7 +21,7 @@ const WIDTH: u16 = 64;
 /// The indent of a mode description below its name.
 const INDENT: &str = "    ";
 
-const MODES: [GameMode; 2] = [GameMode::Edit, GameMode::Play];
+const MODES: [GameMode; 3] = [GameMode::Edit, GameMode::Play, GameMode::Debug];
 
 pub struct CreateBranch {
     mode: GameMode,
@@ -77,9 +77,16 @@ impl CreateBranch {
 
     pub fn on_action(&mut self, action: Action) -> Option<Effect> {
         match (self.step, action) {
-            (Step::Mode, Action::Select(..) | Action::Edit(Edit::Type('j' | 'k'))) => {
-                self.mode = toggled(&self.mode);
-            }
+            (
+                Step::Mode,
+                Action::Select(Select::Down | Select::Right | Select::Next)
+                | Action::Edit(Edit::Type('j')),
+            ) => self.mode = stepped(&self.mode, 1),
+            (
+                Step::Mode,
+                Action::Select(Select::Up | Select::Left | Select::Prev)
+                | Action::Edit(Edit::Type('k')),
+            ) => self.mode = stepped(&self.mode, MODES.len() - 1),
             (Step::Mode, Action::Submit) => match &self.locked {
                 Some(stamp) => return Some(self.effect(stamp.clone())),
                 None => self.step = Step::Stamp,
@@ -224,11 +231,10 @@ fn wrap<'a>(text: impl Into<Text<'a>>, width: usize) -> Vec<Line<'static>> {
     wrap_and_tint(text.into(), width, Style::new())
 }
 
-fn toggled(mode: &GameMode) -> GameMode {
-    match mode {
-        GameMode::Edit => GameMode::Play,
-        GameMode::Play => GameMode::Edit,
-    }
+/// The mode `by` places after `mode` in [`MODES`], wrapping around.
+fn stepped(mode: &GameMode, by: usize) -> GameMode {
+    let index = MODES.iter().position(|m| same(m, mode)).unwrap_or(0);
+    MODES[(index + by) % MODES.len()].clone()
 }
 
 fn same(a: &GameMode, b: &GameMode) -> bool {
@@ -239,6 +245,7 @@ fn mode_name(mode: &GameMode) -> &'static str {
     match mode {
         GameMode::Edit => " Edit ",
         GameMode::Play => " Play ",
+        GameMode::Debug => " Debug ",
     }
 }
 
@@ -246,6 +253,7 @@ fn mode_label(mode: &GameMode) -> Span<'static> {
     let style = match mode {
         GameMode::Edit => Style::new().cyan(),
         GameMode::Play => Style::new().green(),
+        GameMode::Debug => Style::new().red(),
     };
     Span::styled(mode_name(mode), style.bold().reversed())
 }
@@ -259,6 +267,10 @@ fn mode_description(mode: &GameMode) -> &'static str {
         GameMode::Play => {
             "Play the campaign. The Action Master helps you pick an action each turn. \
              Play mode is a stub: its game systems are not built yet."
+        }
+        GameMode::Debug => {
+            "Call the Dungeon Doctor. It examines the record of this checkpoint, \
+             finds out what went wrong, and heals the campaign. Then it hands you back."
         }
     }
 }
@@ -299,7 +311,6 @@ impl<'a> TextField<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::action::Select;
 
     fn type_text(popup: &mut CreateBranch, text: &str) {
         for ch in text.chars() {
@@ -326,6 +337,19 @@ mod tests {
         let (mode, stamp) = created(popup.on_action(Action::Submit)).unwrap();
         assert!(matches!(mode, GameMode::Play));
         assert_eq!(stamp, "At the gate", "keys on the mode step type nothing");
+    }
+
+    #[test]
+    fn the_mode_step_cycles_through_all_modes() {
+        let mut popup = CreateBranch::new(GameMode::Edit, Some("Fork"));
+        popup.on_action(Action::Select(Select::Up));
+        assert!(matches!(popup.mode, GameMode::Debug));
+        popup.on_action(Action::Edit(Edit::Type('j')));
+        assert!(matches!(popup.mode, GameMode::Edit));
+        popup.on_action(Action::Select(Select::Down));
+        popup.on_action(Action::Select(Select::Down));
+        let (mode, _) = created(popup.on_action(Action::Submit)).unwrap();
+        assert!(matches!(mode, GameMode::Debug));
     }
 
     #[test]

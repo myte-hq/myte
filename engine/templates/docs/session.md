@@ -21,6 +21,7 @@ Open a checkpoint:
 - When a chapter or a line of work ends.
 - Before a large or destructive campaign change, so the user can go back to the state before it.
 - To switch between edit and play mode, with `game_mode`.
+- To call the Dungeon Doctor, with `game_mode` set to `debug`. Do this when a round failed and a retry does not help, a tool keeps failing, or the campaign holds damage that you cannot repair. The Doctor examines the record of this checkpoint, heals the campaign, and hands the session back. In your final reply, describe the symptom.
 - When the history load of this checkpoint is `loaded` or `bloated`. See below.
 
 The next checkpoint gets your **final text output** as context in its initial kick-off prompt, so what you output will have an effect

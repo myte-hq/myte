@@ -1,5 +1,8 @@
 //! The tools that personas hand to their agents: campaign commands ([`CmdTool`]),
-//! session tools ([`CheckpointTool`], [`ChoicesTool`]) and worker agents ([`worker_tool`]).
+//! session tools ([`CheckpointTool`], [`ChoicesTool`], [`KnifeTool`]) and worker agents
+//! ([`worker_tool`]).
+
+use std::sync::Arc;
 
 use derive_more::Display;
 use futures::StreamExt;
@@ -13,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::event::{CallBook, EventSink, PromptEvent, StreamMapper};
+use crate::extra::{CutError, ExtraContext};
 use crate::message::import_rig_messages;
 use crate::persona::{Persona, Role};
 use crate::round::{AgentFactory, CommandRecord, RoundLedger, RoundState};
@@ -106,13 +110,23 @@ fn cmd_result_header(record: &CommandRecord) -> String {
 #[derive(Clone)]
 pub struct SessionToolEnv {
     state: RoundState,
+    /// The extra context of the round, see [`crate::extra`].
+    extra: Option<Arc<ExtraContext>>,
     /// The name of the master persona that owns the session tools.
     persona: &'static str,
 }
 
 impl SessionToolEnv {
-    pub(crate) fn new(state: RoundState, persona: &'static str) -> Self {
-        Self { state, persona }
+    pub(crate) fn new(
+        state: RoundState,
+        extra: Option<Arc<ExtraContext>>,
+        persona: &'static str,
+    ) -> Self {
+        Self {
+            state,
+            extra,
+            persona,
+        }
     }
 }
 
@@ -153,7 +167,10 @@ pub struct CheckpointToolArgs {
     /// The user can replace your instructions with a message of their own before the kickoff starts.
     /// Your final text still goes to the new checkpoint as context.
     pub instructions: Option<String>,
-    /// The game mode of the child checkpoint: "edit" or "play". Omit it to keep the current mode.
+    /// The game mode of the child checkpoint: "edit", "play" or "debug". Omit it to keep the current mode.
+    /// A "debug" checkpoint belongs to the Dungeon Doctor: it examines the record of this
+    /// checkpoint and heals the campaign. Open one when a round fails, a tool keeps failing,
+    /// or the campaign holds damage that you cannot repair. Say what went wrong in your final reply.
     pub game_mode: Option<GameMode>,
 }
 
@@ -285,6 +302,98 @@ impl Tool for ChoicesTool {
     }
 }
 
+/// The most bytes of numbered lines that one [`KnifeTool`] call returns.
+pub const KNIFE_CAP: usize = 40_000;
+
+/// Args of [`KnifeTool`].
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct KnifeToolArgs {
+    /// The first line of the cut, 1-based. Omit it to start at line 1.
+    pub from: Option<usize>,
+    /// The last line of the cut, inclusive. Omit it to cut to the end.
+    pub to: Option<usize>,
+    /// Keep only the lines of the range that hold this text, case-insensitive.
+    /// Use it to find the lines to cut next.
+    pub find: Option<String>,
+}
+
+/// Session tool that reads the extra context of the round in slices of numbered lines,
+/// see [`crate::extra`]. It sets no session op.
+pub struct KnifeTool {
+    extra: Option<Arc<ExtraContext>>,
+}
+
+impl KnifeTool {
+    pub fn new(env: &SessionToolEnv) -> Self {
+        Self {
+            extra: env.extra.clone(),
+        }
+    }
+}
+
+impl Tool for KnifeTool {
+    const NAME: &'static str = "knife";
+
+    type Output = String;
+    type Error = ToolExecutionError;
+    type Args = KnifeToolArgs;
+
+    fn description(&self) -> String {
+        format!(
+            "Cuts numbered lines out of the extra context of this round. \
+             The extra context is a long text outside your context window. \
+             Your docs tell what it holds, and give its outline with the line range of each section. \
+             Give `from` and `to` to cut a range. Give `find` to keep only the lines that hold a text. \
+             One cut returns at most {KNIFE_CAP} bytes. When the cap stops a cut, the result tells where to go on."
+        )
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        args_schema::<KnifeToolArgs>().into()
+    }
+
+    async fn call(
+        &self,
+        _context: &mut ToolContext,
+        args: Self::Args,
+    ) -> Result<Self::Output, Self::Error> {
+        let Some(extra) = &self.extra else {
+            return Err(ToolExecutionError::other(
+                "this round has no extra context: there is nothing to cut",
+            ));
+        };
+        let find = args
+            .find
+            .as_deref()
+            .map(str::trim)
+            .filter(|find| !find.is_empty());
+        let cut = match find {
+            Some(needle) => extra.find(needle, args.from, args.to, KNIFE_CAP),
+            None => extra.cut(args.from, args.to, KNIFE_CAP),
+        }
+        .map_err(|error| match error {
+            CutError::Empty => ToolExecutionError::other(error.to_string()),
+            _ => ToolExecutionError::invalid_args(error.to_string()),
+        })?;
+
+        let lines = extra.len();
+        let mut head = match find {
+            Some(needle) => format!(
+                "{} lines hold \"{needle}\" in lines {}-{} of {lines}.",
+                cut.matches, cut.from, cut.to
+            ),
+            None => format!("Lines {}-{} of {lines}.", cut.from, cut.to),
+        };
+        if cut.to < cut.end {
+            head.push_str(&format!(
+                " The cap stopped the cut. To go on, call again with `from` {}.",
+                cut.to + 1
+            ));
+        }
+        Ok(format!("{head}\n\n{}", cut.text))
+    }
+}
+
 /// What the tools of one agent share. Each worker gets a child env, see [`AgentToolEnv::child_env`].
 #[derive(Clone)]
 pub struct AgentToolEnv {
@@ -307,7 +416,11 @@ impl AgentToolEnv {
     }
 
     pub fn session_env(&self, persona: &'static str) -> SessionToolEnv {
-        SessionToolEnv::new(self.factory.state().clone(), persona)
+        SessionToolEnv::new(
+            self.factory.state().clone(),
+            self.factory.extra().cloned(),
+            persona,
+        )
     }
 
     pub fn child_env(&self, id: &WorkerId) -> Self {
@@ -467,12 +580,62 @@ mod session_tool_tests {
 
     fn bench() -> (RoundState, SessionToolEnv) {
         let state = RoundState::new(Campaign::default());
-        let env = SessionToolEnv::new(state.clone(), "Lore Master");
+        let env = SessionToolEnv::new(state.clone(), None, "Lore Master");
         (state, env)
     }
 
     fn call_args<T: Tool>(tool: &T, args: T::Args) -> Result<T::Output, T::Error> {
         futures::executor::block_on(tool.call(&mut ToolContext::default(), args))
+    }
+
+    fn knife(text: Option<&str>) -> KnifeTool {
+        let extra = text.map(|text| Arc::new(ExtraContext::new(text)));
+        KnifeTool::new(&SessionToolEnv::new(
+            RoundState::new(Campaign::default()),
+            extra,
+            "Dungeon Doctor",
+        ))
+    }
+
+    fn knife_args(from: Option<usize>, to: Option<usize>, find: Option<&str>) -> KnifeToolArgs {
+        KnifeToolArgs {
+            from,
+            to,
+            find: find.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn the_knife_cuts_numbered_lines() {
+        let tool = knife(Some("a\nb\nc\nd"));
+        let result = call_args(&tool, knife_args(Some(2), Some(3), None)).unwrap();
+        assert_eq!(result, "Lines 2-3 of 4.\n\n2 | b\n3 | c\n");
+    }
+
+    #[test]
+    fn the_knife_finds_lines() {
+        let tool = knife(Some("ok\nError A\nok\nerror b"));
+        let result = call_args(&tool, knife_args(None, None, Some("error"))).unwrap();
+        assert_eq!(
+            result,
+            "2 lines hold \"error\" in lines 1-4 of 4.\n\n2 | Error A\n4 | error b\n"
+        );
+    }
+
+    #[test]
+    fn the_knife_says_where_to_go_on_after_the_cap() {
+        let line = "x".repeat(KNIFE_CAP / 2);
+        let text = [line.as_str(); 3].join("\n");
+        let result = call_args(&knife(Some(&text)), knife_args(None, None, None)).unwrap();
+        assert!(result.starts_with(
+            "Lines 1-1 of 3. The cap stopped the cut. To go on, call again with `from` 2."
+        ));
+    }
+
+    #[test]
+    fn the_knife_fails_with_no_extra_context_or_a_bad_range() {
+        assert!(call_args(&knife(None), knife_args(None, None, None)).is_err());
+        assert!(call_args(&knife(Some("a")), knife_args(Some(5), None, None)).is_err());
     }
 
     #[test]

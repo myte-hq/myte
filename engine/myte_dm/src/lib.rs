@@ -11,6 +11,7 @@
 
 pub mod config;
 pub mod event;
+pub mod extra;
 pub mod fold;
 pub mod harness;
 pub mod message;

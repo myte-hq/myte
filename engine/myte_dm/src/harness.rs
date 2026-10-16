@@ -15,6 +15,7 @@ use rig::message::Message as RigMessage;
 
 use crate::config::Config;
 use crate::event::{CallBook, EventSink, HarnessEvent, PromptEvent, StreamEvent, StreamMapper};
+use crate::extra::ExtraContext;
 use crate::fold::TranscriptFold;
 use crate::message::{AssistantContent, Message, import_rig_messages};
 use crate::persona::Persona;
@@ -198,12 +199,16 @@ impl Harness {
     ) -> HarnessResult<(Persona, AgentToolEnv)> {
         let state = RoundState::new(input.campaign.clone());
         let ledger = RoundLedger::new();
+        let extra = (input.extra_context.as_deref())
+            .map(ExtraContext::new)
+            .map(Arc::new);
         let factory = AgentFactory::new(
             Arc::new(templating::create_tera_instance(&self.templates, &state)?),
-            Arc::new(templating::create_round_context(input)),
+            Arc::new(templating::create_round_context(input, extra.as_deref())),
             self.config.clone(),
             self.client.clone(),
             state,
+            extra,
         );
         let env = AgentToolEnv {
             worker_id: None,
@@ -1138,7 +1143,7 @@ mod session_tool_tests {
         let (_dropped, rx) = futures::channel::mpsc::unbounded();
         drop(_dropped);
         let state = RoundState::new(Campaign::default());
-        let session_env = SessionToolEnv::new(state.clone(), "Lore Master");
+        let session_env = SessionToolEnv::new(state.clone(), None, "Lore Master");
         let round = RoundHandles {
             state: state.clone(),
             ledger: RoundLedger::new(),
@@ -1325,7 +1330,7 @@ mod silent_round_tests {
         let (_dropped, rx) = futures::channel::mpsc::unbounded();
         drop(_dropped);
         let state = RoundState::new(Campaign::default());
-        let session_env = SessionToolEnv::new(state.clone(), "Lore Master");
+        let session_env = SessionToolEnv::new(state.clone(), None, "Lore Master");
         let round = RoundHandles {
             state,
             ledger: RoundLedger::new(),
@@ -1526,6 +1531,80 @@ mod context_tests {
             Campaign::default(),
             serde_json::json!({ "seat": "north" }),
         )
+    }
+
+    /// Add each file below `engine/templates`, named by its path below it.
+    fn add_engine_templates(harness: &mut Harness, dir: &std::path::Path, root: &std::path::Path) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                add_engine_templates(harness, &path, root);
+            } else {
+                let name = path.strip_prefix(root).unwrap().to_str().unwrap();
+                harness.add_template(name, &std::fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn the_engine_templates_render_for_each_master() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../templates");
+        let mut harness = harness();
+        add_engine_templates(&mut harness, &root, &root);
+
+        let patient = serde_json::json!({
+            "checkpoint": { "path": ["Start"], "branch": 1, "branches": 1, "undone": 0, "history": "light" },
+            "patient": { "stamp": "Start", "mode": "edit", "failure": "boom", "rounds": 2, "undone": 1 },
+        });
+        let record = "# Round 1\nok\n# Round 2 \u{b7} failed\nboom".to_string();
+        for mode in [GameMode::Edit, GameMode::Play, GameMode::Debug] {
+            for (session, extra) in [
+                (serde_json::Value::Null, None),
+                (patient.clone(), Some(record.clone())),
+            ] {
+                let mut input = input();
+                input.mode = mode.clone();
+                input.session = session;
+                input.extra_context = extra.clone();
+                let (persona, env) = harness.prepare_round(&input, EventSink::mute()).unwrap();
+                let (_, context) = env.factory.build_agent(persona, &env).unwrap();
+
+                let clinic = context
+                    .docs
+                    .iter()
+                    .find(|doc| doc.template == "docs/clinic.md");
+                assert_eq!(clinic.is_some(), matches!(mode, GameMode::Debug));
+                if let Some(clinic) = clinic {
+                    assert_eq!(clinic.text.contains("- 3-4: Round 2"), extra.is_some());
+                    assert_eq!(clinic.text.contains("Last failure: boom"), extra.is_some());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn templates_read_the_outline_of_the_extra_context() {
+        let mut harness = harness();
+        harness.add_template(
+            "docs/extra.md",
+            "{% if extra %}{{ extra.lines }} lines\n{{ extra.outline }}{% else %}none{% endif %}",
+        );
+        let with_extra = persona(Role::Master).with_doc(TemplateRef::from("docs/extra.md"));
+        let render = |input: PromptInput, persona: Persona| {
+            let (_, env) = harness.prepare_round(&input, EventSink::mute()).unwrap();
+            let (_, context) = env.factory.build_agent(persona, &env).unwrap();
+            (context.docs[1].text.clone(), env.factory.extra().is_some())
+        };
+
+        let (text, has_extra) = render(
+            input().with_extra_context("# Patient\nok\n## Round 1\nboom".to_string()),
+            with_extra,
+        );
+        assert_eq!(text, "4 lines\n- 1-4: Patient\n  - 3-4: Round 1\n");
+        assert!(has_extra);
+
+        let with_extra = persona(Role::Master).with_doc(TemplateRef::from("docs/extra.md"));
+        assert_eq!(render(input(), with_extra), ("none".to_string(), false));
     }
 
     #[tokio::test]
