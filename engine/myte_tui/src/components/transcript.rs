@@ -85,8 +85,8 @@ impl ViewKey {
     fn new(data: &AppData, width: u16) -> Self {
         Self {
             width,
-            show_tool_calls: data.show_tool_calls,
-            show_reasoning: data.show_reasoning,
+            show_tool_calls: data.detail.tool_calls(),
+            show_reasoning: data.detail.reasoning(),
         }
     }
 }
@@ -759,6 +759,7 @@ pub(crate) mod tests {
     use crate::session::checkpoint::tests::completed;
     use crate::session::transcript::WorkerRun;
     use crate::session::{Round, Session, Transcript};
+    use crate::state::Detail;
     use crate::testing::app_data;
 
     /// The renderer from before the cache: one pass over all messages.
@@ -1075,8 +1076,8 @@ pub(crate) mod tests {
             .chain(data.streaming.active_chat(target));
         render_transcript(
             messages,
-            data.show_tool_calls,
-            data.show_reasoning,
+            data.detail.tool_calls(),
+            data.detail.reasoning(),
             width.into(),
         )
     }
@@ -1169,9 +1170,8 @@ pub(crate) mod tests {
         let mut data = app_data(session);
         let mut view = TranscriptView::new(None);
         for width in [24, 61, 90, 61] {
-            for (tools, reasoning) in [(false, false), (true, false), (true, true), (false, true)] {
-                data.show_tool_calls = tools;
-                data.show_reasoning = reasoning;
+            for detail in [Detail::Slim, Detail::Tools, Detail::Full, Detail::Slim] {
+                data.detail = detail;
                 check(&mut view, &data, width);
             }
         }
@@ -1183,8 +1183,7 @@ pub(crate) mod tests {
         let mut session = Session::default();
         session.append_round(round(0, None));
         let mut data = app_data(session);
-        data.show_tool_calls = true;
-        data.show_reasoning = true;
+        data.detail = Detail::Full;
         let mut view = TranscriptView::new(None);
         check(&mut view, &data, 70);
 
@@ -1349,7 +1348,7 @@ pub(crate) mod tests {
         session.append_round(round(1, None));
         session.append_round(round(2, Some(&worker)));
         let mut data = app_data(session);
-        data.show_tool_calls = true;
+        data.detail = Detail::Tools;
 
         let mut master = TranscriptView::new(None);
         let mut scout = TranscriptView::new(Some(worker.clone()));
@@ -1374,7 +1373,7 @@ pub(crate) mod tests {
         session.append_round(round(0, Some(&worker)));
         session.append_round(round(1, None));
         let mut data = app_data(session);
-        data.show_tool_calls = true;
+        data.detail = Detail::Tools;
         let mut view = TranscriptView::new(Some(worker.clone()));
         check(&mut view, &data, 60);
 

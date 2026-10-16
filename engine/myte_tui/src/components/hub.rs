@@ -94,7 +94,7 @@ impl Hub {
             }
             Action::Submit => Some(Effect::Show(Pane::Chat(anchor.clone()))),
             Action::Edit(Edit::Type('c')) => Some(Effect::OpenNewCheckpoint),
-            Action::Edit(Edit::Type('a')) => Some(Effect::OpenAgents),
+            Action::Edit(Edit::Type('a')) => Some(Effect::Show(Pane::Agents(anchor.clone()))),
             _ => None,
         }
     }
@@ -561,7 +561,10 @@ mod tests {
             press(key('c'), &root),
             Some(Effect::OpenNewCheckpoint)
         ));
-        assert!(matches!(press(key('a'), &root), Some(Effect::OpenAgents)));
+        assert!(matches!(
+            press(key('a'), &root),
+            Some(Effect::Show(Pane::Agents(id))) if id == root
+        ));
         assert_eq!(
             data.session.cursor, second,
             "viewing never moves the cursor"

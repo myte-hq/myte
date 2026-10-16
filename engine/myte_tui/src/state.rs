@@ -11,7 +11,6 @@ use myte_dm::session::{Author, Awaiting, GameMode, Reply};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
-use crate::components::agents::AgentsPopup;
 use crate::components::console::ConsoleState;
 use crate::components::export::Export;
 use crate::components::help::Help;
@@ -65,11 +64,48 @@ pub struct AppData {
     pub streaming: Streaming,
     /// Provider the harness runs on; picks the token usage display formula.
     pub provider: ProviderChoice,
-    pub show_tool_calls: bool,
-    pub show_reasoning: bool,
+    pub detail: Detail,
     pub show_console: bool,
     /// Why the OAuth session could not refresh, until it recovers.
     pub auth_error: Option<String>,
+}
+
+/// How much of the tool calls and the reasoning a chat shows. Ctrl+R steps through the levels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Detail {
+    /// A one-line note for each tool call, and a placeholder for each reasoning block.
+    #[default]
+    Slim,
+    /// The tool calls with their arguments and results, and a placeholder for each reasoning block.
+    Tools,
+    /// The tool calls and the reasoning in full.
+    Full,
+}
+
+impl Detail {
+    pub fn next(self) -> Self {
+        match self {
+            Detail::Slim => Detail::Tools,
+            Detail::Tools => Detail::Full,
+            Detail::Full => Detail::Slim,
+        }
+    }
+
+    pub fn tool_calls(self) -> bool {
+        self != Detail::Slim
+    }
+
+    pub fn reasoning(self) -> bool {
+        self == Detail::Full
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Detail::Slim => "Slim",
+            Detail::Tools => "Tools",
+            Detail::Full => "Full",
+        }
+    }
 }
 
 pub enum Popup {
@@ -77,7 +113,6 @@ pub enum Popup {
     NewCheckpoint(NewCheckpoint),
     Help(Help),
     Search(LoreSearch),
-    Agents(Box<AgentsPopup>),
 }
 
 impl AppState {
@@ -101,8 +136,7 @@ impl AppState {
                 session,
                 streaming: Streaming::new(ev_pipe),
                 provider,
-                show_tool_calls: false,
-                show_reasoning: false,
+                detail: Detail::default(),
                 show_console: false,
                 auth_error: None,
             },
@@ -188,7 +222,6 @@ impl AppState {
                     Some(Popup::NewCheckpoint(popup)) => popup.on_action(action),
                     Some(Popup::Help(popup)) => popup.on_action(action),
                     Some(Popup::Search(popup)) => popup.on_action(action, &self.data),
-                    Some(Popup::Agents(popup)) => popup.on_action(action, &self.data),
                     None if self.data.show_console => self.console.on_action(action, &self.data),
                     None => self.pane.on_action(action, &self.data),
                 };
@@ -235,7 +268,10 @@ impl AppState {
         if self.data.streaming.is_streaming() {
             Some(Duration::from_millis(100))
         } else if self.data.show_console
-            || matches!(self.pane.shown(), Pane::Hub(..) | Pane::Timeline(..))
+            || matches!(
+                self.pane.shown(),
+                Pane::Hub(..) | Pane::Timeline(..) | Pane::Agents(..)
+            )
         {
             Some(Duration::from_secs(1))
         } else {
@@ -321,8 +357,6 @@ pub enum Effect {
     Replace(Pane),
     /// Close the popup and inspect a lore entry.
     Inspect(LoreAnchor),
-    /// Open the agents of the viewed checkpoint.
-    OpenAgents,
     EnterSession(SessionKey),
     SaveSessionAs(SessionKey),
     /// Show a sub-menu of the main menu.
@@ -351,10 +385,6 @@ impl Effect {
             Effect::Inspect(anchor) => {
                 state.popup = None;
                 state.pane.show(Pane::Inspect(anchor));
-            }
-            Effect::OpenAgents => {
-                let checkpoint = state.pane.shown().checkpoint().clone();
-                state.popup = Some(Popup::Agents(Box::new(AgentsPopup::new(checkpoint))));
             }
             Effect::EnterSession(key) => enter_session(state, key),
             Effect::SaveSessionAs(new_key) => save_session_as(state, new_key),
@@ -416,8 +446,7 @@ fn save_session_as(state: &mut AppState, new_key: SessionKey) {
 
 fn handle_global_action(state: &mut AppState, action: Global) {
     match action {
-        Global::ShowReasoning => state.data.show_reasoning = !state.data.show_reasoning,
-        Global::ShowToolCalls => state.data.show_tool_calls = !state.data.show_tool_calls,
+        Global::CycleDetail => state.data.detail = state.data.detail.next(),
         Global::ShowConsole => state.data.show_console = !state.data.show_console,
         Global::Find => toggle_find(state),
         Global::Back => walk_history(state, PaneState::back),
@@ -437,17 +466,23 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::Undo => undo_node(state),
         Global::Redo => redo_node(state),
         Global::JumpActive => jump_active(state),
-        Global::ToggleTimeline => toggle_timeline(state),
+        Global::ToggleAgentView => {
+            let pane = state.pane.toggle_agent_view();
+            show_from_global(state, pane);
+        }
+        Global::ShowAgents => {
+            let pane = Pane::Agents(state.pane.shown().checkpoint().clone());
+            show_from_global(state, Some(pane));
+        }
     }
 }
 
-/// Tab: see [`PaneState::toggle_timeline`]. A popup or the console keeps the shown pane,
-/// as with the pane history.
-fn toggle_timeline(state: &mut AppState) {
+/// Tab and Ctrl+A. A popup or the console keeps the shown pane, as with the pane history.
+fn show_from_global(state: &mut AppState, pane: Option<Pane>) {
     if state.popup.is_some() || state.data.show_console {
         return;
     }
-    if let Some(pane) = state.pane.toggle_timeline(&state.data) {
+    if let Some(pane) = pane {
         state.pane.show(pane);
     }
 }
@@ -1209,7 +1244,7 @@ mod tests {
 
         let mut state = app();
         let root = state.data.session.cursor.clone();
-        state.on_action(Action::Global(Global::ToggleTimeline));
+        state.on_action(Action::Global(Global::ToggleAgentView));
         assert_eq!(state.pane.shown(), &Pane::Timeline(root.clone()));
         state.on_action(Action::Global(Global::Close));
         state.data.session.create_checkpoint(
@@ -1224,27 +1259,31 @@ mod tests {
     }
 
     #[test]
-    fn tab_goes_from_the_hub_to_the_timeline_then_swaps_it_with_the_chat() {
+    fn tab_goes_from_the_hub_to_the_timeline_then_swaps_it_with_the_agents() {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_toggle_timeline_test");
 
         let mut state = app();
         let root = state.data.session.cursor.clone();
         state.on_action(Action::Global(Global::Close));
-        state.on_action(Action::Global(Global::ToggleTimeline));
+        state.on_action(Action::Global(Global::ToggleAgentView));
         assert_eq!(state.pane.shown(), &hub(&state), "the menu keeps the pane");
         state.on_action(Action::Global(Global::Close));
 
-        state.on_action(Action::Global(Global::ToggleTimeline));
+        state.on_action(Action::Global(Global::ToggleAgentView));
         assert_eq!(state.pane.shown(), &Pane::Timeline(root.clone()));
-        state.on_action(Action::Global(Global::ToggleTimeline));
-        assert_eq!(state.pane.shown(), &Pane::Chat(root.clone()));
-        state.on_action(Action::Global(Global::ToggleTimeline));
+        state.on_action(Action::Global(Global::ToggleAgentView));
+        assert_eq!(state.pane.shown(), &Pane::Agents(root.clone()));
+        state.on_action(Action::Global(Global::ToggleAgentView));
         assert_eq!(state.pane.shown(), &Pane::Timeline(root.clone()));
 
         state.pane.show(Pane::Worker(root.clone(), WorkerId::new()));
-        state.on_action(Action::Global(Global::ToggleTimeline));
-        assert_eq!(state.pane.shown(), &Pane::Timeline(root));
+        state.on_action(Action::Global(Global::ToggleAgentView));
+        assert_eq!(state.pane.shown(), &Pane::Timeline(root.clone()));
+
+        state.pane.show(Pane::Chat(root.clone()));
+        state.on_action(Action::Global(Global::ShowAgents));
+        assert_eq!(state.pane.shown(), &Pane::Agents(root));
     }
 
     #[tokio::test]
@@ -1826,7 +1865,7 @@ mod tests {
         let screen = screen(&mut state);
         assert!(screen.contains(&format!("Child 1 {child}")), "{screen}");
 
-        state.on_action(Action::Global(Global::ToggleTimeline));
+        state.on_action(Action::Global(Global::ToggleAgentView));
         assert_eq!(state.pane.shown(), &Pane::Timeline(root.clone()));
         state.on_action(Action::Global(Global::Close));
         assert_eq!(state.pane.shown(), &Pane::Hub(root));

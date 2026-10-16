@@ -11,10 +11,10 @@ use ratatui::buffer::Buffer;
 use ratatui::{Frame, Terminal};
 
 use crate::session::Session;
-use crate::state::AppData;
 use crate::state::streaming::Streaming;
+use crate::state::{AppData, Detail};
 
-/// App data around `session`, with no round in flight and both toggles off.
+/// App data around `session`, with no round in flight and the slim chat detail.
 pub fn app_data(session: Session) -> AppData {
     let (pipe, _) = tokio::sync::mpsc::unbounded_channel();
     AppData {
@@ -23,8 +23,7 @@ pub fn app_data(session: Session) -> AppData {
         session,
         streaming: Streaming::new(pipe),
         provider: ProviderChoice::Ollama,
-        show_tool_calls: false,
-        show_reasoning: false,
+        detail: Detail::Slim,
         show_console: false,
         auth_error: None,
     }

@@ -98,6 +98,7 @@ pub fn status(pane: &Pane, session: &Session) -> ViewStatus {
         Pane::Timeline(anchor) => {
             checkpoint_status(session, anchor, Pane::Timeline(cursor.clone()))
         }
+        Pane::Agents(anchor) => checkpoint_status(session, anchor, Pane::Agents(cursor.clone())),
         Pane::Inspect(anchor) => inspect_status(session, anchor),
     }
 }

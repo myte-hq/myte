@@ -11,6 +11,7 @@ use ratatui::text::Line;
 use ratatui::widgets::{Block, BorderType, Borders};
 
 use crate::action::Action;
+use crate::components::agents::Agents;
 use crate::components::chat::{Draft, MainChat, WorkerChat};
 use crate::components::hub::Hub;
 use crate::components::inspect::InspectView;
@@ -38,6 +39,8 @@ pub enum Pane {
     /// Read-only table of the rounds of a checkpoint: one row per event,
     /// one column per agent.
     Timeline(CheckpointId),
+    /// The agents of all rounds of a checkpoint as a tree, with the chat of the selected agent.
+    Agents(CheckpointId),
     /// Master agent chat of a checkpoint.
     Chat(CheckpointId),
     /// Full worker chat history, on the checkpoint that ran the worker.
@@ -71,7 +74,11 @@ impl Pane {
     /// The viewed checkpoint. Views read it. Writes move the cursor to it first.
     pub fn checkpoint(&self) -> &CheckpointId {
         match self {
-            Pane::Hub(id) | Pane::Timeline(id) | Pane::Chat(id) | Pane::Worker(id, _) => id,
+            Pane::Hub(id)
+            | Pane::Timeline(id)
+            | Pane::Agents(id)
+            | Pane::Chat(id)
+            | Pane::Worker(id, _) => id,
             Pane::Inspect(anchor) => &anchor.checkpoint,
         }
     }
@@ -81,6 +88,7 @@ impl Pane {
             Pane::Hub(..) => "Hub",
             Pane::Inspect(..) => "Inspect",
             Pane::Timeline(..) => "Timeline",
+            Pane::Agents(..) => "Agents",
             Pane::Chat(..) => "Chat",
             Pane::Worker(..) => "Worker Output",
         }
@@ -89,18 +97,40 @@ impl Pane {
     pub fn breadcrumbs(&self) -> &'static [&'static str] {
         match self {
             Pane::Hub(..) => &[],
-            Pane::Chat(..) | Pane::Inspect(..) | Pane::Timeline(..) | Pane::Worker(..) => &["Hub"],
+            Pane::Chat(..) | Pane::Inspect(..) | Pane::Timeline(..) | Pane::Agents(..) => &["Hub"],
+            Pane::Worker(..) => &["Hub", "Agents"],
         }
     }
 
-    /// The hub of the viewed checkpoint. `None` on the hub.
+    /// The parent pane: the agents for a worker chat, else the hub. `None` on the hub.
     pub fn zoom_out(&self) -> Option<Pane> {
         match self {
             Pane::Hub(..) => None,
-            Pane::Inspect(..) | Pane::Chat(..) | Pane::Timeline(..) | Pane::Worker(..) => {
+            Pane::Worker(anchor, _) => Some(Pane::Agents(anchor.clone())),
+            Pane::Inspect(..) | Pane::Chat(..) | Pane::Timeline(..) | Pane::Agents(..) => {
                 Some(Pane::Hub(self.checkpoint().clone()))
             }
         }
+    }
+}
+
+/// The selected agent of each checkpoint, shared by the timeline and the agents pane.
+/// A checkpoint with no entry selects the master. Only user actions write here: a view that
+/// cannot show the selected worker shows the master selected, and keeps the entry.
+#[derive(Default)]
+pub struct AgentSelection(HashMap<CheckpointId, WorkerId>);
+
+impl AgentSelection {
+    pub fn get(&self, checkpoint: &CheckpointId) -> Option<&WorkerId> {
+        self.0.get(checkpoint)
+    }
+
+    /// Select `worker` on `checkpoint`. `None` selects the master.
+    pub fn set(&mut self, checkpoint: &CheckpointId, worker: Option<WorkerId>) {
+        match worker {
+            Some(worker) => self.0.insert(checkpoint.clone(), worker),
+            None => self.0.remove(checkpoint),
+        };
     }
 }
 
@@ -123,6 +153,8 @@ pub struct PaneState {
     hub: Hub,
     inspect: InspectView,
     timeline: Timeline,
+    agents: Agents,
+    selection: AgentSelection,
     main_chat: MainChat,
     worker_chat: HashMap<WorkerId, WorkerChat>,
     /// Whether the inspected entry reads the same in its anchor campaign and in the head
@@ -139,6 +171,8 @@ impl PaneState {
             hub: Hub::default(),
             inspect: InspectView::default(),
             timeline: Timeline::default(),
+            agents: Agents::default(),
+            selection: AgentSelection::default(),
             main_chat: MainChat::default(),
             worker_chat: HashMap::new(),
             same_entry: Memo::default(),
@@ -185,20 +219,15 @@ impl PaneState {
         !matches!(self.shown, Pane::Inspect(..)) && self.status(session).is_current()
     }
 
-    /// The pane that Tab shows: the timeline of the hub checkpoint, the timeline of a chat
-    /// with the agent of the chat selected, or the chat of the agent selected in a timeline.
-    pub fn toggle_timeline(&mut self, data: &AppData) -> Option<Pane> {
+    /// The pane that Tab shows: the agents for a timeline, else the timeline. The two views
+    /// share the selection, and a chat selects its agent when it shows.
+    pub fn toggle_agent_view(&self) -> Option<Pane> {
         match &self.shown {
-            Pane::Hub(anchor) => Some(Pane::Timeline(anchor.clone())),
-            Pane::Chat(anchor) => {
-                self.timeline.select_agent(data, anchor, None);
-                Some(Pane::Timeline(anchor.clone()))
-            }
-            Pane::Worker(anchor, id) => {
-                self.timeline.select_agent(data, anchor, Some(id));
-                Some(Pane::Timeline(anchor.clone()))
-            }
-            Pane::Timeline(anchor) => Some(self.timeline.chat(data, anchor)),
+            Pane::Timeline(anchor) => Some(Pane::Agents(anchor.clone())),
+            Pane::Hub(anchor)
+            | Pane::Agents(anchor)
+            | Pane::Chat(anchor)
+            | Pane::Worker(anchor, _) => Some(Pane::Timeline(anchor.clone())),
             Pane::Inspect(..) => None,
         }
     }
@@ -237,13 +266,20 @@ impl PaneState {
     }
 
     /// Show `pane`. A pane other than the shown one starts with a fresh scroll:
-    /// a pager at the top, a chat or a timeline at the bottom.
+    /// a pager at the top, a chat, a timeline or the agents at the bottom.
+    /// A chat selects its agent, see [`AgentSelection`].
     fn enter(&mut self, pane: Pane) {
+        match &pane {
+            Pane::Chat(anchor) => self.selection.set(anchor, None),
+            Pane::Worker(anchor, id) => self.selection.set(anchor, Some(id.clone())),
+            _ => {}
+        }
         if pane != self.shown {
             match &pane {
                 Pane::Hub(..) => {}
                 Pane::Inspect(..) => self.inspect.on_show(),
                 Pane::Timeline(..) => self.timeline.on_show(),
+                Pane::Agents(..) => self.agents.on_show(),
                 Pane::Chat(..) => self.main_chat.on_show(),
                 Pane::Worker(_, id) => self
                     .worker_chat
@@ -330,7 +366,12 @@ impl PaneState {
         match &self.shown {
             Pane::Hub(anchor) => self.hub.on_action(action, data, anchor),
             Pane::Inspect(..) => self.inspect.on_action(action),
-            Pane::Timeline(anchor) => self.timeline.on_action(action, data, anchor),
+            Pane::Timeline(anchor) => {
+                (self.timeline).on_action(action, data, anchor, &mut self.selection)
+            }
+            Pane::Agents(anchor) => {
+                (self.agents).on_action(action, data, anchor, &mut self.selection)
+            }
             Pane::Chat(anchor) => self.main_chat.on_action(action, data, anchor),
             Pane::Worker(_, worker_id) => self
                 .worker_chat
@@ -367,7 +408,12 @@ impl PaneState {
             Pane::Hub(anchor) => self.hub.render(frame, inner, data, anchor),
             Pane::Inspect(anchor) => self.inspect.render(frame, inner, data, anchor),
             Pane::Chat(anchor) => self.main_chat.render(frame, inner, data, anchor, focused),
-            Pane::Timeline(anchor) => self.timeline.render(frame, inner, data, anchor),
+            Pane::Timeline(anchor) => {
+                (self.timeline).render(frame, inner, data, anchor, &self.selection)
+            }
+            Pane::Agents(anchor) => {
+                (self.agents).render(frame, inner, data, anchor, &self.selection)
+            }
             Pane::Worker(anchor, id) => self
                 .worker_chat
                 .entry(id.clone())
@@ -469,6 +515,33 @@ mod tests {
         panes.show(hub());
         panes.show(chat);
         assert!(!scrolled(&panes));
+    }
+
+    #[test]
+    fn a_chat_selects_its_agent_and_a_worker_zooms_out_to_the_agents() {
+        let anchor = CheckpointId::from("a".to_string());
+        let scout = WorkerId::new();
+        let mut panes = panes();
+        panes.show(Pane::Worker(anchor.clone(), scout.clone()));
+        assert_eq!(panes.selection.get(&anchor), Some(&scout));
+        assert_eq!(panes.zoom_out(), Some(Pane::Agents(anchor.clone())));
+        assert_eq!(Pane::Agents(anchor.clone()).zoom_out(), Some(hub()));
+        panes.show(chat());
+        assert_eq!(panes.selection.get(&anchor), None);
+    }
+
+    #[test]
+    fn each_checkpoint_keeps_its_own_selection() {
+        let (a, b) = (
+            CheckpointId::from("a".to_string()),
+            CheckpointId::from("b".to_string()),
+        );
+        let scout = WorkerId::new();
+        let mut panes = panes();
+        panes.show(Pane::Worker(a.clone(), scout.clone()));
+        panes.show(Pane::Chat(b.clone()));
+        assert_eq!(panes.selection.get(&a), Some(&scout));
+        assert_eq!(panes.selection.get(&b), None);
     }
 
     #[test]

@@ -6,7 +6,7 @@ Each session is a tree of checkpoints. A checkpoint is in edit mode or in play m
 
 A closed checkpoint takes no more rounds. To try another path, view an earlier checkpoint and press "c" to create a branch from it.
 
-The Hub shows one checkpoint, with a card for its parent, for itself and for each child. Press Left to view the parent, and Right or a number to view a child. The card of the active checkpoint has a green title: the agents work there. Press Enter to open the Chat, where you talk to the master agent. Press "a" to see the agents of the checkpoint and read their chats.
+The Hub shows one checkpoint, with a card for its parent, for itself and for each child. Press Left to view the parent, and Right or a number to view a child. The card of the active checkpoint has a green title: the agents work there. Press Enter to open the Chat, where you talk to the master agent. Press "a" or Ctrl + A to see the agents of the checkpoint and read their chats.
 
 In the Chat, the agent can ask for a message, a choice from a list, or a confirmation. Use Ctrl + Z and Ctrl + Y to undo and redo the last step of the chat. Each chat keeps its own draft.
 
@@ -14,4 +14,4 @@ You can view any checkpoint. When you send a message, undo, redo or create a chi
 
 Each view stays on the checkpoint or the lore entry that it shows, also when the agent opens a new checkpoint. A view of another checkpoint shows a tip at the bottom right of its border. Press Ctrl + G to go to the view of the active checkpoint.
 
-The other views help you follow the agents and debug them. The timeline shows each event of a checkpoint, one column per agent. Press Tab in the Hub to open it. Press Tab again to go between it and the Chat. Ctrl + F searches a chat and the context that the agent gets. Ctrl + L shows the log console.
+The other views help you follow the agents and debug them. The timeline shows each event of a checkpoint, one column per agent. The agents view shows the same agents as a tree, one group per round. Press Tab in the Hub to open the timeline. Press Tab again to go between the timeline and the agents. The two views keep the same agent selected, and Enter opens its chat. Ctrl + R steps the chat detail through slim, tools and full. Ctrl + F searches a chat and the context that the agent gets. Ctrl + L shows the log console.

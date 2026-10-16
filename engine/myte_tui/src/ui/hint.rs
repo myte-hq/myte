@@ -51,14 +51,6 @@ impl<'a> HintLine<'a> {
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind("Enter", "Inspect"));
                     }
-                    Popup::Agents(..) => {
-                        left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind(UP_DOWN, "Agent"));
-                        left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind("PgUp/PgDn", "Scroll"));
-                        left.push(Span::from(MID_DOT));
-                        left.extend(left_keybind("Enter", "Open chat"));
-                    }
                 }
             }
             None => {
@@ -91,9 +83,20 @@ impl<'a> HintLine<'a> {
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind(LEFT_RIGHT, "Select agent"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("Tab", "Agent chat"));
+                            left.extend(left_keybind("Enter", "Agent chat"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("Enter", "Main chat"));
+                            left.extend(left_keybind("Tab", "Agents"));
+                        }
+                        Pane::Agents(..) => {
+                            left.extend(left_keybind("Esc", "Hub"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind(UP_DOWN, "Select agent"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("PgUp/PgDn", "Scroll"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("Enter", "Agent chat"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("Tab", "Timeline"));
                         }
                         Pane::Chat(anchor) => {
                             left.extend(left_keybind("Esc", "Hub"));
@@ -107,7 +110,7 @@ impl<'a> HintLine<'a> {
                             }
                         }
                         Pane::Worker(..) => {
-                            left.extend(left_keybind("Esc", "Hub"));
+                            left.extend(left_keybind("Esc", "Agents"));
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind("Tab", "Timeline"));
                         }
@@ -136,17 +139,7 @@ impl<'a> HintLine<'a> {
         }
         if matches!(state.pane.shown(), Pane::Chat(..) | Pane::Worker(..)) {
             right.extend(right_keybind("F", icons::find()));
-            if state.data.show_tool_calls {
-                right.extend(right_keybind("A", icons::hide_tool_calls()));
-            } else {
-                right.extend(right_keybind("A", icons::show_tool_calls()));
-            }
-
-            if state.data.show_reasoning {
-                right.extend(right_keybind("R", icons::hide_reasoning()));
-            } else {
-                right.extend(right_keybind("R", icons::show_reasoning()));
-            }
+            right.extend(right_keybind("R", state.data.detail.label()));
         }
 
         let session = &state.data.session;

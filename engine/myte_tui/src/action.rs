@@ -50,8 +50,8 @@ pub enum Global {
     ShowSessions,
     /// Open or close the export of the active campaign.
     Export,
-    ShowReasoning,
-    ShowToolCalls,
+    /// Step to the next chat detail level, see [`crate::state::Detail`].
+    CycleDetail,
     ShowConsole,
     /// Open or close find in the shown chat pane, or the lore search.
     Find,
@@ -63,9 +63,10 @@ pub enum Global {
     ShowConfig,
     /// From a stale view, show the current version of it.
     JumpActive,
-    /// Show the timeline of the hub selection or of the shown chat,
-    /// or the main chat of the shown timeline.
-    ToggleTimeline,
+    /// Show the agents for a timeline, else the timeline of the viewed checkpoint.
+    ToggleAgentView,
+    /// Show the agents of the viewed checkpoint.
+    ShowAgents,
 }
 
 /// Selection actions
