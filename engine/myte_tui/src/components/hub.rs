@@ -2,8 +2,9 @@ use std::collections::HashMap;
 
 use myte_core::campaign::Campaign;
 use myte_core::document::Document;
-use myte_core::entry::Categorize;
+use myte_core::entry::{Categorize, Category};
 use myte_core::icons;
+use myte_core::lore::LoreKind;
 use myte_core::rule::HouseRule;
 use myte_core::view::{self, Stats};
 use myte_dm::message::{Message, UserContent};
@@ -424,49 +425,138 @@ fn awaiting_label(awaiting: &Awaiting) -> Span<'static> {
     }
 }
 
-fn render_stats(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
-    fn line(counts: impl IntoIterator<Item = (usize, String, String)>) -> Line<'static> {
-        let mut spans = Vec::new();
-        for (count, singular, plural) in counts {
-            if !spans.is_empty() {
-                spans.push(" · ".dark_gray());
-            }
-            spans.push(if count == 0 {
-                count.gray()
-            } else {
-                count.cyan().bold()
-            });
-            spans.push(format!(" {}", if count == 1 { singular } else { plural }).gray());
+/// One count in the campaign stats: the number in its own color, then the name.
+struct Tally {
+    count: usize,
+    singular: &'static str,
+    plural: &'static str,
+    color: Color,
+}
+
+impl Tally {
+    const fn new(count: usize, singular: &'static str, plural: &'static str, color: Color) -> Self {
+        Self {
+            count,
+            singular,
+            plural,
+            color,
         }
-        Line::from(spans)
     }
 
-    let stats = Stats::of(campaign);
-    let lore = stats.lore.map(|(kind, count)| {
-        let name = kind.category().name();
-        (count, name.to_string(), name.plural().to_string())
-    });
-    let rules_name = HouseRule::CATEGORY.name();
-    let rest = [
+    const fn category(category: Category, count: usize, color: Color) -> Self {
+        Self::new(count, category.singular(), category.plural(), color)
+    }
+
+    const fn lore(kind: LoreKind, count: usize) -> Self {
+        Self::category(kind.category(), count, lore_color(kind))
+    }
+
+    fn spans(&self) -> [Span<'static>; 2] {
+        let name = match self.count {
+            1 => self.singular,
+            _ => self.plural,
+        };
+        [
+            match self.count {
+                0 => "0".gray(),
+                n => n.to_string().fg(self.color).bold(),
+            },
+            format!(" {name}").gray(),
+        ]
+    }
+}
+
+/// The color of the counts of a lore kind.
+const fn lore_color(kind: LoreKind) -> Color {
+    match kind {
+        LoreKind::Region => Color::Blue,
+        LoreKind::Location => Color::Green,
+        LoreKind::Character => Color::Magenta,
+        LoreKind::Item => Color::Yellow,
+    }
+}
+
+/// The campaign stats, one section per line: the campaign, the lorebook and the world graph.
+/// The section names line up in a column.
+///
+/// The pattern names every field of [`Stats`], so a new count does not compile until it
+/// has a section here.
+fn render_stats(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
+    let Stats {
+        lore,
+        house_rules,
+        location_links,
+        locations_in_regions,
+        placed_characters,
+        placed_items,
+    } = Stats::of(campaign);
+
+    let sections: [(&str, Vec<Tally>); 3] = [
         (
-            stats.house_rules,
-            rules_name.to_string(),
-            rules_name.plural().to_string(),
+            "Campaign",
+            vec![Tally::category(
+                HouseRule::CATEGORY,
+                house_rules,
+                Color::Cyan,
+            )],
         ),
         (
-            stats.location_links,
-            "location link".to_string(),
-            "location links".to_string(),
+            "Lorebook",
+            lore.into_iter()
+                .map(|(kind, count)| Tally::lore(kind, count))
+                .collect(),
         ),
         (
-            stats.locations_in_regions,
-            "location in a region".to_string(),
-            "locations in regions".to_string(),
+            "World Graph",
+            vec![
+                Tally::new(
+                    location_links,
+                    "location link",
+                    "location links",
+                    lore_color(LoreKind::Location),
+                ),
+                Tally::new(
+                    locations_in_regions,
+                    "location in a region",
+                    "locations in regions",
+                    lore_color(LoreKind::Region),
+                ),
+                Tally::new(
+                    placed_characters,
+                    "placed character",
+                    "placed characters",
+                    lore_color(LoreKind::Character),
+                ),
+                Tally::new(
+                    placed_items,
+                    "placed item",
+                    "placed items",
+                    lore_color(LoreKind::Item),
+                ),
+            ],
         ),
     ];
 
+    let name_width = (sections.iter())
+        .map(|(name, _)| name.width())
+        .max()
+        .unwrap_or(0);
+    let lines = sections
+        .into_iter()
+        .map(|(name, tallies)| {
+            let mut spans = vec![format!("{name:<name_width$}  ").bold()];
+            for (i, tally) in tallies.iter().enumerate() {
+                if i > 0 {
+                    spans.push(MID_DOT.dark_gray());
+                }
+                spans.extend(tally.spans());
+            }
+            Line::from(spans)
+        })
+        .collect::<Vec<_>>();
+
     bordered_lines(
-        Text::from(vec![line(lore), line(rest)]),
+        Text::from(lines),
         width as usize,
         Some(vec!["Campaign Stats".bold()]),
         Style::default().gray(),
@@ -531,7 +621,7 @@ mod tests {
     use super::*;
     use crate::components::transcript::tests::round;
     use crate::session::{Round, Session};
-    use crate::testing::{app_data, draw, text};
+    use crate::testing::{app_data, draw, lorebook, text};
 
     /// Draw the hub, then a fresh hub with no cache, and compare the two.
     fn check(hub: &mut Hub, data: &mut AppData, anchor: &CheckpointId, width: u16) -> String {
@@ -604,6 +694,22 @@ mod tests {
         let other_root = other.cursor.clone();
         data.session = other;
         assert!(check(&mut hub, &mut data, &other_root, 120).contains("Elsewhere"));
+    }
+
+    #[test]
+    fn the_stats_show_the_campaign_the_lorebook_and_the_world_graph() {
+        let (campaign, _, _) = lorebook();
+        let mut data = app_data(Session::new(Box::new(campaign)));
+        let root = data.session.cursor.clone();
+
+        let screen = check(&mut Hub::default(), &mut data, &root, 200);
+        for section in [
+            "Campaign     0 house rules",
+            "Lorebook     0 regions \u{b7} 0 locations \u{b7} 1 character \u{b7} 1 item",
+            "World Graph  0 location links \u{b7} 0 locations in regions \u{b7} 0 placed characters",
+        ] {
+            assert!(screen.contains(section), "{section}: {screen}");
+        }
     }
 
     #[test]
