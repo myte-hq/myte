@@ -3,7 +3,6 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use color_eyre::eyre::Result;
-use myte_core::lore::LoreId;
 use myte_dm::event::StreamEvent;
 use myte_dm::harness::Harness;
 use myte_dm::prompt::PromptInput;
@@ -12,6 +11,7 @@ use myte_dm::session::{Author, Awaiting, GameMode, Reply};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
+use crate::components::agents::AgentsPopup;
 use crate::components::console::ConsoleState;
 use crate::components::export::Export;
 use crate::components::help::Help;
@@ -23,7 +23,7 @@ use crate::components::session_picker::SessionPicker;
 use crate::components::settings::SettingsMenu;
 use crate::config::{self, ClientConfig};
 use crate::log::LogEntry;
-use crate::pane::{Jump, LoreAnchor, Pane, PaneState};
+use crate::pane::{LoreAnchor, Pane, PaneState};
 use crate::persistence::{self, ANON_KEY, SessionKind, SessionListItem, SessionListItemKind};
 use crate::session::{CheckpointId, Session, SessionKey};
 use crate::state::streaming::{RoundEvent, Streaming, TaggedRoundEvent};
@@ -77,6 +77,7 @@ pub enum Popup {
     NewCheckpoint(NewCheckpoint),
     Help(Help),
     Search(LoreSearch),
+    Agents(Box<AgentsPopup>),
 }
 
 impl AppState {
@@ -90,7 +91,7 @@ impl AppState {
         let (session_key, session) = restore_session(settings.last_session.clone());
         Ok(AppState {
             harness: Arc::new(harness),
-            pane: PaneState::new(Pane::SessionHub),
+            pane: PaneState::new(Pane::Hub(session.cursor.clone())),
             popup: None,
             console: ConsoleState::new(),
             quit: false,
@@ -187,6 +188,7 @@ impl AppState {
                     Some(Popup::NewCheckpoint(popup)) => popup.on_action(action),
                     Some(Popup::Help(popup)) => popup.on_action(action),
                     Some(Popup::Search(popup)) => popup.on_action(action, &self.data),
+                    Some(Popup::Agents(popup)) => popup.on_action(action, &self.data),
                     None if self.data.show_console => self.console.on_action(action, &self.data),
                     None => self.pane.on_action(action, &self.data),
                 };
@@ -233,7 +235,7 @@ impl AppState {
         if self.data.streaming.is_streaming() {
             Some(Duration::from_millis(100))
         } else if self.data.show_console
-            || matches!(self.pane.shown(), Pane::SessionHub | Pane::Timeline(..))
+            || matches!(self.pane.shown(), Pane::Hub(..) | Pane::Timeline(..))
         {
             Some(Duration::from_secs(1))
         } else {
@@ -313,15 +315,18 @@ pub enum Effect {
         stamp: String,
         message: Option<String>,
     },
+    /// Close the popup and show a pane.
     Show(Pane),
+    /// Show a pane in place of the shown pane, with no history entry.
+    Replace(Pane),
     /// Close the popup and inspect a lore entry.
-    Inspect(LoreId),
+    Inspect(LoreAnchor),
+    /// Open the agents of the viewed checkpoint.
+    OpenAgents,
     EnterSession(SessionKey),
     SaveSessionAs(SessionKey),
     /// Show a sub-menu of the main menu.
     OpenSubMenu(Sub),
-    /// Point the session cursor at another checkpoint.
-    MoveCursor(CheckpointId),
     ClosePopup,
     /// Save the settings and switch the harness to the active provider in them.
     ApplyConfig(Box<ClientConfig>),
@@ -331,8 +336,6 @@ impl Effect {
     pub fn apply(self, state: &mut AppState) {
         match self {
             Effect::Quit => save_and_quit(state),
-            Effect::SendReply(..) | Effect::OpenNewCheckpoint | Effect::CreateCheckpoint { .. }
-                if !view_is_current(state) => {}
             Effect::SendReply(reply) => submit_reply(state, reply),
             Effect::OpenNewCheckpoint => open_new_checkpoint(state),
             Effect::CreateCheckpoint {
@@ -340,30 +343,34 @@ impl Effect {
                 stamp,
                 message,
             } => create_checkpoint(state, mode, stamp, message),
-            Effect::Show(pane) => state.pane.show(pane),
-            Effect::Inspect(id) => {
+            Effect::Show(pane) => {
                 state.popup = None;
-                let anchor = LoreAnchor::head(&state.data.session, id);
+                state.pane.show(pane);
+            }
+            Effect::Replace(pane) => state.pane.replace(pane),
+            Effect::Inspect(anchor) => {
+                state.popup = None;
                 state.pane.show(Pane::Inspect(anchor));
+            }
+            Effect::OpenAgents => {
+                let checkpoint = state.pane.shown().checkpoint().clone();
+                state.popup = Some(Popup::Agents(Box::new(AgentsPopup::new(checkpoint))));
             }
             Effect::EnterSession(key) => enter_session(state, key),
             Effect::SaveSessionAs(new_key) => save_session_as(state, new_key),
             Effect::OpenSubMenu(sub) => open_sub_menu(state, sub),
-            Effect::MoveCursor(id) => move_cursor(state, id),
             Effect::ClosePopup => state.popup = None,
             Effect::ApplyConfig(settings) => apply_settings(state, *settings),
         }
     }
 }
 
-/// Undo, redo, a reply and a new checkpoint change the cursor checkpoint. They run only
-/// from a current view, so the user sees what they change. See [`crate::pane::ViewStatus`].
-fn view_is_current(state: &AppState) -> bool {
-    let current = state.pane.status(&state.data.session).is_current();
-    if !current {
-        tracing::info!("this view is not the active one: press Ctrl+G to go there first");
-    }
-    current
+/// Undo, redo, a reply and a new checkpoint write to the cursor checkpoint. They act on
+/// the viewed checkpoint, so the user sees what they change: move the cursor there first.
+/// Returns false when the cursor cannot move, while a round streams elsewhere.
+fn adopt(state: &mut AppState) -> bool {
+    let viewed = state.pane.shown().checkpoint().clone();
+    viewed == state.data.session.cursor || move_cursor(state, viewed)
 }
 
 /// Alt+Left and Alt+Right. A popup or the console keeps the shown pane.
@@ -445,16 +452,14 @@ fn toggle_timeline(state: &mut AppState) {
     }
 }
 
-/// Ctrl+G: from a stale view, show the current version of it. A popup or the console
-/// keeps the shown pane, as with the pane history.
+/// Ctrl+G: show the active version of the shown view, see [`crate::pane::ViewStatus`].
+/// A popup or the console keeps the shown pane, as with the pane history.
 fn jump_active(state: &mut AppState) {
     if state.popup.is_some() || state.data.show_console {
         return;
     }
-    match state.pane.status(&state.data.session).into_jump() {
-        Some(Jump::Show(pane)) => state.pane.show(pane),
-        Some(Jump::HubToCursor) => state.pane.select_cursor(&state.data.session),
-        None => {}
+    if let Some(pane) = state.pane.status(&state.data.session).into_jump() {
+        state.pane.show(pane);
     }
 }
 
@@ -465,8 +470,9 @@ fn toggle_find(state: &mut AppState) {
         Some(..) => {}
         None if state.data.show_console => {}
         None => match state.pane.shown() {
-            Pane::SessionHub | Pane::Inspect(..) => {
-                state.popup = Some(Popup::Search(LoreSearch::default()))
+            shown @ (Pane::Hub(..) | Pane::Inspect(..)) => {
+                let checkpoint = shown.checkpoint().clone();
+                state.popup = Some(Popup::Search(LoreSearch::new(checkpoint)))
             }
             _ => state.pane.toggle_find(),
         },
@@ -544,12 +550,16 @@ fn apply_settings(state: &mut AppState, mut settings: ClientConfig) {
     tracing::info!("switched to {}", state.data.provider.label());
 }
 
+/// A new child of the viewed checkpoint. On a locked checkpoint, it is a branch.
 fn open_new_checkpoint(state: &mut AppState) {
     if state.popup.is_some() {
         return;
     }
     if state.data.streaming.is_streaming() {
         tracing::warn!("cannot create a checkpoint while streaming");
+        return;
+    }
+    if !adopt(state) {
         return;
     }
     let (_, active) = state.data.session.active_checkpoint();
@@ -559,36 +569,45 @@ fn open_new_checkpoint(state: &mut AppState) {
     )));
 }
 
+/// The draft of the parent goes: its chat is locked now. A hub of the parent moves to the
+/// new child.
 fn create_checkpoint(state: &mut AppState, mode: GameMode, stamp: String, message: Option<String>) {
     state.popup = None;
     if state.data.streaming.is_streaming() {
         tracing::warn!("cannot create a checkpoint while streaming");
         return;
     }
+    if !adopt(state) {
+        return;
+    }
+    let parent = state.data.session.cursor.clone();
     state
         .data
         .session
         .create_checkpoint(mode, stamp, message, Author::User);
     state.data.streaming.reset();
-    state.pane.clear_chat_input();
-    state.pane.select_cursor(&state.data.session);
+    state.pane.clear_draft(&parent);
+    if *state.pane.shown() == Pane::Hub(parent) {
+        let child = state.data.session.cursor.clone();
+        state.pane.replace(Pane::Hub(child));
+    }
     state.data.autosave_session();
 }
 
-/// Move the session cursor. The chat input belongs to the checkpoint left behind,
-/// so it is cleared.
-fn move_cursor(state: &mut AppState, id: CheckpointId) {
+/// Move the session cursor. Each checkpoint keeps its chat draft.
+/// Returns false while a round streams, and for an unknown checkpoint.
+fn move_cursor(state: &mut AppState, id: CheckpointId) -> bool {
     if state.data.streaming.is_streaming() {
-        tracing::warn!("cannot move to another checkpoint while streaming");
-        return;
+        tracing::warn!("cannot move to another checkpoint while a round streams");
+        return false;
     }
     if !state.data.session.move_cursor(&id) {
         tracing::warn!("no checkpoint {id} in this session");
-        return;
+        return false;
     }
     state.data.streaming.reset();
-    state.pane.clear_chat_input();
     state.data.autosave_session();
+    true
 }
 
 fn context_aware_close(state: &mut AppState) {
@@ -606,10 +625,6 @@ fn context_aware_close(state: &mut AppState) {
         // Find covers its chat pane; it closes before the pane.
     } else {
         match state.pane.zoom_out() {
-            Some(Pane::SessionHub) => {
-                state.pane.select_cursor(&state.data.session);
-                state.pane.show(Pane::SessionHub);
-            }
             Some(new_pane) => state.pane.show(new_pane),
             None => state.popup = Some(Popup::Menu(Menu::default())),
         }
@@ -630,7 +645,8 @@ fn cancel_streaming(state: &mut AppState) {
     }
     let input = std::mem::take(&mut state.data.streaming.input_before);
     state.data.streaming.reset();
-    state.pane.set_chat_input(input);
+    let cursor = state.data.session.cursor.clone();
+    state.pane.set_chat_input(&cursor, input);
 }
 
 /// Interrupt: stop the round and keep what happened. The engine ends the
@@ -656,32 +672,47 @@ fn abort_round(state: &mut AppState, message: String) {
     state.data.session.active_checkpoint_mut().error = Some(message);
 }
 
-/// Undo rewinds the active checkpoint by one node. The chat input gets the text
+/// Undo rewinds the viewed checkpoint by one node. The chat input gets the text
 /// from before the round, and the round keeps the current text for redo.
 /// While a round streams, undo cancels it instead: see [`cancel_streaming`].
 fn undo_node(state: &mut AppState) {
-    state.pane.reset_choice();
-    let mut input = state.pane.chat_input().to_string();
-    if state.data.session.undo(&mut input) {
-        state.pane.set_chat_input(input);
-    }
-    state.data.autosave_session();
+    swap_node(state, Session::undo);
 }
 
-/// Redo restores the most recently undone node. The chat input gets the text from
-/// before the undo, and the round keeps the current text for the next undo.
-/// Redo does nothing while a round streams.
+/// Redo restores the most recently undone node of the viewed checkpoint. The chat input
+/// gets the text from before the undo, and the round keeps the current text for the next
+/// undo. Redo does nothing while a round streams.
 fn redo_node(state: &mut AppState) {
-    state.pane.reset_choice();
-    let mut input = state.pane.chat_input().to_string();
-    if state.data.session.redo(&mut input) {
-        state.pane.set_chat_input(input);
+    swap_node(state, Session::redo);
+}
+
+fn swap_node(state: &mut AppState, step: fn(&mut Session, &mut String) -> bool) {
+    if !adopt(state) {
+        return;
+    }
+    let cursor = state.data.session.cursor.clone();
+    state.pane.reset_choice(&cursor);
+    let mut input = state.pane.chat_input(&cursor).to_string();
+    if step(&mut state.data.session, &mut input) {
+        state.pane.set_chat_input(&cursor, input);
     }
     state.data.autosave_session();
 }
 
+/// Send a reply from the chat of the viewed checkpoint. A locked checkpoint keeps the cursor.
 fn submit_reply(state: &mut AppState, reply: Reply) {
     if state.data.streaming.is_streaming() {
+        return;
+    }
+    if state
+        .data
+        .session
+        .is_locked(state.pane.shown().checkpoint())
+    {
+        tracing::warn!("this checkpoint is locked: branch from it in the hub");
+        return;
+    }
+    if !adopt(state) {
         return;
     }
     if let Reply::Message { text } = &reply
@@ -690,7 +721,8 @@ fn submit_reply(state: &mut AppState, reply: Reply) {
         return;
     }
     if start_round(state, reply) {
-        state.pane.clear_chat_input();
+        let cursor = state.data.session.cursor.clone();
+        state.pane.clear_draft(&cursor);
     }
 }
 
@@ -710,7 +742,7 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
         session.active_campaign().clone(),
         serde_json::to_value(session.prompt_facts()).expect("prompt facts serialize to JSON"),
     );
-    let input = state.pane.chat_input().to_string();
+    let input = state.pane.chat_input(&session.cursor).to_string();
     let result = state
         .data
         .streaming
@@ -731,13 +763,13 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
 
 /// A checkpoint op of the agent moved the cursor away from `old`. A shown chat of `old`
 /// follows the cursor. No other pane follows. Alt+Left goes back to the old chat.
-/// The chat input belongs to the checkpoint left behind, as with a manual move.
+/// The draft of `old` goes: its chat is locked now.
 fn follow_chat(state: &mut AppState, old: CheckpointId) {
+    state.pane.clear_draft(&old);
     if *state.pane.shown() != Pane::Chat(old) {
         return;
     }
     state.pane.close_find();
-    state.pane.clear_chat_input();
     state
         .pane
         .show(Pane::Chat(state.data.session.cursor.clone()));
@@ -747,7 +779,8 @@ fn follow_chat(state: &mut AppState, old: CheckpointId) {
 /// the engine allows it. Else the user decides: retry or undo.
 /// Stale choice marks never survive a commit: a fresh `Awaiting` starts fresh.
 fn after_round(state: &mut AppState) {
-    state.pane.reset_choice();
+    let cursor = state.data.session.cursor.clone();
+    state.pane.reset_choice(&cursor);
     if let Awaiting::Recover { auto, failures, .. } = state.data.session.awaiting() {
         if !auto {
             tracing::warn!("recovery waits for the user after {failures} failed rounds");
@@ -810,9 +843,7 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
     state.data.session = session;
     state.data.streaming.reset();
     state.remember_session();
-    state.pane.clear_history();
-    state.pane.select_cursor(&state.data.session);
-    state.pane.show(Pane::SessionHub);
+    state.pane = PaneState::new(Pane::Hub(state.data.session.cursor.clone()));
     tracing::info!(
         "Session entered: {}",
         state
@@ -827,11 +858,13 @@ fn enter_session(state: &mut AppState, key: SessionKey) {
 mod tests {
     use super::*;
     use crate::action::Edit;
+    use crate::action::Select;
     use crate::pane::ViewStatus;
     use crate::pane::status::StaleReason;
     use crate::session::checkpoint::tests::{completed, round};
     use myte_core::campaign::Campaign;
     use myte_core::entry::Stored;
+    use myte_core::lore::LoreId;
     use myte_core::lore::{Character, Item};
     use myte_dm::config::Config;
     use myte_dm::provider::ProviderChoice;
@@ -877,6 +910,21 @@ mod tests {
         std::fs::create_dir_all(&data_dir).unwrap();
         // SAFETY: every test that touches the environment holds ENV_LOCK.
         unsafe { std::env::set_var("XDG_DATA_HOME", &data_dir) };
+    }
+
+    /// The hub of the cursor checkpoint.
+    fn hub(state: &AppState) -> Pane {
+        Pane::Hub(state.data.session.cursor.clone())
+    }
+
+    /// The chat draft of the cursor checkpoint.
+    fn input(state: &AppState) -> &str {
+        state.pane.chat_input(&state.data.session.cursor)
+    }
+
+    fn set_input(state: &mut AppState, text: &str) {
+        let cursor = state.data.session.cursor.clone();
+        state.pane.set_chat_input(&cursor, text.to_string());
     }
 
     /// Hub -> menu -> Sessions.
@@ -961,7 +1009,7 @@ mod tests {
         });
 
         assert!(!state.data.streaming.is_streaming());
-        assert_eq!(state.pane.chat_input(), "draft");
+        assert_eq!(input(&state), "draft");
         let (_, checkpoint) = state.data.session.active_checkpoint();
         assert!(checkpoint.nodes().is_empty());
         assert_eq!(checkpoint.failure(), Some("no engine"));
@@ -1045,7 +1093,7 @@ mod tests {
         }
 
         assert!(matches!(state.data.session.awaiting(), Awaiting::FollowUp));
-        assert!(state.pane.chat_input().is_empty());
+        assert!(input(&state).is_empty());
         let chat = state.data.session.active_chat(None);
         assert!(matches!(
             chat.first(),
@@ -1082,7 +1130,7 @@ mod tests {
         redirect_data_dir("myte_tui_checkpoint_test");
 
         let mut state = app();
-        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        assert_eq!(state.pane.shown(), &hub(&state));
         let root = state.data.session.cursor.clone();
 
         state.on_action(Action::Edit(Edit::Type('c')));
@@ -1093,8 +1141,8 @@ mod tests {
                 state.on_action(Action::Edit(Edit::Type(ch)));
             }
         };
-        state.on_action(Action::Select(crate::action::Select::Right));
-        state.on_action(Action::Select(crate::action::Select::Down));
+        state.on_action(Action::Select(Select::Right));
+        state.on_action(Action::Select(Select::Down));
         type_text(&mut state, "Open with the guards.");
         state.on_action(Action::Submit);
         assert!(state.popup.is_some(), "a stamp is required");
@@ -1104,6 +1152,11 @@ mod tests {
 
         assert!(state.popup.is_none());
         assert_eq!(state.data.session.tree[&root].stamp(), Some("At the gate"));
+        assert_eq!(
+            state.pane.shown(),
+            &hub(&state),
+            "the hub moves to the child"
+        );
         let (_, child) = state.data.session.active_checkpoint();
         assert_eq!(child.parent.as_ref(), Some(&root));
         assert!(matches!(child.mode, GameMode::Play));
@@ -1115,7 +1168,7 @@ mod tests {
     }
 
     #[test]
-    fn hub_selection_moves_the_cursor_and_locks_the_parent() {
+    fn hub_keys_view_checkpoints_and_never_move_the_cursor() {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_navigation_test");
 
@@ -1128,27 +1181,22 @@ mod tests {
             Author::User,
         );
         let child = state.data.session.cursor.clone();
+        assert_eq!(state.pane.shown(), &Pane::Hub(root.clone()));
 
-        state.on_action(Action::Select(crate::action::Select::Up));
+        state.on_action(Action::Select(Select::Right));
+        assert_eq!(state.pane.shown(), &Pane::Hub(child.clone()));
+        state.on_action(Action::Select(Select::Left));
+        assert_eq!(state.pane.shown(), &Pane::Hub(root.clone()));
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(
+            state.pane.shown(),
+            &Pane::Hub(root.clone()),
+            "hub steps add no history"
+        );
+
+        state.on_action(Action::Submit);
+        assert_eq!(state.pane.shown(), &Pane::Chat(root));
         assert_eq!(state.data.session.cursor, child);
-
-        state.on_action(Action::Submit);
-        assert_eq!(state.data.session.cursor, root);
-        assert_eq!(state.pane.shown(), &Pane::SessionHub);
-        assert!(state.data.session.active_locked());
-        assert!(!start_round(
-            &mut state,
-            Reply::Message {
-                text: "hi".to_string()
-            }
-        ));
-
-        state.on_action(Action::Select(crate::action::Select::Right));
-        state.on_action(Action::Submit);
-        assert_eq!(state.data.session.cursor, child);
-
-        state.on_action(Action::Submit);
-        assert_eq!(state.pane.shown(), &Pane::Chat(child));
     }
 
     #[test]
@@ -1181,11 +1229,7 @@ mod tests {
         let root = state.data.session.cursor.clone();
         state.on_action(Action::Global(Global::Close));
         state.on_action(Action::Global(Global::ToggleTimeline));
-        assert_eq!(
-            state.pane.shown(),
-            &Pane::SessionHub,
-            "the menu keeps the pane"
-        );
+        assert_eq!(state.pane.shown(), &hub(&state), "the menu keeps the pane");
         state.on_action(Action::Global(Global::Close));
 
         state.on_action(Action::Global(Global::ToggleTimeline));
@@ -1219,7 +1263,7 @@ mod tests {
         async fn run(keys: Keys) -> AppState {
             let (mut state, mut rx) = app_with_events();
             state.data.session.append_round(completed());
-            state.pane.set_chat_input("hello".to_string());
+            set_input(&mut state, "hello");
             submit_reply(
                 &mut state,
                 Reply::Message {
@@ -1227,7 +1271,7 @@ mod tests {
                 },
             );
             assert!(state.data.streaming.is_streaming());
-            assert!(state.pane.chat_input().is_empty());
+            assert!(input(&state).is_empty());
 
             if !matches!(keys, Keys::Undo) {
                 state.on_action(Action::Global(Global::Interrupt));
@@ -1249,7 +1293,7 @@ mod tests {
         for keys in [Keys::Undo, Keys::InterruptThenUndo, Keys::InterruptWaitUndo] {
             let state = run(keys).await;
             assert!(!state.data.streaming.is_streaming());
-            assert_eq!(state.pane.chat_input(), "hello");
+            assert_eq!(input(&state), "hello");
             assert_eq!(state.data.session.active_checkpoint().1.nodes().len(), 1);
             assert!(matches!(state.data.session.awaiting(), Awaiting::Message));
         }
@@ -1289,28 +1333,30 @@ mod tests {
                 ),
             }),
         });
-        state.pane.set_chat_input("next idea".to_string());
+        set_input(&mut state, "next idea");
 
         state.on_action(Action::Global(Global::Undo));
-        assert_eq!(state.pane.chat_input(), "draft");
+        assert_eq!(input(&state), "draft");
 
-        state.pane.set_chat_input("draft, edited".to_string());
+        set_input(&mut state, "draft, edited");
         state.on_action(Action::Global(Global::Redo));
-        assert_eq!(state.pane.chat_input(), "next idea");
+        assert_eq!(input(&state), "next idea");
 
         state.on_action(Action::Global(Global::Undo));
-        assert_eq!(state.pane.chat_input(), "draft, edited");
+        assert_eq!(input(&state), "draft, edited");
     }
 
     fn lore_app() -> (AppState, myte_core::lore::LoreId, myte_core::lore::LoreId) {
         let mut state = app();
         let (campaign, ferryman, bell) = crate::testing::lorebook();
         state.data.session = Session::new(Box::new(campaign));
+        state.pane = PaneState::new(hub(&state));
         (state, ferryman, bell)
     }
 
     fn inspect(state: &AppState, id: LoreId) -> Pane {
-        Pane::Inspect(LoreAnchor::head(&state.data.session, id))
+        let session = &state.data.session;
+        Pane::Inspect(LoreAnchor::head(session, &session.cursor, id))
     }
 
     fn search_and_enter(state: &mut AppState, query: &str) {
@@ -1327,7 +1373,7 @@ mod tests {
         redirect_data_dir("myte_tui_lore_search_test");
 
         let (mut state, ferryman, bell) = lore_app();
-        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        assert_eq!(state.pane.shown(), &hub(&state));
         state.on_action(Action::Global(Global::Find));
         assert!(matches!(state.popup, Some(Popup::Search(..))));
         state.on_action(Action::Global(Global::Find));
@@ -1341,7 +1387,7 @@ mod tests {
         assert_eq!(state.pane.shown(), &inspect(&state, bell));
 
         state.on_action(Action::Global(Global::Close));
-        assert_eq!(state.pane.shown(), &Pane::SessionHub, "Esc zooms out");
+        assert_eq!(state.pane.shown(), &hub(&state), "Esc zooms out");
     }
 
     #[test]
@@ -1359,7 +1405,7 @@ mod tests {
         state.on_action(Action::Global(Global::Back));
         assert_eq!(state.pane.shown(), &inspect(&state, ferryman));
         state.on_action(Action::Global(Global::Back));
-        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        assert_eq!(state.pane.shown(), &hub(&state));
         state.on_action(Action::Global(Global::Forward));
         state.on_action(Action::Global(Global::Forward));
         assert_eq!(state.pane.shown(), &inspect(&state, bell));
@@ -1401,9 +1447,9 @@ mod tests {
     }
 
     fn stale(reason: StaleReason, jump: Option<Pane>) -> ViewStatus {
-        ViewStatus::Stale {
-            reason: Some(reason),
-            jump: jump.map(Jump::Show),
+        ViewStatus {
+            stale: Some(reason),
+            jump,
         }
     }
 
@@ -1423,15 +1469,11 @@ mod tests {
         });
         assert_ne!(state.pane.shown(), &inspect(&state, ferryman.clone()));
 
-        assert_eq!(view_status(&mut state), ViewStatus::Current);
+        assert_eq!(view_status(&mut state), ViewStatus::CURRENT);
         assert_eq!(state.pane.shown(), &inspect(&state, ferryman));
         assert_ne!(state.pane.shown(), &seed);
         state.on_action(Action::Global(Global::Back));
-        assert_eq!(
-            state.pane.shown(),
-            &Pane::SessionHub,
-            "the move adds no history"
-        );
+        assert_eq!(state.pane.shown(), &hub(&state), "the move adds no history");
     }
 
     #[test]
@@ -1498,7 +1540,7 @@ mod tests {
             stale(StaleReason::Undone, Some(seed))
         );
         state.data.session.redo(&mut String::new());
-        assert_eq!(view_status(&mut state), ViewStatus::Current);
+        assert_eq!(view_status(&mut state), ViewStatus::CURRENT);
         assert_eq!(state.pane.shown(), &edited);
     }
 
@@ -1533,7 +1575,7 @@ mod tests {
         let root = state.data.session.cursor.clone();
         let worker = Pane::Worker(root.clone(), WorkerId::new());
         state.pane.show(worker.clone());
-        assert_eq!(view_status(&mut state), ViewStatus::Current);
+        assert_eq!(view_status(&mut state), ViewStatus::CURRENT);
         state.data.session.create_checkpoint(
             GameMode::Edit,
             "Done".to_string(),
@@ -1585,9 +1627,48 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_chat_changes_nothing() {
+    fn a_locked_chat_changes_nothing() {
         let _guard = ENV_LOCK.lock().unwrap();
-        redirect_data_dir("myte_tui_stale_chat_test");
+        redirect_data_dir("myte_tui_locked_chat_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        state.data.session.append_round(completed());
+        state.data.session.create_checkpoint(
+            GameMode::Edit,
+            "Done".to_string(),
+            None,
+            Author::User,
+        );
+        let child = state.data.session.cursor.clone();
+
+        state.pane.show(Pane::Chat(root.clone()));
+        state.on_action(Action::Edit(Edit::Type('x')));
+        state.on_action(Action::Submit);
+        state.on_action(Action::Global(Global::Undo));
+        Effect::SendReply(Reply::Message {
+            text: "hi".to_string(),
+        })
+        .apply(&mut state);
+
+        assert!(!state.data.streaming.is_streaming());
+        assert_eq!(state.data.session.cursor, child);
+        assert!(state.pane.chat_input(&root).is_empty());
+        assert_eq!(state.data.session.tree[&root].nodes().len(), 2);
+
+        let screen = screen(&mut state);
+        assert!(screen.contains("This checkpoint is stamped."), "{screen}");
+        let hints = screen.lines().last().unwrap();
+        assert!(hints.contains("Ctrl+G: Active"), "{hints}");
+
+        state.on_action(Action::Global(Global::JumpActive));
+        assert_eq!(state.pane.shown(), &Pane::Chat(child));
+    }
+
+    #[test]
+    fn writes_from_another_open_checkpoint_move_the_cursor_there_first() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_adopt_test");
 
         let mut state = app();
         let session = &mut state.data.session;
@@ -1601,38 +1682,57 @@ mod tests {
         session.append_round(completed());
 
         state.pane.show(Pane::Chat(a.clone()));
-        state.pane.set_chat_input("draft".to_string());
-        state.on_action(Action::Edit(Edit::Type('x')));
-        state.on_action(Action::Submit);
-        state.on_action(Action::Global(Global::Undo));
-        state.on_action(Action::Global(Global::Redo));
-        Effect::SendReply(Reply::Message {
-            text: "hi".to_string(),
-        })
-        .apply(&mut state);
-        Effect::OpenNewCheckpoint.apply(&mut state);
-
-        assert!(!state.data.streaming.is_streaming());
-        assert!(state.popup.is_none());
-        assert_eq!(state.pane.chat_input(), "draft");
-        let tree = &state.data.session.tree;
-        assert_eq!(tree[&a].nodes().len(), 1);
-        assert_eq!(tree[&b].nodes().len(), 1);
-        assert!(tree[&b].undone().is_empty());
-
-        let screen = screen(&mut state);
-        assert!(
-            screen.contains("This is not the active checkpoint."),
-            "{screen}"
+        assert_eq!(
+            view_status(&mut state),
+            ViewStatus {
+                stale: None,
+                jump: Some(Pane::Chat(b.clone())),
+            }
         );
-        let hints = screen.lines().last().unwrap();
-        assert!(hints.contains("Ctrl+G: Active"), "{hints}");
+        state.on_action(Action::Edit(Edit::Type('x')));
+        assert_eq!(state.pane.chat_input(&a), "x");
+        assert!(
+            state.pane.chat_input(&b).is_empty(),
+            "each chat has its own draft"
+        );
 
-        state.on_action(Action::Global(Global::JumpActive));
-        assert_eq!(state.pane.shown(), &Pane::Chat(b));
-        assert_eq!(state.pane.chat_input(), "draft");
         state.on_action(Action::Global(Global::Undo));
-        assert!(state.data.session.active_checkpoint().1.nodes().is_empty());
+        assert_eq!(state.data.session.cursor, a);
+        let tree = &state.data.session.tree;
+        assert!(tree[&a].nodes().is_empty());
+        assert_eq!(tree[&b].nodes().len(), 1);
+        assert_eq!(view_status(&mut state), ViewStatus::CURRENT);
+    }
+
+    #[tokio::test]
+    async fn writes_wait_while_a_round_streams_elsewhere() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_adopt_streaming_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        state.data.session.append_round(completed());
+        state.data.session.create_checkpoint(
+            GameMode::Edit,
+            "Done".to_string(),
+            None,
+            Author::User,
+        );
+        let child = state.data.session.cursor.clone();
+        state.data.session.move_cursor(&root);
+        state.data.session.create_checkpoint(
+            GameMode::Edit,
+            "Done".to_string(),
+            None,
+            Author::User,
+        );
+        start_draft(&mut state);
+
+        state.pane.show(Pane::Hub(child.clone()));
+        state.on_action(Action::Edit(Edit::Type('c')));
+        assert!(state.popup.is_none());
+        assert_ne!(state.data.session.cursor, child);
+        assert!(state.data.streaming.is_streaming());
     }
 
     /// Run a round that ends with a checkpoint op. Returns the new cursor.
@@ -1667,13 +1767,14 @@ mod tests {
         let root = state.data.session.cursor.clone();
         state.pane.show(Pane::Chat(root.clone()));
         state.pane.toggle_find();
-        state.pane.set_chat_input("half a thought".to_string());
+        set_input(&mut state, "half a thought");
 
         let child = agent_checkpoint(&mut state);
         assert_eq!(state.pane.shown(), &Pane::Chat(child));
         assert!(!state.pane.find_open());
-        assert!(state.pane.chat_input().is_empty());
-        assert_eq!(view_status(&mut state), ViewStatus::Current);
+        assert!(input(&state).is_empty());
+        assert!(state.pane.chat_input(&root).is_empty());
+        assert_eq!(view_status(&mut state), ViewStatus::CURRENT);
 
         state.on_action(Action::Global(Global::Back));
         assert_eq!(state.pane.shown(), &Pane::Chat(root));
@@ -1704,56 +1805,53 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_agent_checkpoint_keeps_the_hub_selection_until_esc() {
+    async fn an_agent_checkpoint_keeps_the_hub_on_its_checkpoint() {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_hub_selection_test");
 
         let mut state = app();
         let root = state.data.session.cursor.clone();
         screen(&mut state);
-        assert_eq!(view_status(&mut state), ViewStatus::Current);
+        assert_eq!(view_status(&mut state), ViewStatus::CURRENT);
         let child = agent_checkpoint(&mut state);
 
-        let to_cursor = ViewStatus::Stale {
-            reason: None,
-            jump: Some(Jump::HubToCursor),
-        };
-        assert_eq!(view_status(&mut state), to_cursor);
-        state.on_action(Action::Edit(Edit::Type('c')));
-        assert!(state.popup.is_none(), "c needs the selection on the cursor");
-
-        state.on_action(Action::Global(Global::ToggleTimeline));
-        assert_eq!(state.pane.shown(), &Pane::Timeline(root));
-        state.on_action(Action::Global(Global::Back));
+        assert_eq!(state.pane.shown(), &Pane::Hub(root.clone()));
         assert_eq!(
             view_status(&mut state),
-            to_cursor,
-            "Back keeps the selection"
+            stale(StaleReason::Locked, Some(Pane::Hub(child.clone())))
         );
+        let screen = screen(&mut state);
+        assert!(screen.contains(&format!("Child 1 {child}")), "{screen}");
 
-        state.pane.show(Pane::Chat(child));
+        state.on_action(Action::Global(Global::ToggleTimeline));
+        assert_eq!(state.pane.shown(), &Pane::Timeline(root.clone()));
         state.on_action(Action::Global(Global::Close));
-        assert_eq!(state.pane.shown(), &Pane::SessionHub);
-        assert_eq!(view_status(&mut state), ViewStatus::Current);
+        assert_eq!(state.pane.shown(), &Pane::Hub(root));
+        state.on_action(Action::Global(Global::JumpActive));
+        assert_eq!(state.pane.shown(), &Pane::Hub(child));
+        assert_eq!(view_status(&mut state), ViewStatus::CURRENT);
     }
 
     #[test]
-    fn ctrl_g_on_the_hub_selects_the_cursor() {
+    fn ctrl_g_on_the_hub_views_the_cursor() {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_hub_jump_test");
 
         let mut state = app();
+        let root = state.data.session.cursor.clone();
         state.data.session.create_checkpoint(
             GameMode::Edit,
             "Done".to_string(),
             None,
             Author::User,
         );
-        state.on_action(Action::Select(crate::action::Select::Up));
+        assert_eq!(state.pane.shown(), &Pane::Hub(root.clone()));
         assert!(!view_status(&mut state).is_current());
         state.on_action(Action::Global(Global::JumpActive));
-        assert_eq!(view_status(&mut state), ViewStatus::Current);
-        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        assert_eq!(view_status(&mut state), ViewStatus::CURRENT);
+        assert_eq!(state.pane.shown(), &hub(&state));
+        state.on_action(Action::Global(Global::Back));
+        assert_eq!(state.pane.shown(), &Pane::Hub(root));
     }
 
     #[test]
@@ -1764,14 +1862,14 @@ mod tests {
         let (mut state, ..) = lore_app();
         search_and_enter(&mut state, "brannoc");
         state.on_action(Action::Global(Global::Close));
-        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        assert_eq!(state.pane.shown(), &hub(&state));
         open_picker(&mut state);
         enter_via_picker(&mut state, "other");
         assert!(state.popup.is_none(), "entering a session closes the menu");
-        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        assert_eq!(state.pane.shown(), &hub(&state));
 
         state.on_action(Action::Global(Global::Back));
-        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        assert_eq!(state.pane.shown(), &hub(&state));
     }
 
     #[test]
@@ -1784,7 +1882,7 @@ mod tests {
         assert_eq!(open_menu(&state), Some((None, false)));
         state.on_action(Action::Global(Global::Close));
         assert!(state.popup.is_none());
-        assert_eq!(state.pane.shown(), &Pane::SessionHub);
+        assert_eq!(state.pane.shown(), &hub(&state));
         assert!(!state.quit);
 
         state.on_action(Action::Global(Global::Close));
@@ -1816,7 +1914,7 @@ mod tests {
 
         let mut state = app();
         state.on_action(Action::Global(Global::Close));
-        state.on_action(Action::Select(crate::action::Select::Down));
+        state.on_action(Action::Select(Select::Down));
         state.on_action(Action::Global(Global::Close));
         state.on_action(Action::Global(Global::Close));
         state.on_action(Action::Submit);

@@ -96,7 +96,7 @@ mod tests {
     use crate::testing::{app_data, draw, lorebook, text};
 
     fn render(view: &mut InspectView, data: &AppData, id: &LoreId) -> String {
-        let anchor = LoreAnchor::head(&data.session, id.clone());
+        let anchor = LoreAnchor::head(&data.session, &data.session.cursor, id.clone());
         text(&draw(60, 20, |frame| {
             view.render(frame, frame.area(), data, &anchor)
         }))

@@ -1,5 +1,5 @@
 use myte_core::icons;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use myte_dm::session::{Author, Awaiting, FailureCause, Reply};
 use myte_dm::tools::WorkerId;
@@ -16,8 +16,8 @@ use crate::ui::wrap::{bordered_inner, bordered_lines, wrap_and_tint};
 use crate::ui::{INTERACTIVE, MID_DOT, fit, markdown};
 
 pub struct MainChat {
-    pub input: TextInputState,
-    pub choice: ChoiceState,
+    /// The draft of each checkpoint. Each chat keeps its own until a round sends it.
+    drafts: HashMap<CheckpointId, Draft>,
     transcript: TranscriptView,
     /// Covers the chat while open, and takes all its input.
     pub find: FindView,
@@ -26,12 +26,18 @@ pub struct MainChat {
 impl Default for MainChat {
     fn default() -> Self {
         Self {
-            input: TextInputState::default(),
-            choice: ChoiceState::default(),
+            drafts: HashMap::new(),
             transcript: TranscriptView::new(None),
             find: FindView::new(None),
         }
     }
+}
+
+/// What the user prepares in the chat of one checkpoint: typed text and a choice selection.
+#[derive(Debug, Default)]
+pub struct Draft {
+    pub input: TextInputState,
+    pub choice: ChoiceState,
 }
 
 /// Selection state for [`Awaiting::Choice`]. The rows are the choices,
@@ -98,6 +104,18 @@ impl MainChat {
         self.transcript.on_show();
     }
 
+    pub fn draft(&self, checkpoint: &CheckpointId) -> Option<&Draft> {
+        self.drafts.get(checkpoint)
+    }
+
+    pub fn draft_mut(&mut self, checkpoint: &CheckpointId) -> &mut Draft {
+        self.drafts.entry(checkpoint.clone()).or_default()
+    }
+
+    pub fn forget(&mut self, checkpoint: &CheckpointId) {
+        self.drafts.remove(checkpoint);
+    }
+
     #[cfg(test)]
     pub fn transcript(&self) -> &TranscriptView {
         &self.transcript
@@ -113,7 +131,7 @@ impl MainChat {
             return self.find.on_action(action);
         }
         let awaiting = data.session.awaiting_at(anchor);
-        let read_only = data.session.is_locked(anchor) || data.session.cursor != *anchor;
+        let read_only = data.session.is_locked(anchor);
         if let Some(scroll) = key_scroll(&action, awaiting, read_only) {
             self.transcript.on_scroll(scroll);
             return None;
@@ -121,22 +139,23 @@ impl MainChat {
         if read_only {
             return None;
         }
+        let draft = self.draft_mut(anchor);
         match action {
-            Action::Submit => self.on_enter(awaiting),
+            Action::Submit => draft.on_enter(awaiting),
             Action::Edit(Edit::Type(' '))
-                if self.space_is_enter(awaiting, data.streaming.is_streaming()) =>
+                if draft.space_is_enter(awaiting, data.streaming.is_streaming()) =>
             {
-                self.on_enter(awaiting)
+                draft.on_enter(awaiting)
             }
             Action::Edit(edit) if awaiting.accepts_text() => {
-                self.input.process(edit);
+                draft.input.process(edit);
                 None
             }
             Action::Select(select) => {
                 if let Awaiting::Choice { choices, .. } = awaiting {
                     match select {
-                        Select::Up | Select::Prev => self.choice.step(choices.len(), false),
-                        Select::Down | Select::Next => self.choice.step(choices.len(), true),
+                        Select::Up | Select::Prev => draft.choice.step(choices.len(), false),
+                        Select::Down | Select::Next => draft.choice.step(choices.len(), true),
                         Select::Left | Select::Right => {}
                     }
                 }
@@ -145,7 +164,9 @@ impl MainChat {
             _ => None,
         }
     }
+}
 
+impl Draft {
     /// Typed text overrides the choice. Otherwise, Enter on a choice row
     /// toggles that choice, and Enter on the submit row sends the selection.
     fn on_enter(&mut self, awaiting: &Awaiting) -> Option<Effect> {
@@ -225,7 +246,9 @@ impl MainChat {
             Awaiting::Kickoff { .. } | Awaiting::Recover { .. } => Some(Reply::Continue),
         }
     }
+}
 
+impl MainChat {
     pub fn render(
         &mut self,
         frame: &mut Frame,
@@ -244,27 +267,27 @@ impl MainChat {
         let width = area.width as usize;
         let locked = data.session.is_locked(anchor);
         let active = data.session.cursor == *anchor;
-        let read_only = locked || !active;
+        let empty = Draft::default();
+        let draft = self.drafts.get(anchor).unwrap_or(&empty);
 
         let panel = if locked {
             let stamp = (data.session.tree.get(anchor))
                 .and_then(|checkpoint| checkpoint.stamp())
                 .unwrap_or_default();
             locked_lines(stamp, !active, width)
-        } else if !active {
-            inactive_lines(width)
         } else {
+            let live = active && data.streaming.is_streaming();
             awaiting_lines(
                 awaiting,
-                &self.choice,
-                self.overrides(awaiting),
-                data,
+                &draft.choice,
+                draft.overrides(awaiting),
+                live,
                 width,
             )
         };
-        let takes_text = !read_only && awaiting.accepts_text();
+        let takes_text = !locked && awaiting.accepts_text();
         let input_lines = if takes_text {
-            render_input_lines(&self.input.text, width)
+            render_input_lines(&draft.input.text, width)
         } else {
             Vec::new()
         };
@@ -311,27 +334,15 @@ impl MainChat {
 fn locked_lines(stamp: &str, jump: bool, width: usize) -> Vec<Line<'static>> {
     let mut lines = vec![
         Line::from(stamp.to_string().magenta()),
-        Line::from("This checkpoint is stamped. Its chat is read-only. Branch from it in the hub."),
+        Line::from(
+            "This checkpoint is stamped. Its chat is read-only. Press c in the hub to branch from it.",
+        ),
     ];
     lines.extend(jump.then(jump_line));
     bordered_lines(
         Text::from(lines),
         width,
         Some(vec!["Locked".yellow().bold()]),
-        Style::new().fg(Color::Gray),
-        Style::default(),
-    )
-}
-
-/// The panel that takes the place of the input on an open checkpoint that is not the cursor.
-fn inactive_lines(width: usize) -> Vec<Line<'static>> {
-    bordered_lines(
-        Text::from(vec![
-            Line::from("This is not the active checkpoint. Its chat is read-only."),
-            jump_line(),
-        ]),
-        width,
-        Some(vec!["Inactive".yellow().bold()]),
         Style::new().fg(Color::Gray),
         Style::default(),
     )
@@ -347,16 +358,15 @@ fn jump_line() -> Line<'static> {
 }
 
 /// The panel above the input that shows what the next round accepts.
-/// `Awaiting::Message` needs no panel. While a round streams, only the
-/// recovery panel stays: the other panels answer a round that is in flight.
+/// `Awaiting::Message` needs no panel. While a round streams on this checkpoint (`streaming`),
+/// only the recovery panel stays: the other panels answer a round that is in flight.
 fn awaiting_lines(
     awaiting: &Awaiting,
     choice: &ChoiceState,
     overridden: bool,
-    data: &AppData,
+    streaming: bool,
     width: usize,
 ) -> Vec<Line<'static>> {
-    let streaming = data.streaming.is_streaming();
     let border = Style::new().fg(Color::Gray);
     let (label, body): (Vec<Span>, Text) = match awaiting {
         Awaiting::Message | Awaiting::Nothing => return Vec::new(),
@@ -638,8 +648,8 @@ mod reply_tests {
         }
     }
 
-    fn typed(text: &str) -> MainChat {
-        let mut chat = MainChat::default();
+    fn typed(text: &str) -> Draft {
+        let mut chat = Draft::default();
         chat.input.text = text.to_string();
         chat
     }
@@ -651,7 +661,7 @@ mod reply_tests {
         })
     }
 
-    fn press(chat: &mut MainChat, awaiting: &Awaiting, keys: &str) -> Option<Effect> {
+    fn press(chat: &mut Draft, awaiting: &Awaiting, keys: &str) -> Option<Effect> {
         let mut effect = None;
         for key in keys.chars() {
             effect = None;
@@ -675,7 +685,7 @@ mod reply_tests {
     #[test]
     fn single_choice_picks_with_two_presses() {
         let awaiting = choice(false);
-        let mut chat = MainChat::default();
+        let mut chat = Draft::default();
         assert!(press(&mut chat, &awaiting, "je").is_none());
         assert_eq!(sent(press(&mut chat, &awaiting, "e")), Some(vec![1]));
     }
@@ -683,7 +693,7 @@ mod reply_tests {
     #[test]
     fn single_choice_replaces_the_selection() {
         let awaiting = choice(false);
-        let mut chat = MainChat::default();
+        let mut chat = Draft::default();
         press(&mut chat, &awaiting, "ekke");
         assert_eq!(sent(press(&mut chat, &awaiting, "e")), Some(vec![1]));
     }
@@ -691,7 +701,7 @@ mod reply_tests {
     #[test]
     fn single_choice_deselect_keeps_the_cursor() {
         let awaiting = choice(false);
-        let mut chat = MainChat::default();
+        let mut chat = Draft::default();
         press(&mut chat, &awaiting, "ekkke");
         assert_eq!(chat.choice.cursor(3), 0);
         assert!(chat.reply(&awaiting).is_none());
@@ -700,7 +710,7 @@ mod reply_tests {
     #[test]
     fn multiple_choice_select_keeps_the_cursor() {
         let awaiting = choice(true);
-        let mut chat = MainChat::default();
+        let mut chat = Draft::default();
         press(&mut chat, &awaiting, "je");
         assert_eq!(chat.choice.cursor(3), 1);
     }
@@ -708,14 +718,14 @@ mod reply_tests {
     #[test]
     fn single_choice_submit_without_a_selection_sends_nothing() {
         let awaiting = choice(false);
-        let mut chat = MainChat::default();
+        let mut chat = Draft::default();
         assert!(press(&mut chat, &awaiting, "jjje").is_none());
     }
 
     #[test]
     fn multiple_choice_sends_the_selection_in_order() {
         let awaiting = choice(true);
-        let mut chat = MainChat::default();
+        let mut chat = Draft::default();
         press(&mut chat, &awaiting, "jjekke");
         assert_eq!(sent(press(&mut chat, &awaiting, "jjje")), Some(vec![0, 2]));
     }
@@ -723,14 +733,14 @@ mod reply_tests {
     #[test]
     fn multiple_choice_with_no_selection_sends_an_empty_pick() {
         let awaiting = choice(true);
-        let mut chat = MainChat::default();
+        let mut chat = Draft::default();
         assert_eq!(sent(press(&mut chat, &awaiting, "jjje")), Some(vec![]));
     }
 
     #[test]
     fn choice_enter_names_what_enter_does() {
         let awaiting = choice(false);
-        let mut chat = MainChat::default();
+        let mut chat = Draft::default();
         assert_eq!(chat.choice_enter(&awaiting), Some("Choose"));
         press(&mut chat, &awaiting, "jjj");
         assert_eq!(chat.choice_enter(&awaiting), None);
@@ -745,9 +755,9 @@ mod reply_tests {
     #[test]
     fn space_is_enter_only_on_a_shown_panel_with_empty_input() {
         let awaiting = choice(false);
-        assert!(MainChat::default().space_is_enter(&awaiting, false));
-        assert!(!MainChat::default().space_is_enter(&awaiting, true));
-        assert!(!MainChat::default().space_is_enter(&Awaiting::Message, false));
+        assert!(Draft::default().space_is_enter(&awaiting, false));
+        assert!(!Draft::default().space_is_enter(&awaiting, true));
+        assert!(!Draft::default().space_is_enter(&Awaiting::Message, false));
         assert!(!typed("a").space_is_enter(&awaiting, false));
     }
 
@@ -771,7 +781,7 @@ mod reply_tests {
 
     #[test]
     fn message_needs_text() {
-        assert!(MainChat::default().reply(&Awaiting::Message).is_none());
+        assert!(Draft::default().reply(&Awaiting::Message).is_none());
         assert!(typed("   ").reply(&Awaiting::Message).is_none());
     }
 
@@ -782,7 +792,7 @@ mod reply_tests {
             Some(Reply::Continue)
         ));
         assert!(matches!(
-            MainChat::default().reply(&recover()),
+            Draft::default().reply(&recover()),
             Some(Reply::Continue)
         ));
     }
@@ -799,7 +809,7 @@ mod reply_tests {
             Some(Reply::Message { text }) if text == "We sneak in."
         ));
         assert!(matches!(
-            MainChat::default().reply(&kickoff),
+            Draft::default().reply(&kickoff),
             Some(Reply::Continue)
         ));
     }
@@ -820,7 +830,7 @@ mod reply_tests {
             Awaiting::Nothing,
         ];
         for awaiting in &awaitings {
-            for chat in [MainChat::default(), typed("text")] {
+            for chat in [Draft::default(), typed("text")] {
                 if let Some(reply) = chat.reply(awaiting) {
                     assert!(awaiting.accepts(&reply), "{awaiting:?} rejects {reply:?}");
                 }

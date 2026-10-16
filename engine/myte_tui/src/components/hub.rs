@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use myte_core::campaign::Campaign;
 use myte_core::document::Document;
 use myte_core::entry::Categorize;
@@ -9,53 +11,43 @@ use myte_dm::session::{Awaiting, GameMode};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
-use ratatui::text::{Line, Span, Text, ToSpan};
+use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use crate::action::{Action, Edit, Select};
-use crate::components::work_tree::{AgentTree, render_agent_tree};
 use crate::memo::Memo;
 use crate::pane::Pane;
-use crate::session::{Checkpoint, CheckpointId, NodeId, NodesKey, Session, SessionIdentity};
+use crate::pane::status::JUMP_KEY;
+use crate::session::{Checkpoint, CheckpointId, NodeId, NodesKey, SessionIdentity};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::wrap::{bordered_inner, bordered_lines};
-use crate::ui::{LEFT_RIGHT, SELECTED_BG, UP_DOWN, age, draw_lines, fit, markdown};
+use crate::ui::{LEFT_RIGHT, MID_DOT, age, draw_lines, fit, markdown};
 
-/// Width of the side column: the key panel, the checkpoint tree and the checkpoint card,
-/// borders included.
-const SIDE_WIDTH: u16 = 38;
+/// Width of the side column: the key panel and the checkpoint cards, borders included.
+const SIDE_WIDTH: u16 = 40;
 
 /// Content width inside a bordered side panel.
 const SIDE_INNER: usize = SIDE_WIDTH as usize - 4;
 
-/// Widest tree lead before it gets cut from the left.
-const MAX_LEAD: usize = 14;
+/// The children with a number key. The others wait for a tree view.
+const CHILD_KEYS: usize = 9;
 
-/// The checkpoint tree and the panels of the selected checkpoint.
+/// The hub of one checkpoint: cards for its parent, itself and its children, and its campaign.
+///
+/// The checkpoint is the anchor of [`Pane::Hub`]. The keys go to the hub of the parent or
+/// of a child, in place of this one. They view a checkpoint and never move the cursor.
 ///
 /// The campaign panels and the card counts are cached. Their keys hold every input:
-/// see [`CampaignKey`] and [`NodesKey`]. The keys, the tree and the card text with its
-/// age build at each draw. Debug builds check the cache, see [`Memo::get`].
+/// see [`CampaignKey`] and [`NodesKey`]. The keys and the card text with its age build
+/// at each draw. Debug builds check the cache, see [`Memo::get`].
 pub struct Hub {
     scroll: ScrollState,
-    /// The checkpoint under the tree selection. The selection browses the tree.
-    /// Enter moves the session cursor to it. Only the user moves it, see [`Hub::select`].
-    selected: Option<CheckpointId>,
-    /// Which side panel the selection is in. Down past the last tree row enters the agents.
-    focus: Focus,
-    /// The row of the agent selection, see [`AgentTree`].
-    agent: usize,
+    /// The checkpoint of the last draw. Another checkpoint starts at the top.
+    shown: Option<CheckpointId>,
     /// The campaign stats and overview panels. The overview renders markdown.
     campaign: Memo<CampaignKey, Vec<Line<'static>>>,
-    card: Memo<NodesKey, CardCounts>,
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-enum Focus {
-    #[default]
-    Tree,
-    Agents,
+    cards: HashMap<CheckpointId, Memo<NodesKey, CardCounts>>,
 }
 
 /// Identifies the campaign panels of a checkpoint: the campaign comes from a round node,
@@ -67,185 +59,61 @@ struct CampaignKey {
     checkpoint: CheckpointId,
     node: Option<NodeId>,
     width: u16,
-    is_cursor: bool,
 }
 
 impl Default for Hub {
     fn default() -> Self {
         Self {
             scroll: ScrollState::pager(),
-            selected: None,
-            focus: Focus::Tree,
-            agent: 0,
+            shown: None,
             campaign: Memo::default(),
-            card: Memo::default(),
+            cards: HashMap::new(),
         }
     }
 }
 
 impl Hub {
-    /// The selected checkpoint. A selection that is not in the tree goes to the cursor.
-    fn sync(&mut self, session: &Session) -> CheckpointId {
-        match &self.selected {
-            Some(id) if session.tree.contains_key(id) => id.clone(),
-            _ => {
-                self.selected = Some(session.cursor.clone());
-                session.cursor.clone()
-            }
-        }
-    }
-
-    /// The checkpoint that the next sync selects, with no change to the hub.
-    pub fn selection<'a>(&'a self, session: &'a Session) -> &'a CheckpointId {
-        match &self.selected {
-            Some(id) if session.tree.contains_key(id) => id,
-            _ => &session.cursor,
-        }
-    }
-
-    /// Put the tree selection on `id`.
-    pub fn select(&mut self, id: CheckpointId) {
-        self.selected = Some(id);
-        self.focus = Focus::Tree;
-    }
-
-    /// Keep the agent selection inside the agent tree of `data`.
-    fn sync_agents(&mut self, agents: Option<&AgentTree>) {
-        let count = agents.map_or(0, |tree| tree.rows.len());
-        if count == 0 {
-            self.focus = Focus::Tree;
-        }
-        self.agent = self.agent.min(count.saturating_sub(1));
-    }
-
-    pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
-        let session = &data.session;
-        let selected = self.sync(session);
-        let agents = AgentTree::of(data, &selected);
-        self.sync_agents(agents.as_ref());
-        if let (Focus::Agents, Some(agents)) = (self.focus, &agents) {
-            match action {
-                Action::Select(Select::Up | Select::Prev) if self.agent == 0 => {
-                    self.focus = Focus::Tree
-                }
-                Action::Select(Select::Up | Select::Prev) => self.agent -= 1,
-                Action::Select(Select::Down | Select::Next) => {
-                    self.agent = (self.agent + 1).min(agents.rows.len() - 1)
-                }
-                Action::Select(_) => {}
-                Action::Submit => {
-                    let anchor = selected;
-                    return Some(Effect::Show(match &agents.rows[self.agent].id {
-                        None => Pane::Chat(anchor),
-                        Some(id) => Pane::Worker(anchor, id.clone()),
-                    }));
-                }
-                _ => return self.on_tree_action(action, data, selected),
-            }
-            return None;
-        }
-        if matches!(action, Action::Select(Select::Down))
-            && agents.is_some()
-            && step(session, &selected, Select::Down) == selected
-        {
-            self.focus = Focus::Agents;
-            self.agent = 0;
-            return None;
-        }
-        self.on_tree_action(action, data, selected)
-    }
-
-    fn on_tree_action(
+    pub fn on_action(
         &mut self,
         action: Action,
         data: &AppData,
-        selected: CheckpointId,
+        anchor: &CheckpointId,
     ) -> Option<Effect> {
-        if let Some(scroll) = action.view_scroll() {
+        if let Some(scroll) = action.pager_scroll() {
             self.scroll.process(scroll);
             return None;
         }
         let session = &data.session;
+        let view = |id: &CheckpointId| Some(Effect::Replace(Pane::Hub(id.clone())));
         match action {
-            Action::Select(select) => {
-                self.selected = Some(step(session, &selected, select));
-                None
+            Action::Select(Select::Left) => view(session.tree.get(anchor)?.parent.as_ref()?),
+            Action::Select(Select::Right) => view(session.children(anchor).first()?),
+            Action::Edit(Edit::Type(key @ '1'..='9')) => {
+                let at = key as usize - '1' as usize;
+                view(session.children(anchor).get(at)?)
             }
-            Action::Submit if selected == session.cursor => {
-                Some(Effect::Show(Pane::Chat(selected)))
-            }
-            Action::Submit => Some(Effect::MoveCursor(selected)),
-            Action::Edit(Edit::Type('c')) if selected == session.cursor => {
-                Some(Effect::OpenNewCheckpoint)
-            }
+            Action::Submit => Some(Effect::Show(Pane::Chat(anchor.clone()))),
+            Action::Edit(Edit::Type('c')) => Some(Effect::OpenNewCheckpoint),
+            Action::Edit(Edit::Type('a')) => Some(Effect::OpenAgents),
             _ => None,
         }
     }
 
-    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, _focused: bool) {
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, anchor: &CheckpointId) {
         let session = &data.session;
-        let selected = self.sync(session);
-        let checkpoint = &session.tree[&selected];
-        let is_cursor = selected == session.cursor;
-
-        let agents = AgentTree::of(data, &selected);
-        self.sync_agents(agents.as_ref());
-        let on_agents = self.focus == Focus::Agents;
-
-        let keys = render_keys(if on_agents {
-            "Open agent chat"
-        } else if is_cursor {
-            "Chat"
-        } else {
-            "Go to selected"
-        });
-        let agents = agents
-            .map(|tree| {
-                let rows = render_agent_tree(
-                    &tree,
-                    &data.streaming,
-                    on_agents.then_some(self.agent),
-                    SIDE_INNER,
-                    SELECTED_BG,
-                );
-                bordered_lines(
-                    Text::from(rows),
-                    SIDE_WIDTH as usize,
-                    Some(vec!["Agents".bold(), format!(" · {}", tree.label).gray()]),
-                    Style::default().gray(),
-                    Style::default(),
-                )
-            })
-            .unwrap_or_default();
-        let counts = self
-            .card
-            .get(session.nodes_key(&selected), || CardCounts::of(checkpoint));
-        let card = render_checkpoint(
-            vec![
-                if is_cursor { "Active" } else { "Selected" }.bold(),
-                " ".to_span(),
-                selected.as_str().magenta(),
-            ],
-            checkpoint,
-            counts,
-            session.is_locked(&selected),
-        );
-
-        let wide = area.width >= SIDE_WIDTH * 2;
-        let max_rows = if wide {
-            (area.height as usize)
-                .saturating_sub(keys.len() + agents.len() + card.len() + 2)
-                .max(3)
-        } else {
-            usize::MAX
+        let Some(checkpoint) = session.tree.get(anchor) else {
+            return;
         };
-        let mut side = keys;
-        side.extend(render_tree(session, &selected, max_rows, !on_agents));
-        side.extend(agents);
-        side.extend(card);
+        if self.shown.as_ref() != Some(anchor) {
+            self.shown = Some(anchor.clone());
+            self.scroll = ScrollState::pager();
+        }
+
+        let mut side = render_keys(session.is_locked(anchor));
+        side.extend(self.render_cards(data, anchor));
 
         let mut lead = Vec::new();
-        let area = if wide {
+        let area = if area.width >= SIDE_WIDTH * 2 {
             let [side_area, _, main] = Layout::horizontal([
                 Constraint::Length(SIDE_WIDTH),
                 Constraint::Length(1),
@@ -262,17 +130,15 @@ impl Hub {
 
         let campaign_key = CampaignKey {
             session: session.identity(),
-            checkpoint: selected.clone(),
+            checkpoint: anchor.clone(),
             node: checkpoint.active_campaign_node().cloned(),
             width: area.width,
-            is_cursor,
         };
         let campaign = self.campaign.get(campaign_key, || {
-            let note = (!is_cursor).then(|| " (selected checkpoint)".gray());
             let campaign = checkpoint.active_campaign();
-            let mut lines = render_stats(campaign, area.width, note.clone());
+            let mut lines = render_stats(campaign, area.width);
             lines.push(Line::default());
-            lines.extend(render_overview(campaign, area.width, note));
+            lines.extend(render_overview(campaign, area.width));
             lines
         });
         self.scroll
@@ -280,88 +146,66 @@ impl Hub {
         let rows = lead.iter().chain(campaign).skip(self.scroll.offset);
         draw_lines(frame, area, rows);
     }
-}
 
-/// One row of the checkpoint tree, in depth-first order.
-struct TreeRow {
-    id: CheckpointId,
-    /// Box-drawing lead that places the row in the tree.
-    lead: String,
-}
+    /// The parent, the viewed checkpoint and its children, one card each, top to bottom.
+    /// A line names the cursor when no card shows it.
+    fn render_cards(&mut self, data: &AppData, anchor: &CheckpointId) -> Vec<Line<'static>> {
+        let session = &data.session;
+        let parent = session.tree[anchor].parent.clone();
+        let children = session.children(anchor);
 
-/// The checkpoint tree in depth-first order, children oldest first.
-/// An only child stays in the column of its parent, so a plain chain does not indent.
-fn tree_rows(session: &Session) -> Vec<TreeRow> {
-    fn push(
-        session: &Session,
-        id: &CheckpointId,
-        prefix: &str,
-        branch: &str,
-        rows: &mut Vec<TreeRow>,
-    ) {
-        rows.push(TreeRow {
-            id: id.clone(),
-            lead: format!("{prefix}{branch}"),
-        });
-        let carry = match branch {
-            "├─ " => "│  ",
-            "└─ " => "   ",
-            _ => "",
-        };
-        let prefix = format!("{prefix}{carry}");
-        let children = session.children(id);
-        if let [only] = children.as_slice() {
-            push(session, only, &prefix, "", rows);
-            return;
+        let mut cards: Vec<(Vec<Span<'static>>, &CheckpointId)> = Vec::new();
+        if let Some(parent) = &parent {
+            cards.push((vec!["Parent".into()], parent));
         }
-        for (i, child) in children.iter().enumerate() {
-            let branch = if i + 1 == children.len() {
-                "└─ "
-            } else {
-                "├─ "
-            };
-            push(session, child, &prefix, branch, rows);
+        cards.push((vec!["Viewing".into()], anchor));
+        for (i, child) in children.iter().take(CHILD_KEYS).enumerate() {
+            cards.push((vec![format!("Child {}", i + 1).into()], child));
         }
+
+        let mut lines = Vec::new();
+        for (relation, id) in &cards {
+            let counts = self
+                .cards
+                .entry((*id).clone())
+                .or_default()
+                .get(session.nodes_key(id), || CardCounts::of(&session.tree[*id]));
+            lines.extend(render_card(
+                data,
+                id,
+                relation.clone(),
+                counts,
+                *id == anchor,
+            ));
+        }
+        if children.len() > CHILD_KEYS {
+            let more = children.len() - CHILD_KEYS;
+            lines.push(Line::from(
+                format!(" +{more} more children").dark_gray().italic(),
+            ));
+        }
+        if !cards.iter().any(|(_, id)| **id == session.cursor) {
+            lines.push(cursor_line(data));
+        }
+        lines
     }
-
-    let mut rows = Vec::new();
-    push(session, session.root(), "", "", &mut rows);
-    rows
 }
 
-/// The checkpoint that a select key moves to from `from`.
-/// Up and Down walk the rows. Left goes to the parent, Right to the oldest child.
-/// Next and Prev jump to the next or previous leaf.
-fn step(session: &Session, from: &CheckpointId, select: Select) -> CheckpointId {
-    let rows = tree_rows(session);
-    let at = rows.iter().position(|row| &row.id == from).unwrap_or(0);
-    let is_leaf = |row: &&TreeRow| !session.is_locked(&row.id);
-    let target = match select {
-        Select::Up => at.checked_sub(1).map(|i| rows[i].id.clone()),
-        Select::Down => rows.get(at + 1).map(|row| row.id.clone()),
-        Select::Left => session.tree[from].parent.clone(),
-        Select::Right => session.children(from).first().map(|&id| id.clone()),
-        Select::Next => rows[at + 1..]
-            .iter()
-            .find(is_leaf)
-            .map(|row| row.id.clone()),
-        Select::Prev => rows[..at]
-            .iter()
-            .rev()
-            .find(is_leaf)
-            .map(|row| row.id.clone()),
-    };
-    target.unwrap_or_else(|| from.clone())
-}
-
-fn render_keys(enter: &'static str) -> Vec<Line<'static>> {
+fn render_keys(locked: bool) -> Vec<Line<'static>> {
     let keys = [
-        (UP_DOWN, "Walk the tree, then agents"),
-        (LEFT_RIGHT, "Parent / child"),
-        ("^P/^N", "Previous / next leaf"),
-        ("Enter", enter),
-        ("Tab", "Timeline of selected"),
-        ("c", "New child of active"),
+        (LEFT_RIGHT, "Parent / first child"),
+        ("1-9", "Child by number"),
+        ("Enter", "Chat"),
+        ("Tab", "Timeline"),
+        ("a", "Agents"),
+        (
+            "c",
+            if locked {
+                "Branch from here"
+            } else {
+                "New child"
+            },
+        ),
     ];
     let key_width = keys.iter().map(|(key, _)| key.width()).max().unwrap_or(0);
     let lines = keys
@@ -383,79 +227,116 @@ fn render_keys(enter: &'static str) -> Vec<Line<'static>> {
     )
 }
 
-/// The checkpoint tree, cut to a window of `max_rows` rows around the selection.
-/// The selected row shows only while `highlight` is set.
-fn render_tree(
-    session: &Session,
-    selected: &CheckpointId,
-    max_rows: usize,
-    highlight: bool,
-) -> Vec<Line<'static>> {
-    let rows = tree_rows(session);
-    let total = rows.len();
-    let at = rows.iter().position(|row| &row.id == selected).unwrap_or(0);
-    let start = at
-        .saturating_sub(max_rows / 2)
-        .min(total.saturating_sub(max_rows));
-    let lines = rows
-        .iter()
-        .skip(start)
-        .take(max_rows)
-        .map(|row| tree_line(session, row, highlight && row.id == *selected))
-        .collect::<Vec<_>>();
-
-    let mut label = vec!["Checkpoints".bold()];
-    if total > max_rows {
-        label.push(format!(" {}/{total}", at + 1).gray());
+/// The glyph of the cursor checkpoint: a running mark while its round streams.
+fn cursor_glyph(data: &AppData) -> Span<'static> {
+    match data.streaming.is_streaming() {
+        true => icons::running().green().bold(),
+        false => icons::filled_circle().green().bold(),
     }
+}
+
+/// A card: the relation and the ID in the title, then two lines of stats.
+/// The cursor has a green title. The viewed checkpoint has a bright border.
+fn render_card(
+    data: &AppData,
+    id: &CheckpointId,
+    relation: Vec<Span<'static>>,
+    counts: &CardCounts,
+    viewed: bool,
+) -> Vec<Line<'static>> {
+    let session = &data.session;
+    let checkpoint = &session.tree[id];
+    let is_cursor = *id == session.cursor;
+
+    let mut title: Vec<Span<'static>> = relation
+        .into_iter()
+        .map(|span| match is_cursor {
+            true => span.green().bold(),
+            false => span.bold(),
+        })
+        .collect();
+    title.push(" ".into());
+    title.push(id.as_str().to_string().magenta());
+    if is_cursor {
+        title.push(" ".into());
+        title.push(cursor_glyph(data));
+    }
+
+    let mode = match checkpoint.mode {
+        GameMode::Edit => "Edit".cyan(),
+        GameMode::Play => "Play".green(),
+    };
+    let state = match checkpoint.stamp() {
+        Some(stamp) => vec![stamp.to_string().magenta()],
+        None => vec!["Awaits ".gray(), awaiting_label(checkpoint.awaiting())],
+    };
+    let first = [vec![mode, MID_DOT.dark_gray()], state].concat();
+
+    let mut second = vec![age(checkpoint.created_at).gray()];
+    for (count, singular, plural, color) in [
+        (counts.edits, "edit", "edits", Color::Green),
+        (counts.exchanges, "chat", "chats", Color::Blue),
+        (counts.commands, "cmd", "cmds", Color::Yellow),
+        (counts.workers, "worker", "workers", Color::Magenta),
+    ] {
+        if count == 0 {
+            continue;
+        }
+        second.push(MID_DOT.dark_gray());
+        second.push(count.to_string().fg(color).bold());
+        second.push(format!(" {}", if count == 1 { singular } else { plural }).gray());
+    }
+
+    let border = match viewed {
+        true => Style::default(),
+        false => Style::default().dark_gray(),
+    };
     bordered_lines(
-        Text::from(lines),
+        Text::from(vec![clip(first, SIDE_INNER), clip(second, SIDE_INNER)]),
         SIDE_WIDTH as usize,
-        Some(label),
-        Style::default().gray(),
+        Some(title),
+        border,
         Style::default(),
     )
 }
 
-fn tree_line(session: &Session, row: &TreeRow, selected: bool) -> Line<'static> {
-    let checkpoint = &session.tree[&row.id];
-    let locked = session.is_locked(&row.id);
-    let glyph = if row.id == session.cursor {
-        icons::filled_circle().green().bold()
-    } else if locked {
-        icons::dot().dark_gray()
-    } else {
-        icons::circle().gray()
-    };
-    let mode = match checkpoint.mode {
-        GameMode::Edit => "E".cyan(),
-        GameMode::Play => "P".green(),
-    };
+/// Names the cursor checkpoint and the key that goes there.
+fn cursor_line(data: &AppData) -> Line<'static> {
+    let session = &data.session;
+    let (id, checkpoint) = session.active_checkpoint();
+    let mut spans = vec![
+        " ".into(),
+        cursor_glyph(data),
+        " Active ".green().bold(),
+        id.as_str().to_string().magenta(),
+    ];
+    if let Some(stamp) = checkpoint.stamp() {
+        spans.push(MID_DOT.dark_gray());
+        spans.push(stamp.to_string().gray());
+    }
+    spans.push(MID_DOT.dark_gray());
+    spans.push(JUMP_KEY.green());
+    clip(spans, SIDE_WIDTH as usize)
+}
 
-    let lead = if row.lead.width() > MAX_LEAD {
-        let tail = row
-            .lead
-            .chars()
-            .rev()
-            .take(MAX_LEAD - 1)
-            .collect::<Vec<_>>();
-        format!("…{}", tail.into_iter().rev().collect::<String>())
-    } else {
-        row.lead.clone()
-    };
-    let room = SIDE_INNER.saturating_sub(lead.width() + 4);
-    let label = match checkpoint.stamp() {
-        Some(stamp) => fit(stamp, room).magenta(),
-        None => fit("Active", room).green(),
-    };
-
-    let spans = vec![lead.dark_gray(), glyph, " ".into(), mode, " ".into(), label];
-    let spans = if selected {
-        spans.into_iter().map(|span| span.bg(SELECTED_BG)).collect()
-    } else {
-        spans
-    };
-    Line::from(spans)
+/// Cut `spans` to `width` columns. The last span that fits only in part ends with an ellipsis.
+fn clip(spans: Vec<Span<'static>>, width: usize) -> Line<'static> {
+    let mut out = Vec::new();
+    let mut used = 0;
+    for span in spans {
+        let span_width = span.content.width();
+        if used + span_width <= width {
+            used += span_width;
+            out.push(span);
+            continue;
+        }
+        let room = width - used;
+        if room > 0 {
+            out.push(Span::styled(fit(&span.content, room), span.style));
+        }
+        break;
+    }
+    Line::from(out)
 }
 
 fn awaiting_label(awaiting: &Awaiting) -> Span<'static> {
@@ -470,11 +351,7 @@ fn awaiting_label(awaiting: &Awaiting) -> Span<'static> {
     }
 }
 
-fn render_stats(
-    campaign: &Campaign,
-    width: u16,
-    note: Option<Span<'static>>,
-) -> Vec<Line<'static>> {
+fn render_stats(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
     fn line(counts: impl IntoIterator<Item = (usize, String, String)>) -> Line<'static> {
         let mut spans = Vec::new();
         for (count, singular, plural) in counts {
@@ -518,22 +395,13 @@ fn render_stats(
     bordered_lines(
         Text::from(vec![line(lore), line(rest)]),
         width as usize,
-        Some(
-            [Some("Campaign Stats".bold()), note]
-                .into_iter()
-                .flatten()
-                .collect(),
-        ),
+        Some(vec!["Campaign Stats".bold()]),
         Style::default().gray(),
         Style::default(),
     )
 }
 
-fn render_overview(
-    campaign: &Campaign,
-    width: u16,
-    note: Option<Span<'static>>,
-) -> Vec<Line<'static>> {
+fn render_overview(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
     let mut doc = Document::new();
     view::brief(campaign, &mut doc);
     view::house_rules(campaign, &mut doc);
@@ -543,26 +411,10 @@ fn render_overview(
     bordered_lines(
         text,
         width as usize,
-        Some(
-            [Some("Campaign Overview".bold()), note]
-                .into_iter()
-                .flatten()
-                .collect(),
-        ),
+        Some(vec!["Campaign Overview".bold()]),
         Style::default().gray(),
         Style::default(),
     )
-}
-
-fn count_line(count: usize, singular: &str, plural: &str, color: Color) -> Line<'static> {
-    Line::from(vec![
-        if count == 0 {
-            "No".gray()
-        } else {
-            count.to_string().fg(color).bold()
-        },
-        format!(" {}", if count == 1 { singular } else { plural }).gray(),
-    ])
 }
 
 /// The counts on a checkpoint card. Each count walks all rounds of the checkpoint.
@@ -598,79 +450,6 @@ impl CardCounts {
     }
 }
 
-fn render_checkpoint(
-    label: Vec<Span<'_>>,
-    checkpoint: &Checkpoint,
-    counts: &CardCounts,
-    locked: bool,
-) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
-
-    lines.push(Line::from(age(checkpoint.created_at).gray()));
-
-    if let Some(stamp) = checkpoint.stamp() {
-        lines.push(Line::from(vec![
-            "Stamp: ".gray(),
-            stamp.to_string().magenta(),
-        ]));
-    }
-
-    lines.push(Line::from(vec![
-        "Mode: ".gray(),
-        match &checkpoint.mode {
-            GameMode::Edit => "Editing Campaign".cyan(),
-            GameMode::Play => "In Play".green(),
-        },
-    ]));
-
-    lines.push(if locked {
-        Line::from(vec!["Locked: ".gray(), "branch to continue".yellow()])
-    } else {
-        Line::from(vec![
-            "Awaits: ".gray(),
-            awaiting_label(checkpoint.awaiting()),
-        ])
-    });
-
-    lines.push(if counts.edits == 0 {
-        Line::from("No campaign edits".green())
-    } else {
-        count_line(
-            counts.edits,
-            "campaign edit",
-            "campaign edits",
-            Color::Green,
-        )
-    });
-
-    lines.push(count_line(
-        counts.exchanges,
-        "chat exchange",
-        "chat exchanges",
-        Color::Blue,
-    ));
-    lines.push(count_line(
-        counts.commands,
-        "command invoked",
-        "commands invoked",
-        Color::Yellow,
-    ));
-    lines.push(count_line(
-        counts.workers,
-        "worker executed",
-        "workers executed",
-        Color::Magenta,
-    ));
-
-    bordered_lines(
-        Text::from(lines),
-        SIDE_WIDTH as usize,
-        Some(label),
-        Style::default().gray(),
-        Style::default(),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use myte_core::campaign::Campaign;
@@ -678,19 +457,17 @@ mod tests {
 
     use super::*;
     use crate::components::transcript::tests::round;
-    use crate::session::Round;
+    use crate::session::{Round, Session};
     use crate::testing::{app_data, draw, text};
 
     /// Draw the hub, then a fresh hub with no cache, and compare the two.
-    fn check(hub: &mut Hub, data: &mut AppData, width: u16) -> String {
+    fn check(hub: &mut Hub, data: &mut AppData, anchor: &CheckpointId, width: u16) -> String {
         crate::testing::age(&mut data.session);
         let cached = draw(width, 40, |frame| {
-            hub.render(frame, frame.area(), data, true)
+            hub.render(frame, frame.area(), data, anchor)
         });
-        let mut fresh_hub = Hub::default();
-        fresh_hub.select(hub.selection(&data.session).clone());
         let fresh = draw(width, 40, |frame| {
-            fresh_hub.render(frame, frame.area(), data, true)
+            Hub::default().render(frame, frame.area(), data, anchor)
         });
         assert_eq!(text(&cached), text(&fresh));
         assert_eq!(cached, fresh);
@@ -706,47 +483,113 @@ mod tests {
         }
     }
 
+    fn branch(data: &mut AppData, stamp: &str) -> CheckpointId {
+        data.session
+            .create_checkpoint(GameMode::Play, stamp.to_string(), None, Author::User);
+        data.session.cursor.clone()
+    }
+
+    fn viewed(effect: Option<Effect>) -> Option<CheckpointId> {
+        match effect? {
+            Effect::Replace(Pane::Hub(id)) => Some(id),
+            _ => None,
+        }
+    }
+
     #[test]
     fn the_cached_hub_matches_a_fresh_hub_through_session_changes() {
         let mut session = Session::default();
         session.append_round(round(0, None));
         let mut data = app_data(session);
+        let root = data.session.cursor.clone();
         let mut hub = Hub::default();
         for width in [120, 60, 120] {
-            check(&mut hub, &mut data, width);
+            check(&mut hub, &mut data, &root, width);
         }
 
         data.session.append_round(edit("The Gate Keep"));
-        assert!(check(&mut hub, &mut data, 120).contains("The Gate Keep"));
+        assert!(check(&mut hub, &mut data, &root, 120).contains("The Gate Keep"));
         data.session.append_round(round(1, None));
-        assert!(check(&mut hub, &mut data, 120).contains("The Gate Keep"));
+        assert!(check(&mut hub, &mut data, &root, 120).contains("The Gate Keep"));
 
         data.session.undo(&mut String::new());
         data.session.undo(&mut String::new());
-        assert!(!check(&mut hub, &mut data, 120).contains("The Gate Keep"));
+        assert!(!check(&mut hub, &mut data, &root, 120).contains("The Gate Keep"));
         data.session.redo(&mut String::new());
-        assert!(check(&mut hub, &mut data, 120).contains("The Gate Keep"));
+        assert!(check(&mut hub, &mut data, &root, 120).contains("The Gate Keep"));
 
-        let root = data.session.cursor.clone();
-        data.session.create_checkpoint(
-            GameMode::Play,
-            "At the gate".to_string(),
-            None,
-            Author::User,
-        );
+        let child = branch(&mut data, "At the gate");
         data.session.append_round(edit("The Mill"));
-        let child = data.session.cursor.clone();
-        assert!(!check(&mut hub, &mut data, 120).contains("The Mill"));
-        hub.select(child);
-        assert!(check(&mut hub, &mut data, 120).contains("The Mill"));
+        assert!(!check(&mut hub, &mut data, &root, 120).contains("The Mill"));
+        assert!(check(&mut hub, &mut data, &child, 120).contains("The Mill"));
         data.session.move_cursor(&root);
-        assert!(check(&mut hub, &mut data, 120).contains("The Mill"));
-        hub.select(root);
-        assert!(check(&mut hub, &mut data, 120).contains("The Gate Keep"));
+        assert!(check(&mut hub, &mut data, &child, 120).contains("The Mill"));
+        assert!(check(&mut hub, &mut data, &root, 120).contains("The Gate Keep"));
 
         let mut other = Session::default();
         other.append_round(edit("Elsewhere"));
+        let other_root = other.cursor.clone();
         data.session = other;
-        assert!(check(&mut hub, &mut data, 120).contains("Elsewhere"));
+        assert!(check(&mut hub, &mut data, &other_root, 120).contains("Elsewhere"));
+    }
+
+    #[test]
+    fn the_keys_view_the_parent_and_the_children() {
+        let mut data = app_data(Session::default());
+        let root = data.session.cursor.clone();
+        let first = branch(&mut data, "Fork");
+        data.session.move_cursor(&root);
+        let second = branch(&mut data, "Fork");
+        let mut hub = Hub::default();
+        let mut press = |action, anchor: &CheckpointId| hub.on_action(action, &data, anchor);
+
+        let left = || Action::Select(Select::Left);
+        let key = |key| Action::Edit(Edit::Type(key));
+        assert_eq!(viewed(press(left(), &first)), Some(root.clone()));
+        assert_eq!(viewed(press(left(), &root)), None);
+        assert_eq!(
+            viewed(press(Action::Select(Select::Right), &root)),
+            Some(first)
+        );
+        assert_eq!(viewed(press(key('2'), &root)), Some(second.clone()));
+        assert_eq!(viewed(press(key('3'), &root)), None);
+        assert!(matches!(
+            press(Action::Submit, &root),
+            Some(Effect::Show(Pane::Chat(id))) if id == root
+        ));
+        assert!(matches!(
+            press(key('c'), &root),
+            Some(Effect::OpenNewCheckpoint)
+        ));
+        assert!(matches!(press(key('a'), &root), Some(Effect::OpenAgents)));
+        assert_eq!(
+            data.session.cursor, second,
+            "viewing never moves the cursor"
+        );
+    }
+
+    #[test]
+    fn the_cards_show_the_relations_and_name_the_cursor_elsewhere() {
+        let mut data = app_data(Session::default());
+        let root = data.session.cursor.clone();
+        let middle = branch(&mut data, "At the gate");
+        let leaf = branch(&mut data, "In the keep");
+        let mut hub = Hub::default();
+
+        let screen = check(&mut hub, &mut data, &middle, 120);
+        for label in [
+            format!("─ Parent {root}"),
+            format!("─ Viewing {middle}"),
+            format!("─ Child 1 {leaf}"),
+            "At the gate".to_string(),
+            "In the keep".to_string(),
+        ] {
+            assert!(screen.contains(&label), "{label}: {screen}");
+        }
+        assert!(!screen.contains("Active"), "{screen}");
+
+        let screen = check(&mut hub, &mut data, &root, 120);
+        assert!(!screen.contains("─ Parent"), "{screen}");
+        assert!(screen.contains(&format!("Active {leaf}")), "{screen}");
     }
 }

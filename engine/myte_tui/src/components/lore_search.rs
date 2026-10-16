@@ -1,5 +1,5 @@
-//! Search the lorebook of the active campaign, with the `search` tool. Enter inspects
-//! the selected result.
+//! Search the lorebook of the active campaign of the viewed checkpoint, with the `search`
+//! tool. Enter inspects the selected result.
 
 use std::collections::HashSet;
 
@@ -15,26 +15,44 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::action::Action;
 use crate::components::picker::{Picker, PickerRows};
+use crate::pane::LoreAnchor;
+use crate::session::CheckpointId;
 use crate::state::{AppData, Effect};
 use crate::ui::{INTERACTIVE, fit};
 
 const MAX_WIDTH: u16 = 80;
 const MAX_HEIGHT: u16 = 24;
 
-#[derive(Default)]
 pub struct LoreSearch {
+    /// The checkpoint whose active campaign the search reads.
+    checkpoint: CheckpointId,
     picker: Picker,
 }
 
 impl LoreSearch {
+    pub fn new(checkpoint: CheckpointId) -> Self {
+        Self {
+            checkpoint,
+            picker: Picker::default(),
+        }
+    }
+
+    fn campaign<'a>(&self, data: &'a AppData) -> &'a Campaign {
+        match data.session.tree.get(&self.checkpoint) {
+            Some(checkpoint) => checkpoint.active_campaign(),
+            None => data.session.active_campaign(),
+        }
+    }
+
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
-        let results = search(data.session.active_campaign(), self.picker.query());
+        let results = search(self.campaign(data), self.picker.query());
         let hits = results.hits();
         match self.picker.on_action(action, hits.len())? {
             Action::Submit => {
                 let at = self.picker.selected(hits.len())?;
                 let (id, _) = hits.get(at)?;
-                Some(Effect::Inspect(id.clone()))
+                let anchor = LoreAnchor::head(&data.session, &self.checkpoint, id.clone());
+                Some(Effect::Inspect(anchor))
             }
             _ => None,
         }
@@ -64,7 +82,7 @@ impl LoreSearch {
         frame.render_widget(Clear, area);
         frame.render_widget(block, area);
 
-        let results = search(data.session.active_campaign(), self.picker.query());
+        let results = search(self.campaign(data), self.picker.query());
         let mut rows = PickerRows {
             results: (results.hits().iter())
                 .map(|(id, entry)| row(id, entry, inner.width.into()))
@@ -123,7 +141,7 @@ mod tests {
 
     fn inspected(effect: Option<Effect>) -> Option<LoreId> {
         match effect? {
-            Effect::Inspect(id) => Some(id),
+            Effect::Inspect(anchor) => Some(anchor.id),
             _ => None,
         }
     }
@@ -137,7 +155,7 @@ mod tests {
     #[test]
     fn an_empty_query_lists_all_lore() {
         let (data, ..) = data();
-        let search = LoreSearch::default();
+        let search = LoreSearch::new(data.session.cursor.clone());
         let screen = text(&draw(80, 20, |frame| search.render(frame, &data)));
         assert!(screen.contains("Brannoc"), "{screen}");
         assert!(screen.contains("Ferry Bell"), "{screen}");
@@ -147,7 +165,7 @@ mod tests {
     #[test]
     fn enter_inspects_the_first_hit_by_default() {
         let (data, ferryman, _) = data();
-        let mut search = LoreSearch::default();
+        let mut search = LoreSearch::new(data.session.cursor.clone());
         search_for(&mut search, &data, "ferry");
         let effect = search.on_action(Action::Submit, &data);
         assert_eq!(inspected(effect), Some(ferryman));
@@ -156,7 +174,7 @@ mod tests {
     #[test]
     fn enter_inspects_the_selected_hit() {
         let (data, _, bell) = data();
-        let mut search = LoreSearch::default();
+        let mut search = LoreSearch::new(data.session.cursor.clone());
         search.on_action(Action::Select(Select::Prev), &data);
         let effect = search.on_action(Action::Submit, &data);
         assert_eq!(inspected(effect), Some(bell));
@@ -165,7 +183,7 @@ mod tests {
     #[test]
     fn enter_with_no_hits_does_nothing() {
         let (data, ..) = data();
-        let mut search = LoreSearch::default();
+        let mut search = LoreSearch::new(data.session.cursor.clone());
         search_for(&mut search, &data, "dragon");
         assert!(search.on_action(Action::Submit, &data).is_none());
         let screen = text(&draw(80, 20, |frame| search.render(frame, &data)));

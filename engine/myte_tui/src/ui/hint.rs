@@ -10,8 +10,9 @@ use myte_dm::session::Awaiting;
 use crate::components::menu::{Menu, SubMenu};
 use crate::pane::Pane;
 use crate::pane::status::{JUMP_ACTION, JUMP_KEY};
+use crate::session::CheckpointId;
 use crate::state::{AppState, Popup};
-use crate::ui::{ARROWS, LEFT_RIGHT, MID_DOT, UP_DOWN};
+use crate::ui::{LEFT_RIGHT, MID_DOT, UP_DOWN};
 
 pub struct HintLine<'a> {
     left: Line<'a>,
@@ -50,6 +51,14 @@ impl<'a> HintLine<'a> {
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind("Enter", "Inspect"));
                     }
+                    Popup::Agents(..) => {
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind(UP_DOWN, "Agent"));
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("PgUp/PgDn", "Scroll"));
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("Enter", "Open chat"));
+                    }
                 }
             }
             None => {
@@ -63,10 +72,14 @@ impl<'a> HintLine<'a> {
                     left.extend(left_keybind("Ctrl+P", "Previous"));
                 } else {
                     match state.pane.shown() {
-                        Pane::SessionHub => {
+                        Pane::Hub(..) => {
                             left.extend(left_keybind("Esc", "Menu"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind(ARROWS, "Select checkpoint"));
+                            left.extend(left_keybind(LEFT_RIGHT, "Parent/child"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("Enter", "Chat"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind("a", "Agents"));
                         }
                         Pane::Inspect(..) => {
                             left.extend(left_keybind("Esc", "Hub"));
@@ -82,12 +95,12 @@ impl<'a> HintLine<'a> {
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind("Enter", "Main chat"));
                         }
-                        Pane::Chat(..) => {
+                        Pane::Chat(anchor) => {
                             left.extend(left_keybind("Esc", "Hub"));
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind("Tab", "Timeline"));
                             if status.is_current() && !state.data.streaming.is_streaming() {
-                                for (key, action) in chat_keybinds(state) {
+                                for (key, action) in chat_keybinds(state, anchor) {
                                     left.push(Span::from(MID_DOT));
                                     left.extend(left_keybind(key, action));
                                 }
@@ -118,7 +131,7 @@ impl<'a> HintLine<'a> {
 
         let mut right = Vec::new();
         right.push("Ctrl+ ".gray());
-        if matches!(state.pane.shown(), Pane::SessionHub | Pane::Inspect(..)) {
+        if matches!(state.pane.shown(), Pane::Hub(..) | Pane::Inspect(..)) {
             right.extend(right_keybind("F", icons::search()));
         }
         if matches!(state.pane.shown(), Pane::Chat(..) | Pane::Worker(..)) {
@@ -136,14 +149,15 @@ impl<'a> HintLine<'a> {
             }
         }
 
-        let undoable =
-            state.pane.allows_undo(&state.data.session) && !state.data.session.active_locked();
-        let active = state.data.session.active_checkpoint().1;
-        if undoable && !active.nodes().is_empty() {
+        let session = &state.data.session;
+        let viewed = state.pane.shown().checkpoint();
+        let checkpoint = session.tree.get(viewed);
+        let undoable = state.pane.allows_undo(session) && !session.is_locked(viewed);
+        if undoable && checkpoint.is_some_and(|checkpoint| !checkpoint.nodes().is_empty()) {
             right.extend(right_keybind("Z", icons::undo()));
         }
 
-        if undoable && !active.undone().is_empty() {
+        if undoable && checkpoint.is_some_and(|checkpoint| !checkpoint.undone().is_empty()) {
             right.extend(right_keybind("Y", icons::redo()));
         }
 
@@ -235,13 +249,13 @@ fn menu_hints(menu: &Menu, state: &AppState, left: &mut Vec<Span<'static>>) {
     }
 }
 
-/// Chat keys for the current `Awaiting`, when no round is in flight.
-fn chat_keybinds(state: &AppState) -> Vec<(&'static str, &'static str)> {
-    if state.data.session.active_locked() {
+/// Chat keys for the current `Awaiting` of `anchor`, when no round is in flight.
+fn chat_keybinds(state: &AppState, anchor: &CheckpointId) -> Vec<(&'static str, &'static str)> {
+    if state.data.session.is_locked(anchor) {
         return Vec::new();
     }
-    let typed = !state.pane.chat_input().trim().is_empty();
-    let awaiting = state.data.session.awaiting();
+    let typed = !state.pane.chat_input(anchor).trim().is_empty();
+    let awaiting = state.data.session.awaiting_at(anchor);
     match awaiting {
         Awaiting::Message | Awaiting::FollowUp if typed => vec![("Enter", "Send message")],
         Awaiting::Message | Awaiting::FollowUp => Vec::new(),
@@ -251,7 +265,7 @@ fn chat_keybinds(state: &AppState) -> Vec<(&'static str, &'static str)> {
             keys.extend(
                 state
                     .pane
-                    .choice_enter(awaiting)
+                    .choice_enter(anchor, awaiting)
                     .map(|action| ("Enter", action)),
             );
             keys

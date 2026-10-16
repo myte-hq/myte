@@ -11,7 +11,7 @@ use ratatui::text::Line;
 use ratatui::widgets::{Block, BorderType, Borders};
 
 use crate::action::Action;
-use crate::components::chat::{MainChat, WorkerChat};
+use crate::components::chat::{Draft, MainChat, WorkerChat};
 use crate::components::hub::Hub;
 use crate::components::inspect::InspectView;
 use crate::components::timeline::Timeline;
@@ -22,17 +22,17 @@ use crate::ui::{INTERACTIVE, MID_DOT};
 
 pub mod status;
 
-pub use status::{Jump, ViewStatus};
+pub use status::ViewStatus;
 
 /// Pane identifier, used to select pane component + data source.
 ///
-/// Each pane that shows session content holds its anchor: the thing it shows. The anchor
-/// stays when the session cursor moves, so the pane history gives back the exact view.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
+/// Each pane holds its anchor: the thing it shows. The anchor stays when the session
+/// cursor moves, so the pane history gives back the exact view. The checkpoint of the
+/// anchor is the viewed checkpoint, see [`Pane::checkpoint`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Pane {
-    /// Session hub view - shows session stats and lists checkpoints.
-    #[default]
-    SessionHub,
+    /// The viewed checkpoint with its parent and children, and its campaign.
+    Hub(CheckpointId),
     /// One lore entry of one campaign version.
     Inspect(LoreAnchor),
     /// Read-only table of the rounds of a checkpoint: one row per event,
@@ -55,21 +55,30 @@ pub struct LoreAnchor {
 }
 
 impl LoreAnchor {
-    /// The entry in the active campaign of the cursor checkpoint.
-    pub fn head(session: &Session, id: LoreId) -> Self {
-        let (checkpoint, active) = session.active_checkpoint();
+    /// The entry in the active campaign of `checkpoint`.
+    pub fn head(session: &Session, checkpoint: &CheckpointId, id: LoreId) -> Self {
         Self {
             checkpoint: checkpoint.clone(),
-            node: active.active_campaign_node().cloned(),
+            node: (session.tree.get(checkpoint))
+                .and_then(|checkpoint| checkpoint.active_campaign_node())
+                .cloned(),
             id,
         }
     }
 }
 
 impl Pane {
+    /// The viewed checkpoint. Views read it. Writes move the cursor to it first.
+    pub fn checkpoint(&self) -> &CheckpointId {
+        match self {
+            Pane::Hub(id) | Pane::Timeline(id) | Pane::Chat(id) | Pane::Worker(id, _) => id,
+            Pane::Inspect(anchor) => &anchor.checkpoint,
+        }
+    }
+
     pub fn title(&self) -> &'static str {
         match self {
-            Pane::SessionHub => "Hub",
+            Pane::Hub(..) => "Hub",
             Pane::Inspect(..) => "Inspect",
             Pane::Timeline(..) => "Timeline",
             Pane::Chat(..) => "Chat",
@@ -79,16 +88,17 @@ impl Pane {
 
     pub fn breadcrumbs(&self) -> &'static [&'static str] {
         match self {
-            Pane::SessionHub => &[],
+            Pane::Hub(..) => &[],
             Pane::Chat(..) | Pane::Inspect(..) | Pane::Timeline(..) | Pane::Worker(..) => &["Hub"],
         }
     }
 
+    /// The hub of the viewed checkpoint. `None` on the hub.
     pub fn zoom_out(&self) -> Option<Pane> {
         match self {
-            Pane::SessionHub => None,
+            Pane::Hub(..) => None,
             Pane::Inspect(..) | Pane::Chat(..) | Pane::Timeline(..) | Pane::Worker(..) => {
-                Some(Pane::SessionHub)
+                Some(Pane::Hub(self.checkpoint().clone()))
             }
         }
     }
@@ -101,7 +111,7 @@ const HISTORY: usize = 64;
 ///
 /// The pane history is separate from zoom out: Esc goes to the parent pane, Back goes to
 /// the pane shown before. Each change of pane adds to the history, a zoom out too.
-#[derive(Default)]
+/// A step to another checkpoint in the hub replaces the shown pane, see [`PaneState::replace`].
 pub struct PaneState {
     /// Marks the currently shown pane.
     shown: Pane,
@@ -110,7 +120,7 @@ pub struct PaneState {
     /// The panes left with Back, newest last. A new pane clears them.
     forward: Vec<Pane>,
 
-    session_hub: Hub,
+    hub: Hub,
     inspect: InspectView,
     timeline: Timeline,
     main_chat: MainChat,
@@ -124,7 +134,14 @@ impl PaneState {
     pub fn new(initial: Pane) -> Self {
         Self {
             shown: initial,
-            ..Default::default()
+            back: Vec::new(),
+            forward: Vec::new(),
+            hub: Hub::default(),
+            inspect: InspectView::default(),
+            timeline: Timeline::default(),
+            main_chat: MainChat::default(),
+            worker_chat: HashMap::new(),
+            same_entry: Memo::default(),
         }
     }
 
@@ -136,14 +153,14 @@ impl PaneState {
         &self.shown
     }
 
-    /// Move the anchor of a shown inspect view to the head campaign, when the entry reads
-    /// the same there. The move adds no history entry and keeps the scroll.
+    /// Move the anchor of a shown inspect view to the head campaign of its checkpoint, when
+    /// the entry reads the same there. The move adds no history entry and keeps the scroll.
     /// Runs before each render and each action.
     pub fn sync(&mut self, session: &Session) {
         let Pane::Inspect(anchor) = &self.shown else {
             return;
         };
-        let head = LoreAnchor::head(session, anchor.id.clone());
+        let head = LoreAnchor::head(session, &anchor.checkpoint, anchor.id.clone());
         if *anchor == head {
             return;
         }
@@ -158,22 +175,21 @@ impl PaneState {
 
     /// See [`ViewStatus`].
     pub fn status(&self, session: &Session) -> ViewStatus {
-        status::status(&self.shown, session, self.session_hub.selection(session))
+        status::status(&self.shown, session)
     }
 
     /// Undo and redo run only on a current view that undo cannot make stale. Undo changes
     /// the head campaign, so an inspect view would go stale and then block the redo.
+    /// They act on the viewed checkpoint.
     pub fn allows_undo(&self, session: &Session) -> bool {
         !matches!(self.shown, Pane::Inspect(..)) && self.status(session).is_current()
     }
 
-    /// The pane that Tab shows: the timeline of the hub selection, the timeline of a chat
+    /// The pane that Tab shows: the timeline of the hub checkpoint, the timeline of a chat
     /// with the agent of the chat selected, or the chat of the agent selected in a timeline.
     pub fn toggle_timeline(&mut self, data: &AppData) -> Option<Pane> {
         match &self.shown {
-            Pane::SessionHub => Some(Pane::Timeline(
-                self.session_hub.selection(&data.session).clone(),
-            )),
+            Pane::Hub(anchor) => Some(Pane::Timeline(anchor.clone())),
             Pane::Chat(anchor) => {
                 self.timeline.select_agent(data, anchor, None);
                 Some(Pane::Timeline(anchor.clone()))
@@ -185,11 +201,6 @@ impl PaneState {
             Pane::Timeline(anchor) => Some(self.timeline.chat(data, anchor)),
             Pane::Inspect(..) => None,
         }
-    }
-
-    /// Put the hub selection on the cursor.
-    pub fn select_cursor(&mut self, session: &Session) {
-        self.session_hub.select(session.cursor.clone());
     }
 
     pub fn show(&mut self, pane: Pane) {
@@ -220,10 +231,9 @@ impl PaneState {
         true
     }
 
-    /// Forget the pane history. The panes of one session mean nothing in another.
-    pub fn clear_history(&mut self) {
-        self.back.clear();
-        self.forward.clear();
+    /// Show `pane` in place of the shown pane, with no history entry.
+    pub fn replace(&mut self, pane: Pane) {
+        self.enter(pane);
     }
 
     /// Show `pane`. A pane other than the shown one starts with a fresh scroll:
@@ -231,7 +241,7 @@ impl PaneState {
     fn enter(&mut self, pane: Pane) {
         if pane != self.shown {
             match &pane {
-                Pane::SessionHub => {}
+                Pane::Hub(..) => {}
                 Pane::Inspect(..) => self.inspect.on_show(),
                 Pane::Timeline(..) => self.timeline.on_show(),
                 Pane::Chat(..) => self.main_chat.on_show(),
@@ -245,28 +255,37 @@ impl PaneState {
         self.shown = pane;
     }
 
-    /// Clear the text input and the choice selection of the main chat.
-    pub fn clear_chat_input(&mut self) {
-        self.main_chat.input.clear();
-        self.main_chat.choice.reset();
+    /// Forget the chat draft of a checkpoint: its text input and its choice selection.
+    pub fn clear_draft(&mut self, checkpoint: &CheckpointId) {
+        self.main_chat.forget(checkpoint);
     }
 
-    /// Clear the choice selection of the main chat. The text input stays.
-    pub fn reset_choice(&mut self) {
-        self.main_chat.choice.reset();
+    /// Clear the choice selection of a checkpoint. The text input stays.
+    pub fn reset_choice(&mut self, checkpoint: &CheckpointId) {
+        self.main_chat.draft_mut(checkpoint).choice.reset();
     }
 
-    pub fn set_chat_input(&mut self, text: String) {
-        self.main_chat.input.text = text;
+    pub fn set_chat_input(&mut self, checkpoint: &CheckpointId, text: String) {
+        self.main_chat.draft_mut(checkpoint).input.text = text;
     }
 
-    pub fn chat_input(&self) -> &str {
-        &self.main_chat.input.text
+    /// The typed chat text of a checkpoint.
+    pub fn chat_input(&self, checkpoint: &CheckpointId) -> &str {
+        self.main_chat
+            .draft(checkpoint)
+            .map_or("", |draft| &draft.input.text)
     }
 
-    /// What Enter does to the choice panel of the main chat.
-    pub fn choice_enter(&self, awaiting: &Awaiting) -> Option<&'static str> {
-        self.main_chat.choice_enter(awaiting)
+    /// What Enter does to the choice panel in the chat of a checkpoint.
+    pub fn choice_enter(
+        &self,
+        checkpoint: &CheckpointId,
+        awaiting: &Awaiting,
+    ) -> Option<&'static str> {
+        match self.main_chat.draft(checkpoint) {
+            Some(draft) => draft.choice_enter(awaiting),
+            None => Draft::default().choice_enter(awaiting),
+        }
     }
 
     /// Open or close find in the shown chat pane.
@@ -309,7 +328,7 @@ impl PaneState {
 
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
         match &self.shown {
-            Pane::SessionHub => self.session_hub.on_action(action, data),
+            Pane::Hub(anchor) => self.hub.on_action(action, data, anchor),
             Pane::Inspect(..) => self.inspect.on_action(action),
             Pane::Timeline(anchor) => self.timeline.on_action(action, data, anchor),
             Pane::Chat(anchor) => self.main_chat.on_action(action, data, anchor),
@@ -345,7 +364,7 @@ impl PaneState {
         frame.render_widget(block, area);
 
         match &self.shown {
-            Pane::SessionHub => self.session_hub.render(frame, inner, data, focused),
+            Pane::Hub(anchor) => self.hub.render(frame, inner, data, anchor),
             Pane::Inspect(anchor) => self.inspect.render(frame, inner, data, anchor),
             Pane::Chat(anchor) => self.main_chat.render(frame, inner, data, anchor, focused),
             Pane::Timeline(anchor) => self.timeline.render(frame, inner, data, anchor),
@@ -385,8 +404,12 @@ where
 mod tests {
     use super::*;
 
+    fn hub() -> Pane {
+        Pane::Hub(CheckpointId::from("a".to_string()))
+    }
+
     fn panes() -> PaneState {
-        PaneState::new(Pane::SessionHub)
+        PaneState::new(hub())
     }
 
     fn chat() -> Pane {
@@ -405,7 +428,7 @@ mod tests {
         assert!(panes.back());
         assert_eq!(panes.shown(), &timeline());
         assert!(panes.back());
-        assert_eq!(panes.shown(), &Pane::SessionHub);
+        assert_eq!(panes.shown(), &hub());
         assert!(!panes.back());
         assert!(panes.forward());
         assert!(panes.forward());
@@ -421,13 +444,13 @@ mod tests {
         panes.show(timeline());
         assert!(!panes.forward());
         assert!(panes.back());
-        assert_eq!(panes.shown(), &Pane::SessionHub);
+        assert_eq!(panes.shown(), &hub());
     }
 
     #[test]
     fn showing_the_shown_pane_adds_nothing() {
         let mut panes = panes();
-        panes.show(Pane::SessionHub);
+        panes.show(hub());
         assert!(!panes.back());
     }
 
@@ -443,7 +466,7 @@ mod tests {
 
         panes.show(chat.clone());
         assert!(scrolled(&panes), "the shown pane keeps its scroll");
-        panes.show(Pane::SessionHub);
+        panes.show(hub());
         panes.show(chat);
         assert!(!scrolled(&panes));
     }

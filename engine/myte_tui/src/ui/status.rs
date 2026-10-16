@@ -7,7 +7,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 use tui_spinner::FluxSpinner;
 
-use crate::session::RoundStats;
+use crate::session::{CheckpointId, RoundStats};
 use crate::state::AppData;
 use crate::ui::MID_DOT;
 
@@ -15,7 +15,7 @@ pub struct StatusLine<'a> {
     left: Line<'a>,
     right: Line<'a>,
     spinner: Spinner,
-    /// The failure of the active checkpoint, shown on the bottom border.
+    /// The failure of the viewed checkpoint, shown on the bottom border.
     failure: Option<&'a str>,
 }
 
@@ -25,10 +25,15 @@ enum Spinner {
 }
 
 impl<'a> StatusLine<'a> {
-    pub fn new(data: &'a AppData) -> Self {
+    /// The campaign, the mode and the usage of the `viewed` checkpoint. The spinner, the
+    /// status and the workers belong to the round in flight, wherever it runs.
+    pub fn new(data: &'a AppData, viewed: &CheckpointId) -> Self {
         let mut left = Vec::new();
 
-        let campaign = data.session.active_campaign();
+        let (cursor, active) = data.session.active_checkpoint();
+        let checkpoint = data.session.tree.get(viewed).unwrap_or(active);
+        let live = data.streaming.is_streaming() && viewed == cursor;
+        let campaign = checkpoint.active_campaign();
         let title = campaign
             .title()
             .map(|title| title.blue().bold())
@@ -38,7 +43,7 @@ impl<'a> StatusLine<'a> {
             left.push(Span::from(key).fg(Color::Cyan).italic());
         }
         left.push(title);
-        left.push(match data.session.active_game_mode() {
+        left.push(match checkpoint.mode {
             GameMode::Edit => "edit".yellow(),
             GameMode::Play => "play".green(),
         });
@@ -49,13 +54,11 @@ impl<'a> StatusLine<'a> {
             right.push(status_msg);
         }
 
-        // Live tick while streaming, last committed round otherwise.
-        let usage = if data.streaming.is_streaming() {
+        // Live tick while streaming here, last committed round otherwise.
+        let usage = if live {
             data.streaming.round_usage()
         } else {
-            data.session
-                .active_checkpoint()
-                .1
+            checkpoint
                 .last_stats()
                 .map(RoundStats::total)
                 .unwrap_or_default()
@@ -112,7 +115,7 @@ impl<'a> StatusLine<'a> {
                 itertools::intersperse(right, Span::from(MID_DOT)).collect::<Vec<_>>(),
             ),
             spinner,
-            failure: data.session.active_checkpoint().1.failure(),
+            failure: checkpoint.failure(),
         }
     }
 }

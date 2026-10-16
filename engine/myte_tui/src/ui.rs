@@ -131,7 +131,10 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
     let area = frame.area();
 
     let layout = UiLayout::new(area);
-    frame.render_widget(StatusLine::new(&state.data), layout.top_bar);
+    frame.render_widget(
+        StatusLine::new(&state.data, state.pane.shown().checkpoint()),
+        layout.top_bar,
+    );
 
     if state.data.show_console {
         state.console.render(frame, layout.main_area);
@@ -156,6 +159,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
             Popup::NewCheckpoint(p) => p.render(frame),
             Popup::Help(p) => p.render(frame),
             Popup::Search(p) => p.render(frame, &state.data),
+            Popup::Agents(p) => p.render(frame, &state.data),
         }
     }
 }
