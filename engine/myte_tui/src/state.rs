@@ -8,9 +8,12 @@ use myte_dm::harness::Harness;
 use myte_dm::prompt::PromptInput;
 use myte_dm::provider::{ProviderChoice, auth};
 use myte_dm::session::{Author, Awaiting, GameMode, Reply};
+use ratatui::style::Stylize;
+use ratatui::text::Line;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::action::{Action, Global};
+use crate::components::confirm::Confirm;
 use crate::components::console::ConsoleState;
 use crate::components::create_branch::CreateBranch;
 use crate::components::export::{self, Export};
@@ -119,6 +122,7 @@ pub enum Popup {
     CreateBranch(CreateBranch),
     Help(Help),
     Search(LoreSearch),
+    Confirm(Confirm),
 }
 
 impl AppState {
@@ -243,6 +247,7 @@ impl AppState {
                     Some(Popup::CreateBranch(popup)) => popup.on_action(action),
                     Some(Popup::Help(popup)) => popup.on_action(action),
                     Some(Popup::Search(popup)) => popup.on_action(action, &self.data),
+                    Some(Popup::Confirm(popup)) => popup.on_action(action),
                     None if self.data.show_console => self.console.on_action(action, &self.data),
                     None => self.pane.on_action(action, &self.data),
                 };
@@ -390,6 +395,11 @@ pub enum Effect {
     DeleteSession(SessionKey),
     /// Move the campaign file of this key to the trash dir.
     DeleteCampaign(String),
+    /// Delete a checkpoint with no children, after a confirm when it holds nodes.
+    /// The root deletes the session. See [`ask_delete_checkpoint`].
+    AskDeleteCheckpoint(CheckpointId),
+    /// Delete a checkpoint with no children. The root deletes the session.
+    DeleteCheckpoint(CheckpointId),
     /// Show a sub-menu of the main menu.
     OpenSubMenu(Sub),
     ClosePopup,
@@ -424,6 +434,11 @@ impl Effect {
             Effect::ImportCampaign(key) => import_campaign(state, key),
             Effect::DeleteSession(key) => delete_session(state, key),
             Effect::DeleteCampaign(key) => delete_campaign(state, key),
+            Effect::AskDeleteCheckpoint(id) => ask_delete_checkpoint(state, id),
+            Effect::DeleteCheckpoint(id) => {
+                state.popup = None;
+                delete_checkpoint(state, id);
+            }
             Effect::OpenSubMenu(sub) => open_sub_menu(state, sub),
             Effect::ClosePopup => state.popup = None,
             Effect::ShowConsole => {
@@ -689,6 +704,128 @@ fn delete_campaign(state: &mut AppState, key: String) {
     }
     match persistence::find_campaigns() {
         Ok(dir) => state.data.campaign_dir = dir,
+        Err(err) => tracing::error!("{err}"),
+    }
+}
+
+/// Whether a delete of the checkpoint `id` can go now. Logs the reason when it cannot.
+fn deletable(state: &AppState, id: &CheckpointId) -> bool {
+    let session = &state.data.session;
+    if state.data.streaming.is_streaming() {
+        tracing::warn!("cannot delete a checkpoint while a round streams");
+        false
+    } else if !session.tree.contains_key(id) {
+        tracing::warn!("no checkpoint {id} in this session");
+        false
+    } else if session.is_locked(id) {
+        tracing::warn!("checkpoint {id} has branches: delete them first");
+        false
+    } else {
+        true
+    }
+}
+
+/// Del in the hub. Undo cannot take a delete back, so a popup asks first. A checkpoint
+/// with no nodes holds nothing to lose: it goes at once. The root deletes the session.
+fn ask_delete_checkpoint(state: &mut AppState, id: CheckpointId) {
+    if state.popup.is_some() || !deletable(state, &id) {
+        return;
+    }
+    let session = &state.data.session;
+    let checkpoint = &session.tree[&id];
+    let name = |id: &CheckpointId| id.as_str().to_string().magenta();
+
+    let Some(parent) = checkpoint.parent.clone() else {
+        let body = vec![
+            Line::from(vec![
+                "This is the root checkpoint. Its delete deletes the session ".into(),
+                state.data.save_as().to_string().magenta(),
+                ".".into(),
+            ]),
+            Line::from(
+                "The session file moves to the trash dir. \
+                 An empty session with the same name takes its place."
+                    .gray(),
+            ),
+        ];
+        let confirm = Confirm::new(
+            "Delete session".to_string(),
+            "Delete",
+            body,
+            Effect::DeleteCheckpoint(id),
+        );
+        state.popup = Some(Popup::Confirm(confirm));
+        return;
+    };
+
+    if checkpoint.nodes().is_empty() && checkpoint.undone().is_empty() {
+        delete_checkpoint(state, id);
+        return;
+    }
+    let rounds = checkpoint.rounds().count();
+    let mut body = vec![
+        Line::from(vec![
+            "Delete the checkpoint ".into(),
+            name(&id),
+            format!("? It holds {rounds} round(s).").into(),
+        ]),
+        Line::from("Undo cannot bring it back.".red()),
+    ];
+    if session.children(&parent).len() == 1 {
+        body.push(Line::from(vec![
+            "The parent ".gray(),
+            name(&parent),
+            " has no other branch, so it unlocks. \
+             To play on there, undo its lock in its chat."
+                .gray(),
+        ]));
+    }
+    let confirm = Confirm::new(
+        "Delete checkpoint".to_string(),
+        "Delete",
+        body,
+        Effect::DeleteCheckpoint(id),
+    );
+    state.popup = Some(Popup::Confirm(confirm));
+}
+
+/// Delete a checkpoint with no children. The views of it go from the pane history, and
+/// a shown view of it goes to the hub of the parent. The root deletes the session.
+fn delete_checkpoint(state: &mut AppState, id: CheckpointId) {
+    if !deletable(state, &id) {
+        return;
+    }
+    if state.data.session.tree[&id].parent.is_none() {
+        delete_current_session(state);
+        return;
+    }
+    let Some(parent) = state.data.session.delete_checkpoint(&id) else {
+        return;
+    };
+    state.pane.forget(&id, Pane::Hub(parent));
+    state.data.streaming.reset();
+    state.data.autosave_session();
+    tracing::info!("checkpoint {id} deleted");
+}
+
+/// The delete of the root: the session file moves to the trash dir, and an empty session
+/// with the same key takes its place. An empty session gets no file until its first round.
+fn delete_current_session(state: &mut AppState) {
+    let key = state.data.save_as().to_string();
+    if persistence::session_exists(&key) {
+        match persistence::delete_session(&key) {
+            Ok(path) => tracing::info!("session {key} moved to {}", path.display()),
+            Err(err) => {
+                tracing::error!("cannot delete the session {key}: {err:#}");
+                return;
+            }
+        }
+    }
+    state.data.session = Session::default();
+    state.data.streaming.reset();
+    state.pane = PaneState::new(Pane::Hub(state.data.session.cursor.clone()));
+    match persistence::find_sessions() {
+        Ok(dir) => state.data.session_dir = dir,
         Err(err) => tracing::error!("{err}"),
     }
 }
@@ -1430,6 +1567,105 @@ mod tests {
             matches!(branch.mode, GameMode::Edit),
             "the popup starts on the mode of root"
         );
+    }
+
+    #[test]
+    fn del_in_the_hub_deletes_a_leaf_after_a_confirm() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_delete_checkpoint_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        state.data.session.append_round(completed());
+        state.data.session.create_checkpoint(
+            GameMode::Edit,
+            "Done".to_string(),
+            None,
+            Author::User,
+        );
+        let child = state.data.session.cursor.clone();
+        state.data.session.append_round(completed());
+        state.pane.show(Pane::Chat(child.clone()));
+        state.pane.show(Pane::Hub(root.clone()));
+        state.on_action(Action::Delete);
+        assert!(state.popup.is_none(), "a locked checkpoint stays");
+
+        state.pane.show(Pane::Hub(child.clone()));
+        state.on_action(Action::Delete);
+        assert!(matches!(state.popup, Some(Popup::Confirm(..))));
+        state.on_action(Action::Edit(Edit::Type('n')));
+        assert!(state.popup.is_none());
+        assert!(state.data.session.tree.contains_key(&child));
+
+        state.on_action(Action::Delete);
+        state.on_action(Action::Submit);
+        assert!(state.popup.is_none());
+        assert!(!state.data.session.tree.contains_key(&child));
+        assert_eq!(state.data.session.cursor, root);
+        assert!(!state.data.session.active_locked());
+        assert_eq!(state.pane.shown(), &Pane::Hub(root.clone()));
+        while state.pane.back() {
+            assert_ne!(state.pane.shown().checkpoint(), &child);
+        }
+
+        let saved = persistence::load_session(state.data.save_as()).unwrap();
+        assert_eq!(saved.tree.len(), 1);
+    }
+
+    #[test]
+    fn del_in_the_hub_deletes_an_empty_branch_at_once() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_delete_empty_test");
+
+        let mut state = app();
+        let root = state.data.session.cursor.clone();
+        state.on_action(Action::Edit(Edit::Type('c')));
+        state.on_action(Action::Submit);
+        for ch in "At the gate".chars() {
+            state.on_action(Action::Edit(Edit::Type(ch)));
+        }
+        state.on_action(Action::Submit);
+        let child = state.data.session.cursor.clone();
+        assert_eq!(state.pane.shown(), &Pane::Hub(child.clone()));
+
+        state.on_action(Action::Delete);
+        assert!(state.popup.is_none());
+        assert_eq!(state.data.session.tree.len(), 1);
+        assert_eq!(state.pane.shown(), &Pane::Hub(root.clone()));
+
+        state.pane.show(Pane::Chat(root));
+        state.on_action(Action::Global(Global::Undo));
+        assert_eq!(state.data.session.active_checkpoint().1.stamp(), None);
+        assert!(matches!(
+            state.data.session.awaiting(),
+            Awaiting::Kickoff { .. }
+        ));
+    }
+
+    #[test]
+    fn del_on_the_root_deletes_the_session() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_delete_root_test");
+
+        let mut state = app();
+        state.data.session_key = Some("doomed".to_string());
+        state.data.session.append_round(completed());
+        state.data.autosave_session();
+        assert!(persistence::session_exists("doomed"));
+        let old = state.data.session.identity();
+
+        state.on_action(Action::Delete);
+        assert!(matches!(state.popup, Some(Popup::Confirm(..))));
+        state.on_action(Action::Edit(Edit::Type('y')));
+
+        assert!(state.popup.is_none());
+        assert!(!persistence::session_exists("doomed"));
+        let trash = std::env::temp_dir().join("myte_tui_delete_root_test/myte/sessions/.deleted");
+        assert!(trash.join("doomed.json").exists());
+        assert_eq!(state.data.session_key.as_deref(), Some("doomed"));
+        assert_ne!(state.data.session.identity(), old);
+        assert!(state.data.session.is_empty());
+        assert_eq!(state.pane.shown(), &hub(&state));
     }
 
     #[test]

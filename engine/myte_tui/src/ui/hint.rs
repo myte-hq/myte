@@ -44,10 +44,15 @@ impl<'a> HintLine<'a> {
                 left.push(Span::from(MID_DOT));
                 left.extend(left_keybind("Enter", popup.enter_hint()));
             }
+            Some(Popup::Confirm(popup)) => {
+                left.extend(left_keybind("Esc", "Cancel"));
+                left.push(Span::from(MID_DOT));
+                left.extend(left_keybind("Enter", popup.verb()));
+            }
             Some(popup) => {
                 left.extend(left_keybind("Esc", "Close popup"));
                 match popup {
-                    Popup::Menu(..) | Popup::CreateBranch(..) => {}
+                    Popup::Menu(..) | Popup::CreateBranch(..) | Popup::Confirm(..) => {}
                     Popup::Help(..) => {}
                     Popup::Search(..) => {
                         left.push(Span::from(MID_DOT));
@@ -312,7 +317,7 @@ fn chat_keybinds(state: &AppState, anchor: &CheckpointId) -> Vec<(&'static str, 
             vec![("Enter", "Retry"), ("Ctrl+Z", "Undo")]
         }
         Awaiting::Recover { .. } => vec![("Enter", "Retry")],
-        Awaiting::Nothing => Vec::new(),
+        Awaiting::Nothing => vec![("Ctrl+Z", "Undo")],
     }
 }
 

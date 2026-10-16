@@ -146,6 +146,7 @@ impl Help {
                 Line::from(keybind("Tab", "Show the timeline of this checkpoint")),
                 Line::from(keybind("a", "Show the agents of this checkpoint")),
                 Line::from(keybind("c", "Create a branch of this checkpoint")),
+                Line::from(keybind("Del", "Delete this checkpoint, when it has no branches")),
                 Line::from(keybind("Ctrl + F", "Search the lore of this checkpoint")),
                 Line::from(""),
                 Line::from("In the agents".gray().italic()),

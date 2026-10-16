@@ -361,6 +361,8 @@ fn jump_line() -> Line<'static> {
 /// The panel above the input that shows what the next round accepts.
 /// `Awaiting::Message` needs no panel. While a round streams on this checkpoint (`streaming`),
 /// only the recovery panel stays: the other panels answer a round that is in flight.
+/// A locked checkpoint shows [`locked_lines`] instead. So `Awaiting::Nothing` here is a
+/// closed checkpoint whose branches are gone: undo opens it again.
 fn awaiting_lines(
     awaiting: &Awaiting,
     choice: &ChoiceState,
@@ -370,8 +372,21 @@ fn awaiting_lines(
 ) -> Vec<Line<'static>> {
     let border = Style::new().fg(Color::Gray);
     let (label, body): (Vec<Span>, Text) = match awaiting {
-        Awaiting::Message | Awaiting::Nothing => return Vec::new(),
+        Awaiting::Message => return Vec::new(),
         _ if streaming && !matches!(awaiting, Awaiting::Recover { .. }) => return Vec::new(),
+        Awaiting::Nothing => (
+            vec!["Closed".yellow().bold()],
+            Text::from(vec![
+                Line::from("This checkpoint has no branches left, but it takes no input."),
+                Line::from(vec![
+                    "Press ".into(),
+                    "Ctrl+Z".green(),
+                    " to undo its lock and the round that closed it. \
+                     Or press c in the hub to branch again."
+                        .into(),
+                ]),
+            ]),
+        ),
         Awaiting::Choice {
             choices,
             multiple_choice,

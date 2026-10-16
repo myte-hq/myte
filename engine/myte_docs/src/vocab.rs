@@ -165,6 +165,7 @@
 //! The label that locks a checkpoint when it gets its first child. It stays on
 //! that checkpoint and does not go to the child. The user writes it for a
 //! manual checkpoint. A master agent writes it through a session tool.
+//! When the last child goes, the stamp stays until undo removes it.
 //!
 //! ## Seed
 //!

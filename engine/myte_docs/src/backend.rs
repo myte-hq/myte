@@ -150,6 +150,7 @@
 //!   empty input, start the round with `Continue`. Typed text replaces the message: send it as a
 //!   `Message` reply, and gray out the message while the input holds text.
 //! - **Nothing.** No input: the checkpoint is locked. Show its stamp, and offer a branch.
+//!   A stamped checkpoint with no children left is closed: offer undo as well.
 //! - **Recover.** When `auto` is true, start a recovery round at once with `Continue`. When
 //!   `auto` is false, wait for the user to start it. Show the failure message from the
 //!   `RoundEnd`, but do not write it into the chat. The engine sets `auto` from the
@@ -210,9 +211,16 @@
 //! - Import nodes, optional: a campaign that the user loaded from outside the session. It
 //!   replaces the active campaign, and undo removes it like any other node.
 //! - A lock with a stamp, after the checkpoint gets its first child. The stamp labels the
-//!   checkpoint in the tree. A locked checkpoint takes no more rounds, and undo cannot remove
-//!   the lock: that keeps each child true to its parent. Further children are branches with the
-//!   same stamp and context.
+//!   checkpoint in the tree. A checkpoint with children is locked: it takes no more rounds, and
+//!   undo cannot remove the lock. That keeps each child true to its parent. Further children
+//!   are branches with the same stamp and context. Derive the lock from the children, and do
+//!   not store it.
+//!
+//!   The user can delete a checkpoint with no children. A cursor on it moves to the parent.
+//!   When the parent has no children left, it unlocks but stays closed: it ends with the lock
+//!   node and awaits `Nothing`. Undo removes the lock node and does not put it on the redo
+//!   stack. Then the nodes that undo removed before the lock can come back with redo. A
+//!   delete of the root checkpoint deletes the session.
 //! - An initial `Awaiting`, used while the checkpoint has no nodes. For a child, it is the kickoff.
 //! - A command log: a user-inspectable record of every campaign command the DM ran in this
 //!   checkpoint.

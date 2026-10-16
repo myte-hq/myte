@@ -95,6 +95,7 @@ impl Hub {
             }
             Action::Submit => Some(Effect::Show(Pane::Chat(anchor.clone()))),
             Action::Edit(Edit::Type('c')) => Some(Effect::OpenCreateBranch),
+            Action::Delete => Some(Effect::AskDeleteCheckpoint(anchor.clone())),
             Action::Edit(Edit::Type('a')) => Some(Effect::Show(Pane::Agents(anchor.clone()))),
             Action::Edit(Edit::Type('s')) => Some(Effect::StartSnake),
             _ => None,
@@ -111,7 +112,7 @@ impl Hub {
             self.scroll = ScrollState::pager();
         }
 
-        let mut side = render_keys(session.is_locked(anchor));
+        let mut side = render_keys(session.is_locked(anchor), checkpoint.parent.is_none());
         side.extend(self.render_cards(data, anchor));
 
         let mut lead = Vec::new();
@@ -194,24 +195,25 @@ impl Hub {
     }
 }
 
-fn render_keys(locked: bool) -> Vec<Line<'static>> {
+/// The Del key shows only on a checkpoint with no children. On the root, it deletes the session.
+fn render_keys(locked: bool, root: bool) -> Vec<Line<'static>> {
+    let enter = match locked {
+        true => "View the locked Main Chat",
+        false => "Play in the Main Chat",
+    };
+    let mut main = vec![
+        ("Enter", enter),
+        ("Tab", "Timeline of agent actions"),
+        ("a", "List of agent runs"),
+        ("c", "Create Branch"),
+    ];
+    match (locked, root) {
+        (true, _) => {}
+        (false, true) => main.push(("Del", "Delete the session")),
+        (false, false) => main.push(("Del", "Delete this checkpoint")),
+    }
     let groups: [(Option<&str>, &[(&str, &str)]); 2] = [
-        (
-            None,
-            &[
-                (
-                    "Enter",
-                    if locked {
-                        "View the locked Main Chat"
-                    } else {
-                        "Play in the Main Chat"
-                    },
-                ),
-                ("Tab", "Timeline of agent actions"),
-                ("a", "List of agent runs"),
-                ("c", "Create Branch"),
-            ],
-        ),
+        (None, &main),
         (
             Some("Switch checkpoints"),
             &[
@@ -352,9 +354,10 @@ fn card_details(checkpoint: &Checkpoint, counts: &CardCounts, locked: bool) -> V
         },
     ]);
 
-    lines.push(match locked {
-        true => vec!["Locked: ".gray(), "branch to continue".yellow()],
-        false => vec!["Awaits: ".gray(), awaiting_label(checkpoint.awaiting())],
+    lines.push(match (locked, checkpoint.awaiting()) {
+        (true, _) => vec!["Locked: ".gray(), "branch to continue".yellow()],
+        (false, Awaiting::Nothing) => vec!["Closed: ".gray(), "undo to play on".yellow()],
+        (false, awaiting) => vec!["Awaits: ".gray(), awaiting_label(awaiting)],
     });
 
     lines.push(match counts.edits {

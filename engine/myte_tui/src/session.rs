@@ -254,27 +254,31 @@ impl Session {
     }
 
     /// Commit an ended round as one node on the active checkpoint.
-    /// A locked checkpoint takes no round: the round is dropped.
+    /// A stamped checkpoint takes no round: the round is dropped.
     pub fn append_round(&mut self, round: Round) {
         if !self.active_checkpoint_mut().append_round(round) {
-            tracing::warn!("the active checkpoint is locked: the round is dropped");
+            tracing::warn!("the active checkpoint is stamped: the round is dropped");
         }
     }
 
     /// Replace the campaign of the active checkpoint with an import node.
-    /// Returns false on a locked checkpoint.
+    /// Returns false on a stamped checkpoint.
     pub fn import_campaign(&mut self, key: String, campaign: Box<Campaign>) -> bool {
         self.active_checkpoint_mut().import(key, campaign)
     }
 
     /// Rewind the active checkpoint by one node, and swap its input with the chat `input`.
-    /// Returns false at the checkpoint root, and on a locked checkpoint.
+    /// Returns false at the checkpoint root, and on a locked checkpoint. On a closed
+    /// checkpoint, undo removes the lock node first, see [`Checkpoint::stamp`].
     pub fn undo(&mut self, input: &mut String) -> bool {
+        if self.active_locked() {
+            return false;
+        }
         self.active_checkpoint_mut().undo(input)
     }
 
     /// Restore the most recently undone node on the active checkpoint, and swap its input
-    /// with the chat `input`. Returns false on a locked checkpoint.
+    /// with the chat `input`. Returns false on a stamped checkpoint.
     pub fn redo(&mut self, input: &mut String) -> bool {
         self.active_checkpoint_mut().redo(input)
     }
@@ -372,13 +376,32 @@ impl Session {
         }
     }
 
-    /// See [`Checkpoint::is_locked`]. An unknown ID is not locked.
+    /// A checkpoint with children is locked. Its outcome is the seed of each child, so no
+    /// round, undo or redo can change it. Branch from it instead. An unknown ID is not locked.
     pub fn is_locked(&self, id: &CheckpointId) -> bool {
-        self.tree.get(id).is_some_and(Checkpoint::is_locked)
+        (self.tree.values()).any(|checkpoint| checkpoint.parent.as_ref() == Some(id))
     }
 
     pub fn active_locked(&self) -> bool {
         self.is_locked(&self.cursor)
+    }
+
+    /// Remove a checkpoint with no children, and return its parent. A cursor on the
+    /// checkpoint moves to the parent. When the parent has no children left, it unlocks.
+    /// It stays closed: undo removes its lock node, see [`Checkpoint::stamp`].
+    ///
+    /// Returns `None` and keeps the tree for an unknown ID, a locked checkpoint and the root.
+    /// A session with no root is no session: delete the session instead.
+    pub fn delete_checkpoint(&mut self, id: &CheckpointId) -> Option<CheckpointId> {
+        if self.is_locked(id) {
+            return None;
+        }
+        let parent = self.tree.get(id)?.parent.clone()?;
+        self.tree.remove(id);
+        if self.cursor == *id {
+            self.cursor = parent.clone();
+        }
+        Some(parent)
     }
 
     /// Point the cursor at another checkpoint. Returns false for an unknown ID.
@@ -741,6 +764,84 @@ mod tests {
         assert!(session.active_locked());
         assert!(!session.undo(&mut String::new()));
         assert_eq!(session.active_checkpoint().1.rounds().count(), 1);
+    }
+
+    #[test]
+    fn a_delete_moves_the_cursor_and_unlocks_the_parent_with_no_children_left() {
+        let mut session = Session::default();
+        let root = session.cursor.clone();
+        session.append_round(completed());
+        session.create_checkpoint(GameMode::Edit, "Done".to_string(), None, Author::User);
+        let first = session.cursor.clone();
+        session.move_cursor(&root);
+        session.create_checkpoint(GameMode::Play, "Done".to_string(), None, Author::User);
+        let second = session.cursor.clone();
+
+        assert_eq!(session.delete_checkpoint(&root), None, "the root stays");
+        assert_eq!(session.delete_checkpoint(&second), Some(root.clone()));
+        assert_eq!(session.cursor, root);
+        assert!(session.is_locked(&root));
+        assert!(!session.undo(&mut String::new()));
+
+        assert_eq!(session.delete_checkpoint(&first), Some(root.clone()));
+        assert_eq!(session.tree.len(), 1);
+        assert!(!session.is_locked(&root));
+        assert_eq!(session.tree[&root].stamp(), Some("Done"));
+        assert!(matches!(session.awaiting(), Awaiting::Nothing));
+        assert_eq!(session.delete_checkpoint(&first), None);
+    }
+
+    #[test]
+    fn a_delete_keeps_a_cursor_elsewhere_and_refuses_a_locked_checkpoint() {
+        let mut session = Session::default();
+        let root = session.cursor.clone();
+        session.create_checkpoint(GameMode::Edit, "Done".to_string(), None, Author::User);
+        let child = session.cursor.clone();
+        session.create_checkpoint(GameMode::Edit, "Deeper".to_string(), None, Author::User);
+        let grandchild = session.cursor.clone();
+        session.move_cursor(&root);
+
+        assert_eq!(session.delete_checkpoint(&child), None);
+        assert_eq!(session.delete_checkpoint(&grandchild), Some(child.clone()));
+        assert_eq!(session.cursor, root);
+        assert!(!session.is_locked(&child));
+        assert!(session.is_locked(&root));
+    }
+
+    #[test]
+    fn undo_after_a_delete_opens_the_parent_again() {
+        let mut session = Session::default();
+        let root = session.cursor.clone();
+        session.append_round(completed());
+        let op = SessionOp::Checkpoint {
+            stamp: "At the gate".to_string(),
+            message: None,
+            author: "Lore Master".to_string(),
+            game_mode: None,
+        };
+        session.append_round(Round {
+            input: "Open a checkpoint.".to_string(),
+            end: RoundEnd::Completed {
+                op: Some(op.clone()),
+            },
+            next: Awaiting::Nothing,
+            ..said("The gate opens.")
+        });
+        session.apply_session_op(&op);
+        let child = session.cursor.clone();
+        session.delete_checkpoint(&child);
+
+        let mut input = String::new();
+        assert!(session.undo(&mut input));
+        assert_eq!(session.tree[&root].stamp(), None);
+        assert!(matches!(session.awaiting(), Awaiting::Nothing));
+        assert!(session.undo(&mut input));
+        assert_eq!(input, "Open a checkpoint.");
+        assert!(matches!(session.awaiting(), Awaiting::Message));
+
+        assert!(session.redo(&mut input));
+        assert!(matches!(session.awaiting(), Awaiting::Nothing));
+        assert!(!session.redo(&mut input));
     }
 
     #[test]

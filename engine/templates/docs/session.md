@@ -54,6 +54,7 @@ Between your rounds, the user can:
 - Undo and redo rounds. Undo removes a round from the chat, and resets the campaign to the state before it.
 - Create a branch of the current checkpoint, with a stamp and a game mode. Its kickoff message asks you to read up on the lore. The user can replace it.
 - Go back to a locked checkpoint and open a branch from it.
+- Delete a checkpoint that has no branches. When its parent has no branches left, the parent unlocks, and undo can remove its lock.
 
 You cannot see other branches. You see only the chat of this checkpoint and the campaign.
 

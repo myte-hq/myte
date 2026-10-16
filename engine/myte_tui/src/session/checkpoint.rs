@@ -18,7 +18,7 @@ pub type CheckpointId = Id<Checkpoint>;
 /// Node identifier, unique within a session. A node keeps its ID through undo and redo.
 pub type NodeId = Id<Node>;
 
-/// What a locked checkpoint awaits.
+/// What a stamped checkpoint awaits.
 pub(crate) static NOTHING: Awaiting = Awaiting::Nothing;
 
 /// A node of the session tree. A new checkpoint marks a point to rewind to: before a key
@@ -46,7 +46,8 @@ pub struct Checkpoint {
     /// Each node is created as a self contained event applied to the checkpoint.
     nodes: Vec<Node>,
     /// Nodes removed by undo, in restore order: the last element comes back first.
-    /// A lock keeps them: they stay on record, but redo cannot restore them.
+    /// A lock keeps them on record for the Dungeon Doctor. Redo restores them again only
+    /// after undo removes the lock.
     redo: Vec<Node>,
 }
 
@@ -132,7 +133,7 @@ impl Checkpoint {
     }
 
     /// What the engine currently expects as its input format for the next round.
-    /// A locked checkpoint awaits nothing. An import or a fault keeps the `Awaiting`
+    /// A stamped checkpoint awaits nothing. An import or a fault keeps the `Awaiting`
     /// of the node before it.
     pub fn awaiting(&self) -> &Awaiting {
         let last = (self.nodes.iter().rev())
@@ -148,7 +149,11 @@ impl Checkpoint {
         }
     }
 
-    /// The stamp of a locked checkpoint. `None` while the checkpoint is open.
+    /// The stamp of the lock node that ends this checkpoint. `None` with no lock node.
+    ///
+    /// A checkpoint with children is locked, see [`crate::session::Session::is_locked`].
+    /// A locked checkpoint is always stamped. A stamped checkpoint with no children is closed:
+    /// it takes no new node, and undo removes the lock node.
     pub fn stamp(&self) -> Option<&str> {
         match self.nodes.last().map(|node| &node.kind) {
             Some(NodeKind::Lock { stamp }) => Some(stamp),
@@ -156,16 +161,14 @@ impl Checkpoint {
         }
     }
 
-    /// A locked checkpoint ends with a lock node. Its outcome is the seed of each child,
-    /// so no round, undo or redo can change it. Branch from it instead.
-    pub fn is_locked(&self) -> bool {
+    fn is_stamped(&self) -> bool {
         self.stamp().is_some()
     }
 
     /// The error to show for this checkpoint: the fault of a round that stopped, or the
-    /// failure that the next round recovers from. A locked checkpoint shows none.
+    /// failure that the next round recovers from. A stamped checkpoint shows none.
     pub fn failure(&self) -> Option<&str> {
-        if self.is_locked() {
+        if self.is_stamped() {
             return None;
         }
         self.last_failure()
@@ -188,33 +191,33 @@ impl Checkpoint {
     }
 
     /// Append a round node, clobbering any redo history.
-    /// Returns false on a locked checkpoint.
+    /// Returns false on a stamped checkpoint.
     pub fn append_round(&mut self, round: Round) -> bool {
         self.push(NodeKind::Round(Box::new(round)))
     }
 
     /// Append an import node: `campaign` replaces the active campaign. Undo brings back the
-    /// campaign from before. Returns false on a locked checkpoint.
+    /// campaign from before. Returns false on a stamped checkpoint.
     pub fn import(&mut self, key: String, campaign: Box<Campaign>) -> bool {
         self.push(NodeKind::Import { key, campaign })
     }
 
     /// Append a fault node: a round that stopped before the engine could end it.
     /// The chat, the campaign and the `Awaiting` stay as they are, and redo keeps its nodes.
-    /// Returns false on a locked checkpoint.
+    /// Returns false on a stamped checkpoint.
     pub fn fault(&mut self, message: String) -> bool {
         self.push(NodeKind::Fault { message })
     }
 
-    /// Lock this checkpoint with a stamp. Returns false when it is locked already:
-    /// a checkpoint keeps its first stamp. The undone nodes stay on record.
+    /// Lock this checkpoint with a stamp. Returns false when it is stamped already:
+    /// a checkpoint keeps its stamp. The undone nodes stay on record.
     pub fn lock(&mut self, stamp: String) -> bool {
         self.push(NodeKind::Lock { stamp })
     }
 
     /// Only a round or an import clears the redo stack.
     fn push(&mut self, kind: NodeKind) -> bool {
-        if self.is_locked() {
+        if self.is_stamped() {
             return false;
         }
         if matches!(kind, NodeKind::Round(..) | NodeKind::Import { .. }) {
@@ -229,12 +232,16 @@ impl Checkpoint {
     }
 
     /// Rewind the latest live node onto the redo stack, and swap its [`Round::input`] with
-    /// `input`. Returns false at the checkpoint root and on a locked checkpoint.
+    /// `input`. Returns false at the checkpoint root.
+    ///
+    /// Undo of a lock node drops it: redo cannot bring back a lock with no child. The caller
+    /// must refuse undo on a checkpoint with children, see [`crate::session::Session::undo`].
     pub fn undo(&mut self, input: &mut String) -> bool {
-        if self.is_locked() {
-            return false;
-        }
         match self.nodes.pop() {
+            Some(Node {
+                kind: NodeKind::Lock { .. },
+                ..
+            }) => true,
             Some(mut node) => {
                 node.swap_input(input);
                 self.redo.push(node);
@@ -245,9 +252,9 @@ impl Checkpoint {
     }
 
     /// Restore the most recently undone node, and swap its [`Round::input`] with `input`.
-    /// Returns false when the redo stack is empty.
+    /// Returns false when the redo stack is empty, and on a stamped checkpoint.
     pub fn redo(&mut self, input: &mut String) -> bool {
-        if self.is_locked() {
+        if self.is_stamped() {
             return false;
         }
         match self.redo.pop() {
@@ -369,8 +376,8 @@ impl Node {
 pub enum NodeKind {
     /// A round that the engine ended.
     Round(Box<Round>),
-    /// The stamp that closed the checkpoint. Always the last node: nothing
-    /// appends after it, and undo cannot remove it.
+    /// The stamp that closed the checkpoint. Always the last node: nothing appends after it.
+    /// Undo removes it only when the checkpoint has no children left. Redo cannot restore it.
     Lock { stamp: String },
     /// A campaign that the user imported from the campaign file `key`. It replaces the
     /// active campaign. The chat and the `Awaiting` stay as they are.
@@ -722,7 +729,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_lock_closes_the_checkpoint_for_good() {
+    fn a_lock_closes_the_checkpoint() {
         let mut checkpoint = Checkpoint::default();
         checkpoint.append_round(completed());
         checkpoint.undo(&mut String::new());
@@ -735,9 +742,32 @@ pub(crate) mod tests {
 
         assert!(!checkpoint.lock("Elsewhere".to_string()));
         assert!(!checkpoint.append_round(completed()));
-        assert!(!checkpoint.undo(&mut String::new()));
         assert!(!checkpoint.redo(&mut String::new()));
         assert_eq!(checkpoint.stamp(), Some("At the gate"));
         assert_eq!(checkpoint.nodes().len(), 1);
+    }
+
+    #[test]
+    fn undo_drops_the_lock_and_gives_back_the_redo_stack() {
+        let mut checkpoint = Checkpoint::default();
+        checkpoint.append_round(completed());
+        checkpoint.undo(&mut String::new());
+        checkpoint.lock("At the gate".to_string());
+
+        let mut input = "draft".to_string();
+        assert!(checkpoint.undo(&mut input));
+        assert_eq!(input, "draft");
+        assert_eq!(checkpoint.stamp(), None);
+        assert!(checkpoint.nodes().is_empty());
+        assert_eq!(checkpoint.undone().len(), 1);
+        assert!(matches!(checkpoint.awaiting(), Awaiting::Kickoff { .. }));
+
+        assert!(checkpoint.redo(&mut input));
+        assert!(
+            !checkpoint.redo(&mut input),
+            "redo never brings back the lock"
+        );
+        assert_eq!(checkpoint.stamp(), None);
+        assert!(checkpoint.append_round(completed()));
     }
 }

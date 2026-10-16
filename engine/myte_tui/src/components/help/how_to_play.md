@@ -6,6 +6,8 @@ Each session is a tree of checkpoints. A checkpoint is in edit mode or in play m
 
 A closed checkpoint takes no more rounds. To try another path, view an earlier checkpoint and press "c" to create a branch from it.
 
+Press Del in the Hub to delete the viewed checkpoint. Only a checkpoint with no branches can go. Undo cannot bring it back, so Myte asks first. When its parent has no branches left, the parent opens again: press Ctrl + Z in its chat to undo the lock, then the round before it. A delete of the root checkpoint deletes the whole session. The session file moves to the trash dir.
+
 The Hub shows one checkpoint, with a card for its parent, for itself and for each child. Press Left to view the parent, and Right or a number to view a child. The card of the active checkpoint has a green title: the agents work there. Press Enter to open the Chat, where you talk to the master agent. Press "a" or Ctrl + A to see the agents of the checkpoint and read their chats.
 
 In the Chat, the agent can ask for a message, a choice from a list, or a confirmation. Use Ctrl + Z and Ctrl + Y to undo and redo the last step of the chat. Each chat keeps its own draft.

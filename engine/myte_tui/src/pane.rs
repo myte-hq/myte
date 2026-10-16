@@ -296,6 +296,25 @@ impl PaneState {
         self.main_chat.forget(checkpoint);
     }
 
+    /// Forget each view of a deleted checkpoint: its draft, its agent selection and its
+    /// panes in the history. A shown view of it gives way to `fallback`, with no history entry.
+    /// Back and Forward never step to the shown pane or show one pane twice in a row.
+    pub fn forget(&mut self, checkpoint: &CheckpointId, fallback: Pane) {
+        self.clear_draft(checkpoint);
+        self.selection.set(checkpoint, None);
+        if self.shown.checkpoint() == checkpoint {
+            self.close_find();
+            self.enter(fallback);
+        }
+        for stack in [&mut self.back, &mut self.forward] {
+            stack.retain(|pane| pane.checkpoint() != checkpoint);
+            stack.dedup();
+            if stack.last() == Some(&self.shown) {
+                stack.pop();
+            }
+        }
+    }
+
     /// Clear the choice selection of a checkpoint. The text input stays.
     pub fn reset_choice(&mut self, checkpoint: &CheckpointId) {
         self.main_chat.draft_mut(checkpoint).choice.reset();
@@ -542,6 +561,30 @@ mod tests {
         panes.show(Pane::Chat(b.clone()));
         assert_eq!(panes.selection.get(&a), Some(&scout));
         assert_eq!(panes.selection.get(&b), None);
+    }
+
+    #[test]
+    fn forget_drops_the_views_of_a_checkpoint() {
+        let other = Pane::Hub(CheckpointId::from("b".to_string()));
+        let other_chat = Pane::Chat(CheckpointId::from("b".to_string()));
+        let mut panes = PaneState::new(other.clone());
+        panes.show(hub());
+        panes.show(other_chat.clone());
+        panes.show(timeline());
+        panes.show(other.clone());
+        panes.back();
+        panes.set_chat_input(hub().checkpoint(), "draft".to_string());
+
+        panes.forget(hub().checkpoint(), other.clone());
+
+        assert_eq!(panes.shown(), &other);
+        assert_eq!(panes.chat_input(hub().checkpoint()), "");
+        assert!(!panes.forward(), "forward held only the fallback");
+        assert!(panes.back());
+        assert_eq!(panes.shown(), &other_chat);
+        assert!(panes.back());
+        assert_eq!(panes.shown(), &other);
+        assert!(!panes.back());
     }
 
     #[test]

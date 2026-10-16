@@ -2,6 +2,7 @@ pub mod agents;
 pub mod chat;
 #[expect(dead_code, reason = "timeline pane WIP")]
 pub mod command_log;
+pub mod confirm;
 pub mod console;
 pub mod context;
 pub mod create_branch;

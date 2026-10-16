@@ -176,6 +176,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
             Popup::CreateBranch(p) => p.render(frame),
             Popup::Help(p) => p.render(frame),
             Popup::Search(p) => p.render(frame, &state.data),
+            Popup::Confirm(p) => p.render(frame),
         }
     }
 
