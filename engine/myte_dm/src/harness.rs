@@ -1482,7 +1482,9 @@ mod context_tests {
     use crate::config::Thinking;
     use crate::persona::{Role, TemplateRef};
     use crate::provider::ProviderChoice;
+    use crate::round::AgentContext;
     use crate::session::{GameMode, Reply};
+    use crate::tools::CheckpointTool;
     use crate::tools::WorkerId;
 
     fn harness() -> Harness {
@@ -1572,9 +1574,16 @@ mod context_tests {
         assert_eq!(output.worker_contexts[&worker], worker_cx);
     }
 
-    /// The JSON body of the one completion request a master agent at `thinking`
-    /// sends to Ollama's OpenAI-compatible API.
-    async fn sent_body(thinking: Thinking) -> serde_json::Value {
+    /// A master persona with a session tool and a scout.
+    fn tooled_persona() -> Persona {
+        persona(Role::Master)
+            .with_session_tool(CheckpointTool::new)
+            .with_worker(|| persona(Role::Scout))
+    }
+
+    /// The JSON body of the one completion request that [`tooled_persona`] at `thinking`
+    /// sends to Ollama's OpenAI-compatible API, and the context of the agent.
+    async fn sent_request(thinking: Thinking) -> (serde_json::Value, AgentContext) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
@@ -1644,13 +1653,55 @@ mod context_tests {
         let (_, env) = harness
             .prepare_round(&input(), EventSink::from_sender(tx))
             .unwrap();
-        let (agent, context) = env
-            .factory
-            .build_agent(persona(Role::Master), &env)
-            .unwrap();
+        let (agent, context) = env.factory.build_agent(tooled_persona(), &env).unwrap();
         assert_eq!(context.thinking, thinking);
         let _ = agent.prompt("hi").await;
-        server.await.unwrap()
+        (server.await.unwrap(), context)
+    }
+
+    async fn sent_body(thinking: Thinking) -> serde_json::Value {
+        sent_request(thinking).await.0
+    }
+
+    #[tokio::test]
+    async fn the_context_holds_the_tools_that_reach_the_wire() {
+        let (body, context) = sent_request(Thinking::Default).await;
+        let names: Vec<&str> = context
+            .tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect();
+        assert_eq!(names, ["open_checkpoint", "tester"]);
+
+        let sent = body["tools"].as_array().unwrap();
+        assert_eq!(sent.len(), context.tools.len());
+        for (tool, wire) in context.tools.iter().zip(sent) {
+            let function = &wire["function"];
+            assert_eq!(function["name"], tool.name.as_str());
+            assert_eq!(function["description"], tool.description.as_str());
+            assert_eq!(function["parameters"], tool.parameters);
+        }
+    }
+
+    #[test]
+    fn tool_schemas_hold_no_rust_names_or_doc_comments() {
+        let (_, env) = harness()
+            .prepare_round(&input(), EventSink::mute())
+            .unwrap();
+        let (_, context) = env.factory.build_agent(tooled_persona(), &env).unwrap();
+        for tool in &context.tools {
+            assert!(tool.parameters.get("title").is_none(), "{tool:?}");
+            assert!(tool.parameters.get("description").is_none(), "{tool:?}");
+        }
+        let scout = &context.tools[1].description;
+        assert!(
+            scout.starts_with("Prompt a fast, read-only scout"),
+            "{scout:?}"
+        );
+        assert!(
+            scout.lines().all(|line| line.trim_start() == line),
+            "{scout:?}"
+        );
     }
 
     #[tokio::test]

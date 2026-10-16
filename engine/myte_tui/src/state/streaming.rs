@@ -512,6 +512,7 @@ pub(crate) mod tests {
                 template: "docs/test.md".to_string(),
                 text: text.to_string(),
             }],
+            tools: Vec::new(),
         }
     }
 

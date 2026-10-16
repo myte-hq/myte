@@ -11,6 +11,7 @@ use myte_core::document::Print;
 use myte_core::icons;
 use rig::ErrorReport;
 use rig::agent::{AgentHook, HookContext, OutcomeAction, OutcomeEvent};
+use rig::completion::ToolDefinition;
 use rig::effect::{EffectKind, Outcome};
 use rig::message::{CallId, ToolName, UserContent as RigUserContent};
 use rig::prelude::{Agent, AgentBuilder};
@@ -388,9 +389,9 @@ pub struct AgentFactory {
     state: RoundState,
 }
 
-/// The rendered templates of one agent, as the agent got them. `rig` sends the preamble
-/// as the system prompt, and each doc as a `<file id: static_doc_N>` block in the first
-/// user message.
+/// The rendered templates and the tools of one agent, as the agent got them. `rig` sends
+/// the preamble as the system prompt, and each doc as a `<file id: static_doc_N>` block in
+/// the first user message. The provider sends the tools in its own wire format.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export_to = "dm/")]
 pub struct AgentContext {
@@ -403,6 +404,30 @@ pub struct AgentContext {
     pub preamble: RenderedDoc,
     /// The context docs, in the order the agent got them.
     pub docs: Vec<RenderedDoc>,
+    /// The tool definitions, in the order the agent got them.
+    /// Sessions from before this field have none.
+    #[serde(default)]
+    pub tools: Vec<ToolDoc>,
+}
+
+/// One tool definition, as `rig` gives it to the provider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export_to = "dm/")]
+pub struct ToolDoc {
+    pub name: String,
+    pub description: String,
+    /// The JSON schema of the tool arguments.
+    pub parameters: serde_json::Value,
+}
+
+impl From<ToolDefinition> for ToolDoc {
+    fn from(definition: ToolDefinition) -> Self {
+        Self {
+            name: definition.name.to_string(),
+            description: definition.description,
+            parameters: definition.parameters,
+        }
+    }
 }
 
 /// One rendered template.
@@ -468,6 +493,7 @@ impl AgentFactory {
             thinking,
             preamble,
             docs,
+            tools: Vec::new(),
         })
     }
 
@@ -475,15 +501,14 @@ impl AgentFactory {
     ///
     /// Renders the persona templates against the current campaign in `env`,
     /// then wires up the persona tools plus one worker tool per worker persona.
+    /// The context gets the tool definitions from the running tool server.
     /// The ledger of `env` keeps the context. Sending it to the stream is up to the caller.
     pub fn build_agent(
         &self,
         persona: Persona,
         env: &AgentToolEnv,
     ) -> Result<(Agent, AgentContext), tera::Error> {
-        let agent_cx = self.render_agent_context(&persona)?;
-        env.ledger
-            .record_context(env.worker_id.as_ref(), agent_cx.clone());
+        let mut agent_cx = self.render_agent_context(&persona)?;
 
         let cmd_env = env.cmd_env();
         let session_env = env.session_env(persona.name);
@@ -501,6 +526,12 @@ impl AgentFactory {
         for persona_builder in persona.workers {
             server = server.dynamic_tool(worker_tool(persona_builder, env.clone()));
         }
+        let tools = server.run();
+        agent_cx.tools = (tools.static_tool_defs().into_iter())
+            .map(ToolDoc::from)
+            .collect();
+        env.ledger
+            .record_context(env.worker_id.as_ref(), agent_cx.clone());
 
         let mut builder = AgentBuilder::new(self.provider.model(&agent_cx.model_id))
             .name(persona.name)
@@ -513,7 +544,7 @@ impl AgentFactory {
                 sink: env.sink.clone(),
                 calls: env.calls.clone(),
             })
-            .tool_server_handle(server.run());
+            .tool_server_handle(tools);
         if let Some(reasoning) = agent_cx.thinking.reasoning() {
             builder = builder.reasoning(reasoning);
         }

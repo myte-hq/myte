@@ -3,14 +3,13 @@
 
 use derive_more::Display;
 use futures::StreamExt;
-use myte_core::command::Command;
+use myte_core::command::{Command, args_schema};
 use myte_core::document::Document;
 use rig::agent::MultiTurnStreamItem;
 use rig::message::ToolName;
 use rig::tool::{DynamicTool, Tool, ToolContext, ToolExecutionError, ToolOutput};
-use schemars::{JsonSchema, schema_for};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use ts_rs::TS;
 
 use crate::event::{CallBook, EventSink, PromptEvent, StreamMapper};
@@ -189,7 +188,7 @@ impl Tool for CheckpointTool {
     }
 
     fn parameters(&self) -> serde_json::Value {
-        json!(schema_for!(CheckpointToolArgs))
+        args_schema::<CheckpointToolArgs>().into()
     }
 
     async fn call(
@@ -255,7 +254,7 @@ impl Tool for ChoicesTool {
     }
 
     fn parameters(&self) -> serde_json::Value {
-        json!(schema_for!(ChoicesToolArgs))
+        args_schema::<ChoicesToolArgs>().into()
     }
 
     async fn call(
@@ -367,7 +366,7 @@ pub fn worker_tool(persona_builder: fn() -> Persona, env: AgentToolEnv) -> Dynam
         "{intro}\n\nName: {name}\nDescription: {description}",
         description = persona.description,
     );
-    let parameters = json!(schema_for!(WorkerToolArgs));
+    let parameters = args_schema::<WorkerToolArgs>().into();
 
     DynamicTool::new_with_context(
         ToolName::new(&name).expect("persona names are non-empty"),
@@ -617,6 +616,7 @@ mod cmd_tool_tests {
     use myte_core::campaign::Campaign;
     use myte_core::metadata::SetMetaField;
     use rig::tool::ToolContext;
+    use serde_json::json;
 
     use super::*;
     use crate::event::EventSink;

@@ -61,13 +61,7 @@ pub trait Command: Invoke + Send + Sync + 'static {
     /// - **All conditional keywords** (`if` / `then` / `else` / `not`)
     /// - **All validation keywords** (`minimum`, `maximum`, `pattern` etc.)
     fn parameters(&self) -> schemars::Schema {
-        // Inlining subschemas (`$ref` etc) is unsupported by Ollama and potentially more providers,
-        // so disabling it for all schemas is a sensible default.
-        let settings =
-            schemars::generate::SchemaSettings::default().with(|s| s.inline_subschemas = true);
-        settings
-            .into_generator()
-            .into_root_schema_for::<Self::Args>()
+        args_schema::<Self::Args>()
     }
 
     /// Icon (emoji) to show in UI to represent this command.
@@ -76,6 +70,20 @@ pub trait Command: Invoke + Send + Sync + 'static {
     /// Generate a summary for a command invocation using the given args.
     /// The summary may access the campaign, to e.g. print labels for entries.
     fn summary(&self, args: &Self::Args, campaign: &Campaign) -> String;
+}
+
+/// The JSON schema of the tool args `T`, as an agent gets it.
+///
+/// Subschemas are inline: `$ref` is unsupported by Ollama and potentially more providers.
+/// The root `title` and `description` come from the Rust name and doc comment of `T`.
+/// They are written for engine developers, not for the agent, so they are removed.
+pub fn args_schema<T: JsonSchema>() -> schemars::Schema {
+    let settings =
+        schemars::generate::SchemaSettings::default().with(|s| s.inline_subschemas = true);
+    let mut schema = settings.into_generator().into_root_schema_for::<T>();
+    schema.remove("title");
+    schema.remove("description");
+    schema
 }
 
 /// Implemented for commands that may mutate a campaign.

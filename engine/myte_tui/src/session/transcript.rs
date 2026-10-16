@@ -1,6 +1,6 @@
 use indexmap::IndexMap;
 use myte_dm::message::{AssistantContent, Message, ToolResultContent, UserContent};
-use myte_dm::round::{AgentContext, CommandRecord, RoundStep};
+use myte_dm::round::{AgentContext, CommandRecord, RoundStep, ToolDoc};
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
 
@@ -43,9 +43,16 @@ pub struct WorkerRun {
     pub context: Option<AgentContext>,
 }
 
-/// The bytes of the preamble and the docs of `context`.
+/// The bytes of the preamble, the docs and the tools of `context`.
 pub fn context_bytes(context: &AgentContext) -> usize {
-    context.preamble.text.len() + context.docs.iter().map(|doc| doc.text.len()).sum::<usize>()
+    context.preamble.text.len()
+        + context.docs.iter().map(|doc| doc.text.len()).sum::<usize>()
+        + context.tools.iter().map(tool_bytes).sum::<usize>()
+}
+
+/// The bytes of the name, the description and the parameters of `tool`, as compact JSON.
+pub fn tool_bytes(tool: &ToolDoc) -> usize {
+    tool.name.len() + tool.description.len() + json_bytes(&tool.parameters)
 }
 
 /// The bytes of text that `message` adds to the history of an agent: text, notes,

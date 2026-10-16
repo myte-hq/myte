@@ -9,6 +9,7 @@ mod hint;
 mod status;
 
 pub mod find;
+pub mod json;
 pub mod markdown;
 pub mod wrap;
 

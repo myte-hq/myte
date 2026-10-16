@@ -46,11 +46,12 @@ use ratatui::text::ToSpan;
 use crate::action::Scroll;
 use crate::session::{Checkpoint, CheckpointId, NodeId, Round, SessionIdentity};
 use crate::state::{AppData, ScrollState};
+use crate::ui::json::json_text;
 use crate::ui::wrap::{bordered_inner, bordered_lines, box_inner, box_lines, wrap_and_tint};
 use crate::ui::{MID_DOT, draw_lines, markdown};
 
-const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
-const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
+pub const TOOL_BORDER: Style = Style::new().fg(Color::Gray);
+pub const TOOL_CONTENT: Style = Style::new().fg(Color::DarkGray);
 
 /// The rows of an engine note that stay visible while tool calls are folded.
 const FOLDED_NOTE_LINES: usize = 5;
@@ -685,7 +686,7 @@ fn tool_call_lines(
 
     let width = view.width.into();
     let mut lines = bordered_lines(
-        argument_text(&call.function.arguments),
+        json_text(&call.function.arguments),
         width,
         Some(label),
         TOOL_BORDER,
@@ -745,85 +746,6 @@ fn result_lines(result: &ToolResult, width: usize) -> Vec<Line<'static>> {
         }
     }
     lines
-}
-
-/// Tool-call arguments as display text.
-fn argument_text(args: &serde_json::Value) -> Text<'static> {
-    match args {
-        // Streaming case: arguments is the raw partial buffer wrapped as a
-        // JSON string. Try to parse it as real JSON; if it parses, render
-        // the parsed form. If not (partial), show the raw text so the user
-        // sees live progress instead of an empty/escaped blob.
-        serde_json::Value::String(s) => match serde_json::from_str::<serde_json::Value>(s) {
-            Ok(parsed) => argument_text(&parsed),
-            Err(_) => Text::raw(s.replace("\\n", "\n")),
-        },
-        serde_json::Value::Null => Text::default(),
-        serde_json::Value::Object(map) if !map.is_empty() => Text::from(record_lines(map, 0)),
-        // Scalars, arrays, and the empty object render as pretty JSON,
-        // matching the frontend's top-level fallback.
-        other => {
-            Text::raw(serde_json::to_string_pretty(other).unwrap_or_else(|_| other.to_string()))
-        }
-    }
-}
-
-/// One `key:` row per entry, two columns of indent per nesting level
-/// (the frontend's `pl-4`). Scalars ride on the key line; nested
-/// records and multiline strings break to indented lines below.
-fn record_lines(
-    map: &serde_json::Map<String, serde_json::Value>,
-    indent: usize,
-) -> Vec<Line<'static>> {
-    const KEY: Style = Style::new().add_modifier(Modifier::BOLD);
-    let pad = "  ".repeat(indent);
-    let mut out = Vec::new();
-
-    for (key, value) in map {
-        match value {
-            serde_json::Value::Object(inner) => {
-                out.push(Line::from(vec![
-                    Span::raw(pad.clone()),
-                    Span::styled(format!("{key}:"), KEY),
-                ]));
-                out.extend(record_lines(inner, indent + 1));
-            }
-            // A Line cannot hold '\n', so a multiline string splits:
-            // head rides on the key row, body lines indent one level so
-            // wrapped prose does not collide visually with sibling keys.
-            serde_json::Value::String(s) if s.contains('\n') => {
-                let mut parts = s.lines();
-                out.push(Line::from(vec![
-                    Span::raw(pad.clone()),
-                    Span::styled(format!("{key}: "), KEY),
-                    Span::raw(parts.next().unwrap_or_default().to_owned()),
-                ]));
-                let body_pad = "  ".repeat(indent + 1);
-                out.extend(parts.map(|part| Line::from(format!("{body_pad}{part}"))));
-            }
-            scalar => out.push(Line::from(vec![
-                Span::raw(pad.clone()),
-                Span::styled(format!("{key}: "), KEY),
-                scalar_span(scalar),
-            ])),
-        }
-    }
-    out
-}
-
-/// Scalar mapping of the frontend's `renderValue`: string -> raw,
-/// number/bool -> String(v), null -> italic `null` (the `<em>`),
-/// arrays and anything else -> compact JSON (the `.otherwise` arm).
-fn scalar_span(value: &serde_json::Value) -> Span<'static> {
-    match value {
-        serde_json::Value::String(s) => Span::raw(s.clone()),
-        serde_json::Value::Number(n) => Span::raw(n.to_string()),
-        serde_json::Value::Bool(b) => Span::raw(b.to_string()),
-        serde_json::Value::Null => {
-            Span::styled("null", Style::new().add_modifier(Modifier::ITALIC))
-        }
-        other => Span::raw(serde_json::to_string(other).unwrap_or_else(|_| other.to_string())),
-    }
 }
 
 #[cfg(test)]
@@ -1006,7 +928,7 @@ pub(crate) mod tests {
 
                                 if show_tool_calls {
                                     lines.extend(bordered_lines(
-                                        argument_text(&tool_call.function.arguments),
+                                        json_text(&tool_call.function.arguments),
                                         width,
                                         Some(label),
                                         TOOL_BORDER,

@@ -1,5 +1,6 @@
 //! The agent context of a chat pane: the rendered preamble and context docs of the latest
-//! round of an agent, as markdown, then a marker row. Find draws these rows above the
+//! round of an agent, as markdown, then its tools, then a marker row. A tool shows its
+//! description as markdown and its parameters schema in a frame, like a tool call. Find draws these rows above the
 //! messages, in the order that the agent gets them. See [`crate::components::find`].
 //!
 //! The head line names the round and the sizes of the context and of the messages. The agent
@@ -16,12 +17,14 @@ use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
 use unicode_width::UnicodeWidthStr;
 
-use crate::session::transcript::context_bytes;
+use crate::components::transcript::{TOOL_BORDER, TOOL_CONTENT};
+use crate::session::transcript::{context_bytes, tool_bytes};
 use crate::session::{CheckpointId, NodeId, Round, SessionIdentity};
 use crate::state::AppData;
 use crate::ui::MID_DOT;
+use crate::ui::json::json_text;
 use crate::ui::markdown;
-use crate::ui::wrap::wrap_and_tint;
+use crate::ui::wrap::{bordered_lines, wrap_and_tint};
 
 const HEADER: Style = Style::new().fg(Color::Magenta).add_modifier(Modifier::BOLD);
 const NOTE: Style = Style::new()
@@ -211,7 +214,8 @@ fn context_of<'a>(round: &'a Round, target: Option<&WorkerId>) -> Option<&'a Age
     }
 }
 
-/// A header per template with its text as markdown, then the marker row.
+/// A header per template with its text as markdown, a header per tool with its description
+/// and parameters, then the marker row.
 fn page_lines(has_round: bool, context: Option<&AgentContext>, width: usize) -> Vec<Line<'static>> {
     let wrap = |line: Line<'static>| wrap_and_tint(Text::from(line), width, Style::default());
     let mut lines = Vec::new();
@@ -245,6 +249,33 @@ fn page_lines(has_round: bool, context: Option<&AgentContext>, width: usize) -> 
                     Style::default(),
                 ));
             }
+            let count = context.tools.len();
+            for (n, tool) in context.tools.iter().enumerate() {
+                lines.push(Line::default());
+                let header = format!(
+                    "━━ Tool {}/{count} · {} · {}",
+                    n + 1,
+                    tool.name,
+                    size(tool_bytes(tool))
+                );
+                lines.extend(wrap(Line::styled(header, HEADER)));
+                if !tool.description.trim().is_empty() {
+                    let text = tool.description.replace('\t', "    ");
+                    lines.extend(wrap_and_tint(
+                        markdown::render(&text, width),
+                        width,
+                        Style::default(),
+                    ));
+                    lines.push(Line::default());
+                }
+                lines.extend(bordered_lines(
+                    json_text(&tool.parameters),
+                    width,
+                    Some(vec![Span::styled("Parameters", TOOL_BORDER.bold())]),
+                    TOOL_BORDER,
+                    TOOL_CONTENT,
+                ));
+            }
         }
     }
 
@@ -271,6 +302,8 @@ mod tests {
     use crate::components::transcript::tests::{feed, live_events, round};
     use crate::session::Session;
     use crate::session::checkpoint::tests::completed;
+    use myte_dm::round::ToolDoc;
+
     use crate::state::streaming::tests::context;
     use crate::testing::app_data;
     use crate::ui::find::row_text;
@@ -327,6 +360,42 @@ mod tests {
         assert!(at("The gate opens.") < at(MARKER), "{rows:?}");
         let marker = &rows[at(MARKER).unwrap()];
         assert_eq!(marker.width(), 40);
+    }
+
+    #[test]
+    fn the_tools_follow_the_docs_and_count_in_the_context_size() {
+        let mut session = session_with(&[Some("doc")]);
+        let mut round: Round = completed();
+        let mut cx = context("Lore Master", "doc");
+        cx.tools.push(ToolDoc {
+            name: "offer_choices".to_string(),
+            description: "Schedules **choices**.".to_string(),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": { "choices": { "type": "array" } },
+            }),
+        });
+        round.transcript.context = Some(cx.clone());
+        session.append_round(round);
+        let data = app_data(session);
+        let mut view = ContextView::new(None);
+        view.sync(&data, &data.session.cursor, 60);
+
+        let rows = rows(&view);
+        let at = |prefix: &str| {
+            (rows
+                .iter()
+                .position(|row| row.trim_start_matches(['│', ' ']).starts_with(prefix)))
+            .unwrap_or_else(|| panic!("no {prefix:?} in {rows:?}"))
+        };
+        assert!(at("━━ Doc 1/1") < at("━━ Tool 1/1 · offer_choices"));
+        assert!(at("━━ Tool 1/1") < at("Schedules choices."));
+        assert!(at("Schedules choices.") < at("┌─ Parameters"));
+        assert!(at("┌─ Parameters") < at("choices:"));
+        assert!(at("choices:") < at(MARKER));
+        let bytes = context_bytes(&cx);
+        assert!(bytes > "You are Lore Master.doc".len());
+        assert!(head(&view).contains(&format!("context {}", size(bytes))));
     }
 
     #[test]
