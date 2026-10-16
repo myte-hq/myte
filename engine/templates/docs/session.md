@@ -14,7 +14,7 @@ Your tools are of three kinds:
 
 ## Checkpoints
 
-A checkpoint is a save point. `open_checkpoint` locks the current checkpoint and opens a child of it. A locked checkpoint takes no more rounds, but the user can open more branches from it.
+A checkpoint is a save point. When the round ends, `open_checkpoint` locks the current checkpoint and opens a child of it. A locked checkpoint takes no more rounds, but the user can open more branches from it.
 
 Open a checkpoint:
 
@@ -38,9 +38,11 @@ When you open a checkpoint, your instructions are a suggestion. A replaced messa
 
 ## Choices
 
-`offer_choices` ends your answer with a pick list. The user can also answer with free text instead of a pick. Use it when the session reaches a real fork that the user must decide. Set `multiple_choice` when several picks make sense together.
+`offer_choices` ends your answer with a pick list. The user sees it after your final reply. The user can also answer with free text instead of a pick. Use it when the session reaches a real fork that the user must decide. Set `multiple_choice` when several picks make sense together.
 
 ## One session op per round
+
+A session op is a request. The engine applies it after your final reply, when the round ends. During the round, you stay in the current checkpoint, and the chat does not change.
 
 Set at most one session op per round. A second op replaces the first. A failed round drops the op, so you may have to set it again in the recovery round.
 

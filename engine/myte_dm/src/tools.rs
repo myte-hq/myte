@@ -119,13 +119,26 @@ impl SessionToolEnv {
 
 /// Tool result text of a session tool, which tells the agent what it set,
 /// and when it replaced its earlier op.
-fn set_op_result(name: &str, replaced: bool) -> String {
+fn set_op_result(result: &str, replaced: bool) -> String {
     if replaced {
-        format!("{name} set. It replaced your earlier session op.")
+        format!("{result} {REPLACED_NOTE}")
     } else {
-        format!("{name} set.")
+        result.to_string()
     }
 }
+
+pub(crate) const REPLACED_NOTE: &str = "This op replaced your earlier session op.";
+
+pub(crate) const CHECKPOINT_RESULT: &str = "Checkpoint scheduled. It opens when this round ends. \
+     Until then, you are still in the current checkpoint, and the chat does not change. \
+     The new checkpoint forgets this chat. \
+     If you did not commit a fact of this chat to the campaign yet, commit it now with your workers. \
+     Then write your final reply. \
+     It becomes the context of the new checkpoint, so write what the new checkpoint must know.";
+
+pub(crate) const CHOICES_RESULT: &str = "Choices scheduled. \
+     The user sees them after your final reply, when this round ends. \
+     Write your final reply now. It must lead to the choices.";
 
 const SESSION_TOOLS_NOTE: &str = "One session op per round: this replaces an op you set earlier in the round. The op applies only when the round completes: a failed round drops it, and you can set it again in the recovery round.";
 
@@ -167,8 +180,10 @@ impl Tool for CheckpointTool {
 
     fn description(&self) -> String {
         format!(
-            "Opens a new checkpoint in this session. This resets chat history and only forwards
-             engine-generated context, along with instructions of your choosing, to the new checkpoint's initial kickoff prompt.
+            "Schedules a new checkpoint in this session. The engine opens it when this round ends, \
+             after your final reply. The new checkpoint starts with an empty chat. \
+             Only the campaign, your final reply and your instructions reach it. \
+             Before you call this tool, commit to the campaign the facts of this chat that you did not commit yet. \
              {SESSION_TOOLS_NOTE}"
         )
     }
@@ -198,7 +213,7 @@ impl Tool for CheckpointTool {
             author: self.env.persona.to_string(),
             game_mode: args.game_mode,
         });
-        Ok(set_op_result("Checkpoint", replaced.is_some()))
+        Ok(set_op_result(CHECKPOINT_RESULT, replaced.is_some()))
     }
 }
 
@@ -232,10 +247,10 @@ impl Tool for ChoicesTool {
 
     fn description(&self) -> String {
         format!(
-            "End your answer with a list of choices instead of free text. After your final \
-             message, the user answers by picking. With multiple_choice set, several picks are \
-             allowed, and no pick at all. The user can also write free text instead of a pick. \
-             {SESSION_TOOLS_NOTE}"
+            "Schedules a list of choices that ends your answer. The user sees the choices when \
+             this round ends, after your final reply, and answers by picking. With multiple_choice \
+             set, several picks are allowed, and no pick at all. The user can also write free text \
+             instead of a pick. {SESSION_TOOLS_NOTE}"
         )
     }
 
@@ -267,7 +282,7 @@ impl Tool for ChoicesTool {
             choices,
             multiple_choice: args.multiple_choice,
         });
-        Ok(set_op_result("Choices", replaced.is_some()))
+        Ok(set_op_result(CHOICES_RESULT, replaced.is_some()))
     }
 }
 
@@ -482,7 +497,7 @@ mod session_tool_tests {
             },
         );
 
-        assert_eq!(result.unwrap(), "Checkpoint set.");
+        assert_eq!(result.unwrap(), CHECKPOINT_RESULT);
         let Some(SessionOp::Checkpoint {
             stamp,
             message,
@@ -520,11 +535,8 @@ mod session_tool_tests {
         )
         .unwrap();
 
-        assert_eq!(first, "Choices set.");
-        assert_eq!(
-            second,
-            "Checkpoint set. It replaced your earlier session op."
-        );
+        assert_eq!(first, CHOICES_RESULT);
+        assert_eq!(second, format!("{CHECKPOINT_RESULT} {REPLACED_NOTE}"));
         assert!(matches!(
             state.take_op(),
             Some(SessionOp::Checkpoint { .. })
@@ -594,7 +606,7 @@ mod session_tool_tests {
             },
         );
 
-        assert_eq!(result.unwrap(), "Choices set.");
+        assert_eq!(result.unwrap(), CHOICES_RESULT);
         let Some(SessionOp::Choices {
             choices,
             multiple_choice,

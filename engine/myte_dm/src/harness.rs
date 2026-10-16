@@ -1126,7 +1126,10 @@ mod session_tool_tests {
     use crate::message::Message;
     use crate::session::SessionOp;
     use crate::test_util::{answer, text_of};
-    use crate::tools::{CheckpointTool, ChoicesTool, SessionToolEnv};
+    use crate::tools::{
+        CHECKPOINT_RESULT, CHOICES_RESULT, CheckpointTool, ChoicesTool, REPLACED_NOTE,
+        SessionToolEnv,
+    };
 
     /// Run a round on the mock model, with the two session tools on the master.
     fn run_ops(turns: Vec<Vec<MockStreamEvent>>) -> (Vec<StreamEvent>, RoundState) {
@@ -1179,7 +1182,7 @@ mod session_tool_tests {
                 MockStreamEvent::final_response_with_total_tokens(0),
             ],
             vec![
-                MockStreamEvent::text("The checkpoint is open."),
+                MockStreamEvent::text("The guards wait at the gate."),
                 MockStreamEvent::final_response_with_total_tokens(0),
             ],
         ];
@@ -1202,11 +1205,11 @@ mod session_tool_tests {
         assert!(matches!(&output.next, Awaiting::Nothing));
         assert_eq!(
             crate::session::kickoff_context(&output.new_messages),
-            "The checkpoint is open."
+            "The guards wait at the gate."
         );
         assert_eq!(
             text_of(answer(&output.new_messages, "tc_cp")),
-            "Checkpoint set."
+            CHECKPOINT_RESULT
         );
         // A session op is no campaign command: the log stays empty.
         assert!(output.command_log.is_empty());
@@ -1246,11 +1249,11 @@ mod session_tool_tests {
         assert!(matches!(game_mode, Some(crate::session::GameMode::Play)));
         assert_eq!(
             text_of(answer(&output.new_messages, "tc_choice")),
-            "Choices set."
+            CHOICES_RESULT
         );
         assert_eq!(
             text_of(answer(&output.new_messages, "tc_cp")),
-            "Checkpoint set. It replaced your earlier session op."
+            format!("{CHECKPOINT_RESULT} {REPLACED_NOTE}")
         );
     }
 

@@ -60,6 +60,9 @@ pub struct Persona {
     pub max_turns: usize,
 }
 
+/// The default cap on agent loop turns per prompt, see [`Persona::max_turns`].
+pub const DEFAULT_MAX_TURNS: usize = 100;
+
 /// Picks the model of the agent, see [`Config`](crate::config::Config).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Role {
@@ -76,7 +79,7 @@ pub enum Role {
 }
 
 impl Persona {
-    /// Starts with no context docs, no tools, no workers and 10 max turns.
+    /// Starts with no context docs, no tools, no workers and [`DEFAULT_MAX_TURNS`].
     pub fn new(
         role: Role,
         name: &'static str,
@@ -93,7 +96,7 @@ impl Persona {
             cmd_specs: Vec::new(),
             session_tools: Vec::new(),
             workers: Vec::new(),
-            max_turns: 10,
+            max_turns: DEFAULT_MAX_TURNS,
         }
     }
 
