@@ -135,9 +135,8 @@ pub(crate) const CHECKPOINT_RESULT: &str = "Checkpoint scheduled. It opens when 
      Then write your final reply. \
      It becomes the context of the new checkpoint, so write what the new checkpoint must know.";
 
-pub(crate) const CHOICES_RESULT: &str = "Choices scheduled. \
-     The user sees them after your final reply, when this round ends. \
-     Write your final reply now. It must lead to the choices.";
+pub(crate) const CHOICES_RESULT: &str = "Choices scheduled. Now write the question as your final reply. \
+     The user sees the choices below it.";
 
 const SESSION_TOOLS_NOTE: &str = "One session op per round: this replaces an op you set earlier in the round. The op applies only when the round completes: a failed round drops it, and you can set it again in the recovery round.";
 
@@ -246,10 +245,11 @@ impl Tool for ChoicesTool {
 
     fn description(&self) -> String {
         format!(
-            "Schedules a list of choices that ends your answer. The user sees the choices when \
-             this round ends, after your final reply, and answers by picking. With multiple_choice \
-             set, several picks are allowed, and no pick at all. The user can also write free text \
-             instead of a pick. {SESSION_TOOLS_NOTE}"
+            "Schedules a pick list that ends your answer. Call this tool first. \
+             Then write the question as prose in your final reply. \
+             Do not write the question before the call. \
+             With multiple_choice set, the user may pick several choices, or none. \
+             The user can also answer with free text. {SESSION_TOOLS_NOTE}"
         )
     }
 

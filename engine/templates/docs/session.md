@@ -38,7 +38,7 @@ When you open a checkpoint, your instructions are a suggestion. A replaced messa
 
 ## Choices
 
-`offer_choices` ends your answer with a pick list. The user sees it after your final reply. The user can also answer with free text instead of a pick. Use it when the session reaches a real fork that the user must decide. Set `multiple_choice` when several picks make sense together.
+`offer_choices` ends your answer with a pick list. Call it first, then write the question in your final reply. The user can also answer with free text instead of a pick. Use it when the session reaches a real fork that the user must decide. Set `multiple_choice` when several picks make sense together.
 
 ## One session op per round
 
