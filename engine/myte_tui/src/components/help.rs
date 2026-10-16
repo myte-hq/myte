@@ -122,7 +122,7 @@ impl Help {
                 Line::from("In the menu".gray().italic()),
                 Line::from(keybind(format!("{UP_DOWN} / K / J"), "Move up/down")),
                 Line::from(keybind("Enter / Space", "Use the selected entry")),
-                Line::from(keybind("1 - 6", "Use the entry with that number")),
+                Line::from(keybind("1 - 8", "Use the entry with that number")),
                 Line::from(keybind("Esc", "Close the menu")),
                 Line::from(
                     "  Esc in an entry goes back to the menu. Ctrl + O, V, E or S open their entry alone."

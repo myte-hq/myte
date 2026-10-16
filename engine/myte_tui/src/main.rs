@@ -48,6 +48,8 @@ mod pane;
 mod persistence;
 /// Game session state
 mod session;
+/// Global Ctrl shortcuts, shared by the menu and the hint line
+mod shortcut;
 /// App state and core ops
 mod state;
 /// Background tasks and their events

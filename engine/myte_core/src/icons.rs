@@ -253,6 +253,10 @@ pub const fn session() -> &'static str {
     "📂"
 }
 
+pub const fn export() -> &'static str {
+    "📤"
+}
+
 pub const fn config() -> &'static str {
     "⚙️"
 }

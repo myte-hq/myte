@@ -6,73 +6,84 @@
 
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders, Clear};
+use unicode_width::UnicodeWidthStr;
 
 use crate::action::{Action, Edit, Select};
 use crate::components::export::Export;
 use crate::components::save_as::SaveAs;
 use crate::components::session_picker::SessionPicker;
 use crate::components::settings::SettingsMenu;
+use crate::shortcut::{SHORTCUTS, Shortcut};
 use crate::state::{AppData, Effect};
 use crate::ui::{INTERACTIVE, SELECTED};
 
 /// The display width of each menu button.
-const BUTTON_WIDTH: usize = 28;
+const BUTTON_WIDTH: usize = 30;
+
+/// The display width of the icon column.
+const ICON_WIDTH: usize = 2;
+
+/// Resume, then one entry for each shortcut.
+pub const ENTRY_COUNT: usize = SHORTCUTS.len() + 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entry {
     Resume,
-    Sessions,
-    Settings,
-    Export,
-    SaveAs,
-    Quit,
+    Shortcut(Shortcut),
 }
 
-pub const ENTRIES: [Entry; 6] = [
-    Entry::Resume,
-    Entry::Sessions,
-    Entry::Settings,
-    Entry::Export,
-    Entry::SaveAs,
-    Entry::Quit,
-];
-
 impl Entry {
+    fn at(at: usize) -> Option<Entry> {
+        match at.checked_sub(1) {
+            None => Some(Entry::Resume),
+            Some(at) => SHORTCUTS.get(at).copied().map(Entry::Shortcut),
+        }
+    }
+
+    fn all() -> impl Iterator<Item = Entry> {
+        std::iter::once(Entry::Resume).chain(SHORTCUTS.map(Entry::Shortcut))
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Entry::Resume => "",
+            Entry::Shortcut(shortcut) => shortcut.icon(),
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Entry::Resume => "Resume",
-            Entry::Sessions => "Sessions",
-            Entry::Settings => "Settings",
-            Entry::Export => "Export",
-            Entry::SaveAs => "Save as",
-            Entry::Quit => "Save & quit",
+            Entry::Shortcut(shortcut) => shortcut.label(),
         }
     }
 
-    fn bind(self) -> &'static str {
+    fn bind(self) -> String {
         match self {
-            Entry::Resume => "Esc",
-            Entry::Sessions => "Ctrl+O",
-            Entry::Settings => "Ctrl+V",
-            Entry::Export => "Ctrl+E",
-            Entry::SaveAs => "Ctrl+S",
-            Entry::Quit => "Ctrl+Q",
+            Entry::Resume => "Esc".to_string(),
+            Entry::Shortcut(shortcut) => format!("Ctrl+{}", shortcut.key()),
         }
     }
 
-    /// A session switch drops the round in flight, so Sessions waits for the round.
     pub fn enabled(self, data: &AppData) -> bool {
-        !(self == Entry::Sessions && data.streaming.is_streaming())
+        match self {
+            Entry::Resume => true,
+            Entry::Shortcut(shortcut) => shortcut.enabled(data),
+        }
     }
 
     fn effect(self) -> Effect {
-        match self {
-            Entry::Resume => Effect::ClosePopup,
-            Entry::Sessions => Effect::OpenSubMenu(Sub::Sessions),
-            Entry::Settings => Effect::OpenSubMenu(Sub::Settings),
-            Entry::Export => Effect::OpenSubMenu(Sub::Export),
-            Entry::SaveAs => Effect::OpenSubMenu(Sub::SaveAs),
-            Entry::Quit => Effect::Quit,
+        let Entry::Shortcut(shortcut) = self else {
+            return Effect::ClosePopup;
+        };
+        match shortcut {
+            Shortcut::Sessions => Effect::OpenSubMenu(Sub::Sessions),
+            Shortcut::Settings => Effect::OpenSubMenu(Sub::Settings),
+            Shortcut::Export => Effect::OpenSubMenu(Sub::Export),
+            Shortcut::SaveAs => Effect::OpenSubMenu(Sub::SaveAs),
+            Shortcut::Console => Effect::ShowConsole,
+            Shortcut::Help => Effect::ShowHelp,
+            Shortcut::Quit => Effect::Quit,
         }
     }
 }
@@ -136,7 +147,7 @@ impl Menu {
     }
 
     pub fn cursor(&self) -> Entry {
-        ENTRIES[self.cursor]
+        Entry::at(self.cursor).unwrap_or(Entry::Resume)
     }
 
     pub fn settings_mut(&mut self) -> Option<&mut SettingsMenu> {
@@ -180,13 +191,13 @@ impl Menu {
                 return None;
             }
             Action::Select(Select::Down | Select::Next) | Action::Edit(Edit::Type('j')) => {
-                self.cursor = (self.cursor + 1).min(ENTRIES.len() - 1);
+                self.cursor = (self.cursor + 1).min(ENTRY_COUNT - 1);
                 return None;
             }
             Action::Submit | Action::Edit(Edit::Type(' ')) => self.cursor(),
             Action::Edit(Edit::Type(digit)) => {
                 let at = digit.to_digit(10)?.checked_sub(1)? as usize;
-                let entry = *ENTRIES.get(at)?;
+                let entry = Entry::at(at)?;
                 self.cursor = at;
                 entry
             }
@@ -208,7 +219,7 @@ impl Menu {
     fn render_list(&self, frame: &mut Frame, data: &AppData) {
         let frame_area = frame.area();
         let width = frame_area.width.min(BUTTON_WIDTH as u16 + 4);
-        let height = frame_area.height.min(ENTRIES.len() as u16 + 2);
+        let height = frame_area.height.min(ENTRY_COUNT as u16 + 2);
         let area = Rect {
             x: frame_area.x + (frame_area.width - width) / 2,
             y: frame_area.y + (frame_area.height - height) / 2,
@@ -225,7 +236,7 @@ impl Menu {
         frame.render_widget(Clear, area);
         frame.render_widget(block, area);
 
-        let buttons = ENTRIES.iter().enumerate().map(|(at, &entry)| {
+        let buttons = Entry::all().enumerate().map(|(at, entry)| {
             let style = match (at == self.cursor, entry.enabled(data)) {
                 (true, true) => SELECTED.underlined(),
                 (true, false) => Style::new()
@@ -241,11 +252,13 @@ impl Menu {
     }
 }
 
-/// The number and the label on the left, the key bind on the right.
+/// The number, the icon and the label on the left, the key bind on the right.
 fn button(number: usize, entry: Entry) -> String {
-    let left = format!("  {number}  {}", entry.label());
+    let icon = entry.icon();
+    let pad = " ".repeat(ICON_WIDTH.saturating_sub(icon.width()));
+    let left = format!("  {number}  {icon}{pad} {}", entry.label());
     let right = format!("{}  ", entry.bind());
-    let gap = BUTTON_WIDTH.saturating_sub(left.len() + right.len());
+    let gap = BUTTON_WIDTH.saturating_sub(left.width() + right.width());
     format!("{left}{}{right}", " ".repeat(gap))
 }
 
@@ -264,8 +277,8 @@ mod tests {
 
     #[test]
     fn each_button_has_the_same_width() {
-        for (at, &entry) in ENTRIES.iter().enumerate() {
-            assert_eq!(button(at + 1, entry).len(), BUTTON_WIDTH, "{entry:?}");
+        for (at, entry) in Entry::all().enumerate() {
+            assert_eq!(button(at + 1, entry).width(), BUTTON_WIDTH, "{entry:?}");
         }
     }
 
@@ -274,10 +287,10 @@ mod tests {
         let mut menu = Menu::default();
         press(&mut menu, 'k');
         assert_eq!(menu.cursor(), Entry::Resume);
-        for _ in 0..ENTRIES.len() + 2 {
+        for _ in 0..ENTRY_COUNT + 2 {
             press(&mut menu, 'j');
         }
-        assert_eq!(menu.cursor(), Entry::Quit);
+        assert_eq!(menu.cursor(), Entry::Shortcut(Shortcut::Quit));
     }
 
     #[test]
@@ -287,10 +300,10 @@ mod tests {
             press(&mut menu, '2'),
             Some(Effect::OpenSubMenu(Sub::Sessions))
         ));
-        assert!(matches!(press(&mut menu, '6'), Some(Effect::Quit)));
-        assert!(press(&mut menu, '7').is_none());
+        assert!(matches!(press(&mut menu, '8'), Some(Effect::Quit)));
+        assert!(press(&mut menu, '9').is_none());
         assert!(press(&mut menu, '0').is_none());
-        assert_eq!(menu.cursor(), Entry::Quit);
+        assert_eq!(menu.cursor(), Entry::Shortcut(Shortcut::Quit));
     }
 
     #[test]

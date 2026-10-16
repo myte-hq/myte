@@ -362,6 +362,10 @@ pub enum Effect {
     /// Show a sub-menu of the main menu.
     OpenSubMenu(Sub),
     ClosePopup,
+    /// Close the popup and show the console.
+    ShowConsole,
+    /// Show the help in place of the popup.
+    ShowHelp,
     /// Save the settings and switch the harness to the active provider in them.
     ApplyConfig(Box<ClientConfig>),
 }
@@ -390,6 +394,11 @@ impl Effect {
             Effect::SaveSessionAs(new_key) => save_session_as(state, new_key),
             Effect::OpenSubMenu(sub) => open_sub_menu(state, sub),
             Effect::ClosePopup => state.popup = None,
+            Effect::ShowConsole => {
+                state.popup = None;
+                state.data.show_console = true;
+            }
+            Effect::ShowHelp => state.popup = Some(Popup::Help(Help::default())),
             Effect::ApplyConfig(settings) => apply_settings(state, *settings),
         }
     }
@@ -2033,7 +2042,7 @@ mod tests {
 
         let mut state = app();
         state.on_action(Action::Global(Global::Close));
-        state.on_action(Action::Edit(Edit::Type('6')));
+        state.on_action(Action::Edit(Edit::Type('8')));
         assert!(state.quit);
     }
 }

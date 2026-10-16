@@ -1,17 +1,20 @@
+use std::borrow::Cow;
+
 use myte_core::icons;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Stylize;
+use ratatui::style::{Color, Stylize};
 use ratatui::text::{Line, Span, ToSpan};
 use ratatui::widgets::Widget;
 
 use myte_dm::session::Awaiting;
 
-use crate::components::menu::{Menu, SubMenu};
+use crate::components::menu::{ENTRY_COUNT, Menu, SubMenu};
 use crate::pane::Pane;
 use crate::pane::status::{JUMP_ACTION, JUMP_KEY};
 use crate::session::CheckpointId;
-use crate::state::{AppState, Popup};
+use crate::shortcut::{SHORTCUTS, Shortcut};
+use crate::state::{AppState, Detail, Popup};
 use crate::ui::{LEFT_RIGHT, MID_DOT, UP_DOWN};
 
 pub struct HintLine<'a> {
@@ -115,10 +118,27 @@ impl<'a> HintLine<'a> {
                             left.extend(left_keybind("Tab", "Timeline"));
                         }
                     }
+                    if matches!(state.pane.shown(), Pane::Chat(..) | Pane::Worker(..)) {
+                        let detail = state.data.detail;
+                        left.push(Span::from(MID_DOT));
+                        left.extend([
+                            "Ctrl+R".green(),
+                            ": ".gray(),
+                            detail.label().fg(detail_color(detail)).bold(),
+                        ]);
+                    }
                     if status.has_jump() {
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind(JUMP_KEY, JUMP_ACTION));
                     }
+                }
+                if state.data.streaming.is_streaming() {
+                    if state.data.streaming.interrupt.is_some() {
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("Ctrl+C", "Interrupt"));
+                    }
+                    left.push(Span::from(MID_DOT));
+                    left.extend(left_keybind("Ctrl+Z", "Cancel"));
                 }
             }
         }
@@ -132,44 +152,42 @@ impl<'a> HintLine<'a> {
             ]
         }
 
-        let mut right = Vec::new();
-        right.push("Ctrl+ ".gray());
+        let mut local = Vec::new();
         if matches!(state.pane.shown(), Pane::Hub(..) | Pane::Inspect(..)) {
-            right.extend(right_keybind("F", icons::search()));
+            local.extend(right_keybind("F", icons::search()));
         }
         if matches!(state.pane.shown(), Pane::Chat(..) | Pane::Worker(..)) {
-            right.extend(right_keybind("F", icons::find()));
-            right.extend(right_keybind("R", state.data.detail.label()));
+            local.extend(right_keybind("F", icons::find()));
         }
 
         let session = &state.data.session;
         let viewed = state.pane.shown().checkpoint();
         let checkpoint = session.tree.get(viewed);
-        let undoable = state.pane.allows_undo(session) && !session.is_locked(viewed);
+        let undoable = state.pane.allows_undo(session)
+            && !session.is_locked(viewed)
+            && !state.data.streaming.is_streaming();
         if undoable && checkpoint.is_some_and(|checkpoint| !checkpoint.nodes().is_empty()) {
-            right.extend(right_keybind("Z", icons::undo()));
+            local.extend(right_keybind("Z", icons::undo()));
         }
-
         if undoable && checkpoint.is_some_and(|checkpoint| !checkpoint.undone().is_empty()) {
-            right.extend(right_keybind("Y", icons::redo()));
+            local.extend(right_keybind("Y", icons::redo()));
         }
 
-        if !state.data.session.is_empty() && state.popup.is_none() {
-            right.extend(right_keybind("S", icons::save()));
-        }
+        let global = SHORTCUTS
+            .into_iter()
+            .filter(|&shortcut| shortcut.enabled(&state.data))
+            .filter(|&shortcut| {
+                shortcut != Shortcut::SaveAs
+                    || (!state.data.session.is_empty() && state.popup.is_none())
+            })
+            .flat_map(|shortcut| right_keybind(shortcut.key(), shortcut.icon()));
 
-        if state.data.streaming.is_streaming() {
-            if state.data.streaming.interrupt.is_some() {
-                right.extend(right_keybind("C", icons::paused()));
-            }
-            right.extend(right_keybind("Z", icons::stopped()));
+        let mut right = vec!["Ctrl+ ".gray()];
+        if !local.is_empty() {
+            right.extend(local);
+            right.push("\u{2502} ".dark_gray());
         }
-
-        right.extend(right_keybind("V", icons::config()));
-        right.extend(right_keybind("L", icons::console()));
-        right.extend(right_keybind("O", icons::session()));
-        right.extend(right_keybind("H", icons::help()));
-        right.extend(right_keybind("Q", icons::quit()));
+        right.extend(global);
 
         Self {
             left: Line::from(left),
@@ -178,10 +196,18 @@ impl<'a> HintLine<'a> {
     }
 }
 
+fn detail_color(detail: Detail) -> Color {
+    match detail {
+        Detail::Slim => Color::Cyan,
+        Detail::Tools => Color::Yellow,
+        Detail::Full => Color::Magenta,
+    }
+}
+
 /// Keys of the main menu and of its open sub-menu.
 fn menu_hints(menu: &Menu, state: &AppState, left: &mut Vec<Span<'static>>) {
-    fn keybind(key: &'static str, action: &'static str) -> [Span<'static>; 3] {
-        [key.green(), ": ".gray(), action.bold()]
+    fn keybind(key: impl Into<Cow<'static, str>>, action: &'static str) -> [Span<'static>; 3] {
+        [Span::from(key.into()).green(), ": ".gray(), action.bold()]
     }
 
     let leave = if menu.is_standalone() {
@@ -194,7 +220,7 @@ fn menu_hints(menu: &Menu, state: &AppState, left: &mut Vec<Span<'static>>) {
             let mut keys = vec![
                 keybind("Esc", "Resume"),
                 keybind(UP_DOWN, "Move"),
-                keybind("1-6", "Pick"),
+                keybind(format!("1-{ENTRY_COUNT}"), "Pick"),
             ];
             if menu.cursor().enabled(&state.data) {
                 keys.push(keybind("Enter", "Select"));

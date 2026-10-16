@@ -193,19 +193,20 @@ impl Hub {
 
 fn render_keys(locked: bool) -> Vec<Line<'static>> {
     let keys = [
-        (LEFT_RIGHT, "Parent / first child"),
-        ("1-9", "Child by number"),
-        ("Enter", "Chat"),
-        ("Tab", "Timeline"),
-        ("a", "Agents"),
         (
-            "c",
+            "Enter",
             if locked {
-                "Branch from here"
+                "View the locked Main Chat"
             } else {
-                "New child"
+                "Play in the Main Chat"
             },
         ),
+        ("Tab", "Timeline of agent actions"),
+        ("a", "List of agent runs"),
+        ("c", "Create a checkpoint branch"),
+        ("Switching between checkpoints:", ""),
+        (LEFT_RIGHT, "Parent / first child"),
+        ("1-9", "Child by number"),
     ];
     let key_width = keys.iter().map(|(key, _)| key.width()).max().unwrap_or(0);
     let lines = keys
