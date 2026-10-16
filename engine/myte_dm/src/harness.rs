@@ -1476,6 +1476,7 @@ mod silent_round_tests {
 #[cfg(test)]
 mod context_tests {
     use super::*;
+    use crate::config::Thinking;
     use crate::persona::{Role, TemplateRef};
     use crate::provider::ProviderChoice;
     use crate::session::{GameMode, Reply};
@@ -1489,6 +1490,9 @@ mod context_tests {
             master_model_id: "master-model".into(),
             worker_model_id: "worker-model".into(),
             scout_model_id: "scout-model".into(),
+            master_thinking: Default::default(),
+            worker_thinking: Default::default(),
+            scout_thinking: Default::default(),
         })
         .unwrap();
         harness.add_template("preamble/test.md", "You are a test in {{ mode }} mode.");
@@ -1563,5 +1567,98 @@ mod context_tests {
         assert_eq!(output.context.as_deref(), Some(&master));
         assert_eq!(output.worker_contexts.len(), 1);
         assert_eq!(output.worker_contexts[&worker], worker_cx);
+    }
+
+    /// The JSON body of the one completion request a master agent at `thinking`
+    /// sends to Ollama's OpenAI-compatible API.
+    async fn sent_body(thinking: Thinking) -> serde_json::Value {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut bytes = Vec::new();
+            let mut chunk = [0u8; 4096];
+            let (head, length) = loop {
+                let read = socket.read(&mut chunk).await.unwrap();
+                bytes.extend_from_slice(&chunk[..read]);
+                let text = String::from_utf8_lossy(&bytes);
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text[..end]
+                        .lines()
+                        .find_map(|line| {
+                            let (name, value) = line.split_once(':')?;
+                            name.eq_ignore_ascii_case("content-length")
+                                .then(|| value.trim().parse::<usize>().unwrap())
+                        })
+                        .unwrap_or(0);
+                    break (end + 4, length);
+                }
+            };
+            while bytes.len() < head + length {
+                let read = socket.read(&mut chunk).await.unwrap();
+                bytes.extend_from_slice(&chunk[..read]);
+            }
+            let reply = serde_json::json!({
+                "id": "c0",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "master-model",
+                "choices": [{
+                    "index": 0,
+                    "message": { "role": "assistant", "content": "ok" },
+                    "finish_reason": "stop",
+                }],
+                "usage": { "prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2 },
+            })
+            .to_string();
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+            serde_json::from_slice(&bytes[head..head + length]).unwrap()
+        });
+
+        let mut harness = Harness::new(Config {
+            provider_choice: ProviderChoice::Ollama,
+            base_url: format!("http://{address}"),
+            api_key: String::new(),
+            master_model_id: "master-model".into(),
+            worker_model_id: "worker-model".into(),
+            scout_model_id: "scout-model".into(),
+            master_thinking: thinking,
+            worker_thinking: Thinking::Default,
+            scout_thinking: Thinking::Default,
+        })
+        .unwrap();
+        harness.add_template("preamble/test.md", "You are a test in {{ mode }} mode.");
+        harness.add_template("docs/session.md", "Seat: {{ session.seat }}");
+        let (tx, _rx) = futures::channel::mpsc::unbounded();
+        let (_, env) = harness
+            .prepare_round(&input(), EventSink::from_sender(tx))
+            .unwrap();
+        let (agent, context) = env
+            .factory
+            .build_agent(persona(Role::Master), &env)
+            .unwrap();
+        assert_eq!(context.thinking, thinking);
+        let _ = agent.prompt("hi").await;
+        server.await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_thinking_level_reaches_the_ollama_wire() {
+        assert_eq!(sent_body(Thinking::High).await["reasoning_effort"], "high");
+        assert_eq!(sent_body(Thinking::Off).await["reasoning_effort"], "none");
+        assert!(
+            sent_body(Thinking::Default)
+                .await
+                .get("reasoning_effort")
+                .is_none()
+        );
     }
 }

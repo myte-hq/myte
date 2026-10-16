@@ -892,6 +892,9 @@ mod tests {
             master_model_id: "unused".into(),
             worker_model_id: "unused".into(),
             scout_model_id: "unused".into(),
+            master_thinking: Default::default(),
+            worker_thinking: Default::default(),
+            scout_thinking: Default::default(),
         })
         .unwrap();
         let templates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../templates");

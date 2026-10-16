@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use tera::Tera;
 use ts_rs::TS;
 
-use crate::config::Config;
+use crate::config::{Config, Thinking};
 use crate::event::{CallBook, EventSink, PromptEvent};
 use crate::fold::TranscriptFold;
 use crate::message::{Message, ToolResult};
@@ -397,6 +397,9 @@ pub struct AgentContext {
     /// Display name of the persona.
     pub persona: String,
     pub model_id: String,
+    /// The thinking level the agent asked its model for.
+    #[serde(default)]
+    pub thinking: Thinking,
     pub preamble: RenderedDoc,
     /// The context docs, in the order the agent got them.
     pub docs: Vec<RenderedDoc>,
@@ -434,16 +437,17 @@ impl AgentFactory {
 
     /// Render the preamble and context documents of a persona against the current campaign
     /// and the session JSON of the round.
-    /// Picks `master_model_id`, `worker_model_id` or `scout_model_id` from the config based on the persona.
+    /// Picks the model id and the thinking level of the persona role from the config.
     fn render_agent_context(&self, persona: &Persona) -> Result<AgentContext, tera::Error> {
         let tera_cx = templating::create_tera_context(&self.round_cx, &self.state);
 
-        let model_id = match persona.role {
-            Role::Master => &self.config.master_model_id,
-            Role::Worker => &self.config.worker_model_id,
-            Role::Scout => &self.config.scout_model_id,
-        }
-        .clone();
+        let config = &self.config;
+        let (model_id, thinking) = match persona.role {
+            Role::Master => (&config.master_model_id, config.master_thinking),
+            Role::Worker => (&config.worker_model_id, config.worker_thinking),
+            Role::Scout => (&config.scout_model_id, config.scout_thinking),
+        };
+        let model_id = model_id.clone();
 
         let render = |template: &str| -> Result<RenderedDoc, tera::Error> {
             Ok(RenderedDoc {
@@ -461,6 +465,7 @@ impl AgentFactory {
         Ok(AgentContext {
             persona: persona.name.to_string(),
             model_id,
+            thinking,
             preamble,
             docs,
         })
@@ -509,7 +514,11 @@ impl AgentFactory {
                 calls: env.calls.clone(),
             })
             .tool_server_handle(server.run());
-        if let Some(params) = self.config.provider_choice.agent_params(&agent_cx.model_id) {
+        if let Some(reasoning) = agent_cx.thinking.reasoning() {
+            builder = builder.reasoning(reasoning);
+        }
+        let provider_choice = &self.config.provider_choice;
+        if let Some(params) = provider_choice.agent_params(&agent_cx.model_id, agent_cx.thinking) {
             builder = builder.additional_params(params);
         }
         let agent = agent_cx

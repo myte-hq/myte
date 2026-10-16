@@ -2,6 +2,7 @@ use myte_core::icons;
 use std::cell::Cell;
 use std::path::PathBuf;
 
+use myte_dm::config::Thinking;
 use myte_dm::models::{ModelChoice, ModelListing, ModelSource};
 use myte_dm::provider::ProviderChoice;
 use myte_dm::provider::auth::{self, Credentials, DeviceCode};
@@ -22,7 +23,7 @@ use crate::ui::{INTERACTIVE, SELECTED};
 
 const LABEL_WIDTH: u16 = 14;
 const POPUP_WIDTH: u16 = 72;
-const POPUP_HEIGHT: u16 = 17;
+const POPUP_HEIGHT: u16 = 20;
 /// The browser sign-in shows a long URL and the steps below it.
 const BROWSER_POPUP_HEIGHT: u16 = 24;
 const PICKER_FOOTER_HEIGHT: u16 = 3;
@@ -35,18 +36,24 @@ enum Field {
     Credential,
     BaseUrl,
     MasterModel,
+    MasterThinking,
     WorkerModel,
+    WorkerThinking,
     ScoutModel,
+    ScoutThinking,
     Apply,
 }
 
-const FIELDS: [Field; 7] = [
+const FIELDS: [Field; 10] = [
     Field::Provider,
     Field::Credential,
     Field::BaseUrl,
     Field::MasterModel,
+    Field::MasterThinking,
     Field::WorkerModel,
+    Field::WorkerThinking,
     Field::ScoutModel,
+    Field::ScoutThinking,
     Field::Apply,
 ];
 
@@ -136,6 +143,9 @@ pub struct SettingsMenu {
     master_model: TextInputState,
     worker_model: TextInputState,
     scout_model: TextInputState,
+    master_thinking: Thinking,
+    worker_thinking: Thinking,
+    scout_thinking: Thinking,
     account: Account,
     oauth_root: Option<PathBuf>,
     task_tx: UnboundedSender<TaskEvent>,
@@ -173,6 +183,9 @@ impl SettingsMenu {
             master_model: TextInputState::new(),
             worker_model: TextInputState::new(),
             scout_model: TextInputState::new(),
+            master_thinking: Thinking::Default,
+            worker_thinking: Thinking::Default,
+            scout_thinking: Thinking::Default,
             account: Account::SignedOut,
             oauth_root,
             task_tx,
@@ -219,6 +232,9 @@ impl SettingsMenu {
         self.master_model.text = profile.master_model_id;
         self.worker_model.text = profile.worker_model_id;
         self.scout_model.text = profile.scout_model_id;
+        self.master_thinking = profile.master_thinking;
+        self.worker_thinking = profile.worker_thinking;
+        self.scout_thinking = profile.scout_thinking;
     }
 
     fn store_inputs(&mut self) {
@@ -228,6 +244,9 @@ impl SettingsMenu {
             master_model_id: self.master_model.text.clone(),
             worker_model_id: self.worker_model.text.clone(),
             scout_model_id: self.scout_model.text.clone(),
+            master_thinking: self.master_thinking,
+            worker_thinking: self.worker_thinking,
+            scout_thinking: self.scout_thinking,
         };
         self.settings.provider.set_profile(&self.provider, profile);
     }
@@ -247,6 +266,31 @@ impl SettingsMenu {
 
     /// True when the credential row is a text field, false when it shows the account.
     /// Anthropic shows the account while it holds a login or starts one.
+    /// The thinking level a thinking row edits. `None` for every other row.
+    fn thinking_mut(&mut self, field: Field) -> Option<&mut Thinking> {
+        match field {
+            Field::MasterThinking => Some(&mut self.master_thinking),
+            Field::WorkerThinking => Some(&mut self.worker_thinking),
+            Field::ScoutThinking => Some(&mut self.scout_thinking),
+            _ => None,
+        }
+    }
+
+    fn thinking(&self, field: Field) -> Option<Thinking> {
+        match field {
+            Field::MasterThinking => Some(self.master_thinking),
+            Field::WorkerThinking => Some(self.worker_thinking),
+            Field::ScoutThinking => Some(self.scout_thinking),
+            _ => None,
+        }
+    }
+
+    fn step_thinking(&mut self, step: isize) {
+        if let Some(level) = self.thinking_mut(self.field()) {
+            *level = level.step(step);
+        }
+    }
+
     fn credential_is_input(&self) -> bool {
         if self.provider.uses_oauth() {
             return false;
@@ -288,7 +332,8 @@ impl SettingsMenu {
                     Select::Down | Select::Next => self.move_focus(1),
                     Select::Left if self.field() == Field::Provider => self.switch_provider(-1),
                     Select::Right if self.field() == Field::Provider => self.switch_provider(1),
-                    _ => {}
+                    Select::Left => self.step_thinking(-1),
+                    Select::Right => self.step_thinking(1),
                 }
                 None
             }
@@ -648,6 +693,9 @@ impl SettingsMenu {
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
             Constraint::Min(0),
         ])
         .split(inner);
@@ -669,7 +717,7 @@ impl SettingsMenu {
         }
 
         let message = Paragraph::new(Text::from(self.message())).wrap(Wrap { trim: true });
-        frame.render_widget(message, rows[8]);
+        frame.render_widget(message, rows[FIELDS.len() + 1]);
     }
 
     fn render_picker(&self, frame: &mut Frame, area: Rect, picker: &Picker) {
@@ -769,6 +817,7 @@ impl SettingsMenu {
             Field::MasterModel => "Master model",
             Field::WorkerModel => "Worker model",
             Field::ScoutModel => "Scout model",
+            Field::MasterThinking | Field::WorkerThinking | Field::ScoutThinking => "  thinking",
             Field::Apply => "",
         };
         let label_style = if focused {
@@ -873,6 +922,33 @@ impl SettingsMenu {
             Field::MasterModel => text_field(&self.master_model, "(required)", false),
             Field::WorkerModel => text_field(&self.worker_model, "(same as master)", false),
             Field::ScoutModel => text_field(&self.scout_model, "(same as worker)", false),
+            Field::MasterThinking | Field::WorkerThinking | Field::ScoutThinking => {
+                let level = self.thinking(field).unwrap_or_default();
+                let arrows = if focused {
+                    Color::Yellow
+                } else {
+                    Color::DarkGray
+                };
+                let shown = if level == Thinking::Default {
+                    Span::from("model default").dark_gray()
+                } else {
+                    Span::from(level.id()).bold()
+                };
+                (
+                    vec![
+                        Span::styled(
+                            format!("{} ", icons::caret_left()),
+                            Style::default().fg(arrows),
+                        ),
+                        shown,
+                        Span::styled(
+                            format!(" {}", icons::caret_right()),
+                            Style::default().fg(arrows),
+                        ),
+                    ],
+                    None,
+                )
+            }
             Field::Apply => (Vec::new(), None),
         }
     }
@@ -922,6 +998,12 @@ impl SettingsMenu {
         ) {
             return vec![Line::from(
                 "Enter lists the models of this provider. You can also type an id.".gray(),
+            )];
+        }
+        if self.thinking(self.field()).is_some() {
+            return vec![Line::from(
+                "Left and Right set how much the model thinks. A level the provider or model cannot take fails the round."
+                    .gray(),
             )];
         }
         if self.provider.can_sign_in() {
@@ -1147,6 +1229,33 @@ mod tests {
         assert_eq!(config.master_model_id, "claude-x");
         assert_eq!(config.worker_model_id, "claude-x");
         assert_eq!(config.scout_model_id, "claude-x");
+    }
+
+    #[test]
+    fn arrows_on_a_thinking_row_cycle_the_level_and_apply_keeps_it() {
+        let mut popup = popup_in("myte_cfg_thinking");
+        goto(&mut popup, ProviderChoice::Ollama);
+        popup.master_model.text = "kimi-k3".into();
+        popup.focus_on(Field::MasterThinking);
+        press(&mut popup, Select::Right);
+        press(&mut popup, Select::Right);
+        assert_eq!(popup.master_thinking, Thinking::Minimal);
+        press(&mut popup, Select::Left);
+        assert_eq!(popup.master_thinking, Thinking::Off);
+        assert!(screen(&popup).contains("off"));
+
+        popup.focus_on(Field::ScoutThinking);
+        press(&mut popup, Select::Left);
+        assert_eq!(popup.scout_thinking, Thinking::Max);
+        assert_eq!(popup.worker_thinking, Thinking::Default);
+
+        let Some(Effect::ApplyConfig(settings)) = popup.on_action(Action::SubmitNew) else {
+            panic!("expected ApplyConfig");
+        };
+        let config = settings.provider.config_in(None);
+        assert_eq!(config.master_thinking, Thinking::Off);
+        assert_eq!(config.worker_thinking, Thinking::Default);
+        assert_eq!(config.scout_thinking, Thinking::Max);
     }
 
     #[test]

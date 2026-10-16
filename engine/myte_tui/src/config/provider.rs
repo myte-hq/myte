@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use myte_dm::config::Config;
+use myte_dm::config::{Config, Thinking};
 use myte_dm::provider::ProviderChoice;
 use myte_dm::provider::auth;
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,9 @@ pub struct ProviderProfile {
     pub master_model_id: String,
     pub worker_model_id: String,
     pub scout_model_id: String,
+    pub master_thinking: Thinking,
+    pub worker_thinking: Thinking,
+    pub scout_thinking: Thinking,
 }
 
 impl ProviderProfile {
@@ -27,6 +30,7 @@ impl ProviderProfile {
             master_model_id: self.master_model_id.trim().to_string(),
             worker_model_id: self.worker_model_id.trim().to_string(),
             scout_model_id: self.scout_model_id.trim().to_string(),
+            ..self.clone()
         }
     }
 }
@@ -51,6 +55,8 @@ impl Default for ProviderConfig {
 impl ProviderConfig {
     /// Read the environment variables `PROVIDER`, `BASE_URL`, `API_KEY`, `MODEL_ID`,
     /// `MASTER_MODEL_ID`, `WORKER_MODEL_ID` and `SCOUT_MODEL_ID`.
+    /// `THINKING`, `MASTER_THINKING`, `WORKER_THINKING` and `SCOUT_THINKING`
+    /// take the same shape. An unknown thinking level is ignored.
     pub fn from_env() -> Self {
         let var = |name: &str| std::env::var(name).ok();
         let active = var("PROVIDER")
@@ -73,6 +79,15 @@ impl ProviderConfig {
         if let Some(value) = var("SCOUT_MODEL_ID").or(model) {
             profile.scout_model_id = value;
         }
+        let thinking = |name: &str| {
+            var(name)
+                .or_else(|| var("THINKING"))
+                .and_then(|value| Thinking::parse(&value))
+                .unwrap_or_default()
+        };
+        profile.master_thinking = thinking("MASTER_THINKING");
+        profile.worker_thinking = thinking("WORKER_THINKING");
+        profile.scout_thinking = thinking("SCOUT_THINKING");
         let mut provider = Self {
             active: active.clone(),
             providers: BTreeMap::new(),
@@ -128,6 +143,9 @@ impl ProviderConfig {
             master_model_id: profile.master_model_id,
             worker_model_id: worker,
             scout_model_id: scout,
+            master_thinking: profile.master_thinking,
+            worker_thinking: profile.worker_thinking,
+            scout_thinking: profile.scout_thinking,
         }
     }
 
@@ -167,6 +185,31 @@ mod tests {
         assert_eq!(config.master_model_id, "m");
         assert_eq!(config.worker_model_id, "m");
         assert_eq!(config.scout_model_id, "m");
+    }
+
+    #[test]
+    fn thinking_levels_reach_the_config_per_role() {
+        let mut provider = ProviderConfig::default();
+        provider.set_profile(
+            &ProviderChoice::Copilot,
+            ProviderProfile {
+                master_model_id: "m".into(),
+                master_thinking: Thinking::High,
+                scout_thinking: Thinking::Off,
+                ..ProviderProfile::default()
+            },
+        );
+        let config = provider.config_in(None);
+        assert_eq!(config.master_thinking, Thinking::High);
+        assert_eq!(config.worker_thinking, Thinking::Default);
+        assert_eq!(config.scout_thinking, Thinking::Off);
+    }
+
+    #[test]
+    fn a_profile_saved_before_thinking_reads_as_default() {
+        let profile: ProviderProfile =
+            serde_json::from_str(r#"{"api_key":"k","master_model_id":"m"}"#).unwrap();
+        assert_eq!(profile.master_thinking, Thinking::Default);
     }
 
     #[test]

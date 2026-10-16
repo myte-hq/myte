@@ -11,6 +11,29 @@ function env(...keys: string[]): string {
   throw new Error(`Missing env var: none of [${keys.join(", ")}] is set`)
 }
 
+const THINKING: readonly Dm.Thinking[] = [
+  "default",
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]
+
+function thinking(...keys: string[]): Dm.Thinking {
+  for (const key of keys) {
+    const v = process.env[key]
+    if (v === undefined) continue
+    if (!THINKING.includes(v as Dm.Thinking)) {
+      throw new Error(`Invalid ${key}: "${v}" is not one of [${THINKING.join(", ")}]`)
+    }
+    return v as Dm.Thinking
+  }
+  return "default"
+}
+
 const config: Dm.Config = {
   provider_choice: env("PROVIDER") as Dm.ProviderChoice,
   base_url: env("PROVIDER_BASE_URL", "BASE_URL"),
@@ -35,6 +58,26 @@ const config: Dm.Config = {
     "PROVIDER_MODEL_ID",
     "MODEL_ID",
   ),
+  master_thinking: thinking(
+    "PROVIDER_MASTER_THINKING",
+    "MASTER_THINKING",
+    "PROVIDER_THINKING",
+    "THINKING",
+  ),
+  worker_thinking: thinking(
+    "PROVIDER_WORKER_THINKING",
+    "WORKER_THINKING",
+    "PROVIDER_THINKING",
+    "THINKING",
+  ),
+  scout_thinking: thinking(
+    "PROVIDER_SCOUT_THINKING",
+    "SCOUT_THINKING",
+    "PROVIDER_WORKER_THINKING",
+    "WORKER_THINKING",
+    "PROVIDER_THINKING",
+    "THINKING",
+  ),
 }
 
 export const harness = new MyteHarness(config)
@@ -55,9 +98,7 @@ function isPromptEvent(v: unknown): v is Dm.StreamEvent {
     typeof v === "object" &&
     v !== null &&
     "type" in v &&
-    ((v as any).type === "prompt" ||
-      (v as any).type === "harness" ||
-      (v as any).type === "end")
+    ((v as any).type === "prompt" || (v as any).type === "harness" || (v as any).type === "end")
   )
 }
 

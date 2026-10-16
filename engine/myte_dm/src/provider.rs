@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
 
-use crate::config::Config;
+use crate::config::{Config, Thinking};
 use crate::harness::HarnessResult;
 use crate::provider::auth::{CredentialHandle, Credentials};
 
@@ -137,14 +137,16 @@ impl ProviderChoice {
         matches!(self, ProviderChoice::Ollama)
     }
 
-    /// Extra request parameters for an agent on `model_id`.
+    /// Extra request parameters for an agent on `model_id` at the level `thinking`.
     ///
     /// Anthropic models with adaptive thinking get it turned on with summarized text.
     /// Newer models omit the thinking text by default, and some keep thinking off.
     /// Models without adaptive thinking (e.g. Haiku 4.5) reject it, so they get nothing.
-    pub fn agent_params(&self, model_id: &str) -> Option<Value> {
+    /// [`Thinking::Off`] gets nothing too: these parameters merge over the typed
+    /// reasoning option, and would turn thinking on again.
+    pub fn agent_params(&self, model_id: &str, thinking: Thinking) -> Option<Value> {
         match self {
-            ProviderChoice::Anthropic => claude_spec(model_id)
+            ProviderChoice::Anthropic if thinking != Thinking::Off => claude_spec(model_id)
                 .is_none_or(|spec| spec.compat.adaptive_thinking)
                 .then(|| json!({ "thinking": { "type": "adaptive", "display": "summarized" } })),
             _ => None,
@@ -307,6 +309,9 @@ mod tests {
             master_model_id: "m".into(),
             worker_model_id: "m".into(),
             scout_model_id: "m".into(),
+            master_thinking: Default::default(),
+            worker_thinking: Default::default(),
+            scout_thinking: Default::default(),
         };
         let client = ProviderClient::new(&config).unwrap();
         let handle = client.credentials();

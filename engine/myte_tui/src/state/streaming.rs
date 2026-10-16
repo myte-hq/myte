@@ -503,6 +503,7 @@ pub(crate) mod tests {
         AgentContext {
             persona: persona.to_string(),
             model_id: "model".to_string(),
+            thinking: Default::default(),
             preamble: RenderedDoc {
                 template: "preamble/test.md".to_string(),
                 text: format!("You are {persona}."),
