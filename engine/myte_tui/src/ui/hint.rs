@@ -171,10 +171,6 @@ impl<'a> HintLine<'a> {
         let global = SHORTCUTS
             .into_iter()
             .filter(|&shortcut| shortcut.enabled(&state.data))
-            .filter(|&shortcut| {
-                shortcut != Shortcut::Save
-                    || (!state.data.session.is_empty() && state.popup.is_none())
-            })
             .flat_map(|shortcut| right_keybind(shortcut.key(), shortcut.icon()));
 
         let mut right = vec!["Ctrl+ ".gray()];

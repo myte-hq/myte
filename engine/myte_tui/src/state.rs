@@ -1803,7 +1803,7 @@ mod tests {
         assert_eq!(state.data.session.tree[&root].nodes().len(), 2);
 
         let screen = screen(&mut state);
-        assert!(screen.contains("This checkpoint is stamped."), "{screen}");
+        assert!(screen.contains("This checkpoint is locked."), "{screen}");
         let hints = screen.lines().last().unwrap();
         assert!(hints.contains("Ctrl+G: Active"), "{hints}");
 

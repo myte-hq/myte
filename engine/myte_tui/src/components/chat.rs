@@ -336,7 +336,7 @@ fn locked_lines(stamp: &str, jump: bool, width: usize) -> Vec<Line<'static>> {
     let mut lines = vec![
         Line::from(stamp.to_string().magenta()),
         Line::from(
-            "This checkpoint is stamped. Its chat is read-only. Press c in the hub to branch from it.",
+            "This checkpoint is locked. Its chat is read-only. Press c in the hub to branch from it.",
         ),
     ];
     lines.extend(jump.then(jump_line));

@@ -202,9 +202,7 @@ impl CreateBranch {
         let mut top = vec![Line::from(vec!["Mode: ".gray(), mode_label(&self.mode)])];
         top.push(Line::default());
         top.extend(wrap(
-            "Describe the current checkpoint: what happened in it. \
-             The stamp labels it in the tree, and the checkpoint locks."
-                .gray(),
+            "Give the current checkpoint a stamp so you can remember what happened in it.".gray(),
             width,
         ));
         top.push(Line::default());
@@ -212,8 +210,7 @@ impl CreateBranch {
         let note = if self.stamp_missing && self.stamp.text.trim().is_empty() {
             "Write a stamp first.".red().italic()
         } else {
-            "The branch gets the last reply here as context. Its kickoff asks the agent \
-             to read up on the lore. You can replace that message before the kickoff starts."
+            "A new checkpoint will be created with an empty chat history."
                 .dark_gray()
                 .italic()
         };
