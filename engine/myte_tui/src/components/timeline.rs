@@ -343,6 +343,7 @@ impl Committed {
                     }
                     NodeKind::Lock { stamp } => Step::Lock(stamp),
                     NodeKind::Import { key, .. } => Step::Import(key),
+                    NodeKind::Fault { message } => Step::Fault(message),
                 };
                 (node.at(), step)
             })
@@ -376,6 +377,13 @@ impl Committed {
                 Step::Import(key) => {
                     rows.push(Row::Divider(RoundLabel::Imported(*at)));
                     rows.push(Row::Events(vec![(0, key.to_string().cyan())]));
+                }
+                Step::Fault(message) => {
+                    rows.push(Row::Divider(RoundLabel::Faulted(*at)));
+                    rows.push(Row::Events(vec![(
+                        0,
+                        format!("{} {message}", icons::failure()).red(),
+                    )]));
                 }
             }
         }
@@ -552,6 +560,8 @@ enum Step<'a> {
     Lock(&'a str),
     /// The key of the imported campaign file.
     Import(&'a str),
+    /// The error of a round that stopped.
+    Fault(&'a str),
 }
 
 /// One round as the walk reads it: a committed transcript, or the round in flight.

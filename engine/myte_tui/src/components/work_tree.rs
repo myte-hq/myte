@@ -33,6 +33,7 @@ pub enum RoundLabel {
     Round(usize, Timestamp),
     Locked(Timestamp),
     Imported(Timestamp),
+    Faulted(Timestamp),
     Live(usize, Instant),
 }
 
@@ -42,6 +43,7 @@ impl RoundLabel {
             RoundLabel::Round(n, at) => format!("Round {n} · {}", age(*at)),
             RoundLabel::Locked(at) => format!("Locked · {}", age(*at)),
             RoundLabel::Imported(at) => format!("Imported · {}", age(*at)),
+            RoundLabel::Faulted(at) => format!("Fault · {}", age(*at)),
             RoundLabel::Live(n, started) => {
                 let elapsed = Duration::from_secs(started.elapsed().as_secs());
                 format!(
@@ -57,6 +59,7 @@ impl RoundLabel {
             RoundLabel::Round(..) => Style::new().gray().bold(),
             RoundLabel::Locked(..) => Style::new().magenta().bold(),
             RoundLabel::Imported(..) => Style::new().cyan().bold(),
+            RoundLabel::Faulted(..) => Style::new().red().bold(),
             RoundLabel::Live(..) => Style::new().yellow().bold(),
         }
     }

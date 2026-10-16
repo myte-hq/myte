@@ -46,11 +46,8 @@ pub struct Checkpoint {
     /// Each node is created as a self contained event applied to the checkpoint.
     nodes: Vec<Node>,
     /// Nodes removed by undo, in restore order: the last element comes back first.
+    /// A lock keeps them: they stay on record, but redo cannot restore them.
     redo: Vec<Node>,
-    /// The error of a round that stopped before the engine could end it: the engine
-    /// did not start it, or the client failed. No node holds such a round. Not saved.
-    #[serde(skip)]
-    pub error: Option<String>,
 }
 
 impl Default for Checkpoint {
@@ -69,7 +66,6 @@ impl Default for Checkpoint {
             },
             nodes: Vec::new(),
             redo: Vec::new(),
-            error: None,
         }
     }
 }
@@ -136,16 +132,19 @@ impl Checkpoint {
     }
 
     /// What the engine currently expects as its input format for the next round.
-    /// A locked checkpoint awaits nothing. An import keeps the `Awaiting` of the node before it.
+    /// A locked checkpoint awaits nothing. An import or a fault keeps the `Awaiting`
+    /// of the node before it.
     pub fn awaiting(&self) -> &Awaiting {
         let last = (self.nodes.iter().rev())
             .map(|node| &node.kind)
-            .find(|kind| !matches!(kind, NodeKind::Import { .. }));
+            .find(|kind| !kind.is_passive());
         match last {
             None => &self.initial,
             Some(NodeKind::Round(round)) => &round.next,
             Some(NodeKind::Lock { .. }) => &NOTHING,
-            Some(NodeKind::Import { .. }) => unreachable!("imports are skipped"),
+            Some(NodeKind::Import { .. } | NodeKind::Fault { .. }) => {
+                unreachable!("passive nodes are skipped")
+            }
         }
     }
 
@@ -163,13 +162,19 @@ impl Checkpoint {
         self.stamp().is_some()
     }
 
-    /// The error to show for this checkpoint: a round that stopped, or the
-    /// failure that the next round recovers from.
+    /// The error to show for this checkpoint: the fault of a round that stopped, or the
+    /// failure that the next round recovers from. An import does not hide a fault.
     pub fn failure(&self) -> Option<&str> {
-        self.error.as_deref().or(match self.awaiting() {
+        let last = (self.nodes.iter().rev())
+            .map(|node| &node.kind)
+            .find(|kind| !matches!(kind, NodeKind::Import { .. }));
+        if let Some(NodeKind::Fault { message }) = last {
+            return Some(message);
+        }
+        match self.awaiting() {
             Awaiting::Recover { failure, .. } => Some(failure.as_str()),
             _ => None,
-        })
+        }
     }
 
     /// Append a round node, clobbering any redo history.
@@ -184,17 +189,27 @@ impl Checkpoint {
         self.push(NodeKind::Import { key, campaign })
     }
 
+    /// Append a fault node: a round that stopped before the engine could end it.
+    /// The chat, the campaign and the `Awaiting` stay as they are, and redo keeps its nodes.
+    /// Returns false on a locked checkpoint.
+    pub fn fault(&mut self, message: String) -> bool {
+        self.push(NodeKind::Fault { message })
+    }
+
     /// Lock this checkpoint with a stamp. Returns false when it is locked already:
-    /// a checkpoint keeps its first stamp.
+    /// a checkpoint keeps its first stamp. The undone nodes stay on record.
     pub fn lock(&mut self, stamp: String) -> bool {
         self.push(NodeKind::Lock { stamp })
     }
 
+    /// Only a round or an import clears the redo stack.
     fn push(&mut self, kind: NodeKind) -> bool {
         if self.is_locked() {
             return false;
         }
-        self.redo.clear();
+        if matches!(kind, NodeKind::Round(..) | NodeKind::Import { .. }) {
+            self.redo.clear();
+        }
         self.nodes.push(Node {
             id: NodeId::mint(),
             at: Timestamp::now(),
@@ -205,12 +220,10 @@ impl Checkpoint {
 
     /// Rewind the latest live node onto the redo stack, and swap its [`Round::input`] with
     /// `input`. Returns false at the checkpoint root and on a locked checkpoint.
-    /// Clears the error: it belongs to the state before the move.
     pub fn undo(&mut self, input: &mut String) -> bool {
         if self.is_locked() {
             return false;
         }
-        self.error = None;
         match self.nodes.pop() {
             Some(mut node) => {
                 node.swap_input(input);
@@ -222,12 +235,11 @@ impl Checkpoint {
     }
 
     /// Restore the most recently undone node, and swap its [`Round::input`] with `input`.
-    /// Returns false when the redo stack is empty. Clears the error, as undo does.
+    /// Returns false when the redo stack is empty.
     pub fn redo(&mut self, input: &mut String) -> bool {
         if self.is_locked() {
             return false;
         }
-        self.error = None;
         match self.redo.pop() {
             Some(mut node) => {
                 node.swap_input(input);
@@ -321,7 +333,7 @@ impl Node {
     pub fn round(&self) -> Option<&Round> {
         match &self.kind {
             NodeKind::Round(round) => Some(round),
-            NodeKind::Lock { .. } | NodeKind::Import { .. } => None,
+            NodeKind::Lock { .. } | NodeKind::Import { .. } | NodeKind::Fault { .. } => None,
         }
     }
 
@@ -330,7 +342,7 @@ impl Node {
         match &self.kind {
             NodeKind::Round(round) => round.campaign.as_deref(),
             NodeKind::Import { campaign, .. } => Some(campaign),
-            NodeKind::Lock { .. } => None,
+            NodeKind::Lock { .. } | NodeKind::Fault { .. } => None,
         }
     }
 
@@ -356,6 +368,17 @@ pub enum NodeKind {
         key: String,
         campaign: Box<Campaign>,
     },
+    /// A round that stopped before the engine could end it: the engine did not start it,
+    /// or the client failed. Nothing of the round commits. The chat and the `Awaiting`
+    /// stay as they are.
+    Fault { message: String },
+}
+
+impl NodeKind {
+    /// A passive node keeps the `Awaiting` of the node before it.
+    fn is_passive(&self) -> bool {
+        matches!(self, NodeKind::Import { .. } | NodeKind::Fault { .. })
+    }
 }
 
 /// One round on a checkpoint, as the engine ended it.
@@ -539,11 +562,46 @@ pub(crate) mod tests {
         checkpoint.append_round(failed(&Awaiting::Message));
         assert_eq!(checkpoint.failure(), Some("boom"));
 
-        checkpoint.error = Some("no engine".to_string());
+        assert!(checkpoint.fault("no engine".to_string()));
+        assert_eq!(checkpoint.failure(), Some("no engine"));
+        checkpoint.import("saved".to_string(), Box::default());
         assert_eq!(checkpoint.failure(), Some("no engine"));
 
         checkpoint.undo(&mut String::new());
+        checkpoint.undo(&mut String::new());
+        assert_eq!(checkpoint.failure(), Some("boom"));
+        checkpoint.undo(&mut String::new());
         assert_eq!(checkpoint.failure(), None);
+    }
+
+    #[test]
+    fn a_fault_keeps_the_awaiting_and_the_redo_stack() {
+        let mut checkpoint = Checkpoint::default();
+        checkpoint.append_round(Round {
+            input: "first".to_string(),
+            ..completed()
+        });
+        checkpoint.append_round(completed());
+        checkpoint.undo(&mut String::new());
+
+        let mut input = "draft".to_string();
+        assert!(checkpoint.fault("no engine".to_string()));
+        assert!(matches!(checkpoint.awaiting(), Awaiting::Message));
+        assert_eq!(checkpoint.undone().len(), 1);
+        assert!(checkpoint.chat(None).is_empty());
+
+        assert!(checkpoint.undo(&mut input));
+        assert_eq!(input, "draft");
+        assert_eq!(checkpoint.undone().len(), 2);
+    }
+
+    #[test]
+    fn a_fault_survives_a_save() {
+        let mut checkpoint = Checkpoint::default();
+        checkpoint.fault("no engine".to_string());
+        let json = serde_json::to_string(&checkpoint).unwrap();
+        let loaded: Checkpoint = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.failure(), Some("no engine"));
     }
 
     #[test]
@@ -652,7 +710,7 @@ pub(crate) mod tests {
         assert_eq!(checkpoint.stamp(), None);
 
         assert!(checkpoint.lock("At the gate".to_string()));
-        assert!(checkpoint.undone().is_empty());
+        assert_eq!(checkpoint.undone().len(), 1);
         assert_eq!(checkpoint.stamp(), Some("At the gate"));
         assert!(matches!(checkpoint.awaiting(), Awaiting::Nothing));
 

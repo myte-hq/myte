@@ -839,13 +839,20 @@ fn interrupt_streaming(state: &mut AppState) {
     }
 }
 
-/// The round stopped before the engine could end it. Nothing commits, as
-/// with a cancel: the typed text goes back into the input. The error stays
-/// on the checkpoint until the next round starts.
+/// The round stopped before the engine could end it. Nothing of the round commits, as
+/// with a cancel: the typed text goes back into the input. A fault node keeps the error.
 fn abort_round(state: &mut AppState, message: String) {
     tracing::error!("round stopped: {message}");
     cancel_streaming(state);
-    state.data.session.active_checkpoint_mut().error = Some(message);
+    record_fault(state, message);
+}
+
+/// Keep the error of a round that stopped as a fault node on the active checkpoint.
+fn record_fault(state: &mut AppState, message: String) {
+    if !state.data.session.active_checkpoint_mut().fault(message) {
+        tracing::warn!("the active checkpoint is locked: the fault is dropped");
+    }
+    state.data.autosave_session();
 }
 
 /// Undo rewinds the viewed checkpoint by one node. The chat input gets the text
@@ -923,15 +930,11 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
         .data
         .streaming
         .begin_streaming(prompt, input, state.harness.clone());
-    let checkpoint = state.data.session.active_checkpoint_mut();
     match result {
-        Ok(()) => {
-            checkpoint.error = None;
-            true
-        }
+        Ok(()) => true,
         Err(err) => {
             tracing::warn!("cannot start round: {err}");
-            checkpoint.error = Some(err.to_string());
+            record_fault(state, err.to_string());
             false
         }
     }
@@ -1038,6 +1041,7 @@ mod tests {
     use crate::pane::ViewStatus;
     use crate::pane::status::StaleReason;
     use crate::session::checkpoint::tests::{completed, round};
+    use crate::session::checkpoint::{Node, NodeKind};
     use myte_core::campaign::Campaign;
     use myte_core::entry::Stored;
     use myte_core::lore::LoreId;
@@ -1194,7 +1198,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_aborted_round_commits_nothing_and_keeps_the_error() {
+    async fn an_aborted_round_commits_a_fault_node_only() {
         let _guard = ENV_LOCK.lock().unwrap();
         redirect_data_dir("myte_tui_abort_test");
 
@@ -1212,7 +1216,11 @@ mod tests {
         assert!(!state.data.streaming.is_streaming());
         assert_eq!(input(&state), "draft");
         let (_, checkpoint) = state.data.session.active_checkpoint();
-        assert!(checkpoint.nodes().is_empty());
+        assert!(checkpoint.chat(None).is_empty());
+        assert!(matches!(
+            checkpoint.nodes().last().map(Node::kind),
+            Some(NodeKind::Fault { .. })
+        ));
         assert_eq!(checkpoint.failure(), Some("no engine"));
     }
 
