@@ -37,6 +37,7 @@ fn base_bindings(ev: KeyEvent) -> Option<Action> {
             KeyCode::Esc => Some(Action::Global(Global::Close)),
             KeyCode::Enter => Some(Action::Submit),
             KeyCode::Backspace => Some(Action::Edit(Edit::EraseSymbol)),
+            KeyCode::Delete => Some(Action::Delete),
             KeyCode::Tab => Some(Action::Global(Global::ToggleAgentView)),
 
             KeyCode::Up => Some(Action::Select(Select::Up)),

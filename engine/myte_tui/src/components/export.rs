@@ -4,11 +4,13 @@
 //! Export writes to the selected file, or to a new file with the typed key. The session
 //! remembers the key of the last export, and the next export starts with it.
 //! Import reads a valid campaign file only. See [`crate::session::checkpoint::NodeKind::Import`].
+//!
+//! Delete moves the selected campaign file to the trash dir, after a confirm.
 
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders, Clear};
 
-use crate::action::Action;
+use crate::action::{Action, Edit};
 use crate::components::picker::{Picker, PickerRows};
 use crate::persistence::{CampaignListItem, CampaignListItemKind, is_valid_key};
 use crate::state::{AppData, Effect};
@@ -26,6 +28,8 @@ pub enum Mode {
 pub struct Export {
     mode: Mode,
     picker: Picker,
+    /// The key that waits for the confirm of a delete.
+    deleting: Option<String>,
 }
 
 impl Export {
@@ -34,6 +38,7 @@ impl Export {
         Self {
             mode,
             picker: Picker::with_query(query),
+            deleting: None,
         }
     }
 
@@ -45,15 +50,44 @@ impl Export {
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
         self.picker = Picker::with_query(self.picker.raw());
+        self.deleting = None;
     }
 
+    pub fn is_deleting(&self) -> bool {
+        self.deleting.is_some()
+    }
+
+    /// Esc cancels a delete. Returns false when no delete waits.
+    pub fn on_close(&mut self) -> bool {
+        self.deleting.take().is_some()
+    }
+
+    /// While a delete waits, Enter or y confirms it. Any other key cancels it.
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
+        if let Some(key) = self.deleting.take() {
+            return match action {
+                Action::Submit | Action::Edit(Edit::Type('y')) => {
+                    self.picker = Picker::with_query(self.picker.raw());
+                    Some(Effect::DeleteCampaign(key))
+                }
+                _ => None,
+            };
+        }
         let choices = &data.campaign_dir;
         let count = entries(self.mode, choices, self.picker.query()).len();
         match self.picker.on_action(action, count)? {
             Action::Submit => submit(self.mode, choices, &self.picker),
+            Action::Delete => {
+                self.deleting = deletable(self.mode, choices, &self.picker);
+                None
+            }
             _ => None,
         }
+    }
+
+    /// Whether Delete acts on the selected row.
+    pub fn can_delete(&self, data: &AppData) -> bool {
+        deletable(self.mode, &data.campaign_dir, &self.picker).is_some()
     }
 
     /// What Enter does on the selected row, if anything.
@@ -84,11 +118,18 @@ impl Export {
             Mode::Export => "Export campaign",
             Mode::Import => "Import campaign",
         };
-        let block = Block::new()
+        let mut block = Block::new()
             .title(title.fg(INTERACTIVE).bold())
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(INTERACTIVE));
+        if let Some(key) = &self.deleting {
+            block = block.title_bottom(
+                format!(" Delete '{key}'? Enter: yes, Esc: no ")
+                    .red()
+                    .bold(),
+            );
+        }
         let inner = block.inner(area).inner(Margin::new(1, 0));
         frame.render_widget(Clear, area);
         frame.render_widget(block, area);
@@ -147,6 +188,17 @@ fn is_taken(choices: &[CampaignListItem], query: &str) -> bool {
     choices.iter().any(|item| {
         item.key == query && !matches!(item.kind, CampaignListItemKind::OtherFileExtension)
     })
+}
+
+/// The key of the selected row, when it is a json file.
+fn deletable(mode: Mode, choices: &[CampaignListItem], picker: &Picker) -> Option<String> {
+    let entries = entries(mode, choices, picker.query());
+    match entries.get(picker.selected(entries.len())?)? {
+        Entry::Campaign(item) if !matches!(item.kind, CampaignListItemKind::OtherFileExtension) => {
+            Some(item.key.clone())
+        }
+        _ => None,
+    }
 }
 
 /// Enter acts on the selected row. A row that is not a valid campaign file does nothing.
@@ -306,6 +358,24 @@ mod tests {
         let mut picker = input("foo");
         select(Mode::Import, &mut picker, &choices, 1);
         assert!(submit(Mode::Import, &choices, &picker).is_none());
+    }
+
+    #[test]
+    fn delete_waits_for_a_confirm_and_esc_cancels_it() {
+        let mut data = crate::testing::app_data(crate::session::Session::default());
+        data.campaign_dir = vec![valid("foo"), invalid("bar")];
+        let deleted = |effect: Option<Effect>, key: &str| matches!(effect, Some(Effect::DeleteCampaign(k)) if k == key);
+
+        let mut export = Export::new(Mode::Import, "bar");
+        export.on_action(Action::Delete, &data);
+        assert!(export.on_close());
+        assert!(!export.on_close());
+        export.on_action(Action::Delete, &data);
+        assert!(deleted(export.on_action(Action::Submit, &data), "bar"));
+
+        let mut export = Export::new(Mode::Export, "new");
+        export.on_action(Action::Delete, &data);
+        assert!(!export.is_deleting());
     }
 
     #[test]

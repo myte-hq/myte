@@ -63,6 +63,42 @@ pub fn session_exists(key: &str) -> bool {
     path.exists()
 }
 
+/// Move the session file of `key` to the trash dir, see [`trash`].
+pub fn delete_session(key: &str) -> Result<PathBuf> {
+    let dir = session_dir().ok_or_else(|| Report::msg("Could not determine session directory"))?;
+    trash(&dir, key)
+}
+
+/// Move the campaign file of `key` to the trash dir, see [`trash`].
+pub fn delete_campaign(key: &str) -> Result<PathBuf> {
+    let dir =
+        campaign_dir().ok_or_else(|| Report::msg("Could not determine campaign directory"))?;
+    trash(&dir, key)
+}
+
+/// The dir inside a session or campaign dir that holds deleted files.
+/// [`scan_dir`] lists files only, so the pickers never show it.
+const TRASH_DIR: &str = ".deleted";
+
+/// Move `{key}.json` in `dir` to the trash dir in `dir`. A name that is taken in the
+/// trash dir gets a number: `{key}-1.json`, `{key}-2.json` and so on.
+/// Returns the new path.
+fn trash(dir: &Path, key: &str) -> Result<PathBuf> {
+    let from = dir.join(format!("{key}.json"));
+    let trash = dir.join(TRASH_DIR);
+    std::fs::create_dir_all(&trash)
+        .wrap_err_with(|| format!("Failed to create {}", trash.display()))?;
+    let mut to = trash.join(format!("{key}.json"));
+    let mut n = 0;
+    while to.try_exists()? {
+        n += 1;
+        to = trash.join(format!("{key}-{n}.json"));
+    }
+    std::fs::rename(&from, &to)
+        .wrap_err_with(|| format!("Failed to move {} to {}", from.display(), to.display()))?;
+    Ok(to)
+}
+
 pub const ANON_KEY: &str = ".anonymous-session";
 pub fn load_anon_session() -> Session {
     load_session(ANON_KEY).unwrap_or_default()
@@ -218,4 +254,37 @@ pub fn find_campaigns() -> Result<Vec<CampaignListItem>> {
         })
         .collect();
     Ok(findings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn trash_numbers_a_taken_name() {
+        let dir = scratch("myte_tui_trash_test");
+        for content in ["first", "second", "third"] {
+            std::fs::write(dir.join("foo.json"), content).unwrap();
+            trash(&dir, "foo").unwrap();
+        }
+        assert!(!dir.join("foo.json").exists());
+        let read = |name: &str| std::fs::read_to_string(dir.join(TRASH_DIR).join(name)).unwrap();
+        assert_eq!(read("foo.json"), "first");
+        assert_eq!(read("foo-1.json"), "second");
+        assert_eq!(read("foo-2.json"), "third");
+        assert!(scan_dir(&dir).unwrap().is_empty());
+    }
+
+    #[test]
+    fn trash_of_a_missing_file_fails() {
+        let dir = scratch("myte_tui_trash_missing_test");
+        assert!(trash(&dir, "foo").is_err());
+    }
 }

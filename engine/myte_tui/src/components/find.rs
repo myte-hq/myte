@@ -140,6 +140,7 @@ impl FindView {
             }
             Action::Select(Select::Left | Select::Right)
             | Action::SubmitNew
+            | Action::Delete
             | Action::Global(_) => {}
         }
         None

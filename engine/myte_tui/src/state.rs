@@ -368,6 +368,10 @@ pub enum Effect {
     ExportCampaign(String),
     /// Replace the campaign of the viewed checkpoint with a campaign file.
     ImportCampaign(String),
+    /// Move the session file of this key to the trash dir. The current session stays.
+    DeleteSession(SessionKey),
+    /// Move the campaign file of this key to the trash dir.
+    DeleteCampaign(String),
     /// Show a sub-menu of the main menu.
     OpenSubMenu(Sub),
     ClosePopup,
@@ -399,6 +403,8 @@ impl Effect {
             Effect::SaveSessionAs(new_key) => save_session_as(state, new_key),
             Effect::ExportCampaign(key) => export_campaign(state, key),
             Effect::ImportCampaign(key) => import_campaign(state, key),
+            Effect::DeleteSession(key) => delete_session(state, key),
+            Effect::DeleteCampaign(key) => delete_campaign(state, key),
             Effect::OpenSubMenu(sub) => open_sub_menu(state, sub),
             Effect::ClosePopup => state.popup = None,
             Effect::ShowConsole => {
@@ -636,6 +642,35 @@ fn import_campaign(state: &mut AppState, key: String) {
         .import_campaign(key.clone(), Box::new(campaign));
     tracing::info!("campaign imported from {key}");
     state.data.autosave_session();
+}
+
+/// The picker stays open, and lists the session files again.
+/// Autosave would write the current session again, so it stays.
+fn delete_session(state: &mut AppState, key: SessionKey) {
+    if key == state.data.save_as() {
+        tracing::warn!("cannot delete the current session {key}");
+        return;
+    }
+    match persistence::delete_session(&key) {
+        Ok(path) => tracing::info!("session {key} moved to {}", path.display()),
+        Err(err) => tracing::error!("cannot delete the session {key}: {err:#}"),
+    }
+    match persistence::find_sessions() {
+        Ok(dir) => state.data.session_dir = dir,
+        Err(err) => tracing::error!("{err}"),
+    }
+}
+
+/// The picker stays open, and lists the campaign files again.
+fn delete_campaign(state: &mut AppState, key: String) {
+    match persistence::delete_campaign(&key) {
+        Ok(path) => tracing::info!("campaign {key} moved to {}", path.display()),
+        Err(err) => tracing::error!("cannot delete the campaign {key}: {err:#}"),
+    }
+    match persistence::find_campaigns() {
+        Ok(dir) => state.data.campaign_dir = dir,
+        Err(err) => tracing::error!("{err}"),
+    }
 }
 
 /// Switch to the provider in `settings`. A round already in flight keeps the old harness,
@@ -1096,6 +1131,28 @@ mod tests {
         open_picker(&mut state);
         enter_via_picker(&mut state, "a");
         assert_eq!(state.data.session_key, Some("a".to_string()));
+    }
+
+    #[test]
+    fn a_confirmed_delete_moves_the_session_file_to_the_trash_dir() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        redirect_data_dir("myte_tui_delete_test");
+
+        let mut state = app();
+        persistence::save_session(&state.data.session, "gone").unwrap();
+        open_picker(&mut state);
+        for ch in "gone".chars() {
+            state.on_action(Action::Edit(Edit::Type(ch)));
+        }
+        state.on_action(Action::Delete);
+        assert!(persistence::session_exists("gone"));
+        state.on_action(Action::Submit);
+
+        assert!(!persistence::session_exists("gone"));
+        assert!(!state.data.session_dir.iter().any(|item| item.key == "gone"));
+        assert_eq!(open_menu(&state), Some((Some(Sub::Open), false)));
+        let trash = std::env::temp_dir().join("myte_tui_delete_test/myte/sessions/.deleted");
+        assert!(trash.join("gone.json").exists());
     }
 
     /// Start a round on a dummy offline harness, with a typed message.

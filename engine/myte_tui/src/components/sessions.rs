@@ -6,11 +6,14 @@
 //!
 //! Save writes the current session to the selected file, or to a new file with the typed key.
 //! The key becomes the key of the current session. The file of the old key stays.
+//!
+//! Delete moves the selected session file to the trash dir, after a confirm. The current
+//! session cannot go: autosave would write it again.
 
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders, Clear};
 
-use crate::action::Action;
+use crate::action::{Action, Edit};
 use crate::components::picker::{Picker, PickerRows};
 use crate::persistence::{SessionKind, SessionListItem, SessionListItemKind, is_valid_key};
 use crate::state::{AppData, Effect};
@@ -28,6 +31,8 @@ pub enum Mode {
 pub struct Sessions {
     mode: Mode,
     picker: Picker,
+    /// The key that waits for the confirm of a delete.
+    deleting: Option<String>,
 }
 
 impl Sessions {
@@ -36,6 +41,7 @@ impl Sessions {
         Self {
             mode,
             picker: Picker::with_query(query),
+            deleting: None,
         }
     }
 
@@ -47,15 +53,44 @@ impl Sessions {
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
         self.picker = Picker::with_query(self.picker.raw());
+        self.deleting = None;
     }
 
+    pub fn is_deleting(&self) -> bool {
+        self.deleting.is_some()
+    }
+
+    /// Esc cancels a delete. Returns false when no delete waits.
+    pub fn on_close(&mut self) -> bool {
+        self.deleting.take().is_some()
+    }
+
+    /// While a delete waits, Enter or y confirms it. Any other key cancels it.
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {
+        if let Some(key) = self.deleting.take() {
+            return match action {
+                Action::Submit | Action::Edit(Edit::Type('y')) => {
+                    self.picker = Picker::with_query(self.picker.raw());
+                    Some(Effect::DeleteSession(key))
+                }
+                _ => None,
+            };
+        }
         let choices = &data.session_dir;
         let count = entries(choices, self.picker.query()).len();
         match self.picker.on_action(action, count)? {
             Action::Submit => submit(self.mode, choices, &self.picker),
+            Action::Delete => {
+                self.deleting = deletable(choices, &self.picker, data.save_as());
+                None
+            }
             _ => None,
         }
+    }
+
+    /// Whether Delete acts on the selected row.
+    pub fn can_delete(&self, data: &AppData) -> bool {
+        deletable(&data.session_dir, &self.picker, data.save_as()).is_some()
     }
 
     /// What Enter does on the selected row, if anything.
@@ -87,11 +122,18 @@ impl Sessions {
             Mode::Open => "Open session",
             Mode::Save => "Save session",
         };
-        let block = Block::new()
+        let mut block = Block::new()
             .title(title.fg(INTERACTIVE).bold())
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(INTERACTIVE));
+        if let Some(key) = &self.deleting {
+            block = block.title_bottom(
+                format!(" Delete '{key}'? Enter: yes, Esc: no ")
+                    .red()
+                    .bold(),
+            );
+        }
         let inner = block.inner(area).inner(Margin::new(1, 0));
         frame.render_widget(Clear, area);
         frame.render_widget(block, area);
@@ -149,6 +191,20 @@ fn is_taken(choices: &[SessionListItem], query: &str) -> bool {
     choices.iter().any(|item| {
         item.key == query && !matches!(item.kind, SessionListItemKind::OtherFileExtension)
     })
+}
+
+/// The key of the selected row, when it is a json file and not the `current` session.
+fn deletable(choices: &[SessionListItem], picker: &Picker, current: &str) -> Option<String> {
+    let entries = entries(choices, picker.query());
+    match entries.get(picker.selected(entries.len())?)? {
+        Entry::Session(item)
+            if item.key != current
+                && !matches!(item.kind, SessionListItemKind::OtherFileExtension) =>
+        {
+            Some(item.key.clone())
+        }
+        _ => None,
+    }
 }
 
 /// Enter acts on the selected row. A row that is not a valid session file does nothing.
@@ -352,6 +408,61 @@ mod tests {
         let mut picker = input("foo");
         select(&mut picker, &choices, 1);
         assert!(saved(&submit(Mode::Save, &choices, &picker), "foobar"));
+    }
+
+    fn data(choices: Vec<SessionListItem>, current: Option<&str>) -> AppData {
+        let mut data = crate::testing::app_data(crate::session::Session::default());
+        data.session_dir = choices;
+        data.session_key = current.map(str::to_string);
+        data
+    }
+
+    fn deleted(effect: &Option<Effect>, key: &str) -> bool {
+        matches!(effect, Some(Effect::DeleteSession(k)) if k == key)
+    }
+
+    #[test]
+    fn delete_waits_for_a_confirm() {
+        let data = data(vec![valid("foo"), invalid("bar")], None);
+        for confirm in [Action::Submit, Action::Edit(Edit::Type('y'))] {
+            let mut sessions = Sessions::new(Mode::Open, "");
+            assert!(sessions.on_action(Action::Delete, &data).is_none());
+            assert!(sessions.is_deleting());
+            assert!(deleted(&sessions.on_action(confirm, &data), "foo"));
+            assert!(!sessions.is_deleting());
+        }
+
+        let mut sessions = Sessions::new(Mode::Open, "bar");
+        sessions.on_action(Action::Delete, &data);
+        assert!(deleted(&sessions.on_action(Action::Submit, &data), "bar"));
+    }
+
+    #[test]
+    fn esc_or_another_key_cancels_a_delete() {
+        let data = data(vec![valid("foo")], None);
+        let mut sessions = Sessions::new(Mode::Open, "");
+        sessions.on_action(Action::Delete, &data);
+        assert!(sessions.on_close());
+        assert!(!sessions.on_close());
+
+        sessions.on_action(Action::Delete, &data);
+        assert!(
+            sessions
+                .on_action(Action::Edit(Edit::Type('n')), &data)
+                .is_none()
+        );
+        assert!(!sessions.is_deleting());
+        assert_eq!(sessions.picker.raw(), "");
+    }
+
+    #[test]
+    fn the_current_session_and_other_files_cannot_go() {
+        let data = data(vec![valid("foo"), other("bar")], Some("foo"));
+        for query in ["foo", "bar", "new"] {
+            let mut sessions = Sessions::new(Mode::Open, query);
+            sessions.on_action(Action::Delete, &data);
+            assert!(!sessions.is_deleting(), "{query}");
+        }
     }
 
     #[test]

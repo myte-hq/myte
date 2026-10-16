@@ -218,10 +218,16 @@ fn menu_hints(menu: &Menu, state: &AppState, left: &mut Vec<Span<'static>>) {
             }
             keys
         }
+        Some(SubMenu::Sessions(sessions)) if sessions.is_deleting() => {
+            vec![keybind("Esc", "Cancel"), keybind("Enter", "Delete")]
+        }
         Some(SubMenu::Sessions(sessions)) => {
             let mut keys = vec![keybind("Esc", leave), keybind(UP_DOWN, "Select")];
             if let Some(enter) = sessions.enter_hint(&state.data) {
                 keys.push(keybind("Enter", enter));
+            }
+            if sessions.can_delete(&state.data) {
+                keys.push(keybind("Del", "Delete"));
             }
             keys
         }
@@ -248,10 +254,16 @@ fn menu_hints(menu: &Menu, state: &AppState, left: &mut Vec<Span<'static>>) {
             ]);
             keys
         }
+        Some(SubMenu::Export(export)) if export.is_deleting() => {
+            vec![keybind("Esc", "Cancel"), keybind("Enter", "Delete")]
+        }
         Some(SubMenu::Export(export)) => {
             let mut keys = vec![keybind("Esc", leave), keybind(UP_DOWN, "Select")];
             if let Some(enter) = export.enter_hint(&state.data) {
                 keys.push(keybind("Enter", enter));
+            }
+            if export.can_delete(&state.data) {
+                keys.push(keybind("Del", "Delete"));
             }
             keys
         }

@@ -182,15 +182,16 @@ impl Menu {
         self.sub.take().is_some() && !self.standalone
     }
 
-    /// Esc. The settings close their model list or sign-in first.
-    /// Returns false when the whole menu closes.
+    /// Esc. The settings close their model list or sign-in first. The pickers cancel a
+    /// delete first. Returns false when the whole menu closes.
     pub fn on_close(&mut self) -> bool {
-        if let Some(settings) = self.settings_mut()
-            && settings.on_close()
-        {
-            return true;
-        }
-        self.leave_sub()
+        let inner = match &mut self.sub {
+            Some(SubMenu::Settings(settings)) => settings.on_close(),
+            Some(SubMenu::Sessions(sessions)) => sessions.on_close(),
+            Some(SubMenu::Export(export)) => export.on_close(),
+            None => false,
+        };
+        inner || self.leave_sub()
     }
 
     pub fn on_action(&mut self, action: Action, data: &AppData) -> Option<Effect> {

@@ -4,6 +4,8 @@ pub enum Action {
     Submit,
     /// Ctrl+Enter. The settings popup applies with it.
     SubmitNew,
+    /// The Delete key. The session and campaign pickers delete the selected file with it.
+    Delete,
     Select(Select),
     /// Text edit related actions
     Edit(Edit),
