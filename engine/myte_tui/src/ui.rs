@@ -178,4 +178,8 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
             Popup::Search(p) => p.render(frame, &state.data),
         }
     }
+
+    if let Some(snake) = &mut state.snake {
+        snake.render(frame);
+    }
 }

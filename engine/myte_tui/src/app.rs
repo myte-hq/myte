@@ -61,7 +61,10 @@ where
             biased;
 
             // The tick also picks up log records: their channel does not wake the loop.
-            _ = tick.tick() => ticked = true,
+            _ = tick.tick() => {
+                ticked = true;
+                dirty |= state.on_tick();
+            }
             Some(Ok(ev)) = crossterm_events.next() => {
                 dirty |= matches!(ev, Event::Resize(..));
                 if let Some(action) = crate::input::on_event(ev) {

@@ -19,6 +19,7 @@ use crate::components::lore_search::LoreSearch;
 use crate::components::menu::{Menu, Sub, SubMenu};
 use crate::components::sessions::{self, Sessions};
 use crate::components::settings::SettingsMenu;
+use crate::components::snake::Snake;
 use crate::config::{self, ClientConfig};
 use crate::log::LogEntry;
 use crate::pane::{LoreAnchor, Pane, PaneState};
@@ -48,6 +49,8 @@ pub struct AppState {
     pub pane: PaneState,
     pub popup: Option<Popup>,
     pub console: ConsoleState,
+    /// The secret game. It takes all input while it plays.
+    pub snake: Option<Snake>,
     pub quit: bool,
     pub data: AppData,
     /// Persistent client config. The harness runs on its active provider.
@@ -132,6 +135,7 @@ impl AppState {
             pane: PaneState::new(Pane::Hub(session.cursor.clone())),
             popup: None,
             console: ConsoleState::new(),
+            snake: None,
             quit: false,
             data: AppData {
                 session_dir: persistence::find_sessions()?,
@@ -216,8 +220,21 @@ impl AppState {
         }
     }
 
+    /// Advance what moves on its own. Returns true when the screen changed.
+    pub fn on_tick(&mut self) -> bool {
+        self.snake.as_mut().is_some_and(Snake::step)
+    }
+
     pub fn on_action(&mut self, action: Action) {
         self.pane.sync(&self.data.session);
+        if let Some(snake) = &mut self.snake {
+            match action {
+                Action::Global(Global::Quit) => save_and_quit(self),
+                Action::Global(Global::Close) => self.snake = None,
+                action => snake.on_action(action),
+            }
+            return;
+        }
         match action {
             Action::Global(action) => handle_global_action(self, action),
             _ => {
@@ -349,6 +366,7 @@ pub enum Effect {
     /// Start a round that answers the current `Awaiting` of the session.
     SendReply(Reply),
     OpenCreateBranch,
+    StartSnake,
     /// Stamp and lock the active checkpoint, and open a branch of it.
     CreateBranch {
         mode: GameMode,
@@ -389,6 +407,7 @@ impl Effect {
             Effect::Quit => save_and_quit(state),
             Effect::SendReply(reply) => submit_reply(state, reply),
             Effect::OpenCreateBranch => open_create_branch(state),
+            Effect::StartSnake => state.snake = Some(Snake::default()),
             Effect::CreateBranch { mode, stamp } => create_branch(state, mode, stamp),
             Effect::Show(pane) => {
                 state.popup = None;

@@ -96,6 +96,7 @@ impl Hub {
             Action::Submit => Some(Effect::Show(Pane::Chat(anchor.clone()))),
             Action::Edit(Edit::Type('c')) => Some(Effect::OpenCreateBranch),
             Action::Edit(Edit::Type('a')) => Some(Effect::Show(Pane::Agents(anchor.clone()))),
+            Action::Edit(Edit::Type('s')) => Some(Effect::StartSnake),
             _ => None,
         }
     }
