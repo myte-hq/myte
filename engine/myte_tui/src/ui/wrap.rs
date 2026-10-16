@@ -565,11 +565,8 @@ impl ParsedTable {
         while Self::frame_width(&widths) > budget {
             let widest = (0..columns)
                 .filter(|&i| widths[i] > floors[i])
-                .max_by_key(|&i| widths[i]);
-            match widest {
-                Some(i) => widths[i] -= 1,
-                None => return None,
-            }
+                .max_by_key(|&i| widths[i])?;
+            widths[widest] -= 1
         }
 
         let border = |left: char, mid: char, right: char| -> Vec<(String, Style)> {

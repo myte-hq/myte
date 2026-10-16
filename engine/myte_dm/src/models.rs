@@ -150,6 +150,7 @@ fn fall_back(choice: &ProviderChoice, reason: String) -> Result<ModelListing, Mo
 }
 
 async fn fetch(choice: &ProviderChoice, creds: &Credentials) -> Result<ModelList, String> {
+    #[allow(clippy::result_large_err)]
     fn openai_dialect(
         dialect: &'static Dialect,
         creds: &Credentials,

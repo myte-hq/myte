@@ -312,7 +312,9 @@ fn unfinished_events(
 
     let fold = std::mem::take(&mut completion.fold);
     let (messages, usage) = fold.finish(ledger.take_settled(None));
-    let output = extract_prompt_output(messages, usage, state, ledger, awaiting, end);
+    let output = Box::new(extract_prompt_output(
+        messages, usage, state, ledger, awaiting, end,
+    ));
     events.push(StreamEvent::End { output });
     events
 }
@@ -432,8 +434,14 @@ where
                 // Only the master FinalResponse ends the round. Worker final responses pass through.
                 map_completion.note_completed();
                 let end = completion_end(&state, &new_messages);
-                let output =
-                    extract_prompt_output(new_messages, usage, &state, &ledger, &end_awaiting, end);
+                let output = Box::new(extract_prompt_output(
+                    new_messages,
+                    usage,
+                    &state,
+                    &ledger,
+                    &end_awaiting,
+                    end,
+                ));
                 StreamEvent::End { output }
             }
             ev => ev,
@@ -1353,7 +1361,7 @@ mod silent_round_tests {
         let Some(StreamEvent::End { output }) = events.last() else {
             panic!("expected an End event last, got {events:?}");
         };
-        output.clone()
+        *output.clone()
     }
 
     fn reasoning(id: &str, text: &str) -> MockStreamEvent {
@@ -1648,7 +1656,7 @@ mod context_tests {
             &Awaiting::Message,
             RoundEnd::Completed { op: None },
         );
-        assert_eq!(output.context.as_deref(), Some(&master));
+        assert_eq!(output.context.as_ref(), Some(&master));
         assert_eq!(output.worker_contexts.len(), 1);
         assert_eq!(output.worker_contexts[&worker], worker_cx);
     }

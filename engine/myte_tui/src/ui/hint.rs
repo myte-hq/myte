@@ -13,7 +13,7 @@ use crate::components::menu::{ENTRY_COUNT, Menu, SubMenu};
 use crate::pane::Pane;
 use crate::pane::status::{JUMP_ACTION, JUMP_KEY};
 use crate::session::CheckpointId;
-use crate::shortcut::{SHORTCUTS, Shortcut};
+use crate::shortcut::SHORTCUTS;
 use crate::state::{AppState, Detail, Popup};
 use crate::ui::{LEFT_RIGHT, MID_DOT, UP_DOWN};
 

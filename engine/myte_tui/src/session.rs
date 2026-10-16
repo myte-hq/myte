@@ -284,6 +284,7 @@ impl Session {
     }
 
     /// The checkpoint with no parent.
+    #[allow(dead_code)]
     pub fn root(&self) -> &CheckpointId {
         self.tree
             .iter()

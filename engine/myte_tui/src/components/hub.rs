@@ -195,7 +195,6 @@ impl Hub {
     }
 }
 
-/// The Del key shows only on a checkpoint with no children. On the root, it deletes the session.
 fn render_keys(locked: bool, root: bool) -> Vec<Line<'static>> {
     let enter = match locked {
         true => "View the locked Main Chat",

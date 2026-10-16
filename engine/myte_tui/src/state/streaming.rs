@@ -11,7 +11,7 @@ use myte_dm::harness::{Harness, HarnessResult, Interrupt, InterruptHandle};
 use myte_dm::message::Message;
 use myte_dm::prompt::{PromptInput, PromptOutput};
 use myte_dm::round::{AgentContext, CommandRecord, RoundStep};
-use myte_dm::session::{self, Awaiting};
+use myte_dm::session;
 use myte_dm::tools::WorkerId;
 use myte_dm::usage::TokenUsage;
 use tokio_util::sync::CancellationToken;
@@ -25,10 +25,6 @@ mod status;
 pub use status::StreamingStatus;
 
 /// An event from the task that runs a round.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "almost every event is `Stream`, boxing it costs an allocation per event"
-)]
 pub enum RoundEvent {
     /// An event of the engine stream.
     Stream(StreamEvent),
@@ -390,7 +386,7 @@ impl Streaming {
                     agent.context = Some(context);
                 }
             },
-            StreamEvent::End { output } => self.on_stream_end(output, session),
+            StreamEvent::End { output } => self.on_stream_end(*output, session),
         }
     }
 
@@ -420,7 +416,7 @@ impl Streaming {
             workers,
             commands: output.command_log,
             steps: output.steps,
-            context: output.context.map(|context| *context),
+            context: output.context,
         };
 
         // Zero-valued usage means the provider reported nothing: no node stats.
@@ -431,7 +427,7 @@ impl Streaming {
         let stats = stats.has_values().then_some(stats);
         session.append_round(Round {
             transcript,
-            campaign: output.campaign,
+            campaign: output.campaign.map(Box::new),
             stats,
             end: output.end,
             next: output.next,
@@ -456,11 +452,11 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
 pub(crate) mod tests {
     use super::*;
     use myte_dm::message::{AssistantContent, UserContent};
-    use myte_dm::session::{Author, GameMode, RoundEnd, SessionOp};
+    use myte_dm::session::{Author, Awaiting, GameMode, RoundEnd, SessionOp};
     use std::collections::HashMap;
 
-    pub(crate) fn output(end: RoundEnd, next: Awaiting) -> PromptOutput {
-        PromptOutput {
+    pub(crate) fn output(end: RoundEnd, next: Awaiting) -> Box<PromptOutput> {
+        Box::new(PromptOutput {
             new_messages: vec![
                 Message::User {
                     content: vec![UserContent::Text {
@@ -483,7 +479,7 @@ pub(crate) mod tests {
             worker_contexts: HashMap::new(),
             next,
             end,
-        }
+        })
     }
 
     fn streaming() -> Streaming {
@@ -536,7 +532,7 @@ pub(crate) mod tests {
         assert_eq!(streaming.context(Some(&worker)).unwrap().persona, "live");
 
         let mut done = output(RoundEnd::Completed { op: None }, Awaiting::Message);
-        done.context = Some(Box::new(context("master", "master doc")));
+        done.context = Some(context("master", "master doc"));
         done.worker_contexts
             .insert(worker.clone(), context("worldsmith", "worker doc"));
         streaming.on_stream_event(StreamEvent::End { output: done }, &mut session);

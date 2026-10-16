@@ -75,7 +75,7 @@ pub struct PromptOutput {
     pub new_messages: Vec<Message>,
     pub worker_messages: HashMap<WorkerId, Vec<Message>>,
     /// The full campaign, when a command changed it.
-    pub campaign: Option<Box<Campaign>>,
+    pub campaign: Option<Campaign>,
     pub command_log: Vec<CommandRecord>,
     /// The worker starts, commands and worker ends of all agents, in the order they happened.
     pub steps: Vec<RoundStep>,
@@ -84,7 +84,7 @@ pub struct PromptOutput {
     pub usage: TokenUsage,
     pub worker_usage: HashMap<WorkerId, TokenUsage>,
     /// The rendered context of the master agent. `None` only when the master was never built.
-    pub context: Option<Box<AgentContext>>,
+    pub context: Option<AgentContext>,
     /// The rendered context of each worker agent that was built.
     pub worker_contexts: HashMap<WorkerId, AgentContext>,
     /// What the next round accepts. The session owner stores it and sends it back.
@@ -116,12 +116,12 @@ pub fn extract_prompt_output(
     PromptOutput {
         new_messages,
         worker_messages: ledger.get_worker_transcripts(),
-        campaign: state.take_campaign_if_modified().map(Box::new),
+        campaign: state.take_campaign_if_modified(),
         command_log: ledger.get_command_log(),
         steps: ledger.get_steps(),
         usage,
         worker_usage: ledger.get_worker_usage(),
-        context: ledger.get_master_context().map(Box::new),
+        context: ledger.get_master_context(),
         worker_contexts: ledger.get_worker_contexts(),
         next: awaiting.next(&end),
         end,
