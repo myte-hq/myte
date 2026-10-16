@@ -235,8 +235,9 @@ fn cursor_glyph(data: &AppData) -> Span<'static> {
     }
 }
 
-/// A card: the relation and the ID in the title, then two lines of stats.
-/// The cursor has a green title. The viewed checkpoint has a bright border.
+/// A card: the relation and the ID in the title, then the stats.
+/// The cursor has a green title. The viewed checkpoint has a bright border and the
+/// full stats, see [`card_details`]. The others have two lines, see [`card_summary`].
 fn render_card(
     data: &AppData,
     id: &CheckpointId,
@@ -262,6 +263,28 @@ fn render_card(
         title.push(cursor_glyph(data));
     }
 
+    let (body, border) = match viewed {
+        true => (
+            card_details(checkpoint, counts, session.is_locked(id)),
+            Style::default(),
+        ),
+        false => (
+            card_summary(checkpoint, counts),
+            Style::default().dark_gray(),
+        ),
+    };
+    bordered_lines(
+        Text::from(body),
+        SIDE_WIDTH as usize,
+        Some(title),
+        border,
+        Style::default(),
+    )
+}
+
+/// Two lines: the mode with the stamp or the awaited input, then the age and the counts
+/// that are not zero.
+fn card_summary(checkpoint: &Checkpoint, counts: &CardCounts) -> Vec<Line<'static>> {
     let mode = match checkpoint.mode {
         GameMode::Edit => "Edit".cyan(),
         GameMode::Play => "Play".green(),
@@ -286,18 +309,67 @@ fn render_card(
         second.push(count.to_string().fg(color).bold());
         second.push(format!(" {}", if count == 1 { singular } else { plural }).gray());
     }
+    vec![clip(first, SIDE_INNER), clip(second, SIDE_INNER)]
+}
 
-    let border = match viewed {
-        true => Style::default(),
-        false => Style::default().dark_gray(),
-    };
-    bordered_lines(
-        Text::from(vec![clip(first, SIDE_INNER), clip(second, SIDE_INNER)]),
-        SIDE_WIDTH as usize,
-        Some(title),
-        border,
-        Style::default(),
-    )
+/// One line each: the age, the stamp, the mode, the lock or the awaited input, and every count.
+fn card_details(checkpoint: &Checkpoint, counts: &CardCounts, locked: bool) -> Vec<Line<'static>> {
+    let mut lines = vec![vec![age(checkpoint.created_at).gray()]];
+
+    if let Some(stamp) = checkpoint.stamp() {
+        lines.push(vec!["Stamp: ".gray(), stamp.to_string().magenta()]);
+    }
+
+    lines.push(vec![
+        "Mode: ".gray(),
+        match checkpoint.mode {
+            GameMode::Edit => "Editing Campaign".cyan(),
+            GameMode::Play => "In Play".green(),
+        },
+    ]);
+
+    lines.push(match locked {
+        true => vec!["Locked: ".gray(), "branch to continue".yellow()],
+        false => vec!["Awaits: ".gray(), awaiting_label(checkpoint.awaiting())],
+    });
+
+    lines.push(match counts.edits {
+        0 => vec!["No campaign edits".green()],
+        n => count_spans(n, "campaign edit", "campaign edits", Color::Green),
+    });
+    lines.push(count_spans(
+        counts.exchanges,
+        "chat exchange",
+        "chat exchanges",
+        Color::Blue,
+    ));
+    lines.push(count_spans(
+        counts.commands,
+        "command invoked",
+        "commands invoked",
+        Color::Yellow,
+    ));
+    lines.push(count_spans(
+        counts.workers,
+        "worker executed",
+        "workers executed",
+        Color::Magenta,
+    ));
+
+    lines
+        .into_iter()
+        .map(|spans| clip(spans, SIDE_INNER))
+        .collect()
+}
+
+fn count_spans(count: usize, singular: &str, plural: &str, color: Color) -> Vec<Span<'static>> {
+    vec![
+        match count {
+            0 => "No".gray(),
+            n => n.to_string().fg(color).bold(),
+        },
+        format!(" {}", if count == 1 { singular } else { plural }).gray(),
+    ]
 }
 
 /// Names the cursor checkpoint and the key that goes there.
