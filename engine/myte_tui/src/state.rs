@@ -52,8 +52,6 @@ pub struct AppState {
     pub pane: PaneState,
     pub popup: Option<Popup>,
     pub console: ConsoleState,
-    /// The secret game. It takes all input while it plays.
-    pub snake: Option<Snake>,
     pub quit: bool,
     pub data: AppData,
     /// Persistent client config. The harness runs on its active provider.
@@ -123,6 +121,8 @@ pub enum Popup {
     Help(Help),
     Search(LoreSearch),
     Confirm(Confirm),
+    /// The secret game of the hub.
+    Snake(Snake),
 }
 
 impl AppState {
@@ -139,7 +139,6 @@ impl AppState {
             pane: PaneState::new(Pane::Hub(session.cursor.clone())),
             popup: None,
             console: ConsoleState::new(),
-            snake: None,
             quit: false,
             data: AppData {
                 session_dir: persistence::find_sessions()?,
@@ -226,19 +225,14 @@ impl AppState {
 
     /// Advance what moves on its own. Returns true when the screen changed.
     pub fn on_tick(&mut self) -> bool {
-        self.snake.as_mut().is_some_and(Snake::step)
+        match &mut self.popup {
+            Some(Popup::Snake(snake)) => snake.step(),
+            _ => false,
+        }
     }
 
     pub fn on_action(&mut self, action: Action) {
         self.pane.sync(&self.data.session);
-        if let Some(snake) = &mut self.snake {
-            match action {
-                Action::Global(Global::Quit) => save_and_quit(self),
-                Action::Global(Global::Close) => self.snake = None,
-                action => snake.on_action(action),
-            }
-            return;
-        }
         match action {
             Action::Global(action) => handle_global_action(self, action),
             _ => {
@@ -248,6 +242,7 @@ impl AppState {
                     Some(Popup::Help(popup)) => popup.on_action(action),
                     Some(Popup::Search(popup)) => popup.on_action(action, &self.data),
                     Some(Popup::Confirm(popup)) => popup.on_action(action),
+                    Some(Popup::Snake(popup)) => popup.on_action(action),
                     None if self.data.show_console => self.console.on_action(action, &self.data),
                     None => self.pane.on_action(action, &self.data),
                 };
@@ -417,7 +412,7 @@ impl Effect {
             Effect::Quit => save_and_quit(state),
             Effect::SendReply(reply) => submit_reply(state, reply),
             Effect::OpenCreateBranch => open_create_branch(state),
-            Effect::StartSnake => state.snake = Some(Snake::default()),
+            Effect::StartSnake => state.popup = Some(Popup::Snake(Snake::default())),
             Effect::CreateBranch { mode, stamp } => create_branch(state, mode, stamp),
             Effect::Show(pane) => {
                 state.popup = None;

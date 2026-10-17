@@ -4,16 +4,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style, Stylize};
-use ratatui::text::Line;
+use ratatui::widgets::{Block, BorderType, Borders, Clear};
 
 use crate::action::{Action, Select};
+use crate::state::Effect;
 
 const START_LENGTH: usize = 4;
 const GROWTH: usize = 2;
 const TURN_BUFFER: usize = 2;
 const PELLET_TRIES: usize = 64;
 
-const BACKDROP: Style = Style::new().fg(Color::DarkGray).bg(Color::Reset);
+/// Terminal cells are about twice as tall as wide, so this board looks about square.
+const BOARD: (u16, u16) = (40, 20);
+
 const HEAD: &str = "█";
 const BODY: &str = "▓";
 const PELLET: &str = "●";
@@ -48,7 +51,7 @@ impl Heading {
     }
 }
 
-/// The secret snake of the hub. It plays over the whole terminal and wraps at the edges.
+/// The secret snake of the hub. It plays on a fixed board in a popup and wraps at the edges.
 /// A bite into its own body starts a new game.
 pub struct Snake {
     /// Head first.
@@ -85,19 +88,19 @@ impl Snake {
         }
     }
 
-    pub fn on_action(&mut self, action: Action) {
+    pub fn on_action(&mut self, action: Action) -> Option<Effect> {
         let heading = match action {
             Action::Select(Select::Up) => Heading::Up,
             Action::Select(Select::Down) => Heading::Down,
             Action::Select(Select::Left) => Heading::Left,
             Action::Select(Select::Right) => Heading::Right,
-            _ => return,
+            _ => return None,
         };
         let last = self.turns.back().copied().unwrap_or(self.heading);
-        if heading == last || heading == last.opposite() || self.turns.len() >= TURN_BUFFER {
-            return;
+        if heading != last && heading != last.opposite() && self.turns.len() < TURN_BUFFER {
+            self.turns.push_back(heading);
         }
-        self.turns.push_back(heading);
+        None
     }
 
     /// Move one cell. Returns false when there is no board yet.
@@ -136,13 +139,26 @@ impl Snake {
     }
 
     pub fn render(&mut self, frame: &mut Frame) {
-        let area = frame.area();
+        let frame_area = frame.area();
+        let width = frame_area.width.min(BOARD.0 + 2);
+        let height = frame_area.height.min(BOARD.1 + 2);
+        let outer = Rect {
+            x: frame_area.x + (frame_area.width - width) / 2,
+            y: frame_area.y + (frame_area.height - height) / 2,
+            width,
+            height,
+        };
+        let block = Block::new()
+            .title(" Escape to close ".bold())
+            .title_bottom(format!(" {} ", self.score).green().bold().into_centered_line())
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded);
+        let area = block.inner(outer);
+        frame.render_widget(Clear, outer);
+        frame.render_widget(block, outer);
         self.resize(area.width, area.height);
 
         let buf = frame.buffer_mut();
-        for cell in &mut buf.content {
-            cell.set_style(BACKDROP);
-        }
         let mut paint = |(x, y): Cell, symbol: &str, color: Color| {
             if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
                 cell.set_symbol(symbol).set_style(Style::new().fg(color));
@@ -157,12 +173,9 @@ impl Snake {
                 _ => paint(cell, BODY, Color::Green),
             }
         }
-
-        let score = Line::from(format!(" {} ", self.score).green().bold()).centered();
-        frame.render_widget(score, Rect { height: 1, ..area });
     }
 
-    /// Fit the board to the terminal. The first board spawns the snake.
+    /// Fit the board to the popup. The first board spawns the snake.
     fn resize(&mut self, width: u16, height: u16) {
         if self.size == (width, height) || width == 0 || height == 0 {
             return;

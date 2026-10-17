@@ -53,7 +53,7 @@ impl<'a> HintLine<'a> {
                 left.extend(left_keybind("Esc", "Close popup"));
                 match popup {
                     Popup::Menu(..) | Popup::CreateBranch(..) | Popup::Confirm(..) => {}
-                    Popup::Help(..) => {}
+                    Popup::Help(..) | Popup::Snake(..) => {}
                     Popup::Search(..) => {
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind(UP_DOWN, "Select"));
