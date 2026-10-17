@@ -34,10 +34,21 @@ pub const BRANCH_KICKOFF: &str = "The user opened this branch by hand. \
 /// from round to round.
 #[derive(Debug, Serialize)]
 pub struct PromptFacts<'a> {
+    /// The key that the session saves as. Unset for the anonymous session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<&'a str>,
     pub checkpoint: CheckpointFacts<'a>,
     /// The parent of a debug checkpoint. The template `docs/clinic.md` renders it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub patient: Option<PatientFacts<'a>>,
+}
+
+impl<'a> PromptFacts<'a> {
+    /// Set the session name. Save As changes it, which drops the prompt cache once.
+    pub fn named(mut self, name: Option<&'a str>) -> Self {
+        self.name = name;
+        self
+    }
 }
 
 /// The checkpoint that the Dungeon Doctor examines: the parent of a debug checkpoint.
@@ -356,6 +367,7 @@ impl Session {
             .map_or(0, context_bytes);
 
         PromptFacts {
+            name: None,
             checkpoint: CheckpointFacts {
                 path,
                 branch,

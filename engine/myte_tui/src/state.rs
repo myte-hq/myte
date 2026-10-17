@@ -1098,7 +1098,12 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
         reply,
         session.active_chat(None).into_iter().cloned().collect(),
         session.active_campaign().clone(),
-        serde_json::to_value(session.prompt_facts()).expect("prompt facts serialize to JSON"),
+        serde_json::to_value(
+            session
+                .prompt_facts()
+                .named(state.data.session_key.as_deref()),
+        )
+        .expect("prompt facts serialize to JSON"),
     );
     if let Some(record) = session.patient_record() {
         prompt = prompt.with_extra_context(record);

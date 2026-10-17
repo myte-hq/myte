@@ -85,6 +85,9 @@ The chat is narrow. Keep a diagram to about ten nodes, with short labels and few
 
 ## Current checkpoint
 
+{% if session.name -%}
+- Session name: `{{ session.name }}`.
+{% endif -%}
 - Game mode: {{ mode }}.
 {%- if session.checkpoint %}
 {%- set cp = session.checkpoint %}
