@@ -24,7 +24,7 @@ use crate::session::checkpoint::{Node, NodeKind};
 use crate::session::{Checkpoint, CheckpointId, NodeId, NodesKey, Transcript};
 use crate::state::streaming::{Streaming, StreamingStatus};
 use crate::state::{AppData, Effect, ScrollState};
-use crate::ui::fit;
+use crate::ui::{MID_DOT, fit};
 
 /// The mark of a lane in front of each event: one for each lane of indent.
 const LANE_INDENT: &str = "┊ ";
@@ -37,7 +37,7 @@ const LANE_INDENT_WIDTH: u16 = 2;
 ///
 /// Each row is one event in full text, indented by the lane of its agent. The master is lane
 /// 0 and flush left. Workers get lanes in first-seen order. A worker shows its name, in bold,
-/// on its start row.
+/// on its start row, followed by the summary of its task in gray.
 ///
 /// The cursor holds an [`EventKey`], so it stays on its event while rows insert before it.
 /// Up and Down move to the previous and the next event, in row order, whatever the lane.
@@ -311,19 +311,15 @@ fn line_at(area: Rect, y: u16) -> Rect {
     }
 }
 
-/// Draw `span` in `area`, cut to fit.
-fn draw_text(frame: &mut Frame, area: Rect, span: &Span) {
-    let text = fit(&span.content, area.width.into());
-    frame.render_widget(Span::styled(text, span.style), area);
-}
-
-/// The content of one row: a glyph and a text.
+/// The content of one row: a glyph, a text and an optional note.
 #[derive(Clone, Default, PartialEq)]
 struct Event {
     /// One to three glyphs. A command has emojis, other events have plain symbols.
     icon: String,
     text: String,
     style: Style,
+    /// Gray text after `text`, cut first when the row is too narrow.
+    note: String,
 }
 
 impl Event {
@@ -332,7 +328,13 @@ impl Event {
             icon: icon.into(),
             text: text.into(),
             style,
+            note: String::new(),
         }
+    }
+
+    fn with_note(mut self, note: impl Into<String>) -> Self {
+        self.note = note.into();
+        self
     }
 
     /// An event with no glyph.
@@ -354,13 +356,28 @@ impl Event {
             }
         };
         let mut style = self.style;
+        let mut note_style = Style::new().gray();
         if bold {
             style = style.bold();
         }
         if selected {
             style = style.reversed();
+            note_style = note_style.reversed();
         }
-        draw_text(frame, area, &Span::styled(text, style));
+        let width = usize::from(area.width);
+        let shown = fit(&text, width);
+        let used = shown.trim_end().width();
+        let room = width.saturating_sub(used);
+        let line = if self.note.is_empty() || used < text.width() || room <= MID_DOT.width() {
+            Line::from(Span::styled(shown, style))
+        } else {
+            let note = format!("{MID_DOT}{}", self.note);
+            Line::from(vec![
+                Span::styled(text, style),
+                Span::styled(fit(&note, room), note_style),
+            ])
+        };
+        frame.render_widget(line, area);
     }
 }
 
@@ -639,6 +656,8 @@ struct RoundView<'a> {
 
 struct WorkerView<'a> {
     name: &'a str,
+    /// The summary of the task of the worker.
+    title: &'a str,
     parent: Option<&'a WorkerId>,
     /// The last event of the worker: its end, or its live status.
     tail: Event,
@@ -653,6 +672,7 @@ impl<'a> RoundView<'a> {
         let workers = transcript.workers.iter().map(|(id, run)| {
             let view = WorkerView {
                 name: &run.name,
+                title: &run.title,
                 parent: run.parent.as_ref(),
                 tail: end_event(),
                 live: false,
@@ -690,6 +710,7 @@ impl<'a> RoundView<'a> {
             };
             let view = WorkerView {
                 name,
+                title: &worker.run.title,
                 parent: worker.run.parent.as_ref(),
                 tail,
                 live: !worker.ended,
@@ -756,7 +777,8 @@ impl<'a> RoundWalk<'a> {
                     self.push(parent, key, Event::new(icons::delegate(), "delegate", cyan));
                     let lane = self.lane(Some(worker_id));
                     let key = EventKey::WorkerStart(slot, worker_id.clone());
-                    let event = Event::new(icons::start(), worker.name, cyan);
+                    let event =
+                        Event::new(icons::start(), worker.name, cyan).with_note(worker.title);
                     self.push(lane, key, event);
                 }
                 RoundStep::Command { cmd_id } => {
