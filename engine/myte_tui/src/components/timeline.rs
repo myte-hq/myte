@@ -15,6 +15,7 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 
 use crate::action::{Action, Select};
+use crate::components::transcript::ChapterTarget;
 use crate::components::work_tree::RoundLabel;
 use crate::memo::Memo;
 use crate::pane::{AgentSelection, Pane};
@@ -106,8 +107,8 @@ impl Timeline {
                 }
             }
             Action::Submit => {
-                let lane = entries[at?].lane;
-                return Some(Effect::Show(chat(table.lane_id(lane), anchor)));
+                let entry = &entries[at?];
+                return Some(table.open(entry, anchor));
             }
             _ => {
                 if let Some(scroll) = action.pager_scroll() {
@@ -412,6 +413,8 @@ struct Committed {
     lane_of: HashMap<WorkerId, usize>,
     rows: Vec<Row>,
     rounds: usize,
+    /// The slot of the last round before each lock, import and fault node, if any.
+    above: HashMap<NodeId, Option<usize>>,
 }
 
 impl Committed {
@@ -440,8 +443,12 @@ impl Committed {
         }
 
         let mut rows = Vec::new();
-        let mut rounds = 0;
+        let mut rounds = 0usize;
+        let mut above = HashMap::new();
         for (at, id, step) in &steps {
+            if !matches!(step, Step::Round(_)) {
+                above.insert((*id).clone(), rounds.checked_sub(1));
+            }
             let mark = |rows: &mut Vec<Row>, label, event| {
                 rows.push(Row::Divider(label));
                 let key = EventKey::NodeMark((*id).clone());
@@ -476,6 +483,7 @@ impl Committed {
             lane_of,
             rows,
             rounds,
+            above,
         }
     }
 }
@@ -532,6 +540,37 @@ impl<'a> Table<'a> {
             .get(lane)
             .or_else(|| self.lanes.get(lane.checked_sub(committed.len())?));
         id.and_then(Option::as_ref)
+    }
+
+    /// What Enter does on `entry`: open the chat of the agent at the chapter that matches
+    /// the event. A command opens its tool call block, unfolded. A live status opens the
+    /// chat at the bottom.
+    fn open(&self, entry: &Entry, anchor: &CheckpointId) -> Effect {
+        let worker = |id: &WorkerId| Pane::Worker(anchor.clone(), id.clone());
+        let (pane, target) = match entry.key {
+            EventKey::RoundStart(slot) => (chat(None, anchor), ChapterTarget::First(*slot)),
+            EventKey::Command(slot, cmd_id) => {
+                let target = ChapterTarget::Command {
+                    slot: *slot,
+                    cmd_id: cmd_id.clone(),
+                };
+                (chat(self.lane_id(entry.lane), anchor), target)
+            }
+            EventKey::WorkerDelegate(slot, id) | EventKey::WorkerStart(slot, id) => {
+                (worker(id), ChapterTarget::First(*slot))
+            }
+            EventKey::WorkerEnd(slot, id) => (worker(id), ChapterTarget::Last(*slot)),
+            EventKey::RoundEnd(slot) => (chat(None, anchor), ChapterTarget::Last(*slot)),
+            EventKey::NodeMark(id) => {
+                let above = self.committed.above.get(id).copied().flatten();
+                let target = above.map_or(ChapterTarget::Top, ChapterTarget::Last);
+                (chat(None, anchor), target)
+            }
+            EventKey::LiveStatus(agent) => {
+                return Effect::Show(chat(agent.as_ref(), anchor));
+            }
+        };
+        Effect::ShowAt(pane, target)
     }
 
     fn row_count(&self) -> usize {

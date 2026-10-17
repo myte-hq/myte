@@ -16,6 +16,7 @@ use crate::components::chat::{Draft, MainChat, WorkerChat};
 use crate::components::hub::Hub;
 use crate::components::inspect::InspectView;
 use crate::components::timeline::Timeline;
+use crate::components::transcript::ChapterTarget;
 use crate::memo::Memo;
 use crate::session::{CheckpointId, NodeId, Session, SessionIdentity};
 use crate::state::{AppData, Effect};
@@ -37,7 +38,7 @@ pub enum Pane {
     /// One lore entry of one campaign version.
     Inspect(LoreAnchor),
     /// Read-only table of the rounds of a checkpoint: one row per event,
-    /// one column per agent.
+    /// indented by the lane of its agent.
     Timeline(CheckpointId),
     /// The agents of all rounds of a checkpoint as a tree, with the chat of the selected agent.
     Agents(CheckpointId),
@@ -275,6 +276,7 @@ impl PaneState {
             _ => {}
         }
         if pane != self.shown {
+            self.clear_reveals();
             match &pane {
                 Pane::Hub(..) => {}
                 Pane::Inspect(..) => self.inspect.on_show(),
@@ -289,6 +291,29 @@ impl PaneState {
             }
         }
         self.shown = pane;
+    }
+
+    /// Fold the revealed block of each chat. Leaving a chat does this.
+    fn clear_reveals(&mut self) {
+        self.main_chat.clear_reveal();
+        for chat in self.worker_chat.values_mut() {
+            chat.clear_reveal();
+        }
+    }
+
+    /// Show `pane`, and scroll its chat to `target` at the next render.
+    /// A pane that is no chat ignores the target.
+    pub fn show_at(&mut self, pane: Pane, target: ChapterTarget) {
+        self.show(pane.clone());
+        match &pane {
+            Pane::Chat(..) => self.main_chat.open_at(target),
+            Pane::Worker(_, id) => self
+                .worker_chat
+                .entry(id.clone())
+                .or_insert_with(|| WorkerChat::new(id.clone()))
+                .open_at(target),
+            _ => {}
+        }
     }
 
     /// Forget the chat draft of a checkpoint: its text input and its choice selection.

@@ -103,16 +103,65 @@ struct ViewKey {
     width: u16,
     show_tool_calls: bool,
     show_reasoning: bool,
+    reveal: Option<Reveal>,
 }
 
 impl ViewKey {
-    fn new(data: &AppData, width: u16) -> Self {
+    fn new(data: &AppData, width: u16, reveal: Option<Reveal>) -> Self {
         Self {
             width,
             show_tool_calls: data.detail.tool_calls(),
             show_reasoning: data.detail.reasoning(),
+            reveal,
         }
     }
+
+    /// The key for the round in `slot`. A reveal changes the lines of its own round only,
+    /// so the other rounds keep their cached lines when a reveal starts or ends.
+    fn at(self, slot: usize) -> Self {
+        Self {
+            reveal: self.reveal.filter(|reveal| reveal.slot == slot),
+            ..self
+        }
+    }
+
+    /// The key with no reveal. Lines of items with the same fingerprint and the same plain
+    /// key are the same, because the fingerprint holds the reveal of its item.
+    fn plain(self) -> Self {
+        Self {
+            reveal: None,
+            ..self
+        }
+    }
+}
+
+/// One tool call block of a round that shows its arguments and result at any detail level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Reveal {
+    slot: usize,
+    /// The hash of the `cmd_id` of the command, see [`cmd_hash`].
+    cmd: u64,
+}
+
+fn cmd_hash(cmd_id: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    cmd_id.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Where a chat opens. A `slot` is the index of a round among the round nodes of the
+/// checkpoint, see [`TranscriptView::start_of`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChapterTarget {
+    /// The top of the chat.
+    Top,
+    /// The first block of the round.
+    First(usize),
+    /// The last block of the round.
+    Last(usize),
+    /// The tool call block of a command, with its arguments and result unfolded.
+    /// A round with no stamp for the command opens at its first block.
+    Command { slot: usize, cmd_id: String },
 }
 
 /// The transcript of one agent, master or worker, on one checkpoint: the anchor.
@@ -133,6 +182,10 @@ pub struct TranscriptView {
     layout_version: u64,
     /// The chapter of the last hop, see [`TranscriptView::step_chapter`].
     hop: Option<Hop>,
+    /// The block that shows in full. Ends when the pane closes, see [`Self::clear_reveal`].
+    reveal: Option<Reveal>,
+    /// A chapter to scroll to at the next render, after the sync.
+    pending: Option<ChapterTarget>,
     /// Counts the audits, see [`TranscriptView::audit`].
     #[cfg(debug_assertions)]
     audits: usize,
@@ -207,14 +260,73 @@ impl TranscriptView {
             live: Live::default(),
             layout_version: 0,
             hop: None,
+            reveal: None,
+            pending: None,
             #[cfg(debug_assertions)]
             audits: 0,
         }
     }
 
-    /// Start at the bottom.
+    /// Start at the bottom, unless a chapter is pending.
     pub fn on_show(&mut self) {
-        self.scroll.bottom();
+        if self.pending.is_none() {
+            self.scroll.bottom();
+        }
+    }
+
+    /// Open at `target` at the next render. A command target also starts the reveal.
+    pub fn open_at(&mut self, target: ChapterTarget) {
+        self.reveal = match &target {
+            ChapterTarget::Command { slot, cmd_id } => Some(Reveal {
+                slot: *slot,
+                cmd: cmd_hash(cmd_id),
+            }),
+            _ => None,
+        };
+        self.pending = Some(target);
+        self.hop = None;
+    }
+
+    /// End the reveal.
+    pub fn clear_reveal(&mut self) {
+        self.reveal = None;
+        self.pending = None;
+    }
+
+    /// Scroll to the pending chapter, if any. Runs after the sync, because rows move with
+    /// the width, the detail and the reveal. A target that has no rows scrolls to the
+    /// bottom: the round can be gone after an undo.
+    fn resolve_pending(&mut self) {
+        let Some(target) = self.pending.take() else {
+            return;
+        };
+        let (slot, pick): (_, fn(&ChapterMap) -> usize) = match &target {
+            ChapterTarget::Top => return self.scroll.top(),
+            ChapterTarget::First(slot) | ChapterTarget::Command { slot, .. } => {
+                (*slot, |chapters| chapters.first)
+            }
+            ChapterTarget::Last(slot) => (*slot, |chapters| chapters.last),
+        };
+        let found = self
+            .start_of(slot)
+            .zip(self.chapters(slot))
+            .map(|(start, chapters)| {
+                let row = match &target {
+                    ChapterTarget::Command { cmd_id, .. } => chapters.by_cmd.get(cmd_id),
+                    _ => None,
+                };
+                start + row.copied().unwrap_or_else(|| pick(chapters))
+            });
+        match found {
+            Some(row) => {
+                self.scroll.to(row);
+                self.hop = Some(Hop {
+                    row,
+                    layout_version: self.layout_version,
+                });
+            }
+            None => self.scroll.bottom(),
+        }
     }
 
     /// A plain scroll anchors the next chapter hop to the view again.
@@ -274,6 +386,7 @@ impl TranscriptView {
     pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, anchor: &CheckpointId) {
         let area = column(area, COLUMN_WIDTH);
         self.sync(data, anchor, area.width);
+        self.resolve_pending();
         self.scroll.readjust(area.height, self.height());
         draw_lines(
             frame,
@@ -334,7 +447,7 @@ impl TranscriptView {
     /// Bring the cache up to date with `data`, for the `anchor` checkpoint. Without a change,
     /// this costs one walk over the node IDs of the checkpoint.
     pub fn sync(&mut self, data: &AppData, anchor: &CheckpointId, width: u16) {
-        let view = ViewKey::new(data, width);
+        let view = ViewKey::new(data, width, self.reveal);
         if self.session != Some(data.session.identity()) {
             self.session = Some(data.session.identity());
             self.rounds.clear();
@@ -371,14 +484,15 @@ impl TranscriptView {
                 ..Layout::default()
             };
             for (id, round) in rounds {
+                let round_view = view.at(layout.nodes.len());
                 let rendered = self
                     .rounds
-                    .entry((id.clone(), view))
+                    .entry((id.clone(), round_view))
                     .or_insert_with(|| {
                         if spare.is_empty() {
-                            spare = self.live.take_spare(view);
+                            spare = self.live.take_spare(round_view);
                         }
-                        round_lines(round, self.target.as_ref(), view, &mut spare)
+                        round_lines(round, self.target.as_ref(), round_view, &mut spare)
                     })
                     .clone();
                 layout.push(id.clone(), rendered);
@@ -389,7 +503,8 @@ impl TranscriptView {
 
         let live = data.session.cursor == *anchor;
         let revision = live.then(|| data.streaming.revision());
-        self.live.sync(revision, view, || {
+        let live_view = view.at(self.live_slot());
+        self.live.sync(revision, live_view, || {
             data.streaming.active_chat(self.target.as_ref())
         });
 
@@ -419,7 +534,8 @@ impl TranscriptView {
             } else {
                 &[]
             };
-            let fresh = build_blocks(messages, view, &mut Spare::new());
+            let live_view = view.at(self.live_slot());
+            let fresh = build_blocks(messages, live_view, &mut Spare::new());
             assert!(
                 (fresh.iter().map(|block| &block.lines)).eq(self
                     .live
@@ -437,9 +553,12 @@ impl TranscriptView {
         }
 
         let nodes = &self.layout.nodes;
-        let Some(id) = (!nodes.is_empty()).then(|| &nodes[turn % nodes.len()]) else {
+        if nodes.is_empty() {
             return;
-        };
+        }
+        let slot = turn % nodes.len();
+        let id = &nodes[slot];
+        let view = view.at(slot);
         let round = checkpoint
             .iter()
             .find(|node| node.id() == id)
@@ -556,7 +675,7 @@ impl Live {
     fn take_spare(&mut self, view: ViewKey) -> Spare {
         self.revision = None;
         self.chapters = ChapterMap::default();
-        if self.view != Some(view) {
+        if self.view.map(ViewKey::plain) != Some(view.plain()) {
             self.blocks.clear();
         }
         self.blocks
@@ -616,7 +735,7 @@ fn build_blocks(messages: &[Message], view: ViewKey, spare: &mut Spare) -> Vec<B
     items(messages)
         .into_iter()
         .map(|item| {
-            let fingerprint = item.fingerprint();
+            let fingerprint = item.fingerprint(view);
             let lines = spare
                 .remove(&fingerprint)
                 .unwrap_or_else(|| item.lines(view));
@@ -715,7 +834,7 @@ impl Item<'_> {
     /// A hash of everything that the lines of this item depend on, apart from the view.
     /// When [`Item::lines`] reads a new field, hash it here too: two items with the same
     /// fingerprint share their lines.
-    fn fingerprint(&self) -> u64 {
+    fn fingerprint(&self, view: ViewKey) -> u64 {
         let mut hasher = DefaultHasher::new();
         std::mem::discriminant(self).hash(&mut hasher);
         match self {
@@ -734,25 +853,40 @@ impl Item<'_> {
                 if let Some(result) = result {
                     hash_result(result, &mut hasher);
                 }
+                self.revealed(view).hash(&mut hasher);
             }
         }
         hasher.finish()
     }
 
-    /// The tool call of this item, with the command that its result stamps, if any.
+    /// `true` for the tool call block that the reveal of `view` names.
+    fn revealed(&self, view: ViewKey) -> bool {
+        let Some(reveal) = view.reveal else {
+            return false;
+        };
+        self.cmd_id()
+            .is_some_and(|cmd_id| cmd_hash(cmd_id) == reveal.cmd)
+    }
+
+    /// The command that the result of this tool call stamps, if any.
     /// Reads the raw result text, never the rendered lines.
-    fn anchor(&self) -> Option<Anchor> {
-        let Item::ToolCall(call, result) = self else {
+    fn cmd_id(&self) -> Option<&str> {
+        let Item::ToolCall(_, Some(result)) = self else {
             return None;
         };
-        let cmd_id = result.and_then(|result| {
-            result.content.iter().find_map(|item| match item {
-                ToolResultContent::Text { text } => find_cmd_stamp(text),
-            })
-        });
+        result.content.iter().find_map(|item| match item {
+            ToolResultContent::Text { text } => find_cmd_stamp(text),
+        })
+    }
+
+    /// The tool call of this item, with the command that its result stamps, if any.
+    fn anchor(&self) -> Option<Anchor> {
+        let Item::ToolCall(call, _) = self else {
+            return None;
+        };
         Some(Anchor {
             call_id: call.internal_call_id.clone(),
-            cmd_id: cmd_id.map(str::to_owned),
+            cmd_id: self.cmd_id().map(str::to_owned),
         })
     }
 
@@ -796,7 +930,9 @@ impl Item<'_> {
                 width,
                 Style::default().fg(Color::Gray).italic(),
             ),
-            Item::ToolCall(call, result) => tool_call_lines(call, *result, view),
+            Item::ToolCall(call, result) => {
+                tool_call_lines(call, *result, view, self.revealed(view))
+            }
         }
     }
 }
@@ -829,10 +965,13 @@ fn hash_json(value: &serde_json::Value, hasher: &mut DefaultHasher) {
     hasher.write_u8(0xff);
 }
 
+/// The lines of a tool call. A revealed block shows its arguments and result at any detail
+/// level, with a dot in front of its label when the detail alone would fold it.
 fn tool_call_lines(
     call: &ToolCall,
     result: Option<&ToolResult>,
     view: ViewKey,
+    revealed: bool,
 ) -> Vec<Line<'static>> {
     let errored = result.is_some_and(|r| r.is_error);
     let status = match result {
@@ -847,7 +986,7 @@ fn tool_call_lines(
     } else {
         Style::new().fg(Color::Green).add_modifier(Modifier::BOLD)
     };
-    let label = vec![
+    let mut label = vec![
         "Tool call: ".gray().bold(),
         Span::styled(call.function.name.clone(), name_style),
         MID_DOT.to_span(),
@@ -855,7 +994,10 @@ fn tool_call_lines(
     ];
 
     if !view.show_tool_calls {
-        return vec![Line::from(label)];
+        if !revealed {
+            return vec![Line::from(label)];
+        }
+        label.insert(0, Span::styled(format!("{} ", icons::dot()), Color::Cyan));
     }
 
     let width = view.width.into();

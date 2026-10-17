@@ -8,7 +8,7 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::action::{Action, Edit, Scroll, Select};
 use crate::components::find::FindView;
-use crate::components::transcript::TranscriptView;
+use crate::components::transcript::{ChapterTarget, TranscriptView};
 use crate::pane::status::{JUMP_ACTION, JUMP_KEY};
 use crate::session::CheckpointId;
 use crate::state::{AppData, Effect, TextInputState};
@@ -102,6 +102,16 @@ impl MainChat {
     /// Start at the bottom.
     pub fn on_show(&mut self) {
         self.transcript.on_show();
+    }
+
+    /// Open at `target` at the next render.
+    pub fn open_at(&mut self, target: ChapterTarget) {
+        self.transcript.open_at(target);
+    }
+
+    /// Fold the revealed block again.
+    pub fn clear_reveal(&mut self) {
+        self.transcript.clear_reveal();
     }
 
     pub fn draft(&self, checkpoint: &CheckpointId) -> Option<&Draft> {
@@ -626,6 +636,16 @@ impl WorkerChat {
     /// Start at the bottom.
     pub fn on_show(&mut self) {
         self.transcript.on_show();
+    }
+
+    /// Open at `target` at the next render.
+    pub fn open_at(&mut self, target: ChapterTarget) {
+        self.transcript.open_at(target);
+    }
+
+    /// Fold the revealed block again.
+    pub fn clear_reveal(&mut self) {
+        self.transcript.clear_reveal();
     }
 
     pub fn on_action(&mut self, action: Action) -> Option<Effect> {

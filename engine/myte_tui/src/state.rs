@@ -23,6 +23,7 @@ use crate::components::menu::{Menu, Sub, SubMenu};
 use crate::components::sessions::{self, Sessions};
 use crate::components::settings::SettingsMenu;
 use crate::components::snake::Snake;
+use crate::components::transcript::ChapterTarget;
 use crate::config::{self, ClientConfig};
 use crate::log::LogEntry;
 use crate::pane::{LoreAnchor, Pane, PaneState};
@@ -374,6 +375,8 @@ pub enum Effect {
     },
     /// Close the popup and show a pane.
     Show(Pane),
+    /// Close the popup and show a chat pane, scrolled to a chapter of its transcript.
+    ShowAt(Pane, ChapterTarget),
     /// Show a pane in place of the shown pane, with no history entry.
     Replace(Pane),
     /// Close the popup and inspect a lore entry.
@@ -417,6 +420,10 @@ impl Effect {
             Effect::Show(pane) => {
                 state.popup = None;
                 state.pane.show(pane);
+            }
+            Effect::ShowAt(pane, target) => {
+                state.popup = None;
+                state.pane.show_at(pane, target);
             }
             Effect::Replace(pane) => state.pane.replace(pane),
             Effect::Inspect(anchor) => {
