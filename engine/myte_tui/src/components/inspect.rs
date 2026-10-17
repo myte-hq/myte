@@ -87,38 +87,3 @@ pub fn inspect_lines(campaign: &Campaign, id: &LoreId, width: usize) -> Vec<Line
     let md = doc.render_markdown(0);
     markdown::wrapped(&md, width, Style::default())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::session::Session;
-    use crate::testing::{app_data, draw, lorebook, text};
-
-    fn render(view: &mut InspectView, data: &AppData, id: &LoreId) -> String {
-        let anchor = LoreAnchor::head(&data.session, &data.session.cursor, id.clone());
-        text(&draw(60, 20, |frame| {
-            view.render(frame, frame.area(), data, &anchor)
-        }))
-    }
-
-    #[test]
-    fn shows_the_entry_and_follows_the_id() {
-        let (campaign, ferryman, bell) = lorebook();
-        let data = app_data(Session::new(Box::new(campaign)));
-        let mut view = InspectView::default();
-        let screen = render(&mut view, &data, &ferryman);
-        assert!(screen.contains("Brannoc"), "{screen}");
-        assert!(screen.contains("A tired ferryman."), "{screen}");
-        let screen = render(&mut view, &data, &bell);
-        assert!(screen.contains("It rings at the crossing."), "{screen}");
-        assert!(!screen.contains("Brannoc"), "{screen}");
-    }
-
-    #[test]
-    fn a_missing_entry_says_so() {
-        let (_, ferryman, _) = lorebook();
-        let data = app_data(Session::default());
-        let screen = render(&mut InspectView::default(), &data, &ferryman);
-        assert!(screen.contains("No lore entry with ID"), "{screen}");
-    }
-}

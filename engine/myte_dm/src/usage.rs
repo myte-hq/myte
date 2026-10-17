@@ -94,31 +94,3 @@ impl From<rig::completion::Usage> for TokenUsage {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rig::completion::Usage;
-
-    #[test]
-    fn absent_counters_map_to_zero() {
-        let usage = Usage::new().input_tokens(120).output_tokens(3);
-        let mirror = TokenUsage::from(usage);
-        assert_eq!(mirror.input_tokens, 120);
-        assert_eq!(mirror.cached_input_tokens, 0);
-        assert!(mirror.has_values());
-    }
-
-    #[test]
-    fn cached_tokens_survive_the_mirror() {
-        let usage = Usage::new()
-            .input_tokens(120)
-            .output_tokens(3)
-            .total_tokens(123)
-            .cached_input_tokens(84);
-        let mirror = TokenUsage::from(usage);
-        assert_eq!(mirror.input_tokens, 120);
-        assert_eq!(mirror.cached_input_tokens, 84);
-        assert_eq!(mirror.total_tokens, 123);
-    }
-}

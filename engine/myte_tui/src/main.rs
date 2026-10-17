@@ -54,8 +54,7 @@ mod shortcut;
 mod state;
 /// Background tasks and their events
 mod tasks;
-#[cfg(test)]
-mod testing;
+
 /// Terminal ui - layout and design
 mod ui;
 

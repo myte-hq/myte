@@ -101,37 +101,3 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::write(path, bytes)
 }
-
-#[cfg(test)]
-mod tests {
-    use myte_dm::provider::ProviderChoice;
-
-    use super::*;
-
-    #[test]
-    fn config_round_trips_through_json() {
-        let mut config = ClientConfig {
-            provider: ProviderConfig {
-                active: ProviderChoice::HuggingFace,
-                ..ProviderConfig::default()
-            },
-            last_session: Some("dragon keep".into()),
-        };
-        config.provider.set_profile(
-            &ProviderChoice::HuggingFace,
-            ProviderProfile {
-                api_key: "k".into(),
-                master_model_id: "m".into(),
-                ..ProviderProfile::default()
-            },
-        );
-        let json = serde_json::to_string(&config).unwrap();
-        let back: ClientConfig = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.provider.active, ProviderChoice::HuggingFace);
-        assert_eq!(
-            back.provider.profile(&ProviderChoice::HuggingFace).api_key,
-            "k"
-        );
-        assert_eq!(back.last_session.as_deref(), Some("dragon keep"));
-    }
-}

@@ -482,6 +482,24 @@ mod tests {
     use super::*;
     use crate::session::checkpoint::tests::completed;
 
+    fn context(persona: &str, text: &str) -> myte_dm::round::AgentContext {
+        use myte_dm::round::{AgentContext, RenderedDoc};
+        AgentContext {
+            persona: persona.to_string(),
+            model_id: "model".to_string(),
+            thinking: Default::default(),
+            preamble: RenderedDoc {
+                template: "preamble/test.md".to_string(),
+                text: format!("You are {persona}."),
+            },
+            docs: vec![RenderedDoc {
+                template: "docs/test.md".to_string(),
+                text: text.to_string(),
+            }],
+            tools: Vec::new(),
+        }
+    }
+
     /// Render `docs/session.md` the way the harness renders it for a master agent.
     fn session_doc(mode: GameMode, session: serde_json::Value) -> String {
         let mut templates = Templates::new();
@@ -708,10 +726,7 @@ mod tests {
         assert_eq!(load(&session), "- History load: medium");
 
         let mut round = said("b");
-        round.transcript.context = Some(crate::state::streaming::tests::context(
-            "Lore Master",
-            &"c".repeat(4 * HISTORY_BASE),
-        ));
+        round.transcript.context = Some(context("Lore Master", &"c".repeat(4 * HISTORY_BASE)));
         session.append_round(round);
         assert_eq!(load(&session), "- History load: light");
 

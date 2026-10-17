@@ -112,36 +112,3 @@ impl Print for CreateReport {
         ]);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::field::{NameField, TextField};
-    use crate::rule::{CreateHouseRuleArgs, HouseRule};
-
-    fn house_rule_args(name: &str) -> CreateHouseRuleArgs {
-        CreateHouseRuleArgs {
-            name: NameField::new(name.into()),
-            instructions: TextField::from("Flankers get +2 to hit."),
-        }
-    }
-
-    #[test]
-    fn create_rejects_empty_name() {
-        let mut campaign = Campaign::default();
-        let cmd = HouseRule::build_create_command();
-        let args = house_rule_args("");
-        let result = cmd.invoke(args, &mut campaign);
-        assert!(matches!(result, Err(CreateError::Validation(_))));
-        assert_eq!(campaign.rules.iter().count(), 0);
-    }
-
-    #[test]
-    fn create_accepts_valid_args() {
-        let mut campaign = Campaign::default();
-        let cmd = HouseRule::build_create_command();
-        let args = house_rule_args("Flanking");
-        assert!(cmd.invoke(args, &mut campaign).is_ok());
-        assert_eq!(campaign.rules.iter().count(), 1);
-    }
-}

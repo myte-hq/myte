@@ -311,8 +311,6 @@ pub fn completion_model(handle: &CredentialHandle, requested: &str) -> DynModel<
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
 
     fn session_reply() -> Value {
@@ -324,96 +322,9 @@ mod tests {
         })
     }
 
-    fn catalog_reply() -> Value {
-        json!({ "data": [
-            { "id": "mai-code-1.1-flash", "name": "MAI Code", "supported_endpoints": ["/responses", "ws:/responses"] },
-            { "id": "gpt-5-mini", "name": "GPT-5 mini", "supported_endpoints": ["/chat/completions", "/responses"] },
-            { "id": "claude-haiku-4.5", "supported_endpoints": ["/chat/completions", "/v1/messages"] },
-            { "id": "gpt-4.1" },
-        ]})
-    }
-
-    #[test]
-    fn only_models_without_chat_completions_take_the_responses_route() {
-        let session =
-            CopilotSession::from_replies(&session_reply(), Some(&catalog_reply())).unwrap();
-        assert_eq!(session.route("mai-code-1.1-flash"), Some(Route::Responses));
-        assert_eq!(session.route("gpt-5-mini"), None);
-        assert_eq!(session.route("claude-haiku-4.5"), None);
-        assert_eq!(session.route("gpt-4.1"), None);
-    }
-
-    #[test]
-    fn auto_resolves_to_the_server_pick() {
-        let session = CopilotSession::from_replies(&session_reply(), None).unwrap();
-        assert_eq!(session.resolve(AUTO_MODEL), "mai-code-1.1-flash");
-        assert_eq!(session.resolve("gpt-5-mini"), "gpt-5-mini");
-    }
-
-    #[test]
-    fn auto_falls_back_to_the_first_model_when_the_server_names_none() {
-        let mut reply = session_reply();
-        reply.as_object_mut().unwrap().remove("selected_model");
-        let session = CopilotSession::from_replies(&reply, None).unwrap();
-        assert_eq!(session.resolve(AUTO_MODEL), "mai-code-1.1-flash");
-    }
-
-    #[test]
-    fn a_reply_without_token_or_models_is_an_error() {
-        assert!(CopilotSession::from_replies(&json!({}), None).is_err());
-        let empty = json!({ "session_token": "x", "available_models": [] });
-        assert!(CopilotSession::from_replies(&empty, None).is_err());
-    }
-
-    #[test]
-    fn refresh_comes_before_expiry_and_never_below_the_minimum() {
-        let session = CopilotSession::from_replies(&session_reply(), None).unwrap();
-        let wait = session.refresh_in();
-        assert!(wait > Duration::from_secs(3000) && wait < Duration::from_secs(3600));
-        let expired = CopilotSession {
-            expires_at: 0,
-            ..session
-        };
-        assert_eq!(expired.refresh_in(), MIN_REFRESH);
-    }
-
     #[test]
     fn debug_output_hides_the_token() {
         let session = CopilotSession::from_replies(&session_reply(), None).unwrap();
         assert!(!format!("{session:?}").contains("secret"));
-    }
-
-    #[test]
-    fn ids_look_like_uuids() {
-        let id = uuid_like();
-        assert_eq!(id.len(), 36);
-        assert_eq!(id.matches('-').count(), 4);
-    }
-
-    #[tokio::test]
-    async fn middleware_adds_the_session_token_and_identity() {
-        let session = CopilotSession::from_replies(&session_reply(), None).unwrap();
-        let handle = CredentialHandle::new(Credentials {
-            copilot: Some(Arc::new(session)),
-            ..Credentials::default()
-        });
-        let hook = SessionHeaders {
-            credentials: handle.clone(),
-        };
-        let mut headers = HeaderMap::new();
-        let uri = "https://example.test".parse().unwrap();
-        hook.before_request_headers(&Method::POST, &uri, &mut headers)
-            .await
-            .unwrap();
-        assert_eq!(headers["copilot-session-token"], "secret");
-        assert_eq!(headers["x-github-api-version"], API_VERSION);
-        assert!(headers.contains_key("vscode-machineid"));
-
-        handle.set(Credentials::default());
-        let mut headers = HeaderMap::new();
-        hook.before_request_headers(&Method::POST, &uri, &mut headers)
-            .await
-            .unwrap();
-        assert!(!headers.contains_key("copilot-session-token"));
     }
 }

@@ -443,25 +443,6 @@ impl RoundStats {
 }
 
 #[cfg(test)]
-impl Checkpoint {
-    /// Move each timestamp that is less than an hour old two hours back. Past the first
-    /// minute, age labels leave out the seconds, so two draws in a row show the same ages.
-    /// A timestamp moves only once, so a node keeps its content between two calls.
-    pub fn backdate(&mut self) {
-        let now = Timestamp::now();
-        let shift = |at: &mut Timestamp| {
-            if now.duration_since(*at) < jiff::SignedDuration::from_hours(1) {
-                *at -= jiff::SignedDuration::from_hours(2);
-            }
-        };
-        shift(&mut self.created_at);
-        for node in self.nodes.iter_mut().chain(self.redo.iter_mut()) {
-            shift(&mut node.at);
-        }
-    }
-}
-
-#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
 
