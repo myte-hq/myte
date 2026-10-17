@@ -83,7 +83,9 @@ impl<'a> HintLine<'a> {
                         Pane::Timeline(..) => {
                             left.extend(left_keybind("Esc", "Hub"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind(LEFT_RIGHT, "Select agent"));
+                            left.extend(left_keybind(UP_DOWN, "Select event"));
+                            left.push(Span::from(MID_DOT));
+                            left.extend(left_keybind(LEFT_RIGHT, "Change lane"));
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind("Enter", "Agent chat"));
                             left.push(Span::from(MID_DOT));

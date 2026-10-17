@@ -1,5 +1,6 @@
 use myte_core::icons;
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
@@ -9,50 +10,43 @@ use myte_dm::round::{CommandRecord, RoundStep};
 use myte_dm::session::{RoundEnd, SessionOp};
 use myte_dm::tools::WorkerId;
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::layout::Rect;
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
-use unicode_width::UnicodeWidthStr;
 
 use crate::action::{Action, Select};
 use crate::components::work_tree::RoundLabel;
 use crate::memo::Memo;
 use crate::pane::{AgentSelection, Pane};
 use crate::session::checkpoint::{Node, NodeKind};
-use crate::session::{Checkpoint, CheckpointId, NodesKey, Transcript};
+use crate::session::{Checkpoint, CheckpointId, NodeId, NodesKey, Transcript};
 use crate::state::streaming::{Streaming, StreamingStatus};
 use crate::state::{AppData, Effect, ScrollState};
 use crate::ui::fit;
 
-const SEPARATOR: &str = "┊";
+/// The mark of a lane in front of each event: one for each lane of indent.
+const LANE_INDENT: &str = "┊ ";
 
-/// Display width of the separator next to a full cell.
-const SEPARATOR_WIDTH: u16 = 3;
-
-/// Display width of the separator between two folded cells.
-const NARROW_SEPARATOR_WIDTH: u16 = 1;
-
-/// Narrowest full agent cell, without the separator. Cells grow to fill the pane
-/// when the agents leave room.
-const MIN_CELL_WIDTH: u16 = 27;
-
-/// Width of a folded cell: three slots of two cells, one glyph each.
-/// A worker ID is six characters, so it fits the head of a folded cell.
-const FOLDED_WIDTH: u16 = 6;
+/// Display width of [`LANE_INDENT`].
+const LANE_INDENT_WIDTH: u16 = 2;
 
 /// Read-only table of the rounds of one checkpoint: the anchor. The round in flight shows
 /// only when the anchor is the cursor.
-/// Each row is an event, each column is an agent. When all agents fit, all show in full.
-/// Else only the column in view shows in full, and the others fold to their glyphs.
-/// Left and Right select an agent, and the folded columns scroll to keep it in view.
-/// The selection is the [`AgentSelection`] of the anchor, shared with the agents pane. A
-/// selected worker with no column shows the master selected. Enter opens the chat of the
-/// selected agent.
 ///
-/// While a round streams into the anchor, the view drifts: each new event moves the view to
-/// the bottom and to the column of the event. The selection stays, and Left or Right shows
-/// it again until the next event. When the round ends, the view shows the selected column.
-/// A timeline of another checkpoint has no round in flight, so it never drifts.
+/// Each row is one event in full text, indented by the lane of its agent. The master is lane
+/// 0 and flush left. Workers get lanes in first-seen order. A worker shows its name, in bold,
+/// on its start row.
+///
+/// The cursor holds an [`EventKey`], so it stays on its event while rows insert before it.
+/// Up and Down move along the lane of the cursor. Left and Right jump to the closest event
+/// of the next lane that has one. Each move writes the agent of the lane into the
+/// [`AgentSelection`] of the anchor, shared with the agents pane. Enter opens the chat of
+/// that agent.
+///
+/// Follow mode keeps the cursor on the newest event while a round streams into the anchor.
+/// Any move away from the newest event ends it, and a move onto the newest event starts it
+/// again. A plain scroll changes neither. The divider of the round in flight shows a note
+/// while follow mode holds. A timeline of another checkpoint has no round in flight.
 ///
 /// The rows of the committed nodes are cached by the node list, see [`NodesKey`]. Nodes
 /// never change, so only this key matters. The round in flight and the age labels build at
@@ -61,9 +55,11 @@ const FOLDED_WIDTH: u16 = 6;
 /// cache, see [`Memo::get`].
 pub struct Timeline {
     scroll: ScrollState,
-    /// The first column in view, when the folded columns do not all fit.
-    first_column: usize,
-    follow: Follow,
+    cursor: Cursor,
+    /// The newest event at the last draw. A new one in follow mode scrolls to the bottom.
+    newest: Option<EventKey>,
+    /// Set by a move of the cursor: the next draw scrolls the cursor row into view.
+    reveal: bool,
     committed: Memo<NodesKey, Committed>,
 }
 
@@ -73,18 +69,21 @@ impl Default for Timeline {
         scroll.bottom();
         Self {
             scroll,
-            first_column: 0,
-            follow: Follow::default(),
+            cursor: Cursor::new(),
+            newest: None,
+            reveal: false,
             committed: Memo::default(),
         }
     }
 }
 
 impl Timeline {
-    /// Start at the bottom, with no drift.
+    /// Start at the bottom, with the cursor on the newest event in follow mode.
     pub fn on_show(&mut self) {
         self.scroll.bottom();
-        self.follow = Follow::default();
+        self.cursor = Cursor::new();
+        self.newest = None;
+        self.reveal = false;
     }
 
     pub fn on_action(
@@ -95,18 +94,21 @@ impl Timeline {
         selection: &mut AgentSelection,
     ) -> Option<Effect> {
         let table = table(&mut self.committed, data, anchor);
-        let last = table.agent_count() - 1;
-        let selected = table.column(selection.get(anchor));
+        let entries = table.entries();
+        let at = self.cursor.resolve(anchor, &entries);
         match action {
-            Action::Select(Select::Left) => {
-                selection.set(anchor, table.agent(selected.saturating_sub(1)).id.clone());
-                self.follow.drift = None;
+            Action::Select(select @ (Select::Up | Select::Down | Select::Left | Select::Right)) => {
+                if let Some(at) = at {
+                    let to = neighbor(&entries, at, &select);
+                    self.cursor.go(&entries, to);
+                    selection.set(anchor, table.lane_id(entries[to].lane).cloned());
+                    self.reveal = true;
+                }
             }
-            Action::Select(Select::Right) => {
-                selection.set(anchor, table.agent((selected + 1).min(last)).id.clone());
-                self.follow.drift = None;
+            Action::Submit => {
+                let lane = entries[at?].lane;
+                return Some(Effect::Show(chat(table.lane_id(lane), anchor)));
             }
-            Action::Submit => return Some(Effect::Show(chat(&table, selected, anchor))),
             _ => {
                 if let Some(scroll) = action.pager_scroll() {
                     self.scroll.process(scroll);
@@ -116,106 +118,166 @@ impl Timeline {
         None
     }
 
-    pub fn render(
-        &mut self,
-        frame: &mut Frame,
-        area: Rect,
-        data: &AppData,
-        anchor: &CheckpointId,
-        selection: &AgentSelection,
-    ) {
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, anchor: &CheckpointId) {
         let table = table(&mut self.committed, data, anchor);
-        let count = table.agent_count();
-        let selected = table.column(selection.get(anchor));
-        if self.follow.update(table.is_live(), table.live_counts()) {
+        let entries = table.entries();
+        let at = self.cursor.resolve(anchor, &entries);
+        let newest = newest(&entries).map(|newest| entries[newest].key.clone());
+        if self.cursor.follow && newest != self.newest {
             self.scroll.bottom();
         }
-        let target = self
-            .follow
-            .drift
-            .map_or(selected, |column| column.min(count - 1));
-        let grid = grid(&mut self.first_column, target, count, area);
-
-        let [head_area, body_area] =
-            Layout::vertical([Constraint::Length(3), Constraint::Fill(1)]).areas(area);
-        let drifting = self.follow.drift.is_some();
-        table.draw_head(frame, head_area, &grid, selected, drifting);
+        self.newest = newest;
 
         let rows = table.row_count();
         if rows == 0 {
-            self.scroll.readjust(body_area.height, 1);
+            self.scroll.readjust(area.height, 1);
             let empty = Line::from("No rounds in this checkpoint yet.".dark_gray().italic());
-            frame.render_widget(empty, body_area);
+            frame.render_widget(empty, area);
             return;
         }
-        self.scroll.readjust(body_area.height, rows);
-        let visible = table.rows().skip(self.scroll.offset);
-        for (y, row) in (body_area.y..body_area.bottom()).zip(visible) {
-            row.draw(frame, &grid, line_at(body_area, y));
+        self.scroll.readjust(area.height, rows);
+        let selected = at.map(|at| entries[at].row);
+        if std::mem::take(&mut self.reveal)
+            && let Some(row) = selected
+        {
+            let height = usize::from(area.height);
+            if row < self.scroll.offset {
+                self.scroll.to(row);
+            } else if row >= self.scroll.offset + height {
+                self.scroll.to(row + 1 - height);
+            }
+        }
+
+        let offset = self.scroll.offset;
+        let visible = table.rows().enumerate().skip(offset);
+        for (y, (index, row)) in (area.y..area.bottom()).zip(visible) {
+            let following = self.cursor.follow;
+            row.draw(frame, line_at(area, y), selected == Some(index), following);
         }
     }
 }
 
-/// Finds the new events of the round in flight, and moves the drift.
-#[derive(Default)]
-struct Follow {
-    /// The count of live events per column at the last draw. `None` until the first draw.
-    seen: Option<Vec<usize>>,
-    /// The column of the newest event, while the view drifts.
-    drift: Option<usize>,
+/// Names one event, so the cursor can find it again when the rows move.
+/// `slot` is the index of the round among the round nodes of the checkpoint, and the number of
+/// round nodes for the round in flight. A committed round keeps its slot when it commits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum EventKey {
+    /// The start of a round, in the master lane.
+    RoundStart(usize),
+    /// A command, in the lane of the agent that ran it.
+    Command(usize, String),
+    /// The delegation of a worker, in the lane of its parent.
+    WorkerDelegate(usize, WorkerId),
+    /// The start of a worker, in its own lane.
+    WorkerStart(usize, WorkerId),
+    /// The end of a worker, in its own lane.
+    WorkerEnd(usize, WorkerId),
+    /// The end of a round, in the master lane.
+    RoundEnd(usize),
+    /// A lock, import or fault, in the master lane.
+    NodeMark(NodeId),
+    /// The live status of an agent. `None` marks the master.
+    LiveStatus(Option<WorkerId>),
 }
 
-impl Follow {
-    /// Compare `counts` with the last draw. Returns true when a column got a new event, and
-    /// drifts to it. When more columns got one, the rightmost wins.
-    /// With no round in flight, the drift ends.
-    fn update(&mut self, live: bool, counts: Vec<usize>) -> bool {
-        let seen = self.seen.replace(counts);
-        if !live {
-            self.drift = None;
-            return false;
-        }
-        let (Some(seen), Some(counts)) = (seen, &self.seen) else {
-            return false;
-        };
-        let grown = counts
+/// A selectable event of the table, in row order.
+struct Entry<'a> {
+    key: &'a EventKey,
+    row: usize,
+    lane: usize,
+}
+
+/// The index of the newest event: the last one, except for the live statuses at the end of
+/// the round in flight, which are not events yet.
+fn newest(entries: &[Entry]) -> Option<usize> {
+    entries
+        .iter()
+        .rposition(|entry| !matches!(entry.key, EventKey::LiveStatus(_)))
+        .or(entries.len().checked_sub(1))
+}
+
+/// The event that a move of `select` goes to from the event `at`. Stays at the ends.
+fn neighbor(entries: &[Entry], at: usize, select: &Select) -> usize {
+    let here = &entries[at];
+    match select {
+        Select::Up => entries[..at]
             .iter()
-            .enumerate()
-            .rev()
-            .find(|(column, n)| **n > seen.get(*column).copied().unwrap_or(0));
-        let Some((column, _)) = grown else {
-            return false;
+            .rposition(|entry| entry.lane == here.lane)
+            .unwrap_or(at),
+        Select::Down => entries[at + 1..]
+            .iter()
+            .position(|entry| entry.lane == here.lane)
+            .map_or(at, |next| at + 1 + next),
+        Select::Left | Select::Right => {
+            let lanes = entries.iter().map(|entry| entry.lane);
+            let lane = if matches!(select, Select::Right) {
+                lanes.filter(|&lane| lane > here.lane).min()
+            } else {
+                lanes.filter(|&lane| lane < here.lane).max()
+            };
+            let Some(lane) = lane else {
+                return at;
+            };
+            entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.lane == lane)
+                .min_by_key(|(_, entry)| (entry.row.abs_diff(here.row), Reverse(entry.row)))
+                .map_or(at, |(index, _)| index)
+        }
+        Select::Prev | Select::Next => at,
+    }
+}
+
+/// The selected event of one anchor, by key.
+struct Cursor {
+    /// The checkpoint that the cursor belongs to. Another anchor starts a new cursor.
+    anchor: Option<CheckpointId>,
+    key: Option<EventKey>,
+    follow: bool,
+}
+
+impl Cursor {
+    fn new() -> Self {
+        Self {
+            anchor: None,
+            key: None,
+            follow: true,
+        }
+    }
+
+    /// The index of the selected event in `entries`. In follow mode, or when the event is
+    /// gone, this is the newest event, and follow mode starts. `None` with no events.
+    fn resolve(&mut self, anchor: &CheckpointId, entries: &[Entry]) -> Option<usize> {
+        if self.anchor.as_ref() != Some(anchor) {
+            *self = Self {
+                anchor: Some(anchor.clone()),
+                ..Self::new()
+            };
+        }
+        let newest = newest(entries)?;
+        let found = match &self.key {
+            Some(key) if !self.follow => entries.iter().position(|entry| entry.key == key),
+            _ => None,
         };
-        self.drift = Some(column);
-        true
+        let at = found.unwrap_or_else(|| {
+            self.follow = true;
+            newest
+        });
+        self.key = Some(entries[at].key.clone());
+        Some(at)
+    }
+
+    /// Select the event `to`. Follow mode holds only on the newest event.
+    fn go(&mut self, entries: &[Entry], to: usize) {
+        self.key = Some(entries[to].key.clone());
+        self.follow = newest(entries) == Some(to);
     }
 }
 
-/// The grid of `count` columns in `area`. When all columns fit at [`MIN_CELL_WIDTH`],
-/// all show in full. Else `target` shows in full and the other columns fold.
-/// When the folded columns do not all fit, a window of columns shows. The window
-/// always holds `target`, and moves only to keep it in view.
-fn grid(first_column: &mut usize, target: usize, count: usize, area: Rect) -> Grid {
-    let all = usize::from(MIN_CELL_WIDTH + SEPARATOR_WIDTH) * count;
-    if all <= usize::from(area.width + SEPARATOR_WIDTH) {
-        *first_column = 0;
-        return Grid::new(&(0..count).collect::<Vec<_>>(), area);
-    }
-    let wide = 2 * (SEPARATOR_WIDTH - NARROW_SEPARATOR_WIDTH);
-    let folds =
-        area.width.saturating_sub(MIN_CELL_WIDTH + wide) / (FOLDED_WIDTH + NARROW_SEPARATOR_WIDTH);
-    let window = (usize::from(folds) + 1).min(count);
-    let first = (*first_column)
-        .clamp((target + 1).saturating_sub(window), target)
-        .min(count - window);
-    *first_column = first;
-    Grid::folded(&(first..first + window).collect::<Vec<_>>(), target, area)
-}
-
-/// The table of the anchor checkpoint. The committed part comes from the cache.
-/// The chat of the agent in `column`.
-fn chat(table: &Table, column: usize, anchor: &CheckpointId) -> Pane {
-    match &table.agent(column).id {
+/// The chat of the agent. `None` marks the master.
+fn chat(agent: Option<&WorkerId>, anchor: &CheckpointId) -> Pane {
+    match agent {
         None => Pane::Chat(anchor.clone()),
         Some(id) => Pane::Worker(anchor.clone(), id.clone()),
     }
@@ -245,112 +307,13 @@ fn line_at(area: Rect, y: u16) -> Rect {
     }
 }
 
-/// The shown columns, each with a fixed x and width. Each cell draws in its own area,
-/// so a symbol that the terminal draws wider than measured cannot move the cells after it.
-struct Grid {
-    /// The shown cells, left to right.
-    cells: Vec<GridCell>,
-}
-
-struct GridCell {
-    column: usize,
-    x: u16,
-    width: u16,
-    folded: bool,
-}
-
-impl Grid {
-    /// Split `area` among `shown` columns, all in full. The first cells take the remainder
-    /// of the split, one column each.
-    fn new(shown: &[usize], area: Rect) -> Self {
-        let count = u16::try_from(shown.len()).unwrap_or(u16::MAX).max(1);
-        let room = area.width.saturating_sub(SEPARATOR_WIDTH * (count - 1));
-        let base = (room / count).max(MIN_CELL_WIDTH);
-        let extra = room.saturating_sub(base * count);
-        let widths = (0..count).map(|i| base + u16::from(i < extra));
-        Self::place(shown, None, widths, area)
-    }
-
-    /// Fold all `shown` columns but `full`, which takes the rest of `area`.
-    fn folded(shown: &[usize], full: usize, area: Rect) -> Self {
-        let folds = u16::try_from(shown.len().saturating_sub(1)).unwrap_or(u16::MAX);
-        let separators: u16 = shown
-            .windows(2)
-            .map(|pair| separator_width(pair.contains(&full)))
-            .sum();
-        let rest = area.width.saturating_sub(FOLDED_WIDTH * folds + separators);
-        let widths = shown
-            .iter()
-            .map(|column| if *column == full { rest } else { FOLDED_WIDTH });
-        Self::place(shown, Some(full), widths, area)
-    }
-
-    /// Place `shown` columns left to right in `area`. All but `full` fold, if it is set.
-    fn place(
-        shown: &[usize],
-        full: Option<usize>,
-        widths: impl Iterator<Item = u16>,
-        area: Rect,
-    ) -> Self {
-        let folded = |column: usize| full.is_some_and(|full| full != column);
-        let mut x = area.x;
-        let mut cells = Vec::<GridCell>::new();
-        for (column, width) in shown.iter().copied().zip(widths) {
-            if let Some(last) = cells.last() {
-                let wide = !last.folded || !folded(column);
-                x = x.saturating_add(separator_width(wide));
-            }
-            cells.push(GridCell {
-                column,
-                x,
-                width,
-                folded: folded(column),
-            });
-            x = x.saturating_add(width);
-        }
-        Self { cells }
-    }
-
-    fn columns(&self) -> impl Iterator<Item = usize> {
-        self.cells.iter().map(|cell| cell.column)
-    }
-
-    /// Draw the separators of one row in `line`, then each cell with `cell`.
-    fn draw(
-        &self,
-        frame: &mut Frame,
-        line: Rect,
-        mut cell: impl FnMut(&mut Frame, &GridCell, Rect),
-    ) {
-        let mut end = None;
-        for grid_cell in &self.cells {
-            if let Some(end) = end {
-                let x = end + (grid_cell.x - end) / 2;
-                let separator = Rect::new(x, line.y, 1, 1).intersection(line);
-                frame.render_widget(SEPARATOR.dark_gray(), separator);
-            }
-            end = Some(grid_cell.x + grid_cell.width);
-            let area = Rect::new(grid_cell.x, line.y, grid_cell.width, 1).intersection(line);
-            cell(frame, grid_cell, area);
-        }
-    }
-}
-
-fn separator_width(wide: bool) -> u16 {
-    if wide {
-        SEPARATOR_WIDTH
-    } else {
-        NARROW_SEPARATOR_WIDTH
-    }
-}
-
 /// Draw `span` in `area`, cut to fit.
 fn draw_text(frame: &mut Frame, area: Rect, span: &Span) {
     let text = fit(&span.content, area.width.into());
     frame.render_widget(Span::styled(text, span.style), area);
 }
 
-/// One cell of a row: a glyph and a text. A folded column shows only the glyph.
+/// The content of one row: a glyph and a text.
 #[derive(Clone, Default, PartialEq)]
 struct Event {
     /// One to three glyphs. A command has emojis, other events have plain symbols.
@@ -368,72 +331,85 @@ impl Event {
         }
     }
 
-    /// An event with no glyph. A folded column shows it as a dot.
+    /// An event with no glyph.
     fn plain(text: impl Into<String>, style: Style) -> Self {
         Self::new("", text, style)
     }
 
-    fn draw(&self, frame: &mut Frame, area: Rect, folded: bool) {
-        if !folded {
-            let text = match self.icon.as_str() {
-                "" => self.text.clone(),
-                icon => format!("{icon} {}", self.text),
-            };
-            draw_text(frame, area, &Span::styled(text, self.style));
-            return;
-        }
-        let icon = match self.icon.as_str() {
-            "" if !self.text.is_empty() => icons::dot(),
-            icon => icon,
+    /// `true` for an event with nothing to show, such as a status with no message.
+    fn is_empty(&self) -> bool {
+        self.icon.is_empty() && self.text.is_empty()
+    }
+
+    fn draw(&self, frame: &mut Frame, area: Rect, selected: bool) {
+        let text = match self.icon.as_str() {
+            "" => self.text.clone(),
+            icon => format!("{icon} {}", self.text),
         };
-        let icon = Span::raw(icon);
-        let glyphs = icon.styled_graphemes(Style::default());
-        for (glyph, x) in glyphs.zip((area.x..area.right()).step_by(2)) {
-            let slot = Rect::new(x, area.y, 2, 1).intersection(area);
-            frame.render_widget(Span::styled(glyph.symbol, self.style), slot);
-        }
+        let style = if selected {
+            self.style.reversed()
+        } else {
+            self.style
+        };
+        draw_text(frame, area, &Span::styled(text, style));
     }
 }
 
-/// One agent column. The first column is the master.
+/// An event in a lane.
 #[derive(PartialEq)]
-struct Agent {
-    /// `None` marks the master.
-    id: Option<WorkerId>,
-    name: String,
-    title: String,
+struct Placed {
+    lane: usize,
+    key: EventKey,
+    event: Event,
 }
 
 #[derive(PartialEq)]
 enum Row {
-    /// Spans the full width, at the start of each round.
+    /// Spans the full width, at the start of each round. Not selectable.
     Divider(RoundLabel),
-    /// Events of one moment, at most one per column.
-    Events(Vec<(usize, Event)>),
+    Event(Placed),
 }
 
 impl Row {
-    fn draw(&self, frame: &mut Frame, grid: &Grid, line: Rect) {
+    /// Draw the row in `line`. `following` adds the follow note to the divider of the
+    /// round in flight.
+    fn draw(&self, frame: &mut Frame, line: Rect, selected: bool, following: bool) {
         match self {
             Row::Divider(label) => {
-                frame.render_widget(label.divider(line.width.into()), line);
+                let note = match label {
+                    RoundLabel::Live(..) if following => {
+                        format!("{} following events", icons::dotted_circle())
+                    }
+                    _ => String::new(),
+                };
+                frame.render_widget(label.divider_noted(line.width.into(), &note), line);
             }
-            Row::Events(cells) => grid.draw(frame, line, |frame, grid_cell, area| {
-                let event = cells.iter().find(|(c, _)| *c == grid_cell.column);
-                if let Some((_, event)) = event {
-                    event.draw(frame, area, grid_cell.folded);
-                }
-            }),
+            Row::Event(placed) => {
+                let indent = LANE_INDENT.repeat(placed.lane);
+                let width = LANE_INDENT_WIDTH
+                    .saturating_mul(u16::try_from(placed.lane).unwrap_or(u16::MAX));
+                let indent_area = Rect::new(line.x, line.y, width, 1).intersection(line);
+                frame.render_widget(indent.dark_gray(), indent_area);
+                let area = Rect::new(
+                    line.x.saturating_add(width),
+                    line.y,
+                    line.width.saturating_sub(width),
+                    1,
+                )
+                .intersection(line);
+                placed.event.draw(frame, area, selected);
+            }
         }
     }
 }
 
-/// The agents and rows of the committed nodes of a checkpoint.
+/// The lanes and rows of the committed nodes of a checkpoint.
 #[derive(PartialEq)]
 struct Committed {
-    /// The master, then the workers in first-seen order.
-    agents: Vec<Agent>,
-    columns: HashMap<WorkerId, usize>,
+    /// The agent of each lane: the master, then the workers in first-seen order.
+    /// `None` marks the master.
+    lanes: Vec<Option<WorkerId>>,
+    lane_of: HashMap<WorkerId, usize>,
     rows: Vec<Row>,
     rounds: usize,
 }
@@ -451,83 +427,81 @@ impl Committed {
                     NodeKind::Import { key, .. } => Step::Import(key),
                     NodeKind::Fault { message } => Step::Fault(message),
                 };
-                (node.at(), step)
+                (node.at(), node.id(), step)
             })
             .collect::<Vec<_>>();
 
-        let mut agents = vec![Agent {
-            id: None,
-            name: "Master".to_string(),
-            title: String::new(),
-        }];
-        let mut columns = HashMap::new();
-        for (_, step) in &steps {
+        let mut lanes = vec![None];
+        let mut lane_of = HashMap::new();
+        for (_, _, step) in &steps {
             if let Step::Round(view) = step {
-                add_workers(view, &mut columns, &mut agents, 0);
+                add_workers(view, &mut lane_of, &mut lanes, 0);
             }
         }
 
         let mut rows = Vec::new();
         let mut rounds = 0;
-        for (at, step) in &steps {
+        for (at, id, step) in &steps {
+            let mark = |rows: &mut Vec<Row>, label, event| {
+                rows.push(Row::Divider(label));
+                let key = EventKey::NodeMark((*id).clone());
+                rows.push(Row::Event(Placed {
+                    lane: 0,
+                    key,
+                    event,
+                }));
+            };
             match step {
                 Step::Round(view) => {
+                    rows.push(Row::Divider(RoundLabel::Round(rounds + 1, *at)));
+                    RoundWalk::new(view, &lane_of, rounds, &mut rows).run();
                     rounds += 1;
-                    rows.push(Row::Divider(RoundLabel::Round(rounds, *at)));
-                    RoundWalk::new(view, &columns, &mut rows).run();
                 }
                 Step::Lock(stamp) => {
-                    rows.push(Row::Divider(RoundLabel::Locked(*at)));
                     let event = Event::plain(*stamp, Style::new().magenta());
-                    rows.push(Row::Events(vec![(0, event)]));
+                    mark(&mut rows, RoundLabel::Locked(*at), event);
                 }
                 Step::Import(key) => {
-                    rows.push(Row::Divider(RoundLabel::Imported(*at)));
                     let event = Event::plain(*key, Style::new().cyan());
-                    rows.push(Row::Events(vec![(0, event)]));
+                    mark(&mut rows, RoundLabel::Imported(*at), event);
                 }
                 Step::Fault(message) => {
-                    rows.push(Row::Divider(RoundLabel::Faulted(*at)));
                     let event = Event::new(icons::failure(), *message, Style::new().red());
-                    rows.push(Row::Events(vec![(0, event)]));
+                    mark(&mut rows, RoundLabel::Faulted(*at), event);
                 }
             }
         }
         Self {
-            agents,
-            columns,
+            lanes,
+            lane_of,
             rows,
             rounds,
         }
     }
 }
 
-/// Give each worker of `view` that has no column yet the next column.
-/// `first` is the column of the first entry of `agents`.
+/// Give each worker of `view` that has no lane yet the next lane.
+/// `first` is the lane of the first entry of `lanes`.
 fn add_workers(
     view: &RoundView,
-    columns: &mut HashMap<WorkerId, usize>,
-    agents: &mut Vec<Agent>,
+    lane_of: &mut HashMap<WorkerId, usize>,
+    lanes: &mut Vec<Option<WorkerId>>,
     first: usize,
 ) {
-    for (id, worker) in &view.workers {
-        if columns.contains_key(*id) {
+    for id in view.workers.keys() {
+        if lane_of.contains_key(*id) {
             continue;
         }
-        columns.insert((*id).clone(), first + agents.len());
-        agents.push(Agent {
-            id: Some((*id).clone()),
-            name: worker.name.to_string(),
-            title: format!("{} [{id}]", worker.title),
-        });
+        lane_of.insert((*id).clone(), first + lanes.len());
+        lanes.push(Some((*id).clone()));
     }
 }
 
 /// The committed part, then the round in flight, when there is one.
 struct Table<'a> {
     committed: &'a Committed,
-    /// The workers of the round in flight that no committed node has.
-    agents: Vec<Agent>,
+    /// The lanes of the workers of the round in flight that no committed node has.
+    lanes: Vec<Option<WorkerId>>,
     rows: Vec<Row>,
 }
 
@@ -536,60 +510,28 @@ impl<'a> Table<'a> {
     fn of(committed: &'a Committed, streaming: Option<&'a Streaming>) -> Self {
         let mut table = Self {
             committed,
-            agents: Vec::new(),
+            lanes: Vec::new(),
             rows: Vec::new(),
         };
         let Some(streaming) = streaming.filter(|streaming| streaming.is_streaming()) else {
             return table;
         };
         let view = RoundView::live(streaming);
-        let mut columns = committed.columns.clone();
-        add_workers(
-            &view,
-            &mut columns,
-            &mut table.agents,
-            committed.agents.len(),
-        );
+        let mut lane_of = committed.lane_of.clone();
+        add_workers(&view, &mut lane_of, &mut table.lanes, committed.lanes.len());
         let label = RoundLabel::Live(committed.rounds + 1, streaming.started_at);
         table.rows.push(Row::Divider(label));
-        RoundWalk::new(&view, &columns, &mut table.rows).run();
+        RoundWalk::new(&view, &lane_of, committed.rounds, &mut table.rows).run();
         table
     }
 
-    fn agent_count(&self) -> usize {
-        self.committed.agents.len() + self.agents.len()
-    }
-
-    /// The column of `worker`. The master column stands in for a worker with no column.
-    fn column(&self, worker: Option<&WorkerId>) -> usize {
-        (0..self.agent_count())
-            .find(|&column| self.agent(column).id.as_ref() == worker)
-            .unwrap_or(0)
-    }
-
-    /// `true` when the table has a round in flight. Its rows start with a divider.
-    fn is_live(&self) -> bool {
-        !self.rows.is_empty()
-    }
-
-    fn agent(&self, column: usize) -> &Agent {
-        let committed = &self.committed.agents;
-        committed
-            .get(column)
-            .unwrap_or_else(|| &self.agents[column - committed.len()])
-    }
-
-    /// The count of events per column in the round in flight.
-    fn live_counts(&self) -> Vec<usize> {
-        let mut counts = vec![0; self.agent_count()];
-        for row in &self.rows {
-            if let Row::Events(cells) = row {
-                for (column, _) in cells {
-                    counts[*column] += 1;
-                }
-            }
-        }
-        counts
+    /// The agent of `lane`. `None` marks the master.
+    fn lane_id(&self, lane: usize) -> Option<&WorkerId> {
+        let committed = &self.committed.lanes;
+        let id = committed
+            .get(lane)
+            .or_else(|| self.lanes.get(lane.checked_sub(committed.len())?));
+        id.and_then(Option::as_ref)
     }
 
     fn row_count(&self) -> usize {
@@ -600,71 +542,19 @@ impl<'a> Table<'a> {
         self.committed.rows.iter().chain(&self.rows)
     }
 
-    /// The agent names, their titles and a rule. The name of the selected agent shows
-    /// reversed. A folded column shows the worker ID and the name instead.
-    /// The rule marks the columns hidden left and right with ‹ and ›.
-    /// During a drift, the rule says so.
-    fn draw_head(
-        &self,
-        frame: &mut Frame,
-        area: Rect,
-        grid: &Grid,
-        selected: usize,
-        drifting: bool,
-    ) {
-        grid.draw(frame, line_at(area, area.y), |frame, cell, area| {
-            let agent = self.agent(cell.column);
-            let name = match (&agent.id, cell.folded) {
-                (Some(id), true) => id.to_string(),
-                _ => agent.name.clone(),
-            };
-            let color = if cell.column == 0 {
-                Color::Yellow
-            } else {
-                Color::Cyan
-            };
-            let mut style = Style::new().fg(color).bold();
-            if cell.column == selected {
-                style = style.reversed();
-            }
-            draw_text(frame, area, &Span::styled(name, style));
-        });
-        grid.draw(frame, line_at(area, area.y + 1), |frame, cell, area| {
-            let agent = self.agent(cell.column);
-            let title = match (&agent.id, cell.folded) {
-                (Some(_), true) => &agent.name,
-                (None, true) => "",
-                (_, false) => &agent.title,
-            };
-            draw_text(frame, area, &title.gray());
-        });
-
-        let columns = grid.columns().collect::<Vec<_>>();
-        let hidden_before = columns.first().copied().unwrap_or(0);
-        let hidden_after = self.agent_count() - 1 - columns.last().copied().unwrap_or(0);
-        let before = match hidden_before {
-            0 => String::new(),
-            n => format!("{}{n} ", icons::caret_left()),
-        };
-        let after = match hidden_after {
-            0 => String::new(),
-            n => format!(" {n}{}", icons::caret_right()),
-        };
-        let note = if drifting {
-            format!(" {} following events ", icons::dotted_circle())
-        } else {
-            String::new()
-        };
-        let used = before.width() + note.width() + 2 + after.width();
-        let rest = usize::from(area.width).saturating_sub(used);
-        let rule = Line::from(vec![
-            before.cyan(),
-            "─".repeat(rest).dark_gray(),
-            note.yellow().italic(),
-            "──".dark_gray(),
-            after.cyan(),
-        ]);
-        frame.render_widget(rule, line_at(area, area.y + 2));
+    /// The selectable events, in row order.
+    fn entries(&self) -> Vec<Entry<'_>> {
+        self.rows()
+            .enumerate()
+            .filter_map(|(row, entry)| match entry {
+                Row::Event(placed) => Some(Entry {
+                    key: &placed.key,
+                    row,
+                    lane: placed.lane,
+                }),
+                Row::Divider(_) => None,
+            })
+            .collect()
     }
 }
 
@@ -685,16 +575,19 @@ struct RoundView<'a> {
     commands: &'a [CommandRecord],
     /// The steps of all agents, in the order they happened.
     steps: Cow<'a, [RoundStep]>,
-    /// The last master cell: how the round ended, or the live master status.
+    /// The last master event: how the round ended, or the live master status.
     tail: Option<Event>,
+    /// `true` when `tail` is a live status.
+    live: bool,
 }
 
 struct WorkerView<'a> {
     name: &'a str,
-    title: &'a str,
     parent: Option<&'a WorkerId>,
-    /// The last cell of the worker: its end, or its live status.
+    /// The last event of the worker: its end, or its live status.
     tail: Event,
+    /// `true` when `tail` is a live status.
+    live: bool,
 }
 
 impl<'a> RoundView<'a> {
@@ -704,9 +597,9 @@ impl<'a> RoundView<'a> {
         let workers = transcript.workers.iter().map(|(id, run)| {
             let view = WorkerView {
                 name: &run.name,
-                title: &run.title,
                 parent: run.parent.as_ref(),
                 tail: end_event(),
+                live: false,
             };
             (id, view)
         });
@@ -724,6 +617,7 @@ impl<'a> RoundView<'a> {
             commands: &transcript.commands,
             steps,
             tail: Some(round_end_event(end)),
+            live: false,
         }
     }
 
@@ -740,9 +634,9 @@ impl<'a> RoundView<'a> {
             };
             let view = WorkerView {
                 name,
-                title: &worker.run.title,
                 parent: worker.run.parent.as_ref(),
                 tail,
+                live: !worker.ended,
             };
             (worker.id, view)
         });
@@ -752,69 +646,70 @@ impl<'a> RoundView<'a> {
             commands: streaming.commands(),
             steps: Cow::Borrowed(streaming.steps()),
             tail: Some(status_event(streaming.status_for(None))),
+            live: true,
         }
     }
 }
 
 /// Builds the rows of one round: one row per step, in the order of the steps.
-/// A worker start also marks the call in the column of its parent.
-/// The last row holds the tails of the workers that did not end, and the master tail.
+/// A worker start makes two rows: the delegation in the lane of its parent, then the start
+/// in the lane of the worker.
+/// The last rows hold the tails of the workers that did not end, and the master tail.
 struct RoundWalk<'a> {
     round: &'a RoundView<'a>,
-    columns: &'a HashMap<WorkerId, usize>,
+    lane_of: &'a HashMap<WorkerId, usize>,
+    slot: usize,
     rows: &'a mut Vec<Row>,
 }
 
 impl<'a> RoundWalk<'a> {
     fn new(
         round: &'a RoundView<'a>,
-        columns: &'a HashMap<WorkerId, usize>,
+        lane_of: &'a HashMap<WorkerId, usize>,
+        slot: usize,
         rows: &'a mut Vec<Row>,
     ) -> Self {
         Self {
             round,
-            columns,
+            lane_of,
+            slot,
             rows,
         }
     }
 
-    fn run(self) {
+    fn run(mut self) {
         let round = self.round;
+        let slot = self.slot;
         let commands = round
             .commands
             .iter()
             .map(|record| (record.cmd_id.as_str(), record))
             .collect::<HashMap<_, _>>();
         let mut ended = HashSet::new();
-        self.rows
-            .push(Row::Events(vec![(0, start_event(round.chat))]));
+        self.push(0, EventKey::RoundStart(slot), start_event(round.chat));
 
         for step in round.steps.iter() {
-            let cells = match step {
+            match step {
                 RoundStep::WorkerStart { worker_id } => {
                     let Some(worker) = round.workers.get(worker_id) else {
                         continue;
                     };
                     let cyan = Style::new().cyan();
-                    vec![
-                        (
-                            self.column(worker.parent),
-                            Event::new(icons::delegate(), worker.name, cyan),
-                        ),
-                        (
-                            self.column(Some(worker_id)),
-                            Event::new(icons::start(), "start", cyan.bold()),
-                        ),
-                    ]
+                    let parent = self.lane(worker.parent);
+                    let key = EventKey::WorkerDelegate(slot, worker_id.clone());
+                    self.push(parent, key, Event::new(icons::delegate(), "delegate", cyan));
+                    let lane = self.lane(Some(worker_id));
+                    let key = EventKey::WorkerStart(slot, worker_id.clone());
+                    let event = Event::new(icons::start(), worker.name, cyan.bold());
+                    self.push(lane, key, event);
                 }
                 RoundStep::Command { cmd_id } => {
                     let Some(record) = commands.get(cmd_id.as_str()) else {
                         continue;
                     };
-                    vec![(
-                        self.column(record.worker_id.as_ref()),
-                        command_event(record),
-                    )]
+                    let lane = self.lane(record.worker_id.as_ref());
+                    let key = EventKey::Command(slot, cmd_id.clone());
+                    self.push(lane, key, command_event(record));
                 }
                 RoundStep::WorkerEnd { worker_id } => {
                     let Some(worker) = round.workers.get(worker_id) else {
@@ -823,27 +718,45 @@ impl<'a> RoundWalk<'a> {
                     if !ended.insert(worker_id) {
                         continue;
                     }
-                    vec![(self.column(Some(worker_id)), worker.tail.clone())]
+                    let lane = self.lane(Some(worker_id));
+                    let key = EventKey::WorkerEnd(slot, worker_id.clone());
+                    self.push(lane, key, worker.tail.clone());
                 }
-            };
-            self.rows.push(Row::Events(cells));
+            }
         }
 
-        let mut last = round
-            .workers
-            .iter()
-            .filter(|(id, _)| !ended.contains(**id))
-            .map(|(id, worker)| (self.column(Some(id)), worker.tail.clone()))
-            .collect::<Vec<_>>();
-        last.extend(round.tail.clone().map(|tail| (0, tail)));
-        if !last.is_empty() {
-            self.rows.push(Row::Events(last));
+        for (id, worker) in round.workers.iter() {
+            if ended.contains(*id) {
+                continue;
+            }
+            let key = if worker.live {
+                EventKey::LiveStatus(Some((*id).clone()))
+            } else {
+                EventKey::WorkerEnd(slot, (*id).clone())
+            };
+            let lane = self.lane(Some(id));
+            self.push(lane, key, worker.tail.clone());
+        }
+        if let Some(tail) = round.tail.clone() {
+            let key = if round.live {
+                EventKey::LiveStatus(None)
+            } else {
+                EventKey::RoundEnd(slot)
+            };
+            self.push(0, key, tail);
         }
     }
 
-    fn column(&self, agent: Option<&WorkerId>) -> usize {
+    /// Add a row. An event with nothing to show makes no row.
+    fn push(&mut self, lane: usize, key: EventKey, event: Event) {
+        if !event.is_empty() {
+            self.rows.push(Row::Event(Placed { lane, key, event }));
+        }
+    }
+
+    fn lane(&self, agent: Option<&WorkerId>) -> usize {
         agent
-            .and_then(|id| self.columns.get(id).copied())
+            .and_then(|id| self.lane_of.get(id).copied())
             .unwrap_or(0)
     }
 }

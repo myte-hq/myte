@@ -66,11 +66,26 @@ impl RoundLabel {
 
     /// `── label ───`, `width` columns wide.
     pub fn divider(&self, width: usize) -> Line<'static> {
+        self.divider_noted(width, "")
+    }
+
+    /// `── label ─── note ──`, `width` columns wide. An empty `note` makes a plain divider.
+    pub fn divider_noted(&self, width: usize, note: &str) -> Line<'static> {
         let text = format!("── {} ", self.text());
-        let rest = width.saturating_sub(text.width());
+        if note.is_empty() {
+            let rest = width.saturating_sub(text.width());
+            return Line::from(vec![
+                Span::styled(text, self.style()),
+                "─".repeat(rest).dark_gray(),
+            ]);
+        }
+        let note = format!(" {note} ");
+        let rest = width.saturating_sub(text.width() + note.width() + 2);
         Line::from(vec![
             Span::styled(text, self.style()),
             "─".repeat(rest).dark_gray(),
+            note.yellow().italic(),
+            "──".dark_gray(),
         ])
     }
 }

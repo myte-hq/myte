@@ -427,9 +427,7 @@ impl PaneState {
             Pane::Hub(anchor) => self.hub.render(frame, inner, data, anchor),
             Pane::Inspect(anchor) => self.inspect.render(frame, inner, data, anchor),
             Pane::Chat(anchor) => self.main_chat.render(frame, inner, data, anchor, focused),
-            Pane::Timeline(anchor) => {
-                (self.timeline).render(frame, inner, data, anchor, &self.selection)
-            }
+            Pane::Timeline(anchor) => (self.timeline).render(frame, inner, data, anchor),
             Pane::Agents(anchor) => {
                 (self.agents).render(frame, inner, data, anchor, &self.selection)
             }
