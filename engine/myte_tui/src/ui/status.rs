@@ -51,7 +51,23 @@ impl<'a> StatusLine<'a> {
 
         let mut right = Vec::new();
 
-        if let Some(status_msg) = data.streaming.status_for(None).displayed_message() {
+        let worker_count = data.streaming.running_workers();
+
+        if worker_count > 0 {
+            right.push(
+                Span::from(format!(
+                    "{} {} running",
+                    worker_count,
+                    if worker_count == 1 {
+                        "worker"
+                    } else {
+                        "workers"
+                    }
+                ))
+                .fg(Color::Yellow)
+                .italic(),
+            );
+        } else if let Some(status_msg) = data.streaming.status_for(None).displayed_message() {
             right.push(status_msg);
         }
 
@@ -78,23 +94,6 @@ impl<'a> StatusLine<'a> {
 
         if data.auth_error.is_some() {
             right.push(Span::from("sign-in failed, Ctrl+V").fg(Color::Red));
-        }
-
-        let worker_count = data.streaming.running_workers();
-
-        if worker_count > 0 {
-            right.push(
-                Span::from(format!(
-                    "{} {} running.",
-                    worker_count,
-                    if worker_count == 1 {
-                        "worker"
-                    } else {
-                        "workers"
-                    }
-                ))
-                .fg(Color::Gray),
-            );
         }
 
         right.push(Span::from(data.provider.label()).fg(Color::DarkGray));
