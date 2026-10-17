@@ -102,7 +102,20 @@ impl<T: Command> Tool for CmdTool<T> {
 
 /// Header of a command tool result, shared by success and failure.
 fn cmd_result_header(record: &CommandRecord) -> String {
-    format!("{0} {1}", record.icon, record.summary)
+    format!(
+        "{0} {1} {2}",
+        record.icon,
+        record.summary,
+        cmd_stamp(&record.cmd_id)
+    )
+}
+
+/// The mark of a command in its tool result text.
+///
+/// The timeline joins a command event to its tool-call block by looking
+/// for this text in the result, so both sides must use this function.
+pub fn cmd_stamp(cmd_id: &str) -> String {
+    format!("· ⌁{cmd_id}")
 }
 
 /// Only master personas get session tools, see
