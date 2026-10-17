@@ -90,7 +90,7 @@ pub const fn campaign() -> &'static str {
     "🎫"
 }
 
-/// Icon for search operations. (Querying and filtering campaign data.)
+/// Icon for search operations.
 pub const fn search() -> &'static str {
     "🔎"
 }

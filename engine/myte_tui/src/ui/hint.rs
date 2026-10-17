@@ -160,9 +160,11 @@ impl<'a> HintLine<'a> {
 
         let mut local = Vec::new();
         if matches!(state.pane.shown(), Pane::Hub(..) | Pane::Inspect(..)) {
-            local.extend(right_keybind("F", icons::search()));
+            // Use the campaign icon to disambiguate from a text search.
+            local.extend(right_keybind("F", icons::campaign()));
         }
         if matches!(state.pane.shown(), Pane::Chat(..) | Pane::Worker(..)) {
+            // Transcript search; use classic lup
             local.extend(right_keybind("F", icons::search()));
         }
 
