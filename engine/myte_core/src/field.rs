@@ -158,7 +158,8 @@ impl Mentions for LineField {
 pub struct NameField {
     /// Primary name, used as label.
     base: String,
-    /// Alternative names, used for querying.
+    /// Optional alternative names, not covered by a search for the base name; used for querying.
+    #[serde(default)]
     alts: Vec<String>,
 }
 
@@ -205,9 +206,6 @@ impl Validate for NameField {
         let mut issues = Vec::new();
         if self.base.is_empty() {
             issues.push("must not be empty.".into());
-        }
-        if self.alts.iter().any(|alt| alt.is_empty()) {
-            issues.push("alternative names must not be empty.".into());
         }
         issues
     }
