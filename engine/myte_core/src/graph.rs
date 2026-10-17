@@ -9,8 +9,9 @@ use crate::graph::character_placement::{CharacterPlacement, PlaceCharacter, Unpl
 use crate::graph::item_placement::{ItemPlacement, PlaceItem, UnplaceItem};
 use crate::graph::location_links::{ConnectLocations, DisconnectLocations, LocationLinks};
 use crate::graph::location_map::{AddLocationToRegion, LocationMap, RemoveLocationFromRegion};
-use crate::graph::placement::Holder;
-use crate::lore::LoreId;
+use crate::graph::placement::{Holder, HolderKind};
+use crate::icons;
+use crate::lore::{LoreId, LoreKind};
 use crate::validate::Issues;
 
 pub mod character_placement;
@@ -46,6 +47,80 @@ pub struct WorldGraph {
     /// Holders of items, carrying placement data. Uses [`OneToMany`](crate::link::OneToMany) keyed by [`Holder`].
     #[serde(default)]
     pub item_placement: ItemPlacement,
+}
+
+/// Enumerates the kinds of links in the [`WorldGraph`], in the order of their subject kinds.
+/// Each kind counts the links of one table, or a part of one: the item placement table
+/// splits in two, by the kind of the holder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LinkKind {
+    LocationMap,
+    LocationLinks,
+    CharacterPlacement,
+    ItemsAtLocations,
+    ItemsWithCharacters,
+}
+
+impl LinkKind {
+    /// Number of link kinds.
+    pub const COUNT: usize = Self::ALL.len();
+
+    /// All link kinds, in the order of their subject kinds.
+    pub const ALL: [LinkKind; 5] = [
+        LinkKind::LocationMap,
+        LinkKind::LocationLinks,
+        LinkKind::CharacterPlacement,
+        LinkKind::ItemsAtLocations,
+        LinkKind::ItemsWithCharacters,
+    ];
+
+    /// The lore kind that the links describe. Each link tells something about an entry
+    /// of this kind, for example where a character is.
+    pub const fn subject(self) -> LoreKind {
+        match self {
+            LinkKind::LocationMap => LoreKind::Location,
+            LinkKind::LocationLinks => LoreKind::Location,
+            LinkKind::CharacterPlacement => LoreKind::Character,
+            LinkKind::ItemsAtLocations => LoreKind::Item,
+            LinkKind::ItemsWithCharacters => LoreKind::Item,
+        }
+    }
+
+    /// The subject icon, the relation glyph and the object icon.
+    pub const fn glyphs(self) -> [&'static str; 3] {
+        let (relation, object) = match self {
+            LinkKind::LocationMap => (icons::member_glyph(), LoreKind::Region.icon()),
+            LinkKind::LocationLinks => (icons::link_glyph(), LoreKind::Location.icon()),
+            LinkKind::CharacterPlacement => (icons::placed_glyph(), LoreKind::Location.icon()),
+            LinkKind::ItemsAtLocations => (icons::placed_glyph(), LoreKind::Location.icon()),
+            LinkKind::ItemsWithCharacters => (icons::placed_glyph(), LoreKind::Character.icon()),
+        };
+        [self.subject().icon(), relation, object]
+    }
+
+    /// Name of the links of this kind, in sentence case and plural.
+    pub const fn label(self) -> &'static str {
+        match self {
+            LinkKind::LocationMap => "Locations in regions",
+            LinkKind::LocationLinks => "Location links",
+            LinkKind::CharacterPlacement => "Placed characters",
+            LinkKind::ItemsAtLocations => "Items at locations",
+            LinkKind::ItemsWithCharacters => "Items with characters",
+        }
+    }
+
+    /// Number of links of this kind.
+    pub fn link_count(self, graph: &WorldGraph) -> usize {
+        match self {
+            LinkKind::LocationMap => graph.location_map.link_count(),
+            LinkKind::LocationLinks => graph.location_links.link_count(),
+            LinkKind::CharacterPlacement => graph.character_placement.link_count(),
+            LinkKind::ItemsAtLocations => (graph.item_placement)
+                .link_count_where(|holder| holder.kind() == HolderKind::Location),
+            LinkKind::ItemsWithCharacters => (graph.item_placement)
+                .link_count_where(|holder| holder.kind() == HolderKind::Character),
+        }
+    }
 }
 
 /// Containment hierarchy: Region > Location > Character > Item, with items also directly at locations.

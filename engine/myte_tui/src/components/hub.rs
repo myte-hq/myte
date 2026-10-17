@@ -490,6 +490,52 @@ impl Tally {
     }
 }
 
+/// Tallies in one row, with a mid dot between each.
+fn tally_row(tallies: impl IntoIterator<Item = Tally>) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
+    for (i, tally) in tallies.into_iter().enumerate() {
+        if i > 0 {
+            spans.push(MID_DOT.dark_gray());
+        }
+        spans.extend(tally.spans());
+    }
+    spans
+}
+
+/// Separates tallies named by glyphs. A mid dot would read as one more glyph.
+const GLYPH_GAP: &str = "   ";
+
+/// The world graph counts, one row per subject kind, one tally per link kind.
+/// Each count and its glyphs have the color of the kind. A zero count is gray.
+///
+/// The counts pad to one width, so the tallies line up in columns across the rows.
+fn graph_rows(stats: &Stats) -> Vec<Vec<Span<'static>>> {
+    let count_width = (stats.graph.iter())
+        .map(|(_, count)| count.to_string().len())
+        .max()
+        .unwrap_or(1);
+    let buckets = stats.graph_by_subject();
+    buckets
+        .into_iter()
+        .map(|(kind, links)| {
+            let color = lore_color(kind);
+            let mut spans = Vec::new();
+            for (i, (link, count)) in links.into_iter().enumerate() {
+                if i > 0 {
+                    spans.push(GLYPH_GAP.into());
+                }
+                let number = format!("{count:>count_width$}");
+                let glyphs = format!(" {}", link.glyphs().join(" "));
+                spans.extend(match count {
+                    0 => [number.gray(), glyphs.gray()],
+                    _ => [number.fg(color).bold(), glyphs.fg(color)],
+                });
+            }
+            spans
+        })
+        .collect()
+}
+
 /// The color of the counts of a lore kind.
 const fn lore_color(kind: LoreKind) -> Color {
     match kind {
@@ -500,84 +546,52 @@ const fn lore_color(kind: LoreKind) -> Color {
     }
 }
 
-/// The campaign stats, one section per line: the campaign, the lorebook and the world graph.
+/// The campaign stats, one section each for the campaign, the lorebook and the world graph.
+/// The world graph has one row per subject kind, see [`graph_rows`]. The others have one row.
 /// The section names line up in a column.
 ///
 /// The pattern names every field of [`Stats`], so a new count does not compile until it
 /// has a section here.
 fn render_stats(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
+    let stats = Stats::of(campaign);
     let Stats {
         lore,
         house_rules,
-        location_links,
-        locations_in_regions,
-        placed_characters,
-        placed_items,
-    } = Stats::of(campaign);
+        graph: _,
+    } = stats;
 
-    let sections: [(&str, Vec<Tally>); 3] = [
+    let sections: [(&str, Vec<Vec<Span<'static>>>); 3] = [
         (
             "Campaign",
-            vec![Tally::category(
+            vec![tally_row([Tally::category(
                 HouseRule::CATEGORY,
                 house_rules,
                 Color::Cyan,
-            )],
+            )])],
         ),
         (
             "Lorebook",
-            lore.into_iter()
-                .map(|(kind, count)| Tally::lore(kind, count))
-                .collect(),
+            vec![tally_row(
+                lore.map(|(kind, count)| Tally::lore(kind, count)),
+            )],
         ),
-        (
-            "World Graph",
-            vec![
-                Tally::new(
-                    location_links,
-                    "location link",
-                    "location links",
-                    lore_color(LoreKind::Location),
-                ),
-                Tally::new(
-                    locations_in_regions,
-                    "location in a region",
-                    "locations in regions",
-                    lore_color(LoreKind::Region),
-                ),
-                Tally::new(
-                    placed_characters,
-                    "placed character",
-                    "placed characters",
-                    lore_color(LoreKind::Character),
-                ),
-                Tally::new(
-                    placed_items,
-                    "placed item",
-                    "placed items",
-                    lore_color(LoreKind::Item),
-                ),
-            ],
-        ),
+        ("World Graph", graph_rows(&stats)),
     ];
 
     let name_width = (sections.iter())
         .map(|(name, _)| name.width())
         .max()
         .unwrap_or(0);
-    let lines = sections
-        .into_iter()
-        .map(|(name, tallies)| {
-            let mut spans = vec![format!("{name:<name_width$}  ").bold()];
-            for (i, tally) in tallies.iter().enumerate() {
-                if i > 0 {
-                    spans.push(MID_DOT.dark_gray());
-                }
-                spans.extend(tally.spans());
-            }
-            Line::from(spans)
-        })
-        .collect::<Vec<_>>();
+    let mut lines = Vec::new();
+    for (name, rows) in sections {
+        for (i, row) in rows.into_iter().enumerate() {
+            let lead = match i {
+                0 => format!("{name:<name_width$}  ").bold(),
+                _ => " ".repeat(name_width + 2).into(),
+            };
+            lines.push(Line::from([vec![lead], row].concat()));
+        }
+    }
 
     bordered_lines(
         Text::from(lines),

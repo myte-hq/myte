@@ -3,6 +3,7 @@
 use crate::campaign::Campaign;
 use crate::document::Document;
 use crate::entry::Categorize;
+use crate::graph::LinkKind;
 use crate::lore::LoreKind;
 use crate::rule::HouseRule;
 
@@ -36,10 +37,8 @@ pub struct Stats {
     /// Entry count per lore kind, in [`LoreKind`] order.
     pub lore: [(LoreKind, usize); LoreKind::COUNT],
     pub house_rules: usize,
-    pub location_links: usize,
-    pub locations_in_regions: usize,
-    pub placed_characters: usize,
-    pub placed_items: usize,
+    /// Link count per world graph link kind, in [`LinkKind`] order.
+    pub graph: [(LinkKind, usize); LinkKind::COUNT],
 }
 
 impl Stats {
@@ -51,11 +50,24 @@ impl Stats {
                 (kind, count)
             }),
             house_rules: c.rules.iter().count(),
-            location_links: c.graph.location_links.link_count(),
-            locations_in_regions: c.graph.location_map.link_count(),
-            placed_characters: c.graph.character_placement.link_count(),
-            placed_items: c.graph.item_placement.link_count(),
+            graph: LinkKind::ALL.map(|link| (link, link.link_count(&c.graph))),
         }
+    }
+
+    /// The link counts sorted into one bucket per lore kind, by the subject of each link kind.
+    /// The buckets are in [`LoreKind`] order. A kind that is the subject of no link kind has no bucket.
+    pub fn graph_by_subject(&self) -> Vec<(LoreKind, Vec<(LinkKind, usize)>)> {
+        LoreKind::ALL
+            .into_iter()
+            .map(|kind| {
+                let links = (self.graph.iter())
+                    .filter(|(link, _)| link.subject() == kind)
+                    .copied()
+                    .collect::<Vec<_>>();
+                (kind, links)
+            })
+            .filter(|(_, links)| !links.is_empty())
+            .collect()
     }
 }
 
@@ -66,24 +78,17 @@ pub fn stats<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
         let label = kind.category().name().title_case().plural().to_string();
         (label, count)
     });
-    let rest = [
-        (
-            HouseRule::CATEGORY.name().title_case().plural().to_string(),
-            stats.house_rules,
-        ),
-        ("Location links".to_string(), stats.location_links),
-        (
-            "Locations in regions".to_string(),
-            stats.locations_in_regions,
-        ),
-        ("Placed characters".to_string(), stats.placed_characters),
-        ("Placed items".to_string(), stats.placed_items),
-    ];
+    let rules = (
+        HouseRule::CATEGORY.name().title_case().plural().to_string(),
+        stats.house_rules,
+    );
+    let graph = (stats.graph).map(|(link, count)| (link.label().to_string(), count));
 
     doc.section("Stats", |doc| {
         doc.fields(
             lore.into_iter()
-                .chain(rest)
+                .chain([rules])
+                .chain(graph)
                 .map(|(label, count)| (label, count.to_string())),
         );
     });

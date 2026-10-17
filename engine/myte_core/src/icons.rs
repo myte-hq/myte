@@ -45,6 +45,21 @@ pub const fn item() -> &'static str {
     "🎈"
 }
 
+/// Text glyph for a link between two entries of the same kind.
+pub const fn link_glyph() -> &'static str {
+    "─"
+}
+
+/// Text glyph for an entry that is a member of a group.
+pub const fn member_glyph() -> &'static str {
+    "∈"
+}
+
+/// Text glyph for an entry that is placed with a holder.
+pub const fn placed_glyph() -> &'static str {
+    "@"
+}
+
 /// Icon for [`Brief`](crate::brief::Brief).
 pub const fn brief() -> &'static str {
     "📋"

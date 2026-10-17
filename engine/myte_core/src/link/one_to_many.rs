@@ -63,4 +63,11 @@ impl<P: TS + PartialEq, C: TS + PartialEq, E: TS> OneToMany<P, C, E> {
     pub fn link_count(&self) -> usize {
         self.table.iter().count()
     }
+
+    /// Number of children linked to a parent that matches `filter`.
+    pub fn link_count_where(&self, filter: impl Fn(&P) -> bool) -> usize {
+        (self.table.iter())
+            .filter(|(_, link)| filter(&link.dst))
+            .count()
+    }
 }
