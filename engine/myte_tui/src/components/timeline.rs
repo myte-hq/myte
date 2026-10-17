@@ -13,6 +13,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
+use unicode_width::UnicodeWidthStr;
 
 use crate::action::{Action, Select};
 use crate::components::transcript::ChapterTarget;
@@ -43,6 +44,9 @@ const LANE_INDENT_WIDTH: u16 = 2;
 /// Left and Right jump to the closest event of the next lane that has one. Each move writes the agent of the lane into the
 /// [`AgentSelection`] of the anchor, shared with the agents pane. Enter opens the chat of
 /// that agent.
+///
+/// The start row of a worker shows its name in bold while a command of that worker is
+/// selected, so the author of the command shows.
 ///
 /// Follow mode keeps the cursor on the newest event while a round streams into the anchor.
 /// Any move away from the newest event ends it, and a move onto the newest event starts it
@@ -149,11 +153,16 @@ impl Timeline {
             }
         }
 
+        let author = at.and_then(|at| match entries[at].key {
+            EventKey::Command(..) => table.lane_id(entries[at].lane),
+            _ => None,
+        });
         let offset = self.scroll.offset;
         let visible = table.rows().enumerate().skip(offset);
         for (y, (index, row)) in (area.y..area.bottom()).zip(visible) {
             let following = self.cursor.follow;
-            row.draw(frame, line_at(area, y), selected == Some(index), following);
+            let selected = selected == Some(index);
+            row.draw(frame, line_at(area, y), selected, following, author);
         }
     }
 }
@@ -336,16 +345,21 @@ impl Event {
         self.icon.is_empty() && self.text.is_empty()
     }
 
-    fn draw(&self, frame: &mut Frame, area: Rect, selected: bool) {
+    fn draw(&self, frame: &mut Frame, area: Rect, selected: bool, bold: bool) {
         let text = match self.icon.as_str() {
             "" => self.text.clone(),
-            icon => format!("{icon} {}", self.text),
+            icon => {
+                let pad = " ".repeat(2usize.saturating_sub(icon.width()));
+                format!("{icon}{pad} {}", self.text)
+            }
         };
-        let style = if selected {
-            self.style.reversed()
-        } else {
-            self.style
-        };
+        let mut style = self.style;
+        if bold {
+            style = style.bold();
+        }
+        if selected {
+            style = style.reversed();
+        }
         draw_text(frame, area, &Span::styled(text, style));
     }
 }
@@ -367,8 +381,15 @@ enum Row {
 
 impl Row {
     /// Draw the row in `line`. `following` adds the follow note to the divider of the
-    /// round in flight.
-    fn draw(&self, frame: &mut Frame, line: Rect, selected: bool, following: bool) {
+    /// round in flight. The start row of the worker `author` shows its name in bold.
+    fn draw(
+        &self,
+        frame: &mut Frame,
+        line: Rect,
+        selected: bool,
+        following: bool,
+        author: Option<&WorkerId>,
+    ) {
         match self {
             Row::Divider(label) => {
                 let note = match label {
@@ -392,7 +413,9 @@ impl Row {
                     1,
                 )
                 .intersection(line);
-                placed.event.draw(frame, area, selected);
+                let bold =
+                    matches!(&placed.key, EventKey::WorkerStart(_, id) if Some(id) == author);
+                placed.event.draw(frame, area, selected, bold);
             }
         }
     }
@@ -733,7 +756,7 @@ impl<'a> RoundWalk<'a> {
                     self.push(parent, key, Event::new(icons::delegate(), "delegate", cyan));
                     let lane = self.lane(Some(worker_id));
                     let key = EventKey::WorkerStart(slot, worker_id.clone());
-                    let event = Event::new(icons::start(), worker.name, cyan.bold());
+                    let event = Event::new(icons::start(), worker.name, cyan);
                     self.push(lane, key, event);
                 }
                 RoundStep::Command { cmd_id } => {
