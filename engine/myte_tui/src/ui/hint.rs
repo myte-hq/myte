@@ -13,7 +13,6 @@ use crate::components::menu::{ENTRY_COUNT, Menu, SubMenu};
 use crate::pane::Pane;
 use crate::pane::status::{JUMP_ACTION, JUMP_KEY};
 use crate::session::CheckpointId;
-use crate::shortcut::SHORTCUTS;
 use crate::state::{AppState, Detail, Popup};
 use crate::ui::{LEFT_RIGHT, MID_DOT, UP_DOWN};
 
@@ -164,7 +163,7 @@ impl<'a> HintLine<'a> {
             local.extend(right_keybind("F", icons::search()));
         }
         if matches!(state.pane.shown(), Pane::Chat(..) | Pane::Worker(..)) {
-            local.extend(right_keybind("F", icons::find()));
+            local.extend(right_keybind("F", icons::search()));
         }
 
         let session = &state.data.session;
@@ -180,17 +179,11 @@ impl<'a> HintLine<'a> {
             local.extend(right_keybind("Y", icons::redo()));
         }
 
-        let global = SHORTCUTS
-            .into_iter()
-            .filter(|&shortcut| shortcut.enabled(&state.data))
-            .flat_map(|shortcut| right_keybind(shortcut.key(), shortcut.icon()));
-
-        let mut right = vec!["Ctrl+ ".gray()];
+        let mut right = Vec::new();
         if !local.is_empty() {
+            right.push("Ctrl+ ".gray());
             right.extend(local);
-            right.push("\u{2502} ".dark_gray());
         }
-        right.extend(global);
 
         Self {
             left: Line::from(left),

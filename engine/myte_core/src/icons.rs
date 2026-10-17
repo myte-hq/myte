@@ -92,7 +92,7 @@ pub const fn campaign() -> &'static str {
 
 /// Icon for search operations. (Querying and filtering campaign data.)
 pub const fn search() -> &'static str {
-    "🔍"
+    "🔎"
 }
 
 /// Icon for inspect operations. (Revealing lore entry details.)
@@ -214,11 +214,6 @@ pub const fn keys_left_right() -> &'static str {
 
 pub const fn keys_arrows() -> &'static str {
     "⏶⏷⏴⏵"
-}
-
-/// Icon for find in a pane.
-pub const fn find() -> &'static str {
-    "🔎"
 }
 
 pub const fn show_tool_calls() -> &'static str {

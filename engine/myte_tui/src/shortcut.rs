@@ -1,4 +1,4 @@
-//! The global Ctrl shortcuts. The main menu and the hint line both show them.
+//! The global Ctrl shortcuts. The main menu shows them.
 
 use myte_core::icons;
 
