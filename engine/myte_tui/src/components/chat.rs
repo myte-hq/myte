@@ -127,6 +127,18 @@ impl MainChat {
         }
         let awaiting = data.session.awaiting_at(anchor);
         let read_only = data.session.is_locked(anchor);
+        let choosing = !read_only
+            && matches!(awaiting, Awaiting::Choice { .. })
+            && !self
+                .drafts
+                .get(anchor)
+                .is_some_and(|d| d.overrides(awaiting));
+        if !choosing
+            && let Some(forward) = chapter_step(&action)
+            && self.transcript.step_chapter(forward)
+        {
+            return None;
+        }
         if let Some(scroll) = key_scroll(&action, awaiting, read_only) {
             self.transcript.on_scroll(scroll);
             return None;
@@ -575,6 +587,15 @@ fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_
     frame.set_cursor_position((input_area.x + last_line_width as u16, cursor_y));
 }
 
+/// `Some(forward)` for the actions that hop one chapter in a chat.
+fn chapter_step(action: &Action) -> Option<bool> {
+    match action {
+        Action::Select(Select::Next) => Some(true),
+        Action::Select(Select::Prev) => Some(false),
+        _ => None,
+    }
+}
+
 /// The scroll of `action` in the main chat. A text input keeps the plain keys, and a
 /// choice list keeps Up/Down and Prev/Next. A read-only chat is a pager.
 fn key_scroll(action: &Action, awaiting: &Awaiting, read_only: bool) -> Option<Scroll> {
@@ -610,6 +631,11 @@ impl WorkerChat {
     pub fn on_action(&mut self, action: Action) -> Option<Effect> {
         if self.find.is_open() {
             return self.find.on_action(action);
+        }
+        if let Some(forward) = chapter_step(&action)
+            && self.transcript.step_chapter(forward)
+        {
+            return None;
         }
         if let Some(scroll) = action.pager_scroll() {
             self.transcript.on_scroll(scroll);

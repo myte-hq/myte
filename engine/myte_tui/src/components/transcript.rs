@@ -131,9 +131,18 @@ pub struct TranscriptView {
     live: Live,
     /// Increases each time that the layout changes.
     layout_version: u64,
+    /// The chapter of the last hop, see [`TranscriptView::step_chapter`].
+    hop: Option<Hop>,
     /// Counts the audits, see [`TranscriptView::audit`].
     #[cfg(debug_assertions)]
     audits: usize,
+}
+
+/// A hop to a chapter. It holds only while the layout it points into holds.
+#[derive(Debug, Clone, Copy)]
+struct Hop {
+    row: usize,
+    layout_version: u64,
 }
 
 /// The committed rounds of the anchor checkpoint, in order, for one view.
@@ -197,6 +206,7 @@ impl TranscriptView {
             layout: Layout::default(),
             live: Live::default(),
             layout_version: 0,
+            hop: None,
             #[cfg(debug_assertions)]
             audits: 0,
         }
@@ -207,8 +217,57 @@ impl TranscriptView {
         self.scroll.bottom();
     }
 
+    /// A plain scroll anchors the next chapter hop to the view again.
     pub fn on_scroll(&mut self, scroll: Scroll) {
+        self.hop = None;
         self.scroll.process(scroll);
+    }
+
+    /// The first row in the view of each chapter of each round, in order.
+    fn chapter_rows(&self) -> Vec<usize> {
+        let mut rows = Vec::new();
+        for slot in 0..=self.live_slot() {
+            let (Some(start), Some(chapters)) = (self.start_of(slot), self.chapters(slot)) else {
+                continue;
+            };
+            let found = [chapters.first, chapters.last]
+                .into_iter()
+                .chain(chapters.by_call.values().copied())
+                .chain(chapters.by_cmd.values().copied());
+            rows.extend(found.map(|row| start + row));
+        }
+        rows.sort_unstable();
+        rows.dedup();
+        rows
+    }
+
+    /// Scroll to the next chapter, or to the previous one. The first hop starts from the top
+    /// of the view, and each further hop starts from the chapter of the hop before. A plain
+    /// scroll, or a change of the layout, anchors to the view again. The ends do not wrap.
+    ///
+    /// Returns `false`, and does nothing, when the view has no chapter.
+    pub fn step_chapter(&mut self, forward: bool) -> bool {
+        let rows = self.chapter_rows();
+        if rows.is_empty() {
+            return false;
+        }
+        let from = match self.hop {
+            Some(hop) if hop.layout_version == self.layout_version => hop.row,
+            _ => self.scroll.offset,
+        };
+        let target = if forward {
+            rows.iter().copied().find(|&row| row > from)
+        } else {
+            rows.iter().rev().copied().find(|&row| row < from)
+        };
+        if let Some(row) = target {
+            self.scroll.to(row);
+            self.hop = Some(Hop {
+                row,
+                layout_version: self.layout_version,
+            });
+        }
+        true
     }
 
     /// Draw the view in a [`column`] of `area`.
