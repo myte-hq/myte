@@ -39,8 +39,8 @@ const LANE_INDENT_WIDTH: u16 = 2;
 /// on its start row.
 ///
 /// The cursor holds an [`EventKey`], so it stays on its event while rows insert before it.
-/// Up and Down move along the lane of the cursor. Left and Right jump to the closest event
-/// of the next lane that has one. Each move writes the agent of the lane into the
+/// Up and Down move to the previous and the next event, in row order, whatever the lane.
+/// Left and Right jump to the closest event of the next lane that has one. Each move writes the agent of the lane into the
 /// [`AgentSelection`] of the anchor, shared with the agents pane. Enter opens the chat of
 /// that agent.
 ///
@@ -201,14 +201,8 @@ fn newest(entries: &[Entry]) -> Option<usize> {
 fn neighbor(entries: &[Entry], at: usize, select: &Select) -> usize {
     let here = &entries[at];
     match select {
-        Select::Up => entries[..at]
-            .iter()
-            .rposition(|entry| entry.lane == here.lane)
-            .unwrap_or(at),
-        Select::Down => entries[at + 1..]
-            .iter()
-            .position(|entry| entry.lane == here.lane)
-            .map_or(at, |next| at + 1 + next),
+        Select::Up => at.saturating_sub(1),
+        Select::Down => (at + 1).min(entries.len() - 1),
         Select::Left | Select::Right => {
             let lanes = entries.iter().map(|entry| entry.lane);
             let lane = if matches!(select, Select::Right) {
