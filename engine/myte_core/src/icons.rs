@@ -22,12 +22,12 @@ pub const fn create() -> &'static str {
 
 /// Icon prefix for edit commands.
 pub const fn edit() -> &'static str {
-    "✏️"
+    "📝"
 }
 
 /// Icon for [`Region`](crate::lore::Region) entries.
 pub const fn region() -> &'static str {
-    "⛰️"
+    "🌐"
 }
 
 /// Icon for [`Location`](crate::lore::Location) entries.
@@ -77,7 +77,7 @@ pub const fn link() -> &'static str {
 
 /// Icon for unlink and disconnect operations.
 pub const fn unlink() -> &'static str {
-    "⛓️‍💥"
+    "🔓"
 }
 
 /// Icon for [`Id`](crate::id) and its string form.
@@ -92,12 +92,12 @@ pub const fn pin() -> &'static str {
 
 /// Icon for deletion operations.
 pub const fn delete() -> &'static str {
-    "🗑️"
+    "🧹"
 }
 
 /// Icon for metadata operations.
 pub const fn metadata() -> &'static str {
-    "🏷️"
+    "🔖"
 }
 
 /// Icon for campaign identity operations.
@@ -122,17 +122,17 @@ pub const fn talk() -> &'static str {
 
 /// Icon for the "emote" character action.
 pub const fn emote() -> &'static str {
-    "🖐️"
+    "👋"
 }
 
 /// Icon for the "interact" character action.
 pub const fn interact() -> &'static str {
-    "✳️"
+    "✨"
 }
 
 /// Icon for the "attack" character action.
 pub const fn attack() -> &'static str {
-    "⚔️"
+    "💥"
 }
 
 /// Icon for the "travel" character action.
@@ -231,28 +231,12 @@ pub const fn keys_arrows() -> &'static str {
     "⏶⏷⏴⏵"
 }
 
-pub const fn show_tool_calls() -> &'static str {
-    "📗"
-}
-
-pub const fn hide_tool_calls() -> &'static str {
-    "📕"
-}
-
-pub const fn show_reasoning() -> &'static str {
-    "💭"
-}
-
-pub const fn hide_reasoning() -> &'static str {
-    "🗨️"
-}
-
 pub const fn undo() -> &'static str {
-    "↩️"
+    "↩"
 }
 
 pub const fn redo() -> &'static str {
-    "↪️"
+    "↪"
 }
 
 pub const fn save() -> &'static str {
@@ -272,7 +256,7 @@ pub const fn import() -> &'static str {
 }
 
 pub const fn config() -> &'static str {
-    "⚙️"
+    "🔧"
 }
 
 pub const fn console() -> &'static str {
