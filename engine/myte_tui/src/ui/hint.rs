@@ -117,15 +117,6 @@ impl<'a> HintLine<'a> {
                             left.extend(left_keybind("Tab", "Timeline"));
                         }
                     }
-                    if matches!(state.pane.shown(), Pane::Chat(..) | Pane::Worker(..)) {
-                        let detail = state.data.detail;
-                        left.push(Span::from(MID_DOT));
-                        left.extend([
-                            "Ctrl+R".green(),
-                            ": ".gray(),
-                            detail.label().fg(detail_color(detail)).bold(),
-                        ]);
-                    }
                     if status.has_jump() {
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind(JUMP_KEY, JUMP_ACTION));
@@ -182,6 +173,15 @@ impl<'a> HintLine<'a> {
         }
 
         let mut right = Vec::new();
+        if matches!(state.pane.shown(), Pane::Chat(..) | Pane::Worker(..)) {
+            let detail = state.data.detail;
+            right.extend([
+                "Ctrl+R".green(),
+                ": ".gray(),
+                detail.label().fg(detail_color(detail)).bold(),
+            ]);
+            right.push(Span::from(MID_DOT));
+        }
         if !local.is_empty() {
             right.push("Ctrl+ ".gray());
             right.extend(local);

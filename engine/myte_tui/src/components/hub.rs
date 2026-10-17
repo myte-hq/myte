@@ -493,10 +493,10 @@ impl Tally {
 /// The color of the counts of a lore kind.
 const fn lore_color(kind: LoreKind) -> Color {
     match kind {
-        LoreKind::Region => Color::Blue,
-        LoreKind::Location => Color::Green,
-        LoreKind::Character => Color::Magenta,
-        LoreKind::Item => Color::Yellow,
+        LoreKind::Region => Color::Magenta,
+        LoreKind::Location => Color::Yellow,
+        LoreKind::Character => Color::Green,
+        LoreKind::Item => Color::Blue,
     }
 }
 

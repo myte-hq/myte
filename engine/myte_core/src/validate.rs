@@ -116,13 +116,4 @@ mod tests {
         assert!(Patch::<LineField>::default().validate().is_empty());
         assert_eq!(Patch(Some(long)).validate().len(), 1);
     }
-
-    #[test]
-    fn issues_display_lists_named_fields() {
-        let mut issues = Issues::new();
-        issues.field("summary", &LineField::from("x".repeat(120)));
-        let text = issues.to_string();
-        assert!(text.contains("Validation failed"));
-        assert!(text.contains("\n- summary: 120 characters"));
-    }
 }

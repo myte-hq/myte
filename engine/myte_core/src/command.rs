@@ -99,6 +99,10 @@ pub trait Invoke {
     type Error: std::error::Error + Send + Sync + 'static;
 
     /// True if a successful invoke may modify the campaign.
+    /// This const should not be set manually; it is `true` by default,
+    /// and [`Query`] has a blanket impl of `Invoke`, where it's flipped to `false`,
+    /// since queries only borrow `&Campaign` and thus may never mutate.
+    /// The rest of the codebase trusts this flag to be truthful by convention.
     const MUTATES: bool = true;
 
     /// Invoke on a campaign.

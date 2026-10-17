@@ -15,6 +15,9 @@ pub use region::Region;
 
 use macros::lorebook;
 
+// Note that lorebook items are roughtly sorted by their "size" and/or centrality in the game world;
+// there is a clear ordering to be kept when extending the book
+
 lorebook! {
     Region    in regions    { singular: "region",    plural: "regions",    article: "a",  icon: icons::region() },
     Location  in locations  { singular: "location",  plural: "locations",  article: "a",  icon: icons::location() },

@@ -1,4 +1,4 @@
-//! Icon (emoji) helpers for user-facing messages.
+//! Icon helpers for user-facing messages.
 
 /// Icon for an unknown or unclassified entry kind.
 pub const fn unknown() -> &'static str {

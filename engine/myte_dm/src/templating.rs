@@ -100,7 +100,7 @@ where
         // Depth 1: root sections become ## headers, under the # header of the template.
         state.with_campaign(|campaign| {
             let mut doc = Document::new();
-            campaign.view(&view, &mut doc);
+            view.campaign_view(campaign, &mut doc);
             doc.render_markdown(1)
         })
     }
