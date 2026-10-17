@@ -100,7 +100,7 @@ impl<'a> HintLine<'a> {
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind("Enter", "Agent chat"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("Tab", "Timeline"));
+                            left.extend(left_keybind("Tab", "Chat"));
                         }
                         Pane::Chat(anchor) => {
                             left.extend(left_keybind("Esc", "Hub"));

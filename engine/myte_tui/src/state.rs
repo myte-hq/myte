@@ -506,8 +506,8 @@ fn handle_global_action(state: &mut AppState, action: Global) {
         Global::Undo => undo_node(state),
         Global::Redo => redo_node(state),
         Global::JumpActive => jump_active(state),
-        Global::ToggleAgentView => {
-            let pane = state.pane.toggle_agent_view();
+        Global::CycleView => {
+            let pane = state.pane.cycle_view();
             show_from_global(state, pane);
         }
         Global::ShowAgents => {

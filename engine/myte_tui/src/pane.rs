@@ -220,15 +220,16 @@ impl PaneState {
         !matches!(self.shown, Pane::Inspect(..)) && self.status(session).is_current()
     }
 
-    /// The pane that Tab shows: the agents for a timeline, else the timeline. The two views
-    /// share the selection, and a chat selects its agent when it shows.
-    pub fn toggle_agent_view(&self) -> Option<Pane> {
+    /// The pane that Tab shows: the cycle chat, timeline, agents. The hub and a worker chat
+    /// enter it at the timeline. The timeline and the agents share the selection, and a chat
+    /// selects its agent when it shows.
+    pub fn cycle_view(&self) -> Option<Pane> {
         match &self.shown {
             Pane::Timeline(anchor) => Some(Pane::Agents(anchor.clone())),
-            Pane::Hub(anchor)
-            | Pane::Agents(anchor)
-            | Pane::Chat(anchor)
-            | Pane::Worker(anchor, _) => Some(Pane::Timeline(anchor.clone())),
+            Pane::Agents(anchor) => Some(Pane::Chat(anchor.clone())),
+            Pane::Hub(anchor) | Pane::Chat(anchor) | Pane::Worker(anchor, _) => {
+                Some(Pane::Timeline(anchor.clone()))
+            }
             Pane::Inspect(..) => None,
         }
     }

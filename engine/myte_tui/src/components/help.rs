@@ -153,7 +153,7 @@ impl Help {
                 Line::from(keybind(UP_DOWN, "Select an agent, the master is last")),
                 Line::from(keybind("Page Up / Page Down", "Scroll its chat")),
                 Line::from(keybind("Enter", "Open the chat of the selected agent")),
-                Line::from(keybind("Tab", "Show the timeline, on the same agent")),
+                Line::from(keybind("Tab", "Show the main chat of this checkpoint")),
                 Line::from(""),
                 Line::from("When searching the lore".gray().italic()),
                 Line::from(keybind("Type", "Filter by name, text or metadata")),

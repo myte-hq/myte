@@ -68,8 +68,8 @@ pub enum Global {
     ShowConfig,
     /// From a stale view, show the current version of it.
     JumpActive,
-    /// Show the agents for a timeline, else the timeline of the viewed checkpoint.
-    ToggleAgentView,
+    /// Show the next pane of the cycle chat, timeline, agents.
+    CycleView,
     /// Show the agents of the viewed checkpoint.
     ShowAgents,
     /// Refer the viewed checkpoint to the Dungeon Doctor. Does nothing while a round streams.
