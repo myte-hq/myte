@@ -39,7 +39,7 @@ use myte_dm::message::{
     AssistantContent, Message, Reasoning, ToolCall, ToolResult, ToolResultContent, UserContent,
 };
 use myte_dm::session::split_note;
-use myte_dm::tools::WorkerId;
+use myte_dm::tools::{WorkerId, find_cmd_stamp};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan;
 
@@ -68,6 +68,30 @@ static BLANK: Line<'static> = Line {
 };
 
 type Lines = Arc<[Line<'static>]>;
+
+/// The addressable blocks of one round of one chat. Rows are relative to the first row of
+/// the round: add [`TranscriptView::start_of`] for the row in the view.
+///
+/// A round with no lines has no chapters, and no map.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ChapterMap {
+    /// The first row of the first block.
+    pub first: usize,
+    /// The first row of the last block.
+    pub last: usize,
+    /// The first row of each tool call block, by `internal_call_id`.
+    pub by_call: HashMap<String, usize>,
+    /// The first row of each tool call block with a result that has the stamp of the
+    /// command, by `cmd_id`. See [`myte_dm::tools::cmd_stamp`].
+    pub by_cmd: HashMap<String, usize>,
+}
+
+/// The lines of one committed round, with the chapters in them.
+#[derive(Clone)]
+struct Rendered {
+    lines: Lines,
+    chapters: Arc<ChapterMap>,
+}
 
 /// Lines of items, by fingerprint, for reuse by the next render.
 type Spare = HashMap<u64, Vec<Line<'static>>>;
@@ -101,8 +125,8 @@ pub struct TranscriptView {
     session: Option<SessionIdentity>,
     /// The checkpoint that `layout` shows. `None` before the first sync.
     anchor: Option<CheckpointId>,
-    /// The lines of each committed round, joined with separators.
-    rounds: HashMap<(NodeId, ViewKey), Lines>,
+    /// The lines and chapters of each committed round, joined with separators.
+    rounds: HashMap<(NodeId, ViewKey), Rendered>,
     layout: Layout,
     live: Live,
     /// Increases each time that the layout changes.
@@ -120,6 +144,8 @@ struct Layout {
     nodes: Vec<NodeId>,
     /// The rounds with lines.
     rounds: Vec<Lines>,
+    /// The chapters of each entry of `rounds`.
+    chapters: Vec<Arc<ChapterMap>>,
     /// The slot of each entry of `rounds`.
     slots: Vec<usize>,
     /// The first row of each entry of `rounds`.
@@ -135,6 +161,8 @@ struct Live {
     revision: Option<Option<u64>>,
     view: Option<ViewKey>,
     blocks: Vec<Block>,
+    /// The chapters of `blocks`, with rows relative to the first row of the live round.
+    chapters: ChapterMap,
     /// Increases each time that `blocks` changes.
     version: u64,
 }
@@ -143,6 +171,13 @@ struct Live {
 struct Block {
     fingerprint: u64,
     lines: Vec<Line<'static>>,
+    anchor: Option<Anchor>,
+}
+
+/// What a tool call block offers to a chapter map.
+struct Anchor {
+    call_id: String,
+    cmd_id: Option<String>,
 }
 
 impl Default for TranscriptView {
@@ -200,6 +235,15 @@ impl TranscriptView {
     /// The slot of the round in flight.
     pub fn live_slot(&self) -> usize {
         self.layout.nodes.len()
+    }
+
+    /// The chapters of `slot`. `None` for a slot with no rows.
+    pub fn chapters(&self, slot: usize) -> Option<&ChapterMap> {
+        if slot == self.live_slot() {
+            return (self.live_height() > 0).then_some(&self.live.chapters);
+        }
+        let entry = self.layout.slots.binary_search(&slot).ok()?;
+        Some(&self.layout.chapters[entry])
     }
 
     /// Change counters: the first for the committed rounds, the second for the round in flight.
@@ -268,7 +312,7 @@ impl TranscriptView {
                 ..Layout::default()
             };
             for (id, round) in rounds {
-                let lines = self
+                let rendered = self
                     .rounds
                     .entry((id.clone(), view))
                     .or_insert_with(|| {
@@ -278,7 +322,7 @@ impl TranscriptView {
                         round_lines(round, self.target.as_ref(), view, &mut spare)
                     })
                     .clone();
-                layout.push(id.clone(), lines);
+                layout.push(id.clone(), rendered);
             }
             self.layout = layout;
             self.layout_version += 1;
@@ -317,10 +361,18 @@ impl TranscriptView {
                 &[]
             };
             let fresh = build_blocks(messages, view, &mut Spare::new());
-            let fresh = fresh.iter().map(|block| &block.lines);
             assert!(
-                fresh.eq(self.live.blocks.iter().map(|block| &block.lines)),
+                (fresh.iter().map(|block| &block.lines)).eq(self
+                    .live
+                    .blocks
+                    .iter()
+                    .map(|block| &block.lines)),
                 "stale transcript cache: the live round differs from a fresh render. \
+                 Item::fingerprint or Streaming::revision misses a change."
+            );
+            assert!(
+                chapter_map(&fresh) == self.live.chapters,
+                "stale transcript cache: the live chapters differ from a fresh build. \
                  Item::fingerprint or Streaming::revision misses a change."
             );
         }
@@ -335,10 +387,16 @@ impl TranscriptView {
             .and_then(|node| node.round())
             .expect("the layout lists the round nodes of the anchor checkpoint");
         let fresh = round_lines(round, target, view, &mut Spare::new());
+        let cached = &self.rounds[&(id.clone(), view)];
         assert!(
-            *fresh == *self.rounds[&(id.clone(), view)],
+            *fresh.lines == *cached.lines,
             "stale transcript cache: round {id} differs from a fresh render. \
              ViewKey or the reuse by fingerprint misses a render input."
+        );
+        assert!(
+            fresh.chapters == cached.chapters,
+            "stale transcript cache: the chapters of round {id} differ from a fresh build. \
+             ViewKey misses an input of the chapter rows."
         );
     }
 
@@ -394,12 +452,14 @@ impl TranscriptView {
 }
 
 impl Layout {
-    fn push(&mut self, id: NodeId, lines: Lines) {
+    fn push(&mut self, id: NodeId, rendered: Rendered) {
+        let Rendered { lines, chapters } = rendered;
         let slot = self.nodes.len();
         self.nodes.push(id);
         if lines.is_empty() {
             return;
         }
+        self.chapters.push(chapters);
         self.slots.push(slot);
         if self.height > 0 {
             self.height += 1;
@@ -426,6 +486,7 @@ impl Live {
             Some(_) => build_blocks(messages(), view, &mut spare),
             None => Vec::new(),
         };
+        self.chapters = chapter_map(&self.blocks);
         self.version += 1;
         self.revision = Some(revision);
         self.view = Some(view);
@@ -435,6 +496,7 @@ impl Live {
     /// The live round renders again at its next sync.
     fn take_spare(&mut self, view: ViewKey) -> Spare {
         self.revision = None;
+        self.chapters = ChapterMap::default();
         if self.view != Some(view) {
             self.blocks.clear();
         }
@@ -458,10 +520,35 @@ fn round_lines(
     target: Option<&WorkerId>,
     view: ViewKey,
     spare: &mut Spare,
-) -> Lines {
+) -> Rendered {
     let messages = round.transcript.messages_of(target);
     let blocks = build_blocks(messages.map_or(&[], Vec::as_slice), view, spare);
-    join(blocks.into_iter().map(|block| block.lines)).into()
+    let chapters = Arc::new(chapter_map(&blocks));
+    let lines = join(blocks.into_iter().map(|block| block.lines)).into();
+    Rendered { lines, chapters }
+}
+
+/// The chapters of `blocks`. A block starts after the last row of the block before it and
+/// one separator, as [`join`] and [`TranscriptView::segments`] place it.
+fn chapter_map(blocks: &[Block]) -> ChapterMap {
+    let mut map = ChapterMap::default();
+    let mut row = 0;
+    let mut first = true;
+    for block in blocks.iter().filter(|block| !block.lines.is_empty()) {
+        if first {
+            map.first = row;
+            first = false;
+        }
+        map.last = row;
+        if let Some(anchor) = &block.anchor {
+            map.by_call.insert(anchor.call_id.clone(), row);
+            if let Some(cmd_id) = &anchor.cmd_id {
+                map.by_cmd.insert(cmd_id.clone(), row);
+            }
+        }
+        row += block.lines.len() + 1;
+    }
+    map
 }
 
 /// One item of each message content, in order. A paired tool result renders
@@ -474,7 +561,12 @@ fn build_blocks(messages: &[Message], view: ViewKey, spare: &mut Spare) -> Vec<B
             let lines = spare
                 .remove(&fingerprint)
                 .unwrap_or_else(|| item.lines(view));
-            Block { fingerprint, lines }
+            let anchor = item.anchor();
+            Block {
+                fingerprint,
+                lines,
+                anchor,
+            }
         })
         .collect()
 }
@@ -586,6 +678,23 @@ impl Item<'_> {
             }
         }
         hasher.finish()
+    }
+
+    /// The tool call of this item, with the command that its result stamps, if any.
+    /// Reads the raw result text, never the rendered lines.
+    fn anchor(&self) -> Option<Anchor> {
+        let Item::ToolCall(call, result) = self else {
+            return None;
+        };
+        let cmd_id = result.and_then(|result| {
+            result.content.iter().find_map(|item| match item {
+                ToolResultContent::Text { text } => find_cmd_stamp(text),
+            })
+        });
+        Some(Anchor {
+            call_id: call.internal_call_id.clone(),
+            cmd_id: cmd_id.map(str::to_owned),
+        })
     }
 
     fn lines(&self, view: ViewKey) -> Vec<Line<'static>> {

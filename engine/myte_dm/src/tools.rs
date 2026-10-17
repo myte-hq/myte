@@ -110,12 +110,21 @@ fn cmd_result_header(record: &CommandRecord) -> String {
     )
 }
 
+/// The text before the command ID in a stamp.
+const STAMP_MARK: &str = "· ⌁";
+
 /// The mark of a command in its tool result text.
 ///
-/// The timeline joins a command event to its tool-call block by looking
-/// for this text in the result, so both sides must use this function.
+/// The timeline joins a command event to its tool-call block by reading this
+/// mark back with [`find_cmd_stamp`], so both sides must use these functions.
 pub fn cmd_stamp(cmd_id: &str) -> String {
-    format!("· ⌁{cmd_id}")
+    format!("{STAMP_MARK}{cmd_id}")
+}
+
+/// The command ID of the first [`cmd_stamp`] in `text`. `None` when `text` has no stamp.
+pub fn find_cmd_stamp(text: &str) -> Option<&str> {
+    let (_, rest) = text.split_once(STAMP_MARK)?;
+    rest.split_whitespace().next()
 }
 
 /// Only master personas get session tools, see
