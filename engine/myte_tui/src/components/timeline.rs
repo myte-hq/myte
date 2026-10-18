@@ -48,6 +48,11 @@ const LANE_INDENT_WIDTH: u16 = 2;
 /// While a command is selected, all events in the lane of its agent show in bold, so the
 /// author of the command shows.
 ///
+/// The cursor and the scroll stay when the pane goes away. On entry, the cursor takes the
+/// agent of the [`AgentSelection`]: it stays on its event when that event is in the lane of
+/// the agent, else it goes to the last event of that lane. A chat selects its agent when it
+/// shows, so a step from a command to its chat and back keeps the command selected.
+///
 /// Follow mode keeps the cursor on the newest event while a round streams into the anchor.
 /// Any move away from the newest event ends it, and a move onto the newest event starts it
 /// again. A plain scroll changes neither. The divider of the round in flight shows a note
@@ -83,12 +88,12 @@ impl Default for Timeline {
 }
 
 impl Timeline {
-    /// Start at the bottom, with the cursor on the newest event in follow mode.
+    /// Keep the cursor, and take the selected agent at the next resolve, see [`Cursor::adopt`].
+    /// The next draw scrolls the cursor row into view, or to the bottom in follow mode.
     pub fn on_show(&mut self) {
-        self.scroll.bottom();
-        self.cursor = Cursor::new();
+        self.cursor.adopt = true;
         self.newest = None;
-        self.reveal = false;
+        self.reveal = true;
     }
 
     pub fn on_action(
@@ -100,7 +105,7 @@ impl Timeline {
     ) -> Option<Effect> {
         let table = table(&mut self.committed, data, anchor);
         let entries = table.entries();
-        let at = self.cursor.resolve(anchor, &entries);
+        let at = self.cursor.resolve(anchor, &table, &entries, selection);
         match action {
             Action::Select(select @ (Select::Up | Select::Down | Select::Left | Select::Right)) => {
                 if let Some(at) = at {
@@ -123,10 +128,17 @@ impl Timeline {
         None
     }
 
-    pub fn render(&mut self, frame: &mut Frame, area: Rect, data: &AppData, anchor: &CheckpointId) {
+    pub fn render(
+        &mut self,
+        frame: &mut Frame,
+        area: Rect,
+        data: &AppData,
+        anchor: &CheckpointId,
+        selection: &AgentSelection,
+    ) {
         let table = table(&mut self.committed, data, anchor);
         let entries = table.entries();
-        let at = self.cursor.resolve(anchor, &entries);
+        let at = self.cursor.resolve(anchor, &table, &entries, selection);
         let newest = newest(&entries).map(|newest| entries[newest].key.clone());
         if self.cursor.follow && newest != self.newest {
             self.scroll.bottom();
@@ -239,6 +251,8 @@ struct Cursor {
     anchor: Option<CheckpointId>,
     key: Option<EventKey>,
     follow: bool,
+    /// Set on entry: the next resolve takes the selected agent, see [`adopt`].
+    adopt: bool,
 }
 
 impl Cursor {
@@ -247,12 +261,21 @@ impl Cursor {
             anchor: None,
             key: None,
             follow: true,
+            adopt: false,
         }
     }
 
     /// The index of the selected event in `entries`. In follow mode, or when the event is
     /// gone, this is the newest event, and follow mode starts. `None` with no events.
-    fn resolve(&mut self, anchor: &CheckpointId, entries: &[Entry]) -> Option<usize> {
+    /// The first resolve after entry then moves to the agent of `selection`, see [`adopt`].
+    fn resolve(
+        &mut self,
+        anchor: &CheckpointId,
+        table: &Table,
+        entries: &[Entry],
+        selection: &AgentSelection,
+    ) -> Option<usize> {
+        let adopting = std::mem::take(&mut self.adopt);
         if self.anchor.as_ref() != Some(anchor) {
             *self = Self {
                 anchor: Some(anchor.clone()),
@@ -269,6 +292,13 @@ impl Cursor {
             newest
         });
         self.key = Some(entries[at].key.clone());
+        if adopting {
+            let to = adopt(table, entries, at, selection.get(anchor));
+            if to != at {
+                self.go(entries, to);
+            }
+            return Some(to);
+        }
         Some(at)
     }
 
@@ -277,6 +307,19 @@ impl Cursor {
         self.key = Some(entries[to].key.clone());
         self.follow = newest(entries) == Some(to);
     }
+}
+
+/// The event that the cursor takes on entry: `at` when it is in the lane of `agent`, else the
+/// last event of that lane. A worker with no event in the table selects the master lane.
+fn adopt(table: &Table, entries: &[Entry], at: usize, agent: Option<&WorkerId>) -> usize {
+    let agent_of = |entry: &Entry| table.lane_id(entry.lane);
+    let agent = agent.filter(|&id| entries.iter().any(|entry| agent_of(entry) == Some(id)));
+    if agent_of(&entries[at]) == agent {
+        return at;
+    }
+    (entries.iter())
+        .rposition(|entry| agent_of(entry) == agent)
+        .unwrap_or(at)
 }
 
 /// The chat of the agent. `None` marks the master.

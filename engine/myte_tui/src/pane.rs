@@ -268,8 +268,8 @@ impl PaneState {
     }
 
     /// Show `pane`. A pane other than the shown one starts with a fresh scroll:
-    /// a pager at the top, a chat, a timeline or the agents at the bottom.
-    /// A chat selects its agent, see [`AgentSelection`].
+    /// a pager at the top, a chat or the agents at the bottom. The timeline keeps its
+    /// cursor and takes the selected agent. A chat selects its agent, see [`AgentSelection`].
     fn enter(&mut self, pane: Pane) {
         match &pane {
             Pane::Chat(anchor) => self.selection.set(anchor, None),
@@ -453,7 +453,9 @@ impl PaneState {
             Pane::Hub(anchor) => self.hub.render(frame, inner, data, anchor),
             Pane::Inspect(anchor) => self.inspect.render(frame, inner, data, anchor),
             Pane::Chat(anchor) => self.main_chat.render(frame, inner, data, anchor, focused),
-            Pane::Timeline(anchor) => (self.timeline).render(frame, inner, data, anchor),
+            Pane::Timeline(anchor) => {
+                (self.timeline).render(frame, inner, data, anchor, &self.selection)
+            }
             Pane::Agents(anchor) => {
                 (self.agents).render(frame, inner, data, anchor, &self.selection)
             }
