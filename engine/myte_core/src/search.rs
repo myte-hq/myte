@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::convert::Infallible;
 
 use schemars::JsonSchema;
@@ -20,7 +19,7 @@ pub struct SearchArgs {
     pub text: Option<String>,
     /// Search is filtered to only categories named in this array, unless the array is empty.
     #[serde(default)]
-    pub in_categories: HashSet<Category>,
+    pub in_categories: Vec<Category>,
 }
 
 impl SearchArgs {

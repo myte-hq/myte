@@ -60,6 +60,7 @@ pub trait Command: Invoke + Send + Sync + 'static {
     /// - `additionalProperties` - used for modelling `HashMap` and `BTreeMap`, so avoid these.
     /// - **All conditional keywords** (`if` / `then` / `else` / `not`)
     /// - **All validation keywords** (`minimum`, `maximum`, `pattern` etc.)
+    /// - `uniqueItems` - blocked by GitHub Copilot API.
     fn parameters(&self) -> schemars::Schema {
         args_schema::<Self::Args>()
     }

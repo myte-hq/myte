@@ -1,8 +1,6 @@
 //! Search the lorebook of the active campaign of the viewed checkpoint, with the `search`
 //! tool. Enter inspects the selected result.
 
-use std::collections::HashSet;
-
 use myte_core::campaign::Campaign;
 use myte_core::command::Query;
 use myte_core::icons;
@@ -101,7 +99,7 @@ impl LoreSearch {
 fn search<'c>(campaign: &'c Campaign, query: &str) -> SearchResults<'c> {
     let args = SearchArgs {
         text: (!query.is_empty()).then(|| query.to_string()),
-        in_categories: HashSet::new(),
+        in_categories: Vec::new(),
     };
     Search
         .query(args, campaign)
