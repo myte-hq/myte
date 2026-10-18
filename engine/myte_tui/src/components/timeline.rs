@@ -45,8 +45,8 @@ const LANE_INDENT_WIDTH: u16 = 2;
 /// [`AgentSelection`] of the anchor, shared with the agents pane. Enter opens the chat of
 /// that agent.
 ///
-/// The start row of a worker shows its name in bold while a command of that worker is
-/// selected, so the author of the command shows.
+/// While a command is selected, all events in the lane of its agent show in bold, so the
+/// author of the command shows.
 ///
 /// Follow mode keeps the cursor on the newest event while a round streams into the anchor.
 /// Any move away from the newest event ends it, and a move onto the newest event starts it
@@ -154,7 +154,7 @@ impl Timeline {
         }
 
         let author = at.and_then(|at| match entries[at].key {
-            EventKey::Command(..) => table.lane_id(entries[at].lane),
+            EventKey::Command(..) => Some(entries[at].lane),
             _ => None,
         });
         let offset = self.scroll.offset;
@@ -398,14 +398,14 @@ enum Row {
 
 impl Row {
     /// Draw the row in `line`. `following` adds the follow note to the divider of the
-    /// round in flight. The start row of the worker `author` shows its name in bold.
+    /// round in flight. The events in the lane `author` show in bold.
     fn draw(
         &self,
         frame: &mut Frame,
         line: Rect,
         selected: bool,
         following: bool,
-        author: Option<&WorkerId>,
+        author: Option<usize>,
     ) {
         match self {
             Row::Divider(label) => {
@@ -430,8 +430,7 @@ impl Row {
                     1,
                 )
                 .intersection(line);
-                let bold =
-                    matches!(&placed.key, EventKey::WorkerStart(_, id) if Some(id) == author);
+                let bold = author == Some(placed.lane);
                 placed.event.draw(frame, area, selected, bold);
             }
         }
