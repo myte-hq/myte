@@ -100,6 +100,16 @@ pub const fn id() -> &'static str {
     "🔑"
 }
 
+/// Icon for the campaign [`Clock`](crate::clock::Clock).
+pub const fn clock() -> &'static str {
+    "🕓"
+}
+
+/// Icon suffix for commands that move the clock forward.
+pub const fn forward() -> &'static str {
+    "⏩"
+}
+
 /// Alt icon for link operations that act like pinning.
 pub const fn pin() -> &'static str {
     "📌"

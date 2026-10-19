@@ -21,6 +21,7 @@ pub mod entry;
 
 // Content
 pub mod brief;
+pub mod clock;
 pub mod graph;
 pub mod lore;
 pub mod metadata;
@@ -43,6 +44,7 @@ pub fn all_commands<T: command::Register>(reg: &mut T) {
     reg.register(inspect::Inspect);
     reg.register(search::Search);
     reg.register_group(brief::commands);
+    reg.register_group(clock::commands);
     reg.register_group(rule::commands);
     reg.register_group(lore::commands);
     reg.register_group(graph::commands);

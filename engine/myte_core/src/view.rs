@@ -31,6 +31,14 @@ pub fn brief<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
     });
 }
 
+/// View of the campaign clock and the calendar rules.
+pub fn clock<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
+    doc.section("Clock", |doc| {
+        doc.print(&c.clock);
+        doc.paragraph("Calendar: 12 months of 30 days, 24-hour days.");
+    });
+}
+
 /// Entry counts across the campaign. Data source for the [`stats`] view and UI widgets.
 #[derive(Debug, Clone, Copy)]
 pub struct Stats {

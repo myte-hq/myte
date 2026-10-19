@@ -5,9 +5,10 @@
 //!
 //! ## Structure
 //!
-//! A campaign is a clone-able snapshot with five parts:
+//! A campaign is a clone-able snapshot with six parts:
 //!
 //! - [`Brief`](myte_core::brief::Brief) - campaign-level settings.
+//! - [`Clock`](myte_core::clock::Clock) - the in-world date and time.
 //! - A rules table of [`HouseRule`](myte_core::rule::HouseRule) entries - rules beyond the base ruleset.
 //! - [`Lorebook`](myte_core::lore::Lorebook) - the authored world content.
 //! - [`WorldGraph`](myte_core::graph::WorldGraph) - links between lore entries.
@@ -22,6 +23,15 @@
 //! [`Brief`](myte_core::brief::Brief) holds four optional fields: `title`,
 //! `premise`, `genre`, `voice`. It is a *singleton* entry: there is exactly one
 //! per campaign, addressed by [`Singleton`](myte_core::entry::Singleton) instead of an id.
+//!
+//! ## Clock
+//!
+//! [`Clock`](myte_core::clock::Clock) holds an optional `era` name for flavor, and `year`,
+//! `month`, `day`, `hour`, `minute`, `second`. The calendar is uniform: 12 months of
+//! 30 days, 24-hour days. The Lore Master sets fields with `set_clock` and moves time
+//! forward with `advance_clock`, which takes a
+//! [`Duration`](myte_core::clock::Duration) such as `2d 6h 30m`.
+//! Units: `y`, `mo`, `d`, `h`, `m`, `s`.
 //!
 //! ## House rules
 //!

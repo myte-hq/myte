@@ -24,6 +24,7 @@ use crate::round::RoundState;
 pub fn create_tera_instance(templates: &Templates, state: &RoundState) -> tera::TeraResult<Tera> {
     let mut tera = Tera::new();
     tera.register_function("brief", render_campaign_view(view::brief, state));
+    tera.register_function("clock", render_campaign_view(view::clock, state));
     tera.register_function("stats", render_campaign_view(view::stats, state));
     tera.register_function("metadata", render_campaign_view(view::metadata, state));
     tera.register_function(

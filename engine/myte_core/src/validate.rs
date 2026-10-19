@@ -35,6 +35,11 @@ impl Issues {
         self.entries.is_empty()
     }
 
+    /// Collect one issue under `name`.
+    pub fn add(&mut self, name: &str, issue: impl Into<String>) {
+        self.entries.push((name.to_string(), issue.into()));
+    }
+
     /// Validate one field and collect its issues under `name`.
     pub fn field(&mut self, name: &str, field: &impl Validate) {
         self.entries.extend(

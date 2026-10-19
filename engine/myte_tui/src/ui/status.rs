@@ -43,6 +43,10 @@ impl<'a> StatusLine<'a> {
             left.push(Span::from(key).fg(Color::Cyan).italic());
         }
         left.push(title);
+        if let Some(era) = campaign.clock.era() {
+            left.push(Span::from(era).fg(Color::Magenta).italic());
+        }
+        left.push(Span::from(campaign.clock.compact()).fg(Color::Gray));
         left.push(match checkpoint.mode {
             GameMode::Edit => "edit".yellow(),
             GameMode::Play => "play".green(),

@@ -47,6 +47,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::brief::Brief;
+use crate::clock::Clock;
 use crate::field::LineField;
 use crate::graph::WorldGraph;
 use crate::lore::Lorebook;
@@ -64,6 +65,8 @@ pub struct Campaign {
     pub version: Version<1>,
     /// Campaign-wide direction and tone settings.
     pub brief: Brief,
+    /// The in-world date and time.
+    pub clock: Clock,
     /// House rules the DM and players should uphold.
     pub rules: Table<HouseRule>,
     /// The authored world content.
