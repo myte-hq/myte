@@ -29,7 +29,7 @@
 //! ### The technicals
 //!
 //! Myte differs from similar dungeon-master tools in one main way.
-//! It keeps an old-school game state ([`Campaign`](myte_core::campaign::Campaign))
+//! It keeps an old-school game state ([`Campaign`](myte_core::Campaign))
 //! as the source of truth for the DM. The agent sees the game state in its
 //! context and makes decisions from it. It uses specialized tools to
 //! invoke commands that change the state in a controlled way.

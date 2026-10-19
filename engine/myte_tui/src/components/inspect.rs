@@ -1,6 +1,6 @@
 //! Inspect: one lore entry of one campaign version, in the format of the `inspect` tool.
 
-use myte_core::campaign::Campaign;
+use myte_core::Campaign;
 use myte_core::command::Query;
 use myte_core::document::{Document, Print};
 use myte_core::inspect::{Inspect, InspectArgs};

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use myte_core::campaign::Campaign;
+use myte_core::Campaign;
 use myte_core::document::Document;
 use myte_core::entry::{Categorize, Category};
 use myte_core::icons;

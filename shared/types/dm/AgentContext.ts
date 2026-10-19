@@ -25,7 +25,6 @@ export type AgentContext = {
   docs: Array<RenderedDoc>
   /**
    * The tool definitions, in the order the agent got them.
-   * Sessions from before this field have none.
    */
   tools: Array<ToolDoc>
 }

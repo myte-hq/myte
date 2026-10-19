@@ -6,7 +6,7 @@ use std::convert::Infallible;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::Campaign;
+use crate::Campaign;
 use crate::command::{Command, Invoke, Register};
 use crate::icons;
 use crate::lore::{LoreId, LoreKind};

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::Campaign;
+use crate::Campaign;
 use crate::command::{Command, Invoke};
 use crate::document::Print;
 use crate::field::TextField;

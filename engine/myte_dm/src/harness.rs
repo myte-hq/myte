@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::stream::{AbortHandle, AbortRegistration, Abortable, BoxStream, PollNext};
 use futures::{Stream, StreamExt, future, stream};
-use myte_core::campaign::Campaign;
+use myte_core::Campaign;
 use myte_core::command::{CommandEntry, CommandError, CommandOutput, CommandRegistry};
 use rig::agent::MultiTurnStreamItem;
 use rig::completion::PromptError;

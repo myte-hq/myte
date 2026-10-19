@@ -1,16 +1,18 @@
 //! Session files on disk, one JSON file per session key. Campaign files on disk, one JSON
 //! file per campaign key: raw campaign dumps for export and import.
 //!
-//! **Backward compatibility is not a concern.** The session format, and the campaign
-//! snapshots inside it, are v0: unstable, and free to change in any commit. No code
-//! migrates or tolerates files from an earlier shape. A file that no longer fits
-//! fails to load. This holds until an explicit campaign versioning system exists.
+//! **Backward compatibility is not a concern for sessions.** The session format is unstable
+//! and free to change in any commit. No code migrates or tolerates sessions from an earlier
+//! shape. A file that no longer fits fails to load.
+//!
+//! Campaigns, in campaign files and inside sessions, carry a format version. See
+//! [format versions](myte_core::campaign#format-versions).
 
 use color_eyre::eyre::{Context, Report, Result};
 use directories::ProjectDirs;
 use std::path::{Path, PathBuf};
 
-use myte_core::campaign::Campaign;
+use myte_core::Campaign;
 
 use crate::session::Session;
 

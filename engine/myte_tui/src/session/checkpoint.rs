@@ -1,6 +1,6 @@
 use indexmap::IndexMap;
 use jiff::Timestamp;
-use myte_core::campaign::Campaign;
+use myte_core::Campaign;
 use myte_core::id::Id;
 use myte_dm::message::Message;
 use myte_dm::round::CommandRecord;

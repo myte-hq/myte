@@ -34,13 +34,13 @@ macro_rules! stored {
             type Address = $addr;
 
             fn store(
-                campaign: &crate::campaign::Campaign
+                campaign: &crate::Campaign
             ) -> &impl $crate::entry::Store<Self::Address, Self> {
                 &campaign.$($field).+
             }
 
             fn store_mut(
-                campaign: &mut crate::campaign::Campaign,
+                campaign: &mut crate::Campaign,
             ) -> &mut impl $crate::entry::Store<Self::Address, Self> {
                 &mut campaign.$($field).+
             }

@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::marker::PhantomData;
 
-use crate::campaign::Campaign;
+use crate::Campaign;
 use crate::command::{ArgsSchema, Command, Invoke};
 use crate::crud::FieldReport;
 use crate::document::Print;

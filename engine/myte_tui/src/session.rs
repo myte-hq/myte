@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use myte_core::campaign::Campaign;
+use myte_core::Campaign;
 use myte_dm::message::Message;
 use myte_dm::session::{
     Author, Awaiting, GameMode, HistoryLoad, SessionOp, history_load, kickoff_context,

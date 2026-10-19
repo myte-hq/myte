@@ -97,7 +97,7 @@
 //!
 //! *"What the world knows."*
 //!
-//! The [`Campaign`](myte_core::campaign::Campaign) is the image of the ongoing
+//! The [`Campaign`](myte_core::Campaign) is the image of the ongoing
 //! story world. It is blind to session concerns: no players, seats or turn
 //! order. Stored, a campaign serves as a resume point for a new session.
 //!

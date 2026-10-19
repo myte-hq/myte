@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::campaign::Campaign;
+use crate::Campaign;
 use crate::command::Register;
 use crate::graph::character_placement::{CharacterPlacement, PlaceCharacter, UnplaceCharacter};
 use crate::graph::item_placement::{ItemPlacement, PlaceItem, UnplaceItem};

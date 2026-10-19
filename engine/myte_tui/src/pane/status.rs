@@ -4,7 +4,7 @@
 //! The status is computed at each use and never stored. So undo and redo need no extra code:
 //! redo restores a node, and a view of it becomes current again.
 
-use myte_core::campaign::Campaign;
+use myte_core::Campaign;
 use myte_core::command::Query;
 use myte_core::inspect::{Inspect, InspectArgs, Inspection};
 use myte_core::lore::LoreId;

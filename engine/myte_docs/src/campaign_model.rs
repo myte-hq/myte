@@ -1,6 +1,6 @@
 //! # **Campaign** - the living, structured tabletop world
 //!
-//! This page states what a [`Campaign`](myte_core::campaign::Campaign) contains today
+//! This page states what a [`Campaign`](myte_core::Campaign) contains today
 //! and how commands change it. Keep it in sync with `myte_core`.
 //!
 //! ## Structure
@@ -14,6 +14,8 @@
 //! - [`Metadata`](myte_core::metadata::Metadata) - structured per-entry fields, validated by schema.
 //!
 //! The whole blob is serde- and TS-compatible. A backend stores and restores it as one value.
+//! A `version` number tags the format. A campaign of another format version fails to load,
+//! see [format versions](myte_core::campaign#format-versions).
 //!
 //! ## Brief
 //!

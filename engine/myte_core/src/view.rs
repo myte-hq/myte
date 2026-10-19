@@ -1,6 +1,6 @@
 //! Views into campaign data, used as agent context.
 
-use crate::campaign::Campaign;
+use crate::Campaign;
 use crate::document::Document;
 use crate::entry::Categorize;
 use crate::graph::LinkKind;

@@ -1,4 +1,4 @@
-use myte_core::campaign::Campaign;
+use myte_core::Campaign;
 use ts_rs::TS;
 
 // Writes generated bindings into shared/. Ignored so that plain `cargo test`

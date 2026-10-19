@@ -6,7 +6,7 @@ use std::result::Result;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::campaign::Campaign;
+use crate::Campaign;
 use crate::document::Print;
 
 mod registry;

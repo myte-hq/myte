@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::campaign::Campaign;
+use crate::Campaign;
 use crate::command::{Command, Invoke};
 use crate::field::LineField;
 use crate::graph::placement::{Holder, Placement};

@@ -1,4 +1,7 @@
 //! Identifier for lore registry entries.
+//!
+//! **Serde shape frozen.** Every stable campaign format uses this type. A change to its JSON
+//! shape changes all formats at once. Make a new type instead.
 
 use std::borrow::{Borrow, Cow};
 use std::fmt::Display;

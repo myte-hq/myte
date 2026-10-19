@@ -2,7 +2,7 @@ use std::fmt::Display;
 
 use ts_rs::TS;
 
-use crate::campaign::Campaign;
+use crate::Campaign;
 use crate::id::Id;
 use crate::table::Table;
 

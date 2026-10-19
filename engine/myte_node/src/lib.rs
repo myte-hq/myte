@@ -7,7 +7,7 @@ use std::sync::Arc;
 use futures::StreamExt;
 use futures::lock::Mutex;
 use futures::stream::{AbortHandle, Abortable};
-use myte_core::campaign::Campaign;
+use myte_core::Campaign;
 use myte_dm::harness::{EventStream, HarnessError, Interrupt, InterruptHandle};
 use myte_dm::message::Message;
 use myte_dm::prompt::PromptInput;

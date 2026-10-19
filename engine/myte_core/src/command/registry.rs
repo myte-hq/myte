@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 use ts_rs::TS;
 
-use crate::campaign::Campaign;
+use crate::Campaign;
 use crate::command::Command;
 use crate::document::Print;
 

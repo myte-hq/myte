@@ -1,7 +1,7 @@
 //! Search the lorebook of the active campaign of the viewed checkpoint, with the `search`
 //! tool. Enter inspects the selected result.
 
-use myte_core::campaign::Campaign;
+use myte_core::Campaign;
 use myte_core::command::Query;
 use myte_core::icons;
 use myte_core::lore::{LoreId, LoreKind, LoreRef};

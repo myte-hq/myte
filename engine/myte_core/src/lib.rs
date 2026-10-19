@@ -1,7 +1,7 @@
 //! # Myte Core
 //!
 //! Central game engine structures and logic.
-//! The key modules are [`campaign`] and [`command`]; [`Campaign`](campaign::Campaign) is a clone-able game state blob
+//! The key modules are [`campaign`] and [`command`]; [`Campaign`] is a clone-able game state blob
 //! and [`Command`](command::Command) implementors query or modify campaigns and can be called by DM or user.
 
 // Primitives
@@ -29,6 +29,9 @@ pub mod rule;
 // Campaign
 pub mod campaign;
 pub mod sim;
+
+/// The current campaign format. All crates name the campaign through this path.
+pub use campaign::Campaign;
 
 // Reading
 pub mod inspect;

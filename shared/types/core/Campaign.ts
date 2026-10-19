@@ -11,6 +11,10 @@ import type { WorldGraph } from "./WorldGraph"
  */
 export type Campaign = {
   /**
+   * The format version. See [`version`].
+   */
+  version: 1
+  /**
    * Campaign-wide direction and tone settings.
    */
   brief: Brief

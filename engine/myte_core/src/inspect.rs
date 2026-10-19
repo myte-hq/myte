@@ -3,7 +3,7 @@ use std::convert::Infallible;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::campaign::Campaign;
+use crate::Campaign;
 use crate::command::{Command, Query};
 use crate::document::{Document, Print};
 use crate::icons;

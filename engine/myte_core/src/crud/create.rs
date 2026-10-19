@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::marker::PhantomData;
 
-use crate::campaign::Campaign;
+use crate::Campaign;
 use crate::command::{ArgsSchema, Command, Invoke};
 use crate::document::Print;
 use crate::entry::{Categorize, Stored};

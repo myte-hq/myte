@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use myte_core::campaign::Campaign;
+use myte_core::Campaign;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 

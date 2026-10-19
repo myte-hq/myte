@@ -20,12 +20,28 @@
 //! and any data related to these connections. The graph can be pruned to
 //! discard any invalid links.
 //!
+//! ## Format versions
+//!
+//! Each stable campaign format carries a [`Version`] tag. A format reads only its own tag, so
+//! a file of an older format fails to load until a migration converts it.
+//!
+//! A format owns the serde shape of its components, [`LoreId`](crate::lore::LoreId) and
+//! [`Holder`](crate::graph::placement::Holder) included. The primitives below are shared by all
+//! formats, and their serde shape is frozen:
+//!
+//! - [`Id`](crate::id::Id), [`Table`]
+//! - [`TextField`](crate::field::TextField), [`LineField`], [`NameField`](crate::field::NameField)
+//! - [`FieldValue`](crate::metadata::schema::FieldValue)
+//! - [`Version`]
+//!
 //! ## Campaign component co-dependencies
 //!
 //! - [`WorldGraph`] stores references to entries in [`Lorebook`].
 //! - Scene (TODO) stores references to entries in [`Lorebook`] and **needs [`WorldGraph`] to resolve the
 //!   expanded scene view for context rendering** - pulling in all lore entries with links to stuff in
 //!   the scene, curating a relevant subset of the full campaign state to avoid polluting agent context.
+
+pub mod version;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -37,11 +53,15 @@ use crate::lore::Lorebook;
 use crate::metadata::Metadata;
 use crate::rule::HouseRule;
 use crate::table::Table;
+use version::Version;
 
 /// Represents the world, lore and story of an ongoing myte campaign.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
 #[ts(export_to = "core/")]
 pub struct Campaign {
+    /// The format version. See [`version`].
+    #[ts(type = "1")]
+    pub version: Version<1>,
     /// Campaign-wide direction and tone settings.
     pub brief: Brief,
     /// House rules the DM and players should uphold.

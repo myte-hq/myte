@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt::Display;
 use std::sync::{Arc, Mutex};
 
-use myte_core::campaign::Campaign;
+use myte_core::Campaign;
 use myte_core::command::Command;
 use myte_core::document::Print;
 use myte_core::icons;
