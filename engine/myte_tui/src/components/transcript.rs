@@ -779,7 +779,7 @@ enum Item<'a> {
 fn items(messages: &[Message]) -> Vec<Item<'_>> {
     let mut calls = HashMap::new();
     for message in messages {
-        if let Message::Assistant { content } = message {
+        if let Message::Assistant { content, .. } = message {
             for item in content {
                 if let AssistantContent::ToolCall { tool_call } = item {
                     calls.insert(tool_call.internal_call_id.as_str(), None);
@@ -812,9 +812,9 @@ fn items(messages: &[Message]) -> Vec<Item<'_>> {
                     .then_some(Item::Result(result)),
                 }
             })),
-            Message::Assistant { content } => out.extend(content.iter().map(|item| {
+            Message::Assistant { content, .. } => out.extend(content.iter().map(|item| {
                 match item {
-                    AssistantContent::Text { text } => Item::Text(text),
+                    AssistantContent::Text { text, .. } => Item::Text(text),
                     AssistantContent::Reasoning { reasoning } => Item::Reasoning(reasoning),
                     AssistantContent::ToolCall { tool_call } => Item::ToolCall(
                         tool_call,

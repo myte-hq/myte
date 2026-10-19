@@ -253,10 +253,10 @@ impl<'a> Record<'a> {
                         }
                     }
                 }
-                Message::Assistant { content } => {
+                Message::Assistant { content, .. } => {
                     for item in content {
                         match item {
-                            AssistantContent::Text { text } => {
+                            AssistantContent::Text { text, .. } => {
                                 self.heading(level, "Reply");
                                 self.block("markdown", text);
                             }
@@ -425,8 +425,10 @@ mod tests {
                             name: "search".to_string(),
                             arguments: serde_json::json!({ "query": "```dragon" }),
                         },
+                        native: None,
                     },
                 }],
+                origin: None,
             },
             Message::User {
                 content: vec![UserContent::ToolResult {

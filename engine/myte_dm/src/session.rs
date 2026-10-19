@@ -538,13 +538,15 @@ pub fn kickoff_context<'a>(
     chat.into_iter()
         .rev()
         .find_map(|message| {
-            let Message::Assistant { content } = message else {
+            let Message::Assistant { content, .. } = message else {
                 return None;
             };
             let texts = content
                 .iter()
                 .filter_map(|item| match item {
-                    AssistantContent::Text { text } if !text.trim().is_empty() => Some(text.trim()),
+                    AssistantContent::Text { text, .. } if !text.trim().is_empty() => {
+                        Some(text.trim())
+                    }
                     _ => None,
                 })
                 .collect::<Vec<_>>();
@@ -1088,12 +1090,16 @@ mod tests {
     }
 
     fn assistant(content: Vec<AssistantContent>) -> Message {
-        Message::Assistant { content }
+        Message::Assistant {
+            content,
+            origin: None,
+        }
     }
 
     fn said(text: &str) -> AssistantContent {
         AssistantContent::Text {
             text: text.to_string(),
+            native: None,
         }
     }
 
@@ -1104,6 +1110,7 @@ mod tests {
                 id: None,
                 text: "hmm".to_string(),
                 redacted: false,
+                native: None,
             },
         };
         let chat = [

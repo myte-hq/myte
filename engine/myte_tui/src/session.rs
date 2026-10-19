@@ -645,7 +645,9 @@ mod tests {
                     Message::Assistant {
                         content: vec![AssistantContent::Text {
                             text: text.to_string(),
+                            native: None,
                         }],
+                        origin: None,
                     },
                 ],
                 ..Default::default()

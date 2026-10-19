@@ -26,7 +26,7 @@ use crate::config::{Config, Thinking};
 use crate::event::{CallBook, EventSink, PromptEvent};
 use crate::extra::ExtraContext;
 use crate::fold::TranscriptFold;
-use crate::message::{Message, ToolResult};
+use crate::message::{Message, Target, ToolResult};
 use crate::persona::{Persona, Role};
 use crate::provider::ProviderClient;
 use crate::session::SessionOp;
@@ -465,6 +465,11 @@ impl AgentFactory {
         &self.state
     }
 
+    /// The provider and model that an agent on `model_id` sends its requests to.
+    pub fn target(&self, model_id: &str) -> Target {
+        Target::of(&self.provider.model(model_id))
+    }
+
     /// The extra context of the round, see [`crate::extra`].
     pub fn extra(&self) -> Option<&Arc<ExtraContext>> {
         self.extra.as_ref()
@@ -859,6 +864,7 @@ mod settled_tests {
                         name: "edit_brief".to_string(),
                         arguments: serde_json::json!({}),
                     },
+                    native: None,
                 },
                 internal_call_id: "k1".to_string(),
             },
@@ -875,7 +881,7 @@ mod settled_tests {
         let transcript = &ledger.get_worker_transcripts()[&worker];
         let [
             _,
-            Message::Assistant { content: calls },
+            Message::Assistant { content: calls, .. },
             Message::User { content: answers },
         ] = &transcript[..]
         else {
@@ -906,6 +912,7 @@ mod settled_tests {
                         name: "read_location".to_string(),
                         arguments: serde_json::json!({}),
                     },
+                    native: None,
                 },
                 internal_call_id: "k1".to_string(),
             },
@@ -922,7 +929,7 @@ mod settled_tests {
         let transcript = &ledger.get_worker_transcripts()[&worker];
         let [
             _,
-            Message::Assistant { content: calls },
+            Message::Assistant { content: calls, .. },
             Message::User { content: answers },
         ] = &transcript[..]
         else {

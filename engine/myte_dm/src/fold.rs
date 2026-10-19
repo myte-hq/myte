@@ -79,6 +79,7 @@ impl TranscriptFold {
                             name: name.clone(),
                             arguments: serde_json::Value::Null,
                         },
+                        native: None,
                     },
                 });
                 self.pending.insert(internal_call_id.clone(), String::new());
@@ -135,10 +136,11 @@ impl TranscriptFold {
         if !matches!(self.messages.last(), Some(Message::Assistant { .. })) {
             self.messages.push(Message::Assistant {
                 content: Vec::new(),
+                origin: None,
             });
         }
         match self.messages.last_mut() {
-            Some(Message::Assistant { content }) => content,
+            Some(Message::Assistant { content, .. }) => content,
             _ => unreachable!("an assistant message was pushed above"),
         }
     }
@@ -159,7 +161,7 @@ impl TranscriptFold {
     fn drop_unfinished_calls(&mut self) {
         let pending = std::mem::take(&mut self.pending);
         for message in &mut self.messages {
-            if let Message::Assistant { content } = message {
+            if let Message::Assistant { content, .. } = message {
                 content.retain(|item| match item {
                     AssistantContent::ToolCall { tool_call } => {
                         !pending.contains_key(&tool_call.internal_call_id)
@@ -169,7 +171,7 @@ impl TranscriptFold {
             }
         }
         self.messages.retain(
-            |message| !matches!(message, Message::Assistant { content } if content.is_empty()),
+            |message| !matches!(message, Message::Assistant { content, .. } if content.is_empty()),
         );
     }
 }
@@ -189,7 +191,7 @@ fn find_call_mut<'a>(
         .iter_mut()
         .rev()
         .filter_map(|message| match message {
-            Message::Assistant { content } => Some(content.iter_mut()),
+            Message::Assistant { content, .. } => Some(content.iter_mut()),
             _ => None,
         })
         .flatten()
@@ -205,9 +207,10 @@ fn find_call_mut<'a>(
 
 fn push_text_delta(delta: &str, content: &mut Vec<AssistantContent>) {
     match content.last_mut() {
-        Some(AssistantContent::Text { text }) => text.push_str(delta),
+        Some(AssistantContent::Text { text, .. }) => text.push_str(delta),
         _ => content.push(AssistantContent::Text {
             text: delta.to_string(),
+            native: None,
         }),
     }
 }
@@ -223,6 +226,7 @@ fn push_reasoning_delta(id: &Option<String>, delta: &str, content: &mut Vec<Assi
                 id: id.clone(),
                 text: delta.to_string(),
                 redacted: false,
+                native: None,
             },
         }),
     }
@@ -258,7 +262,7 @@ fn answer_open_calls(messages: &mut Vec<Message>, mut settled: Vec<ToolResult>) 
     let content: Vec<UserContent> = messages
         .iter()
         .filter_map(|message| match message {
-            Message::Assistant { content } => Some(content.iter()),
+            Message::Assistant { content, .. } => Some(content.iter()),
             _ => None,
         })
         .flatten()
@@ -309,6 +313,7 @@ mod tests {
                 name: "worldsmith".to_string(),
                 arguments: serde_json::json!({ "title": "t" }),
             },
+            native: None,
         }
     }
 
@@ -386,7 +391,7 @@ mod tests {
         messages
             .iter()
             .filter_map(|message| match message {
-                Message::Assistant { content } => Some(content.iter()),
+                Message::Assistant { content, .. } => Some(content.iter()),
                 _ => None,
             })
             .flatten()

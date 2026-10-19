@@ -19,4 +19,8 @@ export type ToolCall = {
    * Function name and JSON arguments requested by the model.
    */
   function: ToolFunction
+  /**
+   * The provider item that `rig` decoded this call from.
+   */
+  native?: unknown
 }

@@ -479,6 +479,7 @@ impl StreamMapper {
                         id: key,
                         text: reasoning.text,
                         redacted: reasoning.redacted,
+                        native: None,
                     },
                 })
             }

@@ -70,10 +70,10 @@ pub fn message_bytes(message: &Message) -> usize {
                     .sum(),
             })
             .sum(),
-        Message::Assistant { content } => content
+        Message::Assistant { content, .. } => content
             .iter()
             .map(|item| match item {
-                AssistantContent::Text { text } => text.len(),
+                AssistantContent::Text { text, .. } => text.len(),
                 AssistantContent::Reasoning { reasoning } => reasoning.text.len(),
                 AssistantContent::ToolCall { tool_call } => {
                     let function = &tool_call.function;
@@ -118,6 +118,7 @@ mod tests {
             content: vec![
                 AssistantContent::Text {
                     text: "ok".to_string(),
+                    native: None,
                 },
                 AssistantContent::ToolCall {
                     tool_call: ToolCall {
@@ -127,9 +128,11 @@ mod tests {
                             name: "look".to_string(),
                             arguments: json!({ "at": "mill" }),
                         },
+                        native: None,
                     },
                 },
             ],
+            origin: None,
         };
         assert_eq!(message_bytes(&call), 2 + 4 + r#"{"at":"mill"}"#.len());
         let result = Message::User {

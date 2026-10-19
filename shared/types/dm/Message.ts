@@ -8,4 +8,12 @@ import type { UserContent } from "./UserContent"
 export type Message =
   | { type: "system"; content: string }
   | { type: "user"; content: Array<UserContent> }
-  | { type: "assistant"; content: Array<AssistantContent> }
+  | {
+      type: "assistant"
+      content: Array<AssistantContent>
+      /**
+       * The wire, provider and model that wrote the turn, as `rig` recorded it.
+       * `None` for a turn that the engine folded from a stream.
+       */
+      origin?: unknown
+    }

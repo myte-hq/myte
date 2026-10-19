@@ -2,9 +2,14 @@
 //! harness converts them to and from `rig` at the edges of each round.
 //!
 //! The import from `rig` is lossy: images, audio, video and documents are dropped.
+//! The provider data of assistant turns survives: their [`rig::Origin`] and the
+//! [`rig::Native`] item of each block. `rig` needs both to replay a turn to the
+//! model that wrote it.
 
 use std::collections::{HashMap, VecDeque};
 
+use ::rig::DynModel;
+use ::rig::operation::Completion;
 use rig::message as rig;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -25,7 +30,7 @@ pub fn stamp_correlation_keys(messages: &mut [Message]) {
     let mut open: HashMap<String, VecDeque<String>> = HashMap::new();
     for message in messages {
         match message {
-            Message::Assistant { content } => {
+            Message::Assistant { content, .. } => {
                 open.clear();
                 for item in content.iter_mut() {
                     if let AssistantContent::ToolCall { tool_call } = item {
@@ -62,9 +67,20 @@ pub fn stamp_correlation_keys(messages: &mut [Message]) {
 #[ts(export_to = "dm/")]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Message {
-    System { content: String },
-    User { content: Vec<UserContent> },
-    Assistant { content: Vec<AssistantContent> },
+    System {
+        content: String,
+    },
+    User {
+        content: Vec<UserContent>,
+    },
+    Assistant {
+        content: Vec<AssistantContent>,
+        /// The wire, provider and model that wrote the turn, as `rig` recorded it.
+        /// `None` for a turn that the engine folded from a stream.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "unknown")]
+        origin: Option<rig::Origin>,
+    },
 }
 
 /// Describes the content of a message sent by "the user" (= our application)
@@ -92,9 +108,19 @@ pub enum UserContent {
 #[ts(export_to = "dm/")]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AssistantContent {
-    Text { text: String },
-    ToolCall { tool_call: ToolCall },
-    Reasoning { reasoning: Reasoning },
+    Text {
+        text: String,
+        /// The provider item that `rig` decoded this block from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "unknown")]
+        native: Option<Box<rig::Native>>,
+    },
+    ToolCall {
+        tool_call: ToolCall,
+    },
+    Reasoning {
+        reasoning: Reasoning,
+    },
 }
 
 /// Structured reasoning ("thinking") emitted by a model, as a single text block.
@@ -109,6 +135,11 @@ pub struct Reasoning {
     /// Whether the provider withheld the reasoning text.
     #[serde(default, skip_serializing_if = "is_false")]
     pub redacted: bool,
+    /// The provider item that `rig` decoded this block from: signatures,
+    /// encrypted payloads and item ids.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "unknown")]
+    pub native: Option<Box<rig::Native>>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -127,6 +158,10 @@ pub struct ToolCall {
     pub internal_call_id: String,
     /// Function name and JSON arguments requested by the model.
     pub function: ToolFunction,
+    /// The provider item that `rig` decoded this call from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "unknown")]
+    pub native: Option<Box<rig::Native>>,
 }
 
 /// Describes a tool function to call with a name and arguments, generally produced by a provider.
@@ -182,8 +217,54 @@ impl Message {
         match self {
             Message::System { .. } => true,
             Message::User { content } => !content.is_empty(),
-            Message::Assistant { content } => !content.is_empty(),
+            Message::Assistant { content, .. } => !content.is_empty(),
         }
+    }
+
+    /// This message without the reasoning of an assistant turn that `target` did not write.
+    ///
+    /// `rig` replays the reasoning of a turn from another model, or of a turn with no
+    /// origin, as answer text. The model then reads its old reasoning as things it said,
+    /// and starts to write its reasoning into its answers. The reasoning of a turn that
+    /// `target` wrote stays: `rig` sends it in its own field, or drops it.
+    pub fn without_foreign_reasoning(self, target: &Target) -> Self {
+        match self {
+            Message::Assistant { content, origin } if !target.wrote(origin.as_ref()) => {
+                Message::Assistant {
+                    content: content
+                        .into_iter()
+                        .filter(|item| !matches!(item, AssistantContent::Reasoning { .. }))
+                        .collect(),
+                    origin,
+                }
+            }
+            message => message,
+        }
+    }
+}
+
+/// The provider and model that a round sends its history to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    /// The provider descriptor name of the wire, as in [`rig::Origin::provider`].
+    pub provider: String,
+    /// The model id that the wire addresses, as in [`rig::Origin::model`].
+    pub model: String,
+}
+
+impl Target {
+    pub fn of(model: &DynModel<Completion>) -> Self {
+        Target {
+            provider: model.name().to_string(),
+            model: model.id().unwrap_or_default().to_string(),
+        }
+    }
+
+    /// Whether `target` wrote a turn of `origin`. `rig` also compares the wire API, and
+    /// on some Claude models the tools and system prompt. A turn that passes here but
+    /// fails there keeps its reasoning, and `rig` sends that reasoning as text.
+    fn wrote(&self, origin: Option<&rig::Origin>) -> bool {
+        origin.is_some_and(|origin| origin.provider == self.provider && origin.model == self.model)
     }
 }
 
@@ -217,11 +298,14 @@ impl From<rig::Message> for Message {
             rig::Message::User { content } => Message::User {
                 content: content.into_iter().flat_map(user_content_inbound).collect(),
             },
-            rig::Message::Assistant(rig::AssistantMessage { content, .. }) => Message::Assistant {
+            rig::Message::Assistant(rig::AssistantMessage {
+                content, origin, ..
+            }) => Message::Assistant {
                 content: content
                     .into_iter()
                     .flat_map(assistant_content_inbound)
                     .collect(),
+                origin,
             },
         }
     }
@@ -247,7 +331,10 @@ fn user_content_inbound(content: rig::UserContent) -> Option<UserContent> {
 
 fn assistant_content_inbound(content: rig::AssistantContent) -> Option<AssistantContent> {
     match content {
-        rig::AssistantContent::Text(text) => Some(AssistantContent::Text { text: text.text }),
+        rig::AssistantContent::Text(text) => Some(AssistantContent::Text {
+            text: text.text,
+            native: text.native.map(Box::new),
+        }),
         rig::AssistantContent::ToolCall(tool_call) => Some(AssistantContent::ToolCall {
             tool_call: ToolCall::from(tool_call),
         }),
@@ -256,6 +343,7 @@ fn assistant_content_inbound(content: rig::AssistantContent) -> Option<Assistant
                 id: None,
                 text: reasoning.text,
                 redacted: reasoning.redacted,
+                native: reasoning.native.map(Box::new),
             },
         }),
         // Images and provider-only items are not mirrored.
@@ -273,6 +361,7 @@ impl From<rig::ToolCall> for ToolCall {
                 name: value.function.name.to_string(),
                 arguments: serde_json::Value::Object(value.function.arguments),
             },
+            native: value.native.map(Box::new),
         }
     }
 }
@@ -308,12 +397,16 @@ impl From<Message> for rig::Message {
             Message::User { content } => rig::Message::User {
                 content: content.into_iter().map(user_content_outbound).collect(),
             },
-            Message::Assistant { content } => rig::Message::Assistant(rig::AssistantMessage::new(
-                content
-                    .into_iter()
-                    .map(assistant_content_outbound)
-                    .collect(),
-            )),
+            Message::Assistant { content, origin } => {
+                let mut message = rig::AssistantMessage::new(
+                    content
+                        .into_iter()
+                        .map(assistant_content_outbound)
+                        .collect(),
+                );
+                message.origin = origin;
+                rig::Message::Assistant(message)
+            }
         }
     }
 }
@@ -341,22 +434,28 @@ fn user_content_outbound(content: UserContent) -> rig::UserContent {
 
 fn assistant_content_outbound(content: AssistantContent) -> rig::AssistantContent {
     match content {
-        AssistantContent::Text { text } => rig::AssistantContent::Text(rig::Text::new(text)),
+        AssistantContent::Text { text, native } => {
+            let mut text = rig::Text::new(text);
+            text.native = native.map(|native| *native);
+            rig::AssistantContent::Text(text)
+        }
         AssistantContent::Reasoning { reasoning } => {
             rig::AssistantContent::Reasoning(rig::Reasoning {
                 text: reasoning.text,
                 redacted: reasoning.redacted,
-                native: None,
+                native: reasoning.native.map(|native| *native),
             })
         }
         AssistantContent::ToolCall { tool_call } => {
-            rig::AssistantContent::ToolCall(rig::ToolCall::new(
+            let mut call = rig::ToolCall::new(
                 rig::CallId::from_wire(tool_call.id),
                 rig::ToolFunction::new(
                     tool_name(tool_call.function.name),
                     tool_call.function.arguments,
                 ),
-            ))
+            );
+            call.native = tool_call.native.map(|native| *native);
+            rig::AssistantContent::ToolCall(call)
         }
     }
 }

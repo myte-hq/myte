@@ -17,4 +17,9 @@ export type Reasoning = {
    * Whether the provider withheld the reasoning text.
    */
   redacted?: boolean
+  /**
+   * The provider item that `rig` decoded this block from: signatures,
+   * encrypted payloads and item ids.
+   */
+  native?: unknown
 }

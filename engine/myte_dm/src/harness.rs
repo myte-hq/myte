@@ -17,7 +17,7 @@ use crate::config::Config;
 use crate::event::{CallBook, EventSink, HarnessEvent, PromptEvent, StreamEvent, StreamMapper};
 use crate::extra::ExtraContext;
 use crate::fold::TranscriptFold;
-use crate::message::{AssistantContent, Message, import_rig_messages};
+use crate::message::{AssistantContent, Message, Target, import_rig_messages};
 use crate::persona::Persona;
 use crate::prompt::{PromptInput, PromptOutput, extract_prompt_output};
 use crate::provider::auth::CredentialHandle;
@@ -330,6 +330,7 @@ async fn stream_with(
     interrupt: Interrupt,
 ) -> HarnessResult<EventStream> {
     let (agent, context) = env.factory.build_agent(persona, &env)?;
+    let target = env.factory.target(&context.model_id);
     env.sink.agent_context(None, context);
     let round = RoundHandles {
         state: env.factory.state().clone(),
@@ -342,7 +343,7 @@ async fn stream_with(
 
     let master = agent
         .prompt(RigMessage::from(input.clone()))
-        .history(outbound_history(history))
+        .history(outbound_history(history, &target))
         .tool_concurrency(TOOL_CONCURRENCY)
         .stream();
     Ok(round_stream(
@@ -465,10 +466,11 @@ async fn prompt_with(
     history: &[Message],
     awaiting: &Awaiting,
 ) -> HarnessResult<PromptOutput> {
-    let (agent, _) = env.factory.build_agent(persona, &env)?;
+    let (agent, context) = env.factory.build_agent(persona, &env)?;
+    let target = env.factory.target(&context.model_id);
     let response = agent
         .prompt(RigMessage::from(input))
-        .history(outbound_history(history))
+        .history(outbound_history(history, &target))
         .tool_concurrency(TOOL_CONCURRENCY)
         .await?;
 
@@ -514,19 +516,21 @@ const SILENT_ROUND: &str = "the round ended with no message text and no choices:
 /// Reasoning and tool calls do not count.
 fn has_output_text(messages: &[Message]) -> bool {
     messages.iter().any(|message| match message {
-        Message::Assistant { content } => content
-            .iter()
-            .any(|item| matches!(item, AssistantContent::Text { text } if !text.trim().is_empty())),
+        Message::Assistant { content, .. } => content.iter().any(
+            |item| matches!(item, AssistantContent::Text { text, .. } if !text.trim().is_empty()),
+        ),
         _ => false,
     })
 }
 
-/// The history a `rig` prompt run starts from: only messages that convert.
-fn outbound_history(history: &[Message]) -> Vec<RigMessage> {
+/// The history a `rig` prompt run on `target` starts from: only messages that convert,
+/// with no reasoning from turns that `target` did not write.
+fn outbound_history(history: &[Message], target: &Target) -> Vec<RigMessage> {
     history
         .iter()
-        .filter(|message| message.has_content())
         .cloned()
+        .map(|message| message.without_foreign_reasoning(target))
+        .filter(Message::has_content)
         .map(RigMessage::from)
         .collect()
 }
@@ -611,6 +615,7 @@ mod unfinished_tail_tests {
                     name: "set_campaign_title".to_string(),
                     arguments: serde_json::json!({}),
                 },
+                native: None,
             },
             internal_call_id: "k1".to_string(),
         });
@@ -645,8 +650,8 @@ mod unfinished_tail_tests {
         };
         assert!(matches!(first, Message::User { content }
             if matches!(&content[0], UserContent::Text { text } if text == "go")));
-        assert!(matches!(assistant, Message::Assistant { content }
-            if matches!(&content[0], AssistantContent::Text { text } if text == "partial")));
+        assert!(matches!(assistant, Message::Assistant { content, .. }
+            if matches!(&content[0], AssistantContent::Text { text, .. } if text == "partial")));
         assert!(matches!(answer, Message::User { content }
             if matches!(&content[0], UserContent::ToolResult { result } if result.is_error)));
     }
@@ -662,6 +667,7 @@ mod unfinished_tail_tests {
                     name: "set_campaign_title".to_string(),
                     arguments: serde_json::json!({}),
                 },
+                native: None,
             },
             internal_call_id: "k1".to_string(),
         });
@@ -712,8 +718,8 @@ mod unfinished_tail_tests {
         let (_, output) = failed_output(&events);
         let transcript = &output.worker_messages[&worker];
         assert_eq!(transcript.len(), 2);
-        assert!(matches!(&transcript[1], Message::Assistant { content }
-            if matches!(&content[0], AssistantContent::Text { text } if text == "the gate is")));
+        assert!(matches!(&transcript[1], Message::Assistant { content, .. }
+            if matches!(&content[0], AssistantContent::Text { text, .. } if text == "the gate is")));
     }
 
     #[test]
@@ -1018,8 +1024,8 @@ mod interrupt_tests {
         assert_eq!(output.command_log.len(), 1);
         let transcript = &output.worker_messages[&worker];
         assert!(
-            matches!(&transcript[..], [_, Message::Assistant { content }]
-            if matches!(&content[..], [AssistantContent::Text { text }] if text == "the gate is"))
+            matches!(&transcript[..], [_, Message::Assistant { content, .. }]
+            if matches!(&content[..], [AssistantContent::Text { text, .. }] if text == "the gate is"))
         );
     }
 
@@ -1051,10 +1057,12 @@ mod interrupt_tests {
         let output = interrupted_output(&events);
         let messages = &output.new_messages;
         assert_eq!(text_of(answer(messages, "tc_brief")), "brief set");
-        let Some(Message::Assistant { content }) = messages.last() else {
+        let Some(Message::Assistant { content, .. }) = messages.last() else {
             panic!("expected the partial answer last: {messages:?}");
         };
-        assert!(matches!(&content[..], [AssistantContent::Text { text }] if text == "the gate"));
+        assert!(
+            matches!(&content[..], [AssistantContent::Text { text, .. }] if text == "the gate")
+        );
         assert_eq!(output.command_log.len(), 1);
     }
 
@@ -1469,7 +1477,9 @@ mod silent_round_tests {
         let text = |text: &str| Message::Assistant {
             content: vec![AssistantContent::Text {
                 text: text.to_string(),
+                native: None,
             }],
+            origin: None,
         };
         let thinking = Message::Assistant {
             content: vec![AssistantContent::Reasoning {
@@ -1477,8 +1487,10 @@ mod silent_round_tests {
                     id: None,
                     text: "hmm".to_string(),
                     redacted: false,
+                    native: None,
                 },
             }],
+            origin: None,
         };
 
         assert!(!has_output_text(&[]));
