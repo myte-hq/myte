@@ -101,11 +101,15 @@ mod tests {
     }
 
     #[test]
-    fn name_field_rejects_empty() {
+    fn name_field_rejects_empty_base() {
         assert!(NameField::new("Falk".into()).validate().is_empty());
         assert_eq!(NameField::new(String::new()).validate().len(), 1);
+    }
+
+    #[test]
+    fn name_field_passes_empty_alt() {
         let empty_alt = NameField::new("Falk".into()).with_alt(String::new());
-        assert_eq!(empty_alt.validate().len(), 1);
+        assert_eq!(empty_alt.validate().len(), 0);
     }
 
     #[test]
