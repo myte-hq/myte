@@ -277,6 +277,17 @@ impl RoundLedger {
         self.0.lock().unwrap().commands.clone()
     }
 
+    /// Whether a command of `worker_id` changed the campaign. Commands of the agents
+    /// that the worker delegates to do not count.
+    pub fn worker_mutated(&self, worker_id: &WorkerId) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .commands
+            .iter()
+            .any(|cmd| cmd.mutated && cmd.worker_id.as_ref() == Some(worker_id))
+    }
+
     pub fn get_steps(&self) -> Vec<RoundStep> {
         self.0.lock().unwrap().steps.clone()
     }

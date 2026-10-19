@@ -17,7 +17,7 @@ use ts_rs::TS;
 
 use crate::event::{CallBook, EventSink, PromptEvent, StreamMapper};
 use crate::extra::{CutError, ExtraContext};
-use crate::message::import_rig_messages;
+use crate::message::{import_rig_messages, note_block};
 use crate::persona::{Persona, Role};
 use crate::round::{AgentFactory, CommandRecord, RoundLedger, RoundState};
 use crate::session::{GameMode, SessionOp};
@@ -493,13 +493,27 @@ pub struct WorkerToolArgs {
 pub fn worker_tool(persona_builder: fn() -> Persona, env: AgentToolEnv) -> DynamicTool {
     let persona = persona_builder();
     let name = persona.name.to_lowercase();
-    let intro = match persona.role {
-        Role::Scout => "Prompt a fast, read-only scout to look things up for you.",
-        _ => "Prompt a specialized worker to do tasks for you.",
+    let (intro, outro) = match persona.role {
+        Role::Scout => (
+            "Prompt a fast, read-only scout to look things up for you.",
+            "",
+        ),
+        _ => (
+            "Prompt a specialized worker to do tasks for you.",
+            "\n\nOnly these commands change the campaign. Ask only for changes that they can make. \
+             State the goal and the scope. Do not prescribe the format of the reply.",
+        ),
     };
+    let cmd_env = env.cmd_env();
+    let commands: Vec<String> = persona
+        .cmd_specs
+        .into_iter()
+        .map(|spec| spec(&cmd_env).name())
+        .collect();
     let description = format!(
-        "{intro}\n\nName: {name}\nDescription: {description}",
+        "{intro}\n\nName: {name}\nDescription: {description}\nCommands: {commands}{outro}",
         description = persona.description,
+        commands = commands.join(", "),
     );
     let parameters = args_schema::<WorkerToolArgs>().into();
 
@@ -529,10 +543,12 @@ async fn run_worker(
 ) -> Result<ToolOutput, ToolExecutionError> {
     let id = WorkerId::new();
 
+    let persona = persona_builder();
+    let role = persona.role;
     let child_env = env.child_env(&id);
     let (agent, context) = env
         .factory
-        .build_agent(persona_builder(), &child_env)
+        .build_agent(persona, &child_env)
         .map_err(|error| ToolExecutionError::other(error.to_string()))?;
 
     if !env.sink.is_live() {
@@ -541,7 +557,7 @@ async fn run_worker(
             .prompt(args.prompt)
             .await
             .map_err(|error| ToolExecutionError::other(error.to_string()))?;
-        return Ok(ToolOutput::text(response.output()));
+        return Ok(worker_report(response.output(), role, &env.ledger, &id));
     }
 
     env.ledger.open_worker(&id, &args.prompt, || {
@@ -589,5 +605,21 @@ async fn run_worker(
         )));
     }
 
-    Ok(ToolOutput::text(final_text))
+    Ok(worker_report(final_text, role, &env.ledger, &id))
+}
+
+/// The engine note that the master gets when a worker changed nothing in the campaign.
+const NO_CHANGE_NOTE: &str = "The worker changed nothing in the campaign. \
+    Changes that its reply claims did not happen.";
+
+/// The tool output of a worker run: its final text, and a [`NO_CHANGE_NOTE`] when a
+/// worker of [`Role::Worker`] changed nothing.
+///
+/// A small model can act out a task in text instead of calling its tools. The master
+/// cannot tell that reply from a report of real work, so the engine tells it.
+fn worker_report(text: String, role: Role, ledger: &RoundLedger, id: &WorkerId) -> ToolOutput {
+    if role != Role::Worker || ledger.worker_mutated(id) {
+        return ToolOutput::text(text);
+    }
+    ToolOutput::text(format!("{text}\n\n{}", note_block(NO_CHANGE_NOTE)))
 }
