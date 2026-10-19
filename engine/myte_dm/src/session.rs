@@ -176,7 +176,7 @@
 //! keep their results. Calls that did not resolve get a placeholder result.
 //! An interrupt wins over a failure: a round that failed and got an interrupt ends interrupted.
 
-use myte_core::acting::CharacterAction;
+use myte_core::sim::acting::CharacterAction;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -639,8 +639,8 @@ impl Reply {
 #[cfg(test)]
 mod tests {
     use crate::message::UserContent;
-    use myte_core::acting::PlayerAction;
     use myte_core::id::Id;
+    use myte_core::sim::acting::PlayerAction;
 
     use super::*;
 

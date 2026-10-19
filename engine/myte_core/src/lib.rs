@@ -5,7 +5,6 @@
 //! and [`Command`](command::Command) implementors query or modify campaigns and can be called by DM or user.
 
 // Primitives
-pub mod acting;
 pub mod document;
 pub mod field;
 pub mod icons;
@@ -29,6 +28,7 @@ pub mod rule;
 
 // Campaign
 pub mod campaign;
+pub mod sim;
 
 // Reading
 pub mod inspect;

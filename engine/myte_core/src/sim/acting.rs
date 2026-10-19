@@ -1,4 +1,4 @@
-//! Types related to player/character actions in gameplay
+//! Types related to player/character actions that drive the turn-taking process of Play Mode.
 
 use crate::icons;
 use crate::id::Id;
