@@ -7,35 +7,35 @@
 //!
 //! A campaign is a clone-able snapshot with six parts:
 //!
-//! - [`Brief`](myte_core::brief::Brief) - campaign-level settings.
-//! - [`Clock`](myte_core::clock::Clock) - the in-world date and time.
-//! - A rules table of [`HouseRule`](myte_core::rule::HouseRule) entries - rules beyond the base ruleset.
-//! - [`Lorebook`](myte_core::lore::Lorebook) - the authored world content.
-//! - [`WorldGraph`](myte_core::graph::WorldGraph) - links between lore entries.
-//! - [`Metadata`](myte_core::metadata::Metadata) - structured per-entry fields, validated by schema.
+//! - [`Brief`](myte_core::campaign::brief::Brief) - campaign-level settings.
+//! - [`Clock`](myte_core::campaign::clock::Clock) - the in-world date and time.
+//! - A rules table of [`HouseRule`](myte_core::campaign::rule::HouseRule) entries - rules beyond the base ruleset.
+//! - [`Lorebook`](myte_core::campaign::lore::Lorebook) - the authored world content.
+//! - [`WorldGraph`](myte_core::campaign::graph::WorldGraph) - links between lore entries.
+//! - [`Metadata`](myte_core::campaign::metadata::Metadata) - structured per-entry fields, validated by schema.
 //!
 //! The whole blob is serde- and TS-compatible. A backend stores and restores it as one value.
 //! A `version` number tags the format. A campaign of another format version fails to load,
-//! see [format versions](myte_core::campaign#format-versions).
+//! see [campaign formats](myte_core#campaign-formats).
 //!
 //! ## Brief
 //!
-//! [`Brief`](myte_core::brief::Brief) holds four optional fields: `title`,
+//! [`Brief`](myte_core::campaign::brief::Brief) holds four optional fields: `title`,
 //! `premise`, `genre`, `voice`. It is a *singleton* entry: there is exactly one
 //! per campaign, addressed by [`Singleton`](myte_core::entry::Singleton) instead of an id.
 //!
 //! ## Clock
 //!
-//! [`Clock`](myte_core::clock::Clock) holds an optional `era` name for flavor, and `year`,
+//! [`Clock`](myte_core::campaign::clock::Clock) holds an optional `era` name for flavor, and `year`,
 //! `month`, `day`, `hour`, `minute`, `second`. The calendar is uniform: 12 months of
 //! 30 days, 24-hour days. The Lore Master sets fields with `set_clock` and moves time
 //! forward with `advance_clock`, which takes a
-//! [`Duration`](myte_core::clock::Duration) such as `2d 6h 30m`.
+//! [`Duration`](myte_core::campaign::clock::Duration) such as `2d 6h 30m`.
 //! Units: `y`, `mo`, `d`, `h`, `m`, `s`.
 //!
 //! ## House rules
 //!
-//! The `rules` table holds [`HouseRule`](myte_core::rule::HouseRule) entries: an expanded ruleset
+//! The `rules` table holds [`HouseRule`](myte_core::campaign::rule::HouseRule) entries: an expanded ruleset
 //! that the DM and players should uphold during the campaign. Like lore entries, house rules are
 //! addressed by [`Id`](myte_core::id::Id).
 //!
@@ -50,10 +50,10 @@
 //! [`NameField`](myte_core::field::NameField) (`base` name plus `alts` for nicknames)
 //! and optional prose fields ([`TextField`](myte_core::field::TextField)).
 //!
-//! - [`Character`](myte_core::lore::character::Character): `description`, `personality`, `background`.
-//! - [`Location`](myte_core::lore::location::Location): `description`.
-//! - [`Region`](myte_core::lore::region::Region): `description`.
-//! - [`Item`](myte_core::lore::item::Item): `description`.
+//! - [`Character`](myte_core::campaign::lore::character::Character): `description`, `personality`, `background`.
+//! - [`Location`](myte_core::campaign::lore::location::Location): `description`.
+//! - [`Region`](myte_core::campaign::lore::region::Region): `description`.
+//! - [`Item`](myte_core::campaign::lore::item::Item): `description`.
 //!
 //! ## The world graph
 //!
@@ -69,7 +69,7 @@
 //!
 //! ## Metadata
 //!
-//! [`Metadata`](myte_core::metadata::Metadata) attaches structured fields to lore entries. Each lore
+//! [`Metadata`](myte_core::campaign::metadata::Metadata) attaches structured fields to lore entries. Each lore
 //! kind gets its own schema, and any write to a meta field validates against that schema.
 //!
 //! ## Commands

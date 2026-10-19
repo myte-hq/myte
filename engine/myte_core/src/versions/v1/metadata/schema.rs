@@ -133,8 +133,6 @@ pub enum FieldKind {
 
 /// Type that can hold any kind of field value.
 ///
-/// **Serde shape frozen.** Every stable campaign format uses this type, see [`crate::campaign`].
-///
 /// Wire format is a plain json scalar: "text", 123, 123.0, true.
 ///
 /// Variant order matters: untagged derive tries variants top to bottom,

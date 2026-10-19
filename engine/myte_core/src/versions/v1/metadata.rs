@@ -9,11 +9,11 @@ use ts_rs::TS;
 use crate::Campaign;
 use crate::command::{Command, Invoke, Register};
 use crate::icons;
-use crate::lore::{LoreId, LoreKind};
-use crate::metadata::schema::{
+use crate::text::Label;
+use crate::versions::v1::lore::{LoreId, LoreKind};
+use crate::versions::v1::metadata::schema::{
     CreateField, DropField, FieldValue, Invalid, Schema, SchemaField, Valid,
 };
-use crate::text::Label;
 
 pub mod schema;
 

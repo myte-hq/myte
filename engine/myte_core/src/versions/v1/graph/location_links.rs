@@ -5,11 +5,11 @@ use crate::Campaign;
 use crate::command::{Command, Invoke};
 use crate::document::Print;
 use crate::field::TextField;
-use crate::graph::{GraphError, require};
 use crate::icons;
 use crate::id::Id;
 use crate::link::Adjacency;
-use crate::lore::location::Location;
+use crate::versions::v1::graph::{GraphError, require};
+use crate::versions::v1::lore::location::Location;
 
 /// Adjacency links between locations.
 pub type LocationLinks = Adjacency<Location, LocationLink>;

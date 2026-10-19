@@ -1,11 +1,11 @@
 //! Views into campaign data, used as agent context.
 
 use crate::Campaign;
+use crate::campaign::graph::LinkKind;
+use crate::campaign::lore::LoreKind;
+use crate::campaign::rule::HouseRule;
 use crate::document::Document;
 use crate::entry::Categorize;
-use crate::graph::LinkKind;
-use crate::lore::LoreKind;
-use crate::rule::HouseRule;
 
 /// Trait implemented for "views" of the campaign used for creating markdown text for agent context and tool results.
 ///

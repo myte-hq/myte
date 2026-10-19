@@ -1,8 +1,8 @@
 //! Types related to player/character actions that drive the turn-taking process of Play Mode.
 
+use crate::campaign::lore::{Character, Item, Location};
 use crate::icons;
 use crate::id::Id;
-use crate::lore::{Character, Item, Location};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 

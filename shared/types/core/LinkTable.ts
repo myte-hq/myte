@@ -16,6 +16,6 @@ import type { Table } from "./Table"
  *   Use `()` for unweighted links.
  *
  * Note: In the generated TS bindings, any `Id` key is a plain `string`.
- * Sum-type keys such as [`Holder`](crate::graph::placement::Holder) keep their own TS type.
+ * Sum-type keys such as [`Holder`](crate::campaign::graph::placement::Holder) keep their own TS type.
  */
 export type LinkTable<Src, Dst, Edge> = { links: Table<Link<Src, Dst, Edge>> }

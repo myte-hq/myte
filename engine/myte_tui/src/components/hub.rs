@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
 use myte_core::Campaign;
+use myte_core::campaign::lore::LoreKind;
+use myte_core::campaign::rule::HouseRule;
 use myte_core::document::Document;
 use myte_core::entry::{Categorize, Category};
 use myte_core::icons;
-use myte_core::lore::LoreKind;
-use myte_core::rule::HouseRule;
 use myte_core::view::{self, Stats};
 use myte_dm::message::{Message, UserContent};
 use myte_dm::session::{Awaiting, GameMode};

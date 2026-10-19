@@ -653,8 +653,8 @@ impl CommandRecord {
 
 #[cfg(test)]
 mod state_tests {
+    use myte_core::campaign::rule::HouseRule;
     use myte_core::crud::Create;
-    use myte_core::rule::HouseRule;
 
     use super::*;
 

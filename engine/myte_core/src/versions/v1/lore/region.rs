@@ -1,6 +1,6 @@
 //! Region lore entries: the large territories of a campaign world.
 //!
-//! Regions group locations through [`LocationMap`](crate::graph::location_map::LocationMap).
+//! Regions group locations through [`LocationMap`](crate::versions::v1::graph::location_map::LocationMap).
 
 use crate::command::Register;
 use crate::crud::{Create, Edit};

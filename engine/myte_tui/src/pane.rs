@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use myte_core::lore::LoreId;
+use myte_core::campaign::lore::LoreId;
 use myte_core::text::Label;
 use myte_dm::session::Awaiting;
 use myte_dm::tools::WorkerId;

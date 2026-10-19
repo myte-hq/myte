@@ -3,13 +3,13 @@ use serde::{Deserialize, Serialize};
 use crate::Campaign;
 use crate::command::{Command, Invoke};
 use crate::field::LineField;
-use crate::graph::placement::{Holder, Placement};
-use crate::graph::{GraphError, require};
 use crate::icons;
 use crate::id::Id;
 use crate::link::OneToMany;
-use crate::lore::Item;
 use crate::validate::Issues;
+use crate::versions::v1::graph::placement::{Holder, Placement};
+use crate::versions::v1::graph::{GraphError, require};
+use crate::versions::v1::lore::Item;
 
 /// Tie items to the character or location that holds them.
 /// Each item may only have one holder.

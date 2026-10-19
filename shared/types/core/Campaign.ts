@@ -12,7 +12,7 @@ import type { WorldGraph } from "./WorldGraph"
  */
 export type Campaign = {
   /**
-   * The format version. See [`version`].
+   * The format version. See [`Version`].
    */
   version: 1
   /**

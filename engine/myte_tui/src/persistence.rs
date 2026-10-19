@@ -6,7 +6,7 @@
 //! shape. A file that no longer fits fails to load.
 //!
 //! Campaigns, in campaign files and inside sessions, carry a format version. See
-//! [format versions](myte_core::campaign#format-versions).
+//! [campaign formats](myte_core#campaign-formats).
 
 use color_eyre::eyre::{Context, Report, Result};
 use directories::ProjectDirs;

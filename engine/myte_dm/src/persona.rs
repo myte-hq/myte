@@ -123,7 +123,7 @@ impl Persona {
     }
 
     /// Add a group of campaign commands via a visitor function,
-    /// for example [`lore::commands`](myte_core::lore::commands).
+    /// for example [`lore::commands`](myte_core::campaign::lore::commands).
     pub fn with_cmd_group<F>(mut self, group: F) -> Self
     where
         F: Fn(&mut Self),

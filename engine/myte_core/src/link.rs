@@ -1,8 +1,11 @@
-//! Generic link tables used by the [`WorldGraph`](crate::graph::WorldGraph).
+//! Generic link tables used by the [`WorldGraph`](crate::campaign::graph::WorldGraph).
 //!
 //! [`LinkTable`] is the raw directed table. The wrapping types
 //! [`Adjacency`], [`OneToMany`], [`OneToOne`] and [`Relation`]
 //! enforce common relationship shapes on top of it.
+//!
+//! **Serde shape frozen.** Every stable campaign format uses these types. A change to their JSON
+//! shape changes all formats at once. Make a new type instead.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -36,7 +39,7 @@ pub use {adjacency::Adjacency, one_to_many::OneToMany, one_to_one::OneToOne, rel
 ///   Use `()` for unweighted links.
 ///
 /// Note: In the generated TS bindings, any `Id` key is a plain `string`.
-/// Sum-type keys such as [`Holder`](crate::graph::placement::Holder) keep their own TS type.
+/// Sum-type keys such as [`Holder`](crate::campaign::graph::placement::Holder) keep their own TS type.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export_to = "core/")]
 pub struct LinkTable<Src: TS, Dst: TS, Edge: TS> {

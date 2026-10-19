@@ -2,9 +2,9 @@
 //! tool. Enter inspects the selected result.
 
 use myte_core::Campaign;
+use myte_core::campaign::lore::{LoreId, LoreKind, LoreRef};
 use myte_core::command::Query;
 use myte_core::icons;
-use myte_core::lore::{LoreId, LoreKind, LoreRef};
 use myte_core::search::{Search, SearchArgs, SearchResults};
 use myte_core::text::Label;
 use ratatui::prelude::*;

@@ -3,6 +3,30 @@
 //! Central game engine structures and logic.
 //! The key modules are [`campaign`] and [`command`]; [`Campaign`] is a clone-able game state blob
 //! and [`Command`](command::Command) implementors query or modify campaigns and can be called by DM or user.
+//!
+//! # Campaign formats
+//!
+//! Each stable campaign format is a module in `versions`, for example `versions::v1`. The format
+//! module owns every type of its serde shape: the [`Campaign`] struct, the content modules, and
+//! sum types such as [`LoreId`](campaign::lore::LoreId) and
+//! [`Holder`](campaign::graph::placement::Holder). Code inside a format module names its
+//! siblings by the full format path, `crate::versions::v1::lore`, never through [`campaign`].
+//!
+//! [`campaign`] re-exports the current format. All other code, in this crate and in others,
+//! names campaign types through it. A new format starts as a copy of the current one. The switch
+//! is the one `pub use` line below, and the compiler errors show each call site to change.
+//!
+//! Each format carries a [`Version`] tag. A format reads only its own tag, so a file of an older
+//! format fails to load until a migration converts it.
+//!
+//! The primitives below are shared by all formats. Their serde shape is frozen:
+//!
+//! - [`Id`](id::Id), [`Table`](table::Table)
+//! - [`TextField`](field::TextField), [`LineField`](field::LineField),
+//!   [`NameField`](field::NameField)
+//! - [`Relation`](link::Relation), [`OneToOne`](link::OneToOne), [`OneToMany`](link::OneToMany),
+//!   [`Adjacency`](link::Adjacency)
+//! - [`Version`]
 
 // Primitives
 pub mod document;
@@ -19,20 +43,16 @@ pub mod command;
 pub mod crud;
 pub mod entry;
 
-// Content
-pub mod brief;
-pub mod clock;
-pub mod graph;
-pub mod lore;
-pub mod metadata;
-pub mod rule;
+// Campaign formats
+mod versions;
+pub use versions::Version;
 
-// Campaign
-pub mod campaign;
-pub mod sim;
-
-/// The current campaign format. All crates name the campaign through this path.
 pub use campaign::Campaign;
+/// The current campaign format.
+pub use versions::v1 as campaign;
+
+// Simulation
+pub mod sim;
 
 // Reading
 pub mod inspect;
@@ -43,10 +63,5 @@ pub mod view;
 pub fn all_commands<T: command::Register>(reg: &mut T) {
     reg.register(inspect::Inspect);
     reg.register(search::Search);
-    reg.register_group(brief::commands);
-    reg.register_group(clock::commands);
-    reg.register_group(rule::commands);
-    reg.register_group(lore::commands);
-    reg.register_group(graph::commands);
-    reg.register_group(metadata::commands);
+    reg.register_group(campaign::commands);
 }

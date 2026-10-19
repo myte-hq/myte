@@ -5,11 +5,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::Campaign;
+use crate::campaign::lore::{LoreId, LoreRef};
 use crate::command::{Command, Query};
 use crate::document::{Document, Print};
 use crate::entry::Category;
 use crate::icons;
-use crate::lore::{LoreId, LoreRef};
 use crate::text::{Label, Mentions};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

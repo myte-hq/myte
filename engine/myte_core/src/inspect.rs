@@ -4,11 +4,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::Campaign;
+use crate::campaign::lore::{LoreId, LoreRef};
+use crate::campaign::metadata::schema::FieldValue;
 use crate::command::{Command, Query};
 use crate::document::{Document, Print};
 use crate::icons;
-use crate::lore::{LoreId, LoreRef};
-use crate::metadata::schema::FieldValue;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct InspectArgs {

@@ -3,13 +3,13 @@ use serde::{Deserialize, Serialize};
 use crate::Campaign;
 use crate::command::{Command, Invoke};
 use crate::field::LineField;
-use crate::graph::placement::Placement;
-use crate::graph::{GraphError, require};
 use crate::icons;
 use crate::id::Id;
 use crate::link::OneToMany;
-use crate::lore::{Character, Location};
 use crate::validate::Issues;
+use crate::versions::v1::graph::placement::Placement;
+use crate::versions::v1::graph::{GraphError, require};
+use crate::versions::v1::lore::{Character, Location};
 
 /// Tie characters to the location they are at.
 /// Each character may only be at one location.

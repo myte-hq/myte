@@ -9,7 +9,7 @@ use ts_rs::TS;
 
 use crate::field::LineField;
 use crate::id::Id;
-use crate::lore::{Character, Location, LoreId};
+use crate::versions::v1::lore::{Character, Location, LoreId};
 
 /// Edge data for characters placed at locations and items placed with holders.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, TS)]

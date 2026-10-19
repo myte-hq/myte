@@ -4,9 +4,9 @@
 //! The game mode and the [`Awaiting`](crate::session::Awaiting) select the active master.
 //! See [`master_persona`](crate::session::master_persona).
 
+use myte_core::campaign::{brief, clock, rule};
 use myte_core::inspect::Inspect;
 use myte_core::search::Search;
-use myte_core::{brief, clock, rule};
 
 use crate::persona::{Role, TemplateRef, scouts, workers};
 use crate::tools::{CheckpointTool, ChoicesTool, KnifeTool};
@@ -14,8 +14,8 @@ use crate::tools::{CheckpointTool, ChoicesTool, KnifeTool};
 use super::Persona;
 
 /// Master persona for Edit mode's worldbuilding assistant.
-/// Can edit the campaign [`Brief`](myte_core::brief::Brief) and
-/// [`HouseRule`](myte_core::rule::HouseRule)s and sets the [`Clock`](myte_core::clock::Clock) itself. Delegates lore edits
+/// Can edit the campaign [`Brief`](myte_core::campaign::brief::Brief) and
+/// [`HouseRule`](myte_core::campaign::rule::HouseRule)s and sets the [`Clock`](myte_core::campaign::clock::Clock) itself. Delegates lore edits
 /// to the [`worldsmith`](crate::persona::workers::worldsmith) worker, link edits
 /// to the [`weaver`](crate::persona::workers::weaver) worker and metadata edits
 /// to the [`bookkeeper`](crate::persona::workers::bookkeeper) worker.

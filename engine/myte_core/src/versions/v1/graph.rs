@@ -5,14 +5,20 @@ use ts_rs::TS;
 
 use crate::Campaign;
 use crate::command::Register;
-use crate::graph::character_placement::{CharacterPlacement, PlaceCharacter, UnplaceCharacter};
-use crate::graph::item_placement::{ItemPlacement, PlaceItem, UnplaceItem};
-use crate::graph::location_links::{ConnectLocations, DisconnectLocations, LocationLinks};
-use crate::graph::location_map::{AddLocationToRegion, LocationMap, RemoveLocationFromRegion};
-use crate::graph::placement::{Holder, HolderKind};
 use crate::icons;
-use crate::lore::{LoreId, LoreKind};
 use crate::validate::Issues;
+use crate::versions::v1::graph::character_placement::{
+    CharacterPlacement, PlaceCharacter, UnplaceCharacter,
+};
+use crate::versions::v1::graph::item_placement::{ItemPlacement, PlaceItem, UnplaceItem};
+use crate::versions::v1::graph::location_links::{
+    ConnectLocations, DisconnectLocations, LocationLinks,
+};
+use crate::versions::v1::graph::location_map::{
+    AddLocationToRegion, LocationMap, RemoveLocationFromRegion,
+};
+use crate::versions::v1::graph::placement::{Holder, HolderKind};
+use crate::versions::v1::lore::{LoreId, LoreKind};
 
 pub mod character_placement;
 pub mod item_placement;
@@ -202,7 +208,7 @@ mod tests {
     use crate::entry::Stored;
     use crate::field::NameField;
     use crate::id::Id;
-    use crate::lore::{Character, Item, Location, Region};
+    use crate::versions::v1::lore::{Character, Item, Location, Region};
 
     struct World {
         c: Campaign,

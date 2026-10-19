@@ -5,8 +5,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::campaign::lore::LoreKind;
 use crate::icons;
-use crate::lore::LoreKind;
 
 /// Enumerates over all categories of campaign entries.
 #[derive(

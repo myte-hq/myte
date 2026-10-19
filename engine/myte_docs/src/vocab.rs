@@ -103,30 +103,30 @@
 //!
 //! ## Brief
 //!
-//! [`Brief`](myte_core::brief::Brief) hold campaign-level
+//! [`Brief`](myte_core::campaign::brief::Brief) hold campaign-level
 //! direction and tone: title, premise, genre, voice. A singleton, exactly one
 //! per campaign.
 //!
 //! ## House rules
 //!
-//! The rules table holds [`HouseRule`](myte_core::rule::HouseRule) entries:
+//! The rules table holds [`HouseRule`](myte_core::campaign::rule::HouseRule) entries:
 //! rules beyond the base ruleset that the DM and players uphold.
 //!
 //! ## Lorebook
 //!
-//! The [`Lorebook`](myte_core::lore::Lorebook) holds the tables of authored
+//! The [`Lorebook`](myte_core::campaign::lore::Lorebook) holds the tables of authored
 //! world content: regions, locations, characters, items. It is the campaign's
 //! database.
 //!
 //! ## World graph
 //!
-//! The [`WorldGraph`](myte_core::graph::WorldGraph) holds link tables between
+//! The [`WorldGraph`](myte_core::campaign::graph::WorldGraph) holds link tables between
 //! lore entries. It keeps relationships out of the lore tables and resolves
 //! the expanded view of a scene.
 //!
 //! ## Metadata
 //!
-//! [`Metadata`](myte_core::metadata::Metadata) holds structured fields attached to
+//! [`Metadata`](myte_core::campaign::metadata::Metadata) holds structured fields attached to
 //! lore entries, validated against a per-lore-kind schema.
 //!
 //! ## Story

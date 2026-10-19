@@ -8,9 +8,9 @@
 //! - Porter: moves entities between locations.
 //! - Storywriter: chapter, scene and combat log tasks.
 
+use myte_core::campaign::{graph, lore, metadata};
 use myte_core::inspect::Inspect;
 use myte_core::search::Search;
-use myte_core::{graph, lore, metadata};
 
 use crate::persona::{Persona, Role, TemplateRef, scouts};
 
@@ -33,7 +33,7 @@ pub fn worldsmith() -> Persona {
 }
 
 /// Worker persona for linkage: links lore entries together
-/// in the [`WorldGraph`](myte_core::graph::WorldGraph).
+/// in the [`WorldGraph`](myte_core::campaign::graph::WorldGraph).
 pub fn weaver() -> Persona {
     Persona::new(
         Role::Worker,

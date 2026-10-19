@@ -5,9 +5,9 @@
 //! redo restores a node, and a view of it becomes current again.
 
 use myte_core::Campaign;
+use myte_core::campaign::lore::LoreId;
 use myte_core::command::Query;
 use myte_core::inspect::{Inspect, InspectArgs, Inspection};
-use myte_core::lore::LoreId;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
 

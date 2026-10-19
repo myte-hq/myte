@@ -476,8 +476,7 @@ impl Command for AdvanceClock {
     const CMD_NAME: &'static str = "advance_clock";
 
     fn description(&self) -> String {
-        "Move the in-world clock forward by a duration. To move it back, use set_clock."
-            .to_string()
+        "Move the in-world clock forward by a duration. To move it back, use set_clock.".to_string()
     }
 
     fn icon(&self) -> Cow<'_, str> {

@@ -35,22 +35,22 @@ pub const fn event() -> &'static str {
     ""
 }
 
-/// Icon for [`Region`](crate::lore::Region) entries.
+/// Icon for [`Region`](crate::campaign::lore::Region) entries.
 pub const fn region() -> &'static str {
     "🗻"
 }
 
-/// Icon for [`Location`](crate::lore::Location) entries.
+/// Icon for [`Location`](crate::campaign::lore::Location) entries.
 pub const fn location() -> &'static str {
     "🏠"
 }
 
-/// Icon for [`Character`](crate::lore::Character) entries.
+/// Icon for [`Character`](crate::campaign::lore::Character) entries.
 pub const fn character() -> &'static str {
     "👤"
 }
 
-/// Icon for [`Item`](crate::lore::Item) entries.
+/// Icon for [`Item`](crate::campaign::lore::Item) entries.
 pub const fn item() -> &'static str {
     "🔱"
 }
@@ -75,12 +75,12 @@ pub const fn placed_glyph() -> &'static str {
     "@"
 }
 
-/// Icon for [`Brief`](crate::brief::Brief).
+/// Icon for [`Brief`](crate::campaign::brief::Brief).
 pub const fn brief() -> &'static str {
     "📋"
 }
 
-/// Icon for [`HouseRule`](crate::rule::HouseRule).
+/// Icon for [`HouseRule`](crate::campaign::rule::HouseRule).
 pub const fn rules() -> &'static str {
     "📜"
 }
@@ -100,7 +100,7 @@ pub const fn id() -> &'static str {
     "🔑"
 }
 
-/// Icon for the campaign [`Clock`](crate::clock::Clock).
+/// Icon for the campaign [`Clock`](crate::campaign::clock::Clock).
 pub const fn clock() -> &'static str {
     "🕓"
 }

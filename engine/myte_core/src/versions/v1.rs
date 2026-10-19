@@ -1,4 +1,4 @@
-//! Self-contained game state snapshot.
+//! Campaign format v1: a self-contained game state snapshot.
 //!
 //! # Campaign state
 //! The campaign state is a large, interlinked representation of a
@@ -20,19 +20,7 @@
 //! and any data related to these connections. The graph can be pruned to
 //! discard any invalid links.
 //!
-//! ## Format versions
-//!
-//! Each stable campaign format carries a [`Version`] tag. A format reads only its own tag, so
-//! a file of an older format fails to load until a migration converts it.
-//!
-//! A format owns the serde shape of its components, [`LoreId`](crate::lore::LoreId) and
-//! [`Holder`](crate::graph::placement::Holder) included. The primitives below are shared by all
-//! formats, and their serde shape is frozen:
-//!
-//! - [`Id`](crate::id::Id), [`Table`]
-//! - [`TextField`](crate::field::TextField), [`LineField`], [`NameField`](crate::field::NameField)
-//! - [`FieldValue`](crate::metadata::schema::FieldValue)
-//! - [`Version`]
+//! See [campaign formats](crate#campaign-formats) for the rules of a format module.
 //!
 //! ## Campaign component co-dependencies
 //!
@@ -41,26 +29,41 @@
 //!   expanded scene view for context rendering** - pulling in all lore entries with links to stuff in
 //!   the scene, curating a relevant subset of the full campaign state to avoid polluting agent context.
 
-pub mod version;
+pub mod brief;
+pub mod clock;
+pub mod graph;
+pub mod lore;
+pub mod metadata;
+pub mod rule;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::brief::Brief;
-use crate::clock::Clock;
 use crate::field::LineField;
-use crate::graph::WorldGraph;
-use crate::lore::Lorebook;
-use crate::metadata::Metadata;
-use crate::rule::HouseRule;
 use crate::table::Table;
-use version::Version;
+use crate::versions::Version;
+use crate::versions::v1::brief::Brief;
+use crate::versions::v1::clock::Clock;
+use crate::versions::v1::graph::WorldGraph;
+use crate::versions::v1::lore::Lorebook;
+use crate::versions::v1::metadata::Metadata;
+use crate::versions::v1::rule::HouseRule;
+
+/// Register all commands of this format.
+pub fn commands<T: crate::command::Register>(reg: &mut T) {
+    reg.register_group(brief::commands);
+    reg.register_group(clock::commands);
+    reg.register_group(rule::commands);
+    reg.register_group(lore::commands);
+    reg.register_group(graph::commands);
+    reg.register_group(metadata::commands);
+}
 
 /// Represents the world, lore and story of an ongoing myte campaign.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
 #[ts(export_to = "core/")]
 pub struct Campaign {
-    /// The format version. See [`version`].
+    /// The format version. See [`Version`].
     #[ts(type = "1")]
     pub version: Version<1>,
     /// Campaign-wide direction and tone settings.
