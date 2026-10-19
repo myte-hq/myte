@@ -49,6 +49,9 @@ use crate::versions::v1::lore::Lorebook;
 use crate::versions::v1::metadata::Metadata;
 use crate::versions::v1::rule::HouseRule;
 
+/// The number of this format, written as the `version` field.
+pub const VERSION: u8 = 1;
+
 /// Register all commands of this format.
 pub fn commands<T: crate::command::Register>(reg: &mut T) {
     reg.register_group(brief::commands);
@@ -65,7 +68,7 @@ pub fn commands<T: crate::command::Register>(reg: &mut T) {
 pub struct Campaign {
     /// The format version. See [`Version`].
     #[ts(type = "1")]
-    pub version: Version<1>,
+    pub version: Version<VERSION>,
     /// Campaign-wide direction and tone settings.
     pub brief: Brief,
     /// The in-world date and time.

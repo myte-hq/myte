@@ -55,6 +55,11 @@ impl<'a> StatusLine<'a> {
 
         let mut right = Vec::new();
 
+        if myte_core::UNSTABLE {
+            let version = myte_core::campaign::VERSION;
+            right.push(format!("unstable format v{version}").yellow().bold());
+        }
+
         let worker_count = data.streaming.running_workers();
 
         if worker_count > 0 {

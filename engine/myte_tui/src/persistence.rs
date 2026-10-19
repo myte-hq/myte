@@ -6,7 +6,9 @@
 //! shape. A file that no longer fits fails to load.
 //!
 //! Campaigns, in campaign files and inside sessions, carry a format version. See
-//! [campaign formats](myte_core#campaign-formats).
+//! [campaign formats](myte_core#campaign-formats). While the current format is
+//! [unstable](myte_core::UNSTABLE), any commit can break saved campaigns too. The status line
+//! warns about it.
 
 use color_eyre::eyre::{Context, Report, Result};
 use directories::ProjectDirs;

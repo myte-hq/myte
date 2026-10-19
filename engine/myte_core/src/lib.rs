@@ -19,6 +19,10 @@
 //! Each format carries a [`Version`] tag. A format reads only its own tag, so a file of an older
 //! format fails to load until a migration converts it.
 //!
+//! Formats up to [`STABLE_VERSION`] are stable: their serde shape never changes, and a migration
+//! reads them. A format above it is unstable and can change in any commit. [`UNSTABLE`] tells if
+//! the current format is unstable, so that apps can warn that saves can break.
+//!
 //! The primitives below are shared by all formats. Their serde shape is frozen:
 //!
 //! - [`Id`](id::Id), [`Table`](table::Table)
@@ -45,7 +49,7 @@ pub mod entry;
 
 // Campaign formats
 mod versions;
-pub use versions::Version;
+pub use versions::{STABLE_VERSION, UNSTABLE, Version};
 
 pub use campaign::Campaign;
 /// The current campaign format.
