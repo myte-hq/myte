@@ -153,7 +153,7 @@ macro_rules! entry {
                 /// ID to edit.
                 pub target: crate::id::Id<$entry>,
                 $(
-                    #[serde(default)]
+                    #[serde(default, skip_serializing_if = "crate::crud::Patch::is_keep")]
                     $(#[$attr])*
                     $vis $field: crate::crud::Patch<$ty>,
                 )*
@@ -218,7 +218,7 @@ macro_rules! entry {
             #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
             pub struct [<Edit $entry Args>] {
                 $(
-                    #[serde(default)]
+                    #[serde(default, skip_serializing_if = "crate::crud::Patch::is_keep")]
                     $(#[$attr])*
                     $vis $field: crate::crud::Patch<$ty>,
                 )*

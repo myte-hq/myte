@@ -77,7 +77,10 @@ impl<T: Edit + Label + Categorize> Command for EditCommand<T> {
     fn description(&self) -> String {
         let article = T::CATEGORY.article();
         let category = T::CATEGORY.name().to_string();
-        format!("Edit {article} {category}")
+        format!(
+            "Edit {article} {category}. Omit a field to keep it. \
+             Set an optional field to null to clear it."
+        )
     }
 
     fn icon(&self) -> Cow<'_, str> {

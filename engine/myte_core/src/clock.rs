@@ -15,6 +15,7 @@ use ts_rs::TS;
 
 use crate::Campaign;
 use crate::command::{Command, Invoke, Register};
+use crate::crud::Patch;
 use crate::document::{Document, Print};
 use crate::field::LineField;
 use crate::icons;
@@ -363,9 +364,9 @@ impl JsonSchema for Duration {
 /// Args for the `set_clock` command. See [`SetClock`].
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SetClockArgs {
-    /// Name of the era, for flavor; hard cap at 80 characters. Omit to keep. An empty
-    /// string clears it.
-    era: Option<LineField>,
+    /// Name of the era, for flavor; hard cap at 80 characters. Omit to keep, null to clear.
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    era: Patch<Option<LineField>>,
     /// Can be zero or negative. Omit to keep.
     year: Option<i32>,
     /// 1 to 12. Omit to keep.
@@ -398,7 +399,13 @@ impl Command for SetClock {
 
     fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
         let fields = [
-            ("era", args.era.as_ref().map(|era| format!("`{}`", era.as_str()))),
+            (
+                "era",
+                args.era.0.as_ref().map(|era| match era {
+                    Some(era) => format!("`{}`", era.as_str()),
+                    None => "cleared".to_string(),
+                }),
+            ),
             ("year", args.year.map(|n| n.to_string())),
             ("month", args.month.map(|n| n.to_string())),
             ("day", args.day.map(|n| n.to_string())),
@@ -429,8 +436,8 @@ impl Invoke for SetClock {
         c: &'c mut Campaign,
     ) -> Result<Self::Output<'c>, Self::Error> {
         let mut clock = c.clock.clone();
-        if let Some(era) = args.era {
-            clock.era = (!era.as_str().is_empty()).then_some(era);
+        if let Some(era) = args.era.0 {
+            clock.era = era;
         }
         clock.year = args.year.unwrap_or(clock.year);
         clock.month = args.month.unwrap_or(clock.month);
