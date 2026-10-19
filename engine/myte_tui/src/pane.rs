@@ -17,6 +17,7 @@ use crate::components::hub::Hub;
 use crate::components::inspect::InspectView;
 use crate::components::timeline::Timeline;
 use crate::components::transcript::ChapterTarget;
+use crate::components::work_tree::AgentTree;
 use crate::memo::Memo;
 use crate::session::{CheckpointId, NodeId, Session, SessionIdentity};
 use crate::state::{AppData, Effect};
@@ -220,13 +221,20 @@ impl PaneState {
         !matches!(self.shown, Pane::Inspect(..)) && self.status(session).is_current()
     }
 
-    /// The pane that Tab shows: the cycle chat, timeline, agents. The hub and a worker chat
-    /// enter it at the timeline. The timeline and the agents share the selection, and a chat
-    /// selects its agent when it shows.
-    pub fn cycle_view(&self) -> Option<Pane> {
+    /// The pane that Tab shows: the cycle timeline, agents, chat. The hub enters it at the
+    /// timeline. Each view of the cycle shows the selected agent, see [`AgentSelection`]:
+    /// the agents go on to the chat of that agent, as the agents pane shows it.
+    pub fn cycle_view(&self, data: &AppData) -> Option<Pane> {
         match &self.shown {
             Pane::Timeline(anchor) => Some(Pane::Agents(anchor.clone())),
-            Pane::Agents(anchor) => Some(Pane::Chat(anchor.clone())),
+            Pane::Agents(anchor) => {
+                let tree = AgentTree::of(data, anchor);
+                let agent = tree.agent(tree.position(self.selection.get(anchor)));
+                Some(match &agent.id {
+                    None => Pane::Chat(anchor.clone()),
+                    Some(id) => Pane::Worker(anchor.clone(), id.clone()),
+                })
+            }
             Pane::Hub(anchor) | Pane::Chat(anchor) | Pane::Worker(anchor, _) => {
                 Some(Pane::Timeline(anchor.clone()))
             }
@@ -281,7 +289,7 @@ impl PaneState {
             match &pane {
                 Pane::Hub(..) => {}
                 Pane::Inspect(..) => self.inspect.on_show(),
-                Pane::Timeline(..) => self.timeline.on_show(),
+                Pane::Timeline(anchor) => self.timeline.on_show(anchor),
                 Pane::Agents(..) => self.agents.on_show(),
                 Pane::Chat(..) => self.main_chat.on_show(),
                 Pane::Worker(_, id) => self
@@ -317,17 +325,23 @@ impl PaneState {
         }
     }
 
+    /// What Enter does in the timeline of `anchor`, see [`Timeline::enter_hint`].
+    pub fn timeline_enter_hint(&self, anchor: &CheckpointId) -> &'static str {
+        self.timeline.enter_hint(anchor)
+    }
+
     /// Forget the chat draft of a checkpoint: its text input and its choice selection.
     pub fn clear_draft(&mut self, checkpoint: &CheckpointId) {
         self.main_chat.forget(checkpoint);
     }
 
-    /// Forget each view of a deleted checkpoint: its draft, its agent selection and its
-    /// panes in the history. A shown view of it gives way to `fallback`, with no history entry.
+    /// Forget each view of a deleted checkpoint: its draft, its agent selection, its
+    /// timeline cursor and its panes in the history. A shown view of it gives way to `fallback`, with no history entry.
     /// Back and Forward never step to the shown pane or show one pane twice in a row.
     pub fn forget(&mut self, checkpoint: &CheckpointId, fallback: Pane) {
         self.clear_draft(checkpoint);
         self.selection.set(checkpoint, None);
+        self.timeline.forget(checkpoint);
         if self.shown.checkpoint() == checkpoint {
             self.close_find();
             self.enter(fallback);

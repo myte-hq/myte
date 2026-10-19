@@ -68,7 +68,7 @@ pub enum Global {
     ShowConfig,
     /// From a stale view, show the current version of it.
     JumpActive,
-    /// Show the next pane of the cycle chat, timeline, agents.
+    /// Show the next pane of the cycle timeline, agents, chat of the selected agent.
     CycleView,
     /// Show the agents of the viewed checkpoint.
     ShowAgents,

@@ -80,14 +80,15 @@ impl<'a> HintLine<'a> {
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind(UP_DOWN, "Scroll"));
                         }
-                        Pane::Timeline(..) => {
+                        Pane::Timeline(anchor) => {
                             left.extend(left_keybind("Esc", "Hub"));
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind(UP_DOWN, "Select event"));
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind(LEFT_RIGHT, "Change lane"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("Enter", "Agent chat"));
+                            let enter = state.pane.timeline_enter_hint(anchor);
+                            left.extend(left_keybind("Enter", enter));
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind("Tab", "Agents"));
                         }
@@ -100,7 +101,7 @@ impl<'a> HintLine<'a> {
                             left.push(Span::from(MID_DOT));
                             left.extend(left_keybind("Enter", "Agent chat"));
                             left.push(Span::from(MID_DOT));
-                            left.extend(left_keybind("Tab", "Chat"));
+                            left.extend(left_keybind("Tab", "Agent chat"));
                         }
                         Pane::Chat(anchor) => {
                             left.extend(left_keybind("Esc", "Hub"));

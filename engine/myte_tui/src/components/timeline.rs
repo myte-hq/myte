@@ -48,10 +48,13 @@ const LANE_INDENT_WIDTH: u16 = 2;
 /// While a command is selected, all events in the lane of its agent show in bold, so the
 /// author of the command shows.
 ///
-/// The cursor and the scroll stay when the pane goes away. On entry, the cursor takes the
-/// agent of the [`AgentSelection`]: it stays on its event when that event is in the lane of
-/// the agent, else it goes to the last event of that lane. A chat selects its agent when it
-/// shows, so a step from a command to its chat and back keeps the command selected.
+/// Each checkpoint keeps its own cursor when the pane goes away. On entry, the cursor takes
+/// the agent of the [`AgentSelection`]: it stays on its event when that event is in the lane
+/// of the agent, else it goes to the last event of that lane. A chat selects its agent when
+/// it shows, and the cycle views all show the selected agent, see [`PaneState::cycle_view`].
+/// So a step from a command to its chat and back keeps the command selected.
+///
+/// [`PaneState::cycle_view`]: crate::pane::PaneState::cycle_view
 ///
 /// Follow mode keeps the cursor on the newest event while a round streams into the anchor.
 /// Any move away from the newest event ends it, and a move onto the newest event starts it
@@ -65,7 +68,8 @@ const LANE_INDENT_WIDTH: u16 = 2;
 /// cache, see [`Memo::get`].
 pub struct Timeline {
     scroll: ScrollState,
-    cursor: Cursor,
+    /// The cursor of each checkpoint, so each one keeps its event.
+    cursors: HashMap<CheckpointId, Cursor>,
     /// The newest event at the last draw. A new one in follow mode scrolls to the bottom.
     newest: Option<EventKey>,
     /// Set by a move of the cursor: the next draw scrolls the cursor row into view.
@@ -79,7 +83,7 @@ impl Default for Timeline {
         scroll.bottom();
         Self {
             scroll,
-            cursor: Cursor::new(),
+            cursors: HashMap::new(),
             newest: None,
             reveal: false,
             committed: Memo::default(),
@@ -88,12 +92,31 @@ impl Default for Timeline {
 }
 
 impl Timeline {
-    /// Keep the cursor, and take the selected agent at the next resolve, see [`Cursor::adopt`].
-    /// The next draw scrolls the cursor row into view, or to the bottom in follow mode.
-    pub fn on_show(&mut self) {
-        self.cursor.adopt = true;
+    /// Keep the cursor of `anchor`, and take the selected agent at the next resolve, see
+    /// [`Cursor::adopt`]. The next draw scrolls the cursor row into view, or to the bottom in
+    /// follow mode.
+    pub fn on_show(&mut self, anchor: &CheckpointId) {
+        self.cursor(anchor).adopt = true;
         self.newest = None;
         self.reveal = true;
+    }
+
+    /// What Enter does on the selected event of `anchor`, as of the last draw.
+    pub fn enter_hint(&self, anchor: &CheckpointId) -> &'static str {
+        let key = self.cursors.get(anchor).and_then(|cursor| cursor.key.as_ref());
+        match key {
+            Some(EventKey::Command(..)) => "Show command details",
+            _ => "Agent chat",
+        }
+    }
+
+    /// Forget the cursor of a deleted checkpoint.
+    pub fn forget(&mut self, checkpoint: &CheckpointId) {
+        self.cursors.remove(checkpoint);
+    }
+
+    fn cursor(&mut self, anchor: &CheckpointId) -> &mut Cursor {
+        self.cursors.entry(anchor.clone()).or_insert_with(Cursor::new)
     }
 
     pub fn on_action(
@@ -105,12 +128,13 @@ impl Timeline {
     ) -> Option<Effect> {
         let table = table(&mut self.committed, data, anchor);
         let entries = table.entries();
-        let at = self.cursor.resolve(anchor, &table, &entries, selection);
+        let cursor = self.cursors.entry(anchor.clone()).or_insert_with(Cursor::new);
+        let at = cursor.resolve(&table, &entries, selection.get(anchor));
         match action {
             Action::Select(select @ (Select::Up | Select::Down | Select::Left | Select::Right)) => {
                 if let Some(at) = at {
                     let to = neighbor(&entries, at, &select);
-                    self.cursor.go(&entries, to);
+                    cursor.go(&entries, to);
                     selection.set(anchor, table.lane_id(entries[to].lane).cloned());
                     self.reveal = true;
                 }
@@ -138,9 +162,11 @@ impl Timeline {
     ) {
         let table = table(&mut self.committed, data, anchor);
         let entries = table.entries();
-        let at = self.cursor.resolve(anchor, &table, &entries, selection);
+        let cursor = self.cursors.entry(anchor.clone()).or_insert_with(Cursor::new);
+        let at = cursor.resolve(&table, &entries, selection.get(anchor));
+        let following = cursor.follow;
         let newest = newest(&entries).map(|newest| entries[newest].key.clone());
-        if self.cursor.follow && newest != self.newest {
+        if following && newest != self.newest {
             self.scroll.bottom();
         }
         self.newest = newest;
@@ -172,7 +198,6 @@ impl Timeline {
         let offset = self.scroll.offset;
         let visible = table.rows().enumerate().skip(offset);
         for (y, (index, row)) in (area.y..area.bottom()).zip(visible) {
-            let following = self.cursor.follow;
             let selected = selected == Some(index);
             row.draw(frame, line_at(area, y), selected, following, author);
         }
@@ -247,8 +272,6 @@ fn neighbor(entries: &[Entry], at: usize, select: &Select) -> usize {
 
 /// The selected event of one anchor, by key.
 struct Cursor {
-    /// The checkpoint that the cursor belongs to. Another anchor starts a new cursor.
-    anchor: Option<CheckpointId>,
     key: Option<EventKey>,
     follow: bool,
     /// Set on entry: the next resolve takes the selected agent, see [`adopt`].
@@ -258,7 +281,6 @@ struct Cursor {
 impl Cursor {
     fn new() -> Self {
         Self {
-            anchor: None,
             key: None,
             follow: true,
             adopt: false,
@@ -267,21 +289,14 @@ impl Cursor {
 
     /// The index of the selected event in `entries`. In follow mode, or when the event is
     /// gone, this is the newest event, and follow mode starts. `None` with no events.
-    /// The first resolve after entry then moves to the agent of `selection`, see [`adopt`].
+    /// The first resolve after entry then moves to the selected `agent`, see [`adopt`].
     fn resolve(
         &mut self,
-        anchor: &CheckpointId,
         table: &Table,
         entries: &[Entry],
-        selection: &AgentSelection,
+        agent: Option<&WorkerId>,
     ) -> Option<usize> {
         let adopting = std::mem::take(&mut self.adopt);
-        if self.anchor.as_ref() != Some(anchor) {
-            *self = Self {
-                anchor: Some(anchor.clone()),
-                ..Self::new()
-            };
-        }
         let newest = newest(entries)?;
         let found = match &self.key {
             Some(key) if !self.follow => entries.iter().position(|entry| entry.key == key),
@@ -293,7 +308,7 @@ impl Cursor {
         });
         self.key = Some(entries[at].key.clone());
         if adopting {
-            let to = adopt(table, entries, at, selection.get(anchor));
+            let to = adopt(table, entries, at, agent);
             if to != at {
                 self.go(entries, to);
             }
