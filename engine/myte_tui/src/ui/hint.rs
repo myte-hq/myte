@@ -309,8 +309,8 @@ fn chat_keybinds(state: &AppState, anchor: &CheckpointId) -> Vec<(&'static str, 
         }
         Awaiting::Commit { .. } if typed => vec![("Enter", "Discuss")],
         Awaiting::Commit { .. } => vec![("Enter", "Confirm")],
-        Awaiting::Kickoff { .. } if typed => vec![("Enter", "Send message")],
-        Awaiting::Kickoff { .. } => vec![("Enter", "Start round")],
+        Awaiting::Kickoff { .. } if typed => vec![("Enter", "Begin using custom message")],
+        Awaiting::Kickoff { .. } => vec![("Enter", "Begin")],
         Awaiting::Recover { auto: false, .. } => {
             vec![("Enter", "Retry"), ("Ctrl+Z", "Undo")]
         }

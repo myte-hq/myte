@@ -452,15 +452,23 @@ fn awaiting_label(awaiting: &Awaiting) -> Span<'static> {
 /// One count in the campaign stats: the number in its own color, then the name.
 struct Tally {
     count: usize,
+    icon: &'static str,
     singular: &'static str,
     plural: &'static str,
     color: Color,
 }
 
 impl Tally {
-    const fn new(count: usize, singular: &'static str, plural: &'static str, color: Color) -> Self {
+    const fn new(
+        count: usize,
+        icon: &'static str,
+        singular: &'static str,
+        plural: &'static str,
+        color: Color,
+    ) -> Self {
         Self {
             count,
+            icon,
             singular,
             plural,
             color,
@@ -468,7 +476,13 @@ impl Tally {
     }
 
     const fn category(category: Category, count: usize, color: Color) -> Self {
-        Self::new(count, category.singular(), category.plural(), color)
+        Self::new(
+            count,
+            category.icon(),
+            category.singular(),
+            category.plural(),
+            color,
+        )
     }
 
     const fn lore(kind: LoreKind, count: usize) -> Self {
@@ -476,6 +490,7 @@ impl Tally {
     }
 
     fn spans(&self) -> [Span<'static>; 2] {
+        let icon = &self.icon;
         let name = match self.count {
             1 => self.singular,
             _ => self.plural,
@@ -483,23 +498,18 @@ impl Tally {
         [
             match self.count {
                 0 => "0".gray(),
-                n => n.to_string().fg(self.color).bold(),
+                n => n.to_string().bold(),
             },
-            format!(" {name}").gray(),
+            format!(" {icon} {name}").fg(self.color),
         ]
     }
 }
 
-/// Tallies in one row, with a mid dot between each.
-fn tally_row(tallies: impl IntoIterator<Item = Tally>) -> Vec<Span<'static>> {
-    let mut spans = Vec::new();
-    for (i, tally) in tallies.into_iter().enumerate() {
-        if i > 0 {
-            spans.push(MID_DOT.dark_gray());
-        }
-        spans.extend(tally.spans());
-    }
-    spans
+fn tally_rows(tallies: impl IntoIterator<Item = Tally>) -> Vec<Vec<Span<'static>>> {
+    tallies
+        .into_iter()
+        .map(|tally| tally.spans().to_vec())
+        .collect()
 }
 
 /// Separates tallies named by glyphs. A mid dot would read as one more glyph.
@@ -526,10 +536,13 @@ fn graph_rows(stats: &Stats) -> Vec<Vec<Span<'static>>> {
                 }
                 let number = format!("{count:>count_width$}");
                 let glyphs = format!(" {}", link.glyphs().join(" "));
-                spans.extend(match count {
-                    0 => [number.gray(), glyphs.gray()],
-                    _ => [number.fg(color).bold(), glyphs.fg(color)],
-                });
+                spans.extend([
+                    match count {
+                        0 => number.gray(),
+                        _ => number.bold(),
+                    },
+                    glyphs.fg(color),
+                ]);
             }
             spans
         })
@@ -539,10 +552,11 @@ fn graph_rows(stats: &Stats) -> Vec<Vec<Span<'static>>> {
 /// The color of the counts of a lore kind.
 const fn lore_color(kind: LoreKind) -> Color {
     match kind {
-        LoreKind::Region => Color::Magenta,
-        LoreKind::Location => Color::Yellow,
-        LoreKind::Character => Color::Green,
-        LoreKind::Item => Color::Blue,
+        // LoreKind::Rumor => Color::Gray,
+        LoreKind::Region => Color::Reset,
+        LoreKind::Location => Color::Red,
+        LoreKind::Character => Color::Blue,
+        LoreKind::Item => Color::Yellow,
     }
 }
 
@@ -563,19 +577,17 @@ fn render_stats(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
     let sections: [(&str, Vec<Vec<Span<'static>>>); 3] = [
         (
             "Campaign",
-            vec![tally_row([Tally::category(
+            tally_rows([Tally::category(
                 HouseRule::CATEGORY,
                 house_rules,
                 Color::Cyan,
-            )])],
+            )]),
         ),
         (
             "Lorebook",
-            vec![tally_row(
-                lore.map(|(kind, count)| Tally::lore(kind, count)),
-            )],
+            tally_rows(lore.map(|(kind, count)| Tally::lore(kind, count))),
         ),
-        ("World Graph", graph_rows(&stats)),
+        ("Connections", graph_rows(&stats)),
     ];
 
     let name_width = (sections.iter())
@@ -583,10 +595,15 @@ fn render_stats(campaign: &Campaign, width: u16) -> Vec<Line<'static>> {
         .max()
         .unwrap_or(0);
     let mut lines = Vec::new();
+    let mut first = true;
     for (name, rows) in sections {
+        if !first {
+            lines.push(Line::from(""));
+        }
+        first = false;
         for (i, row) in rows.into_iter().enumerate() {
             let lead = match i {
-                0 => format!("{name:<name_width$}  ").bold(),
+                0 => format!("{name:<name_width$}  ").italic(),
                 _ => " ".repeat(name_width + 2).into(),
             };
             lines.push(Line::from([vec![lead], row].concat()));

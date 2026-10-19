@@ -261,9 +261,9 @@ impl<'a> Document<'a> {
                             if !first {
                                 s.push_str("\n\n");
                             }
-                            s.push('*');
+                            s.push_str("**");
                             s.push_str(name);
-                            s.push_str("*: ");
+                            s.push_str("**\n");
                             s.push_str(value);
                             first = false;
                         }

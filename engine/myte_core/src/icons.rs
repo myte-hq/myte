@@ -25,9 +25,19 @@ pub const fn edit() -> &'static str {
     "📝"
 }
 
+/// WIP
+pub const fn rumor() -> &'static str {
+    ""
+}
+
+/// WIP
+pub const fn event() -> &'static str {
+    ""
+}
+
 /// Icon for [`Region`](crate::lore::Region) entries.
 pub const fn region() -> &'static str {
-    "🌐"
+    "🗻"
 }
 
 /// Icon for [`Location`](crate::lore::Location) entries.
@@ -42,7 +52,12 @@ pub const fn character() -> &'static str {
 
 /// Icon for [`Item`](crate::lore::Item) entries.
 pub const fn item() -> &'static str {
-    "🎈"
+    "🔱"
+}
+
+/// Icon for container/character currency counts.
+pub const fn currency() -> &'static str {
+    "💰"
 }
 
 /// Text glyph for a link between two entries of the same kind.
@@ -112,7 +127,7 @@ pub const fn search() -> &'static str {
 
 /// Icon for inspect operations. (Revealing lore entry details.)
 pub const fn inspect() -> &'static str {
-    "👁️"
+    "🔬"
 }
 
 /// Icon for the "talk" character action.
