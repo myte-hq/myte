@@ -99,6 +99,42 @@ fn trash(dir: &Path, key: &str) -> Result<PathBuf> {
     Ok(to)
 }
 
+/// A session key for the code version in the working directory: `jj-{change}` for the
+/// newest non-empty change at or before `@`, else `git-{commit}` for `HEAD`.
+/// A jj change keeps its ID over rewrites, a git commit does not.
+///
+/// The first jj call snapshots the working copy, later calls skip the snapshot.
+#[cfg(debug_assertions)]
+pub fn dev_session_key() -> Option<String> {
+    use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static SNAPSHOT_TAKEN: AtomicBool = AtomicBool::new(false);
+
+    fn run(command: &mut Command) -> Option<String> {
+        let output = command.output().ok()?;
+        let id = String::from_utf8(output.stdout).ok()?.trim().to_string();
+        (output.status.success() && !id.is_empty()).then_some(id)
+    }
+
+    let mut jj = Command::new("jj");
+    jj.args(["log", "--no-graph", "--color=never", "--limit=1"])
+        .args(["-r", "heads(::@ ~ empty())", "-T", "change_id.short()"]);
+    if SNAPSHOT_TAKEN.swap(true, Ordering::Relaxed) {
+        jj.arg("--ignore-working-copy");
+    }
+    let key = run(&mut jj).map(|change| format!("jj-{change}")).or_else(|| {
+        run(Command::new("git").args(["rev-parse", "--short=12", "HEAD"]))
+            .map(|commit| format!("git-{commit}"))
+    })?;
+    is_valid_key(&key).then_some(key)
+}
+
+#[cfg(not(debug_assertions))]
+pub fn dev_session_key() -> Option<String> {
+    None
+}
+
 pub const ANON_KEY: &str = ".anonymous-session";
 pub fn load_anon_session() -> Session {
     load_session(ANON_KEY).unwrap_or_default()

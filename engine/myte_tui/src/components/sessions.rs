@@ -9,13 +9,18 @@
 //!
 //! Delete moves the selected session file to the trash dir, after a confirm. The current
 //! session cannot go: autosave would write it again.
+//!
+//! In debug builds, open mode with an empty query shows a dev row first. It opens or
+//! creates the session of the code version, see [`dev_session_key`].
 
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders, Clear};
 
 use crate::action::{Action, Edit};
 use crate::components::picker::{Picker, PickerRows};
-use crate::persistence::{SessionKind, SessionListItem, SessionListItemKind, is_valid_key};
+use crate::persistence::{
+    SessionKind, SessionListItem, SessionListItemKind, dev_session_key, is_valid_key,
+};
 use crate::state::{AppData, Effect};
 use crate::ui::INTERACTIVE;
 
@@ -33,6 +38,7 @@ pub struct Sessions {
     picker: Picker,
     /// The key that waits for the confirm of a delete.
     deleting: Option<String>,
+    dev_key: Option<String>,
 }
 
 impl Sessions {
@@ -42,7 +48,14 @@ impl Sessions {
             mode,
             picker: Picker::with_query(query),
             deleting: None,
+            dev_key: dev_session_key(),
         }
+    }
+
+    /// The key of the dev row, when the row shows.
+    fn dev_row(&self) -> Option<&str> {
+        let shows = self.mode == Mode::Open && self.picker.query().is_empty();
+        self.dev_key.as_deref().filter(|_| shows)
     }
 
     pub fn mode(&self) -> Mode {
@@ -77,11 +90,11 @@ impl Sessions {
             };
         }
         let choices = &data.session_dir;
-        let count = entries(choices, self.picker.query()).len();
+        let count = entries(choices, self.picker.query(), self.dev_row()).len();
         match self.picker.on_action(action, count)? {
-            Action::Submit => submit(self.mode, choices, &self.picker),
+            Action::Submit => submit(self.mode, choices, &self.picker, self.dev_row()),
             Action::Delete => {
-                self.deleting = deletable(choices, &self.picker, data.save_as());
+                self.deleting = deletable(choices, &self.picker, self.dev_row(), data.save_as());
                 None
             }
             _ => None,
@@ -90,14 +103,16 @@ impl Sessions {
 
     /// Whether Delete acts on the selected row.
     pub fn can_delete(&self, data: &AppData) -> bool {
-        deletable(&data.session_dir, &self.picker, data.save_as()).is_some()
+        deletable(&data.session_dir, &self.picker, self.dev_row(), data.save_as()).is_some()
     }
 
     /// What Enter does on the selected row, if anything.
     pub fn enter_hint(&self, data: &AppData) -> Option<&'static str> {
-        let entries = entries(&data.session_dir, self.picker.query());
+        let entries = entries(&data.session_dir, self.picker.query(), self.dev_row());
         let entry = entries.get(self.picker.selected(entries.len())?)?;
         match (self.mode, entry) {
+            (_, Entry::Dev(key)) if is_taken(&data.session_dir, key) => Some("Open"),
+            (_, Entry::Dev(..)) => Some("Create"),
             (_, Entry::Session(item)) if !is_valid(item) => None,
             (Mode::Open, Entry::Session(..)) => Some("Open"),
             (Mode::Save, Entry::Session(item)) if item.key == data.save_as() => Some("Save"),
@@ -138,7 +153,7 @@ impl Sessions {
         frame.render_widget(Clear, area);
         frame.render_widget(block, area);
 
-        let rows = rows(self.mode, &data.session_dir, &self.picker);
+        let rows = rows(self.mode, &data.session_dir, &self.picker, self.dev_row());
         self.picker.render(frame, inner, rows, true);
     }
 }
@@ -146,17 +161,25 @@ impl Sessions {
 enum Entry<'a> {
     Session(&'a SessionListItem),
     Create,
+    Dev(&'a str),
 }
 
-/// The selectable rows: the best match, then the create row, then the other matches.
-/// The create row shows only for a valid key that is not taken.
-fn entries<'a>(choices: &'a [SessionListItem], query: &str) -> Vec<Entry<'a>> {
+/// The selectable rows: the dev row, the best match, then the create row, then the other
+/// matches. The create row shows only for a valid key that is not taken.
+fn entries<'a>(
+    choices: &'a [SessionListItem],
+    query: &str,
+    dev: Option<&'a str>,
+) -> Vec<Entry<'a>> {
     let mut entries: Vec<Entry> = matches(choices, query)
         .into_iter()
         .map(Entry::Session)
         .collect();
     if is_valid_key(query) && !is_taken(choices, query) {
         entries.insert(entries.len().min(1), Entry::Create);
+    }
+    if let Some(key) = dev {
+        entries.insert(0, Entry::Dev(key));
     }
     entries
 }
@@ -194,8 +217,13 @@ fn is_taken(choices: &[SessionListItem], query: &str) -> bool {
 }
 
 /// The key of the selected row, when it is a json file and not the `current` session.
-fn deletable(choices: &[SessionListItem], picker: &Picker, current: &str) -> Option<String> {
-    let entries = entries(choices, picker.query());
+fn deletable(
+    choices: &[SessionListItem],
+    picker: &Picker,
+    dev: Option<&str>,
+    current: &str,
+) -> Option<String> {
+    let entries = entries(choices, picker.query(), dev);
     match entries.get(picker.selected(entries.len())?)? {
         Entry::Session(item)
             if item.key != current
@@ -208,13 +236,19 @@ fn deletable(choices: &[SessionListItem], picker: &Picker, current: &str) -> Opt
 }
 
 /// Enter acts on the selected row. A row that is not a valid session file does nothing.
-fn submit(mode: Mode, choices: &[SessionListItem], picker: &Picker) -> Option<Effect> {
+fn submit(
+    mode: Mode,
+    choices: &[SessionListItem],
+    picker: &Picker,
+    dev: Option<&str>,
+) -> Option<Effect> {
     let query = picker.query();
-    let entries = entries(choices, query);
+    let entries = entries(choices, query, dev);
     let key = match entries.get(picker.selected(entries.len())?)? {
         Entry::Session(item) if is_valid(item) => item.key.clone(),
         Entry::Session(..) => return None,
         Entry::Create => query.to_string(),
+        Entry::Dev(key) => key.to_string(),
     };
     Some(match mode {
         Mode::Open => Effect::EnterSession(key),
@@ -222,17 +256,26 @@ fn submit(mode: Mode, choices: &[SessionListItem], picker: &Picker) -> Option<Ef
     })
 }
 
-fn rows<'a>(mode: Mode, choices: &'a [SessionListItem], picker: &Picker) -> PickerRows<'a> {
+fn rows<'a>(
+    mode: Mode,
+    choices: &'a [SessionListItem],
+    picker: &Picker,
+    dev: Option<&'a str>,
+) -> PickerRows<'a> {
     let query = picker.query();
     let create = match mode {
         Mode::Open => "+ New session ",
         Mode::Save => "+ Save as ",
     };
     let mut rows = PickerRows {
-        results: entries(choices, query)
+        results: entries(choices, query, dev)
             .into_iter()
             .map(|entry| match entry {
                 Entry::Session(item) => render_list_item(item),
+                Entry::Dev(key) => Line::from(vec![
+                    Span::from("+ Dev session ").magenta().italic(),
+                    Span::from(key).magenta().bold(),
+                ]),
                 Entry::Create => Line::from(vec![
                     Span::from(create).green().italic(),
                     Span::from(format!("'{query}'")).green().bold(),
