@@ -266,7 +266,7 @@ impl AppState {
                 let cursor = self.data.session.cursor.clone();
                 if self.data.on_stream_event(event) {
                     if self.data.session.cursor != cursor {
-                        follow_chat(self, cursor);
+                        drop_draft(self, cursor);
                     }
                     after_round(self);
                 }
@@ -1123,18 +1123,10 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
     }
 }
 
-/// A checkpoint op of the agent moved the cursor away from `old`. A shown chat of `old`
-/// follows the cursor. No other pane follows. Alt+Left goes back to the old chat.
+/// A checkpoint op of the agent moved the cursor away from `old`. The shown pane stays.
 /// The draft of `old` goes: its chat is locked now.
-fn follow_chat(state: &mut AppState, old: CheckpointId) {
+fn drop_draft(state: &mut AppState, old: CheckpointId) {
     state.pane.clear_draft(&old);
-    if *state.pane.shown() != Pane::Chat(old) {
-        return;
-    }
-    state.pane.close_find();
-    state
-        .pane
-        .show(Pane::Chat(state.data.session.cursor.clone()));
 }
 
 /// After a committed round: a failed round starts a recovery round at once when

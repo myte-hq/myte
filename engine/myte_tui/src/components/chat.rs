@@ -9,7 +9,8 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 use crate::action::{Action, Edit, Scroll, Select};
 use crate::components::find::FindView;
 use crate::components::transcript::{ChapterTarget, TranscriptView};
-use crate::pane::status::{JUMP_ACTION, JUMP_KEY};
+use crate::pane::Pane;
+use crate::pane::status::{JUMP_ACTION, status};
 use crate::session::CheckpointId;
 use crate::state::{AppData, Effect, TextInputState};
 use crate::ui::wrap::{bordered_inner, bordered_lines, wrap_and_tint};
@@ -154,7 +155,12 @@ impl MainChat {
             return None;
         }
         if read_only {
-            return None;
+            return match action {
+                Action::Submit => status(&Pane::Chat(anchor.clone()), &data.session)
+                    .into_jump()
+                    .map(Effect::Show),
+                _ => None,
+            };
         }
         let draft = self.draft_mut(anchor);
         match action {
@@ -348,7 +354,7 @@ impl MainChat {
 }
 
 /// The panel that takes the place of the input on a locked checkpoint.
-/// With `jump`, it names the key to the chat of the cursor.
+/// With `jump`, it names the key to the chat of the cursor: Enter, as Ctrl+G does.
 fn locked_lines(stamp: &str, jump: bool, width: usize) -> Vec<Line<'static>> {
     let mut lines = vec![
         Line::from(stamp.to_string().magenta()),
@@ -368,7 +374,7 @@ fn locked_lines(stamp: &str, jump: bool, width: usize) -> Vec<Line<'static>> {
 
 fn jump_line() -> Line<'static> {
     Line::from(vec![
-        JUMP_KEY.green(),
+        "Enter".green(),
         ": ".gray(),
         JUMP_ACTION.bold(),
         " chat".bold(),
