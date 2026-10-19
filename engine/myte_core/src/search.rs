@@ -1,25 +1,31 @@
 use std::borrow::Cow;
 use std::convert::Infallible;
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 use crate::Campaign;
 use crate::campaign::lore::{LoreId, LoreRef};
-use crate::command::{Command, Query};
+use crate::command::query;
 use crate::document::{Document, Print};
 use crate::entry::Category;
 use crate::icons;
 use crate::text::{Label, Mentions};
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct SearchArgs {
-    /// Search is filtered by entries with content or metadata text matching `text` as a substring.
-    #[serde(default)]
-    pub text: Option<String>,
-    /// Search is filtered to only categories named in this array, unless the array is empty.
-    #[serde(default)]
-    pub in_categories: Vec<Category>,
+query! {
+    /// Command: Search the campaign for entries by matching text or using filters
+    pub struct Search,
+    args = {
+        /// Search is filtered by entries with content or metadata text matching `text` as a substring.
+        #[serde(default)]
+        pub text: Option<String>,
+        /// Search is filtered to only categories named in this array, unless the array is empty.
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        pub in_categories: Vec<Category>,
+    },
+    description = "Search through campagin content for matching text. Matches IDs, names, text fields and text metadata using a substring search. Search is case-insensitive. For a quick scan through all the lore and world, leave arguments as `{}`.",
+    icon = [icons::search()],
+    output = SearchResults<'c>,
+    summary = Self::summarize,
+    query = Self::read,
 }
 
 impl SearchArgs {
@@ -28,21 +34,8 @@ impl SearchArgs {
     }
 }
 
-/// Command: Search the campaign for entries by matching text or using filters
-pub struct Search;
-impl Command for Search {
-    const CMD_NAME: &str = "search";
-
-    fn description(&self) -> String {
-        "Search through campagin content for matching text. Matches IDs, names, text fields and text metadata using a substring search. Search is case-insensitive. For a quick scan through all the lore and world, leave arguments as `{}`."
-            .to_string()
-    }
-
-    fn icon(&self) -> std::borrow::Cow<'_, str> {
-        icons::search().into()
-    }
-
-    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
+impl Search {
+    fn summarize(&self, args: &SearchArgs, _: &Campaign) -> String {
         let scope = if args.in_categories.is_empty() {
             "all lore".to_string()
         } else {
@@ -59,18 +52,8 @@ impl Command for Search {
             None => format!("List {scope}"),
         }
     }
-}
 
-impl Query for Search {
-    type Args = SearchArgs;
-    type Output<'c> = SearchResults<'c>;
-    type Error = Infallible;
-
-    fn query<'c>(
-        &self,
-        args: Self::Args,
-        c: &'c Campaign,
-    ) -> Result<Self::Output<'c>, Self::Error> {
+    fn read<'c>(&self, args: SearchArgs, c: &'c Campaign) -> Result<SearchResults<'c>, Infallible> {
         let needle = args.text.as_deref().map(str::to_lowercase);
         let hits = c
             .lore

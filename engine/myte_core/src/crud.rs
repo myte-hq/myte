@@ -7,6 +7,7 @@ use std::borrow::Cow;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use ts_rs::TS;
 
 mod create;
 mod edit;
@@ -64,6 +65,36 @@ impl<T: JsonSchema> JsonSchema for Patch<T> {
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
         T::json_schema(generator)
+    }
+}
+
+/// The TypeScript type is the type of `T`. The field is optional (`field?: T`) because edit args
+/// pair `Patch` with `#[serde(default, skip_serializing_if = ..)]`.
+impl<T: TS> TS for Patch<T> {
+    type WithoutGenerics = Patch<ts_rs::Dummy>;
+    type OptionInnerType = Self;
+
+    fn name(cfg: &ts_rs::Config) -> String {
+        T::name(cfg)
+    }
+
+    fn inline(cfg: &ts_rs::Config) -> String {
+        T::inline(cfg)
+    }
+
+    fn visit_dependencies(v: &mut impl ts_rs::TypeVisitor)
+    where
+        Self: 'static,
+    {
+        T::visit_dependencies(v);
+    }
+
+    fn visit_generics(v: &mut impl ts_rs::TypeVisitor)
+    where
+        Self: 'static,
+    {
+        T::visit_generics(v);
+        v.visit::<T>();
     }
 }
 

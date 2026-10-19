@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Campaign;
-use crate::command::{Command, Invoke};
+use crate::command::command;
 use crate::document::Print;
 use crate::field::TextField;
 use crate::icons;
@@ -22,17 +22,6 @@ pub struct LocationLink {
     pub distance: TextField,
 }
 
-/// Args for the `connect_locations` command. See [`ConnectLocations`].
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct ConnectLocationArgs {
-    /// Left location ID.
-    left: Id<Location>,
-    /// Right location ID.
-    right: Id<Location>,
-    /// Distance narration for travel descriptions.
-    distance: TextField,
-}
-
 pub enum ConnectLocationOutput {
     Connected,
     Replaced,
@@ -47,44 +36,35 @@ impl Print for ConnectLocationOutput {
     }
 }
 
-/// Args for the `disconnect_locations` command. See [`DisconnectLocations`].
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct DisconnectLocationArgs {
-    /// Left location ID.
-    left: Id<Location>,
-    /// Right location ID.
-    right: Id<Location>,
+command! {
+    /// Command: connect two locations with a travel distance.
+    pub struct ConnectLocations,
+    args = {
+        /// Left location ID.
+        left: Id<Location>,
+        /// Right location ID.
+        right: Id<Location>,
+        /// Distance narration for travel descriptions.
+        distance: TextField,
+    },
+    description = "Connect two locations with a given travel distance.",
+    icon = [icons::location(), icons::link(), icons::location()],
+    output = ConnectLocationOutput,
+    error = GraphError,
+    summary = Self::summarize,
+    invoke = Self::apply,
 }
 
-/// Command: connect two locations with a travel distance.
-pub struct ConnectLocations;
-
-impl Command for ConnectLocations {
-    const CMD_NAME: &'static str = "connect_locations";
-
-    fn description(&self) -> String {
-        "Connect two locations with a given travel distance.".to_string()
-    }
-
-    fn icon(&self) -> std::borrow::Cow<'_, str> {
-        format!("{0}{1}{0}", icons::location(), icons::link()).into()
-    }
-
-    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
+impl ConnectLocations {
+    fn summarize(&self, args: &ConnectLocationsArgs, _: &Campaign) -> String {
         format!("Link locations {0} and {1}", args.left, args.right)
     }
-}
 
-impl Invoke for ConnectLocations {
-    type Args = ConnectLocationArgs;
-    type Output<'c> = ConnectLocationOutput;
-    type Error = GraphError;
-
-    fn invoke<'c>(
+    fn apply(
         &self,
-        args: Self::Args,
-        c: &'c mut Campaign,
-    ) -> Result<Self::Output<'c>, Self::Error> {
+        args: ConnectLocationsArgs,
+        c: &mut Campaign,
+    ) -> Result<ConnectLocationOutput, GraphError> {
         require(c, args.left.clone())?;
         require(c, args.right.clone())?;
 
@@ -106,35 +86,33 @@ impl Invoke for ConnectLocations {
     }
 }
 
-/// Command: break the link between two locations, in both directions.
-pub struct DisconnectLocations;
-
-impl Command for DisconnectLocations {
-    const CMD_NAME: &'static str = "disconnect_locations";
-
-    fn description(&self) -> String {
-        "Breaks any existing link between locations.".to_string()
-    }
-
-    fn icon(&self) -> std::borrow::Cow<'_, str> {
-        format!("{0}{1}{0}", icons::location(), icons::unlink()).into()
-    }
-
-    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
-        format!("Unlink locations {0} and {1}", args.left, args.right)
-    }
+command! {
+    /// Command: break the link between two locations, in both directions.
+    pub struct DisconnectLocations,
+    args = {
+        /// Left location ID.
+        left: Id<Location>,
+        /// Right location ID.
+        right: Id<Location>,
+    },
+    description = "Breaks any existing link between locations.",
+    icon = [icons::location(), icons::unlink(), icons::location()],
+    output = &'static str,
+    error = GraphError,
+    summary = Self::summarize,
+    invoke = Self::apply,
 }
 
-impl Invoke for DisconnectLocations {
-    type Args = DisconnectLocationArgs;
-    type Output<'c> = &'static str;
-    type Error = GraphError;
+impl DisconnectLocations {
+    fn summarize(&self, args: &DisconnectLocationsArgs, _: &Campaign) -> String {
+        format!("Unlink locations {0} and {1}", args.left, args.right)
+    }
 
-    fn invoke<'c>(
+    fn apply(
         &self,
-        args: Self::Args,
-        c: &'c mut Campaign,
-    ) -> Result<Self::Output<'c>, Self::Error> {
+        args: DisconnectLocationsArgs,
+        c: &mut Campaign,
+    ) -> Result<&'static str, GraphError> {
         // TODO: Check first, print a nice message if no link was found.
         c.graph.location_links.disconnect(&args.left, &args.right);
         Ok("Locations disconnected.")

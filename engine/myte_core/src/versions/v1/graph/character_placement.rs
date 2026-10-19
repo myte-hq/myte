@@ -1,7 +1,5 @@
-use serde::{Deserialize, Serialize};
-
 use crate::Campaign;
-use crate::command::{Command, Invoke};
+use crate::command::command;
 use crate::field::LineField;
 use crate::icons;
 use crate::id::Id;
@@ -15,58 +13,36 @@ use crate::versions::v1::lore::{Character, Location};
 /// Each character may only be at one location.
 pub type CharacterPlacement = OneToMany<Id<Location>, Id<Character>, Placement>;
 
-/// Args for the `place_character` command. See [`PlaceCharacter`].
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct PlaceCharacterArgs {
-    /// The character to place.
-    character_id: Id<Character>,
-    /// The target location.
-    location_id: Id<Location>,
-    /// Optionally describe where the character is within the location; hard cap at 80 characters.
-    /// For example "behind the bar".
-    position: Option<LineField>,
+command! {
+    /// Command: place a character at a location.
+    /// Moves the character away from any previous location.
+    pub struct PlaceCharacter,
+    args = {
+        /// The character to place.
+        character_id: Id<Character>,
+        /// The target location.
+        location_id: Id<Location>,
+        /// Optionally describe where the character is within the location; hard cap at 80 characters.
+        /// For example "behind the bar".
+        position: Option<LineField>,
+    },
+    description = "Place a character at a location. Moves the character away from any previous location.",
+    icon = [icons::character(), icons::pin(), icons::location()],
+    output = String,
+    error = GraphError,
+    summary = Self::summarize,
+    invoke = Self::apply,
 }
 
-/// Command: place a character at a location.
-/// Moves the character away from any previous location.
-pub struct PlaceCharacter;
-
-impl Command for PlaceCharacter {
-    const CMD_NAME: &'static str = "place_character";
-
-    fn description(&self) -> String {
-        "Place a character at a location. Moves the character away from any previous location."
-            .to_string()
-    }
-
-    fn icon(&self) -> std::borrow::Cow<'_, str> {
-        format!(
-            "{0}{1}{2}",
-            icons::character(),
-            icons::pin(),
-            icons::location()
-        )
-        .into()
-    }
-
-    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
+impl PlaceCharacter {
+    fn summarize(&self, args: &PlaceCharacterArgs, _: &Campaign) -> String {
         format!(
             "Place character {0} at location {1}",
             args.character_id, args.location_id
         )
     }
-}
 
-impl Invoke for PlaceCharacter {
-    type Args = PlaceCharacterArgs;
-    type Output<'c> = String;
-    type Error = GraphError;
-
-    fn invoke<'c>(
-        &self,
-        args: Self::Args,
-        c: &'c mut Campaign,
-    ) -> Result<Self::Output<'c>, Self::Error> {
+    fn apply(&self, args: PlaceCharacterArgs, c: &mut Campaign) -> Result<String, GraphError> {
         let mut issues = Issues::new();
         issues.field("position", &args.position);
         if !issues.is_empty() {
@@ -89,49 +65,27 @@ impl Invoke for PlaceCharacter {
     }
 }
 
-/// Args for the `unplace_character` command. See [`UnplaceCharacter`].
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct UnplaceCharacterArgs {
-    /// The character to affect.
-    character_id: Id<Character>,
+command! {
+    /// Command: remove a character from the location it is at, if any.
+    pub struct UnplaceCharacter,
+    args = {
+        /// The character to affect.
+        character_id: Id<Character>,
+    },
+    description = "Remove a character from the location it is at. The character then has no known whereabouts.",
+    icon = [icons::location(), icons::delete(), icons::character()],
+    output = String,
+    error = GraphError,
+    summary = Self::summarize,
+    invoke = Self::apply,
 }
 
-/// Command: remove a character from the location it is at, if any.
-pub struct UnplaceCharacter;
-
-impl Command for UnplaceCharacter {
-    const CMD_NAME: &'static str = "unplace_character";
-
-    fn description(&self) -> String {
-        "Remove a character from the location it is at. The character then has no known whereabouts."
-            .to_string()
-    }
-
-    fn icon(&self) -> std::borrow::Cow<'_, str> {
-        format!(
-            "{0}{1}{2}",
-            icons::location(),
-            icons::delete(),
-            icons::character()
-        )
-        .into()
-    }
-
-    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
+impl UnplaceCharacter {
+    fn summarize(&self, args: &UnplaceCharacterArgs, _: &Campaign) -> String {
         format!("Remove character {0} from location", args.character_id)
     }
-}
 
-impl Invoke for UnplaceCharacter {
-    type Args = UnplaceCharacterArgs;
-    type Output<'c> = String;
-    type Error = GraphError;
-
-    fn invoke<'c>(
-        &self,
-        args: Self::Args,
-        c: &'c mut Campaign,
-    ) -> Result<Self::Output<'c>, Self::Error> {
+    fn apply(&self, args: UnplaceCharacterArgs, c: &mut Campaign) -> Result<String, GraphError> {
         Ok(
             match c.graph.character_placement.remove(&args.character_id) {
                 Some((previous, _)) => format!("Character removed from location {previous}."),

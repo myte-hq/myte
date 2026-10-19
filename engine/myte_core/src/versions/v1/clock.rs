@@ -14,7 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use ts_rs::TS;
 
 use crate::Campaign;
-use crate::command::{Command, Invoke, Register};
+use crate::command::{Register, command};
 use crate::crud::Patch;
 use crate::document::{Document, Print};
 use crate::field::LineField;
@@ -235,7 +235,9 @@ impl Unit {
 /// convention, for example `1y 2mo 3d 4h 5m 6s`. See [`Unit::symbol`].
 ///
 /// Not part of any campaign format: the value is only command input.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, TS)]
+#[ts(export_to = "core/")]
+#[ts(type = "string")]
 pub struct Duration {
     seconds: u64,
 }
@@ -361,43 +363,38 @@ impl JsonSchema for Duration {
     }
 }
 
-/// Args for the `set_clock` command. See [`SetClock`].
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct SetClockArgs {
-    /// Name of the era, for flavor; hard cap at 80 characters. Omit to keep, null to clear.
-    #[serde(default, skip_serializing_if = "Patch::is_keep")]
-    era: Patch<Option<LineField>>,
-    /// Can be zero or negative. Omit to keep.
-    year: Option<i32>,
-    /// 1 to 12. Omit to keep.
-    month: Option<u8>,
-    /// 1 to 30. Omit to keep.
-    day: Option<u8>,
-    /// 0 to 23. Omit to keep.
-    hour: Option<u8>,
-    /// 0 to 59. Omit to keep.
-    minute: Option<u8>,
-    /// 0 to 59. Omit to keep.
-    second: Option<u8>,
+command! {
+    /// Command: set fields of the campaign clock.
+    pub struct SetClock,
+    args = {
+        /// Name of the era, for flavor; hard cap at 80 characters. Omit to keep, null to clear.
+        #[serde(default, skip_serializing_if = "Patch::is_keep")]
+        #[ts(optional = nullable)]
+        era: Patch<Option<LineField>>,
+        /// Can be zero or negative. Omit to keep.
+        year: Option<i32>,
+        /// 1 to 12. Omit to keep.
+        month: Option<u8>,
+        /// 1 to 30. Omit to keep.
+        day: Option<u8>,
+        /// 0 to 23. Omit to keep.
+        hour: Option<u8>,
+        /// 0 to 59. Omit to keep.
+        minute: Option<u8>,
+        /// 0 to 59. Omit to keep.
+        second: Option<u8>,
+    },
+    description = "Set the in-world date and time, and the era. Fields you omit keep their value. \
+                   The calendar has 12 months of 30 days and 24-hour days.",
+    icon = [icons::edit(), icons::clock()],
+    output = String,
+    error = ClockError,
+    summary = Self::summarize,
+    invoke = Self::apply,
 }
 
-/// Command: set fields of the campaign clock.
-pub struct SetClock;
-
-impl Command for SetClock {
-    const CMD_NAME: &'static str = "set_clock";
-
-    fn description(&self) -> String {
-        "Set the in-world date and time, and the era. Fields you omit keep their value. \
-         The calendar has 12 months of 30 days and 24-hour days."
-            .to_string()
-    }
-
-    fn icon(&self) -> Cow<'_, str> {
-        format!("{}{}", icons::edit(), icons::clock()).into()
-    }
-
-    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
+impl SetClock {
+    fn summarize(&self, args: &SetClockArgs, _: &Campaign) -> String {
         let fields = [
             (
                 "era",
@@ -423,18 +420,8 @@ impl Command for SetClock {
             format!("Set the clock: {}", set.join(", "))
         }
     }
-}
 
-impl Invoke for SetClock {
-    type Args = SetClockArgs;
-    type Output<'c> = String;
-    type Error = ClockError;
-
-    fn invoke<'c>(
-        &self,
-        args: Self::Args,
-        c: &'c mut Campaign,
-    ) -> Result<Self::Output<'c>, Self::Error> {
+    fn apply(&self, args: SetClockArgs, c: &mut Campaign) -> Result<String, ClockError> {
         let mut clock = c.clock.clone();
         if let Some(era) = args.era.0 {
             clock.era = era;
@@ -460,44 +447,29 @@ impl Invoke for SetClock {
     }
 }
 
-/// Args for the `advance_clock` command. See [`AdvanceClock`].
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct AdvanceClockArgs {
-    /// Time to add: numbers with units, separated by spaces. Units: `y` years, `mo` months
-    /// of 30 days, `d` days, `h` hours, `m` minutes, `s` seconds. Each unit at most once.
-    /// For example `2d 6h 30m`.
-    by: Duration,
+command! {
+    /// Command: move the campaign clock forward.
+    pub struct AdvanceClock,
+    args = {
+        /// Time to add: numbers with units, separated by spaces. Units: `y` years, `mo` months
+        /// of 30 days, `d` days, `h` hours, `m` minutes, `s` seconds. Each unit at most once.
+        /// For example `2d 6h 30m`.
+        by: Duration,
+    },
+    description = "Move the in-world clock forward by a duration. To move it back, use set_clock.",
+    icon = [icons::clock(), icons::forward()],
+    output = String,
+    error = ClockError,
+    summary = Self::summarize,
+    invoke = Self::apply,
 }
 
-/// Command: move the campaign clock forward.
-pub struct AdvanceClock;
-
-impl Command for AdvanceClock {
-    const CMD_NAME: &'static str = "advance_clock";
-
-    fn description(&self) -> String {
-        "Move the in-world clock forward by a duration. To move it back, use set_clock.".to_string()
-    }
-
-    fn icon(&self) -> Cow<'_, str> {
-        format!("{}{}", icons::clock(), icons::forward()).into()
-    }
-
-    fn summary(&self, args: &Self::Args, _: &Campaign) -> String {
+impl AdvanceClock {
+    fn summarize(&self, args: &AdvanceClockArgs, _: &Campaign) -> String {
         format!("Advance the clock by {}", args.by)
     }
-}
 
-impl Invoke for AdvanceClock {
-    type Args = AdvanceClockArgs;
-    type Output<'c> = String;
-    type Error = ClockError;
-
-    fn invoke<'c>(
-        &self,
-        args: Self::Args,
-        c: &'c mut Campaign,
-    ) -> Result<Self::Output<'c>, Self::Error> {
+    fn apply(&self, args: AdvanceClockArgs, c: &mut Campaign) -> Result<String, ClockError> {
         let mut clock = c.clock.clone();
         clock.advance(args.by)?;
         let report = format!("Clock advanced by {} to {clock}.", args.by);

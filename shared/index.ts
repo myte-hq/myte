@@ -2,5 +2,6 @@
 // Run `bun run typegen` to regenerate.
 
 export * as Core from "./types/core"
+export * as Commands from "./types/core/commands"
 export * as Dm from "./types/dm"
 export * as Api from "./api"

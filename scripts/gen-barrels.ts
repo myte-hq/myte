@@ -4,6 +4,7 @@ import { readdir } from "node:fs/promises"
 // Add new domains here when they get exports.
 const domains: Record<string, string> = {
   Core: "types/core",
+  Commands: "types/core/commands",
   Dm: "types/dm",
   Api: "api",
 }

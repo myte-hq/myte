@@ -5,22 +5,26 @@ use std::result::Result;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::Campaign;
 use crate::document::Print;
 
+mod macros;
 mod registry;
 
+pub(crate) use macros::{command, command_common, command_error, query};
 pub use registry::{CommandEntry, CommandError, CommandOutput, CommandRegistry, Register};
 
 /// Supertrait covering valid command arg schema types.
+/// The [`TS`] bound exports the args to TypeScript, for typed command invocation in frontends.
 pub trait ArgsSchema:
-    for<'de> Deserialize<'de> + Serialize + JsonSchema + Send + Sync + 'static
+    for<'de> Deserialize<'de> + Serialize + JsonSchema + TS + Send + Sync + 'static
 {
 }
 
 impl<T> ArgsSchema for T where
-    T: for<'de> Deserialize<'de> + Serialize + JsonSchema + Send + Sync + 'static
+    T: for<'de> Deserialize<'de> + Serialize + JsonSchema + TS + Send + Sync + 'static
 {
 }
 

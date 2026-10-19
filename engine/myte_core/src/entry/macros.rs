@@ -111,10 +111,9 @@ macro_rules! entry {
             crate::entry::print!($entry, $($field),*);
             crate::entry::searchable!($entry, $($field),*);
 
-            #[doc = "Create args for [`"]
-            #[doc = stringify!($entry)]
-            #[doc = "`]."]
-            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+            #[doc = " Create args for [`" $entry "`]."]
+            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema, ts_rs::TS)]
+            #[ts(export_to = "core/commands/", optional_fields = nullable)]
             pub struct [<Create $entry Args>] {
                 $(
                     $(#[$attr])*
@@ -129,7 +128,7 @@ macro_rules! entry {
             }
 
             impl crate::crud::Create for $entry {
-                const CREATE_CMD_NAME: &'static str = stringify!([<create_ $entry:lower>]);
+                const CREATE_CMD_NAME: &'static str = stringify!([<create_ $entry:snake>]);
                 type CreateArgs = [<Create $entry Args>];
 
                 fn create(args: Self::CreateArgs)
@@ -145,10 +144,9 @@ macro_rules! entry {
                 }
             }
 
-            #[doc = "Edit args for [`"]
-            #[doc = stringify!($entry)]
-            #[doc = "`]."]
-            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+            #[doc = " Edit args for [`" $entry "`]."]
+            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema, ts_rs::TS)]
+            #[ts(export_to = "core/commands/")]
             pub struct [<Edit $entry Args>] {
                 /// ID to edit.
                 pub target: crate::id::Id<$entry>,
@@ -164,7 +162,7 @@ macro_rules! entry {
             );
 
             impl crate::crud::Edit for $entry {
-                const EDIT_CMD_NAME: &'static str = stringify!([<edit_ $entry:lower>]);
+                const EDIT_CMD_NAME: &'static str = stringify!([<edit_ $entry:snake>]);
                 type EditArgs = [<Edit $entry Args>];
 
                 fn edit(&mut self, args: Self::EditArgs,
@@ -212,10 +210,9 @@ macro_rules! entry {
             crate::entry::print!($entry, $($field),*);
             crate::entry::searchable!($entry, $($field),*);
 
-            #[doc = "Edit args for singleton [`"]
-            #[doc = stringify!($entry)]
-            #[doc = "`]."]
-            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+            #[doc = " Edit args for singleton [`" $entry "`]."]
+            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema, ts_rs::TS)]
+            #[ts(export_to = "core/commands/")]
             pub struct [<Edit $entry Args>] {
                 $(
                     #[serde(default, skip_serializing_if = "crate::crud::Patch::is_keep")]
@@ -229,7 +226,7 @@ macro_rules! entry {
             );
 
             impl crate::crud::Edit for $entry {
-                const EDIT_CMD_NAME: &'static str = stringify!([<edit_ $entry:lower>]);
+                const EDIT_CMD_NAME: &'static str = stringify!([<edit_ $entry:snake>]);
                 type EditArgs = [<Edit $entry Args>];
 
                 fn edit(&mut self, args: Self::EditArgs,
