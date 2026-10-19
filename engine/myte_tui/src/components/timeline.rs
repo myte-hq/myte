@@ -1,5 +1,4 @@
 use myte_core::icons;
-use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
@@ -704,7 +703,7 @@ struct RoundView<'a> {
     workers: IndexMap<&'a WorkerId, WorkerView<'a>>,
     commands: &'a [CommandRecord],
     /// The steps of all agents, in the order they happened.
-    steps: Cow<'a, [RoundStep]>,
+    steps: &'a [RoundStep],
     /// The last master event: how the round ended, or the live master status.
     tail: Option<Event>,
     /// `true` when `tail` is a live status.
@@ -723,8 +722,6 @@ struct WorkerView<'a> {
 }
 
 impl<'a> RoundView<'a> {
-    /// A transcript from before [`Transcript::steps`] has none. Its commands then show
-    /// in log order, with no worker starts.
     fn committed(transcript: &'a Transcript, end: &RoundEnd) -> Self {
         let workers = transcript.workers.iter().map(|(id, run)| {
             let view = WorkerView {
@@ -736,19 +733,11 @@ impl<'a> RoundView<'a> {
             };
             (id, view)
         });
-        let steps = if transcript.steps.is_empty() {
-            let commands = transcript.commands.iter().map(|record| RoundStep::Command {
-                cmd_id: record.cmd_id.clone(),
-            });
-            Cow::Owned(commands.collect())
-        } else {
-            Cow::Borrowed(transcript.steps.as_slice())
-        };
         Self {
             chat: &transcript.chat,
             workers: workers.collect(),
             commands: &transcript.commands,
-            steps,
+            steps: &transcript.steps,
             tail: Some(round_end_event(end)),
             live: false,
         }
@@ -778,7 +767,7 @@ impl<'a> RoundView<'a> {
             chat: streaming.active_chat(None),
             workers: workers.collect(),
             commands: streaming.commands(),
-            steps: Cow::Borrowed(streaming.steps()),
+            steps: streaming.steps(),
             tail: Some(status_event(streaming.status_for(None))),
             live: true,
         }

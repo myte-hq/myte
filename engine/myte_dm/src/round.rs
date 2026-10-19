@@ -413,14 +413,11 @@ pub struct AgentContext {
     pub persona: String,
     pub model_id: String,
     /// The thinking level the agent asked its model for.
-    #[serde(default)]
     pub thinking: Thinking,
     pub preamble: RenderedDoc,
     /// The context docs, in the order the agent got them.
     pub docs: Vec<RenderedDoc>,
     /// The tool definitions, in the order the agent got them.
-    /// Sessions from before this field have none.
-    #[serde(default)]
     pub tools: Vec<ToolDoc>,
 }
 

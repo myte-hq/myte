@@ -42,10 +42,8 @@ pub struct WorldGraph {
     /// Assignment of locations to regions, carrying map marker data. Uses [`OneToMany`](crate::link::OneToMany).
     pub location_map: LocationMap,
     /// Whereabouts of characters, carrying placement data. Uses [`OneToMany`](crate::link::OneToMany).
-    #[serde(default)]
     pub character_placement: CharacterPlacement,
     /// Holders of items, carrying placement data. Uses [`OneToMany`](crate::link::OneToMany) keyed by [`Holder`].
-    #[serde(default)]
     pub item_placement: ItemPlacement,
 }
 

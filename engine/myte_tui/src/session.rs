@@ -161,7 +161,6 @@ pub struct Session {
     /// UI may view other checkpoints, but streaming only ever hits one at a time.
     pub cursor: CheckpointId,
     /// The campaign file of the last export. The next export starts with it.
-    #[serde(default)]
     pub export_key: Option<String>,
 }
 

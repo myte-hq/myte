@@ -187,7 +187,6 @@ pub struct ToolResult {
     pub internal_call_id: String,
     /// Whether the tool call this result answers failed, was refused,
     /// or never ran.
-    #[serde(default)]
     pub is_error: bool,
     /// One or more content items produced by the tool.
     pub content: Vec<ToolResultContent>,

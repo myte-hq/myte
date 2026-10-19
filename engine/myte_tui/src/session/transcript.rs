@@ -14,11 +14,8 @@ pub struct Transcript {
     /// Commands invoked by any agent for this round.
     pub commands: Vec<CommandRecord>,
     /// Worker starts, commands and worker ends of all agents, in the order they happened.
-    /// Sessions from before this field have none.
-    #[serde(default)]
     pub steps: Vec<RoundStep>,
-    /// The rendered context of the master agent. Sessions from before this field have none.
-    #[serde(default)]
+    /// The rendered context of the master agent.
     pub context: Option<AgentContext>,
 }
 
@@ -38,8 +35,7 @@ pub struct WorkerRun {
     pub prompt: String,
     pub parent: Option<WorkerId>,
     pub messages: Vec<Message>,
-    /// The rendered context of the worker agent. Sessions from before this field have none.
-    #[serde(default)]
+    /// The rendered context of the worker agent.
     pub context: Option<AgentContext>,
 }
 
