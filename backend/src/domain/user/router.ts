@@ -20,7 +20,7 @@ app.get("/:id", async (c) => {
     LEFT JOIN controlled_characters cc ON cc.participant_id = p.id
     WHERE u.id = ${id}
     `
-  return c.json(Api.success(user))
+  return c.json(Api.success({ user }))
 })
 
 //Oprettelse af nye brugere
@@ -52,7 +52,7 @@ app.post("/", async (c) => {
       RETURNING *;
     `
 
-  return c.json(Api.success(user), 201)
+  return c.json(Api.success({ user }), 201)
 })
 
 //Opdatering af  user data. Skal nok udvides med nogle joins
@@ -85,7 +85,7 @@ app.patch("/:id", async (c) => {
     return c.json(Api.failure("User not found"), 404)
   }
 
-  return c.json(Api.success(result))
+  return c.json(Api.success({ result }))
 })
 
 export default app

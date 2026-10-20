@@ -18,7 +18,7 @@ app.get("/", async (c) => {
     ORDER BY title
     `
 
-  return c.json(Api.success(sessions))
+  return c.json(Api.success({ sessions }))
 })
 
 //Hent en specifik session og de characters/users som er connected
@@ -38,7 +38,7 @@ app.get("/:id", async (c) => {
     WHERE s.id = ${id}
     `
 
-  return c.json(Api.success(session))
+  return c.json(Api.success({ session }))
 })
 
 //Oprettelse af en ny session
@@ -58,7 +58,7 @@ app.post("/", async (c) => {
       VALUES (${title}, ${body.game_mode ?? "edit"})
       RETURNING *
     `
-  return c.json(Api.success(session), 201)
+  return c.json(Api.success({ session }), 201)
 })
 
 //Ændring af game_mode
@@ -73,7 +73,7 @@ app.patch("/:id/mode", async (c) => {
     WHERE id = ${id}
     RETURNING *;
     `
-  return c.json(Api.success(session))
+  return c.json(Api.success({ session }))
 })
 
 //Opdatering af session data. Skal nok udvides med nogle joins
@@ -101,7 +101,7 @@ app.patch("/:id", async (c) => {
     return c.json(Api.failure("session not found"), 404)
   }
 
-  return c.json(Api.success(result))
+  return c.json(Api.success({ result }))
 })
 
 // NOTE: Not tied to sessions yet, uses global singleton.
