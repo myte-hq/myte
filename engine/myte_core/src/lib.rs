@@ -4,7 +4,7 @@
 //! The key modules are [`campaign`] and [`command`]; [`Campaign`] is a clone-able game state blob
 //! and [`Command`](command::Command) implementors query or modify campaigns and can be called by DM or user.
 //!
-//! # Campaign formats
+//! ## Campaign formats
 //!
 //! [`campaign`] holds the current campaign format, and only the current one. Old formats have no
 //! Rust types. They exist only as JSON: saved campaigns, and one fixture file for each stable
@@ -37,10 +37,8 @@
 //! a shape step that finds each use. Make a new type instead:
 //!
 //! - [`Id`](id::Id), [`Table`](table::Table)
-//! - [`TextField`](field::TextField), [`LineField`](field::LineField),
-//!   [`NameField`](field::NameField)
-//! - [`Relation`](link::Relation), [`OneToOne`](link::OneToOne), [`OneToMany`](link::OneToMany),
-//!   [`Adjacency`](link::Adjacency)
+//! - [`TextField`](field::TextField), [`LineField`](field::LineField), [`NameField`](field::NameField)
+//! - [`Relation`](link::Relation), [`OneToOne`](link::OneToOne), [`OneToMany`](link::OneToMany), [`Adjacency`](link::Adjacency)
 //! - [`Version`]
 
 // Primitives

@@ -20,9 +20,11 @@
 //!
 //! ## Brief
 //!
-//! [`Brief`](myte_core::campaign::brief::Brief) holds four optional fields: `title`,
-//! `premise`, `genre`, `voice`. It is a *singleton* entry: there is exactly one
+//! [`Brief`](myte_core::campaign::brief::Brief) is a *singleton* entry: there is exactly one
 //! per campaign, addressed by [`Singleton`](myte_core::entry::Singleton) instead of an id.
+//!
+//! It holds campaign-level direction text, split into names fields that the agent can use
+//! as inspiration when writing the brief details, making the output very regular thus easier to read.
 //!
 //! ## Clock
 //!
@@ -30,7 +32,7 @@
 //! `month`, `day`, `hour`, `minute`, `second`. The calendar is uniform: 12 months of
 //! 30 days, 24-hour days. The Lore Master sets fields with `set_clock` and moves time
 //! forward with `advance_clock`, which takes a
-//! [`Duration`](myte_core::campaign::clock::Duration) such as `2d 6h 30m`.
+//! [`TimeSpan`](myte_core::campaign::clock::TimeSpan) such as `2d 6h 30m`.
 //! Units: `y`, `mo`, `d`, `h`, `m`, `s`.
 //!
 //! ## House rules

@@ -6,7 +6,7 @@ import type { LineField } from "./LineField"
  */
 export type Clock = {
   /**
-   * Name of the era, for flavor only. No rule reads it.
+   * Name of the era as an optional worldbuilding flavor text.
    */
   era: LineField | null
   /**

@@ -54,6 +54,18 @@ impl Label for TextField {
     }
 }
 
+impl Validate for TextField {
+    fn validate(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+impl Mentions for TextField {
+    fn mentions(&self, needle: &str) -> bool {
+        self.text.mentions(needle)
+    }
+}
+
 /// One-line text field for names, etc.
 /// Input wider than the line width is rejected by validation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -137,18 +149,6 @@ impl Validate for LineField {
     }
 }
 
-impl Validate for TextField {
-    fn validate(&self) -> Vec<String> {
-        Vec::new()
-    }
-}
-
-impl Mentions for TextField {
-    fn mentions(&self, needle: &str) -> bool {
-        self.text.mentions(needle)
-    }
-}
-
 impl Mentions for LineField {
     fn mentions(&self, needle: &str) -> bool {
         self.text.mentions(needle)
@@ -209,6 +209,64 @@ impl Validate for NameField {
         let mut issues = Vec::new();
         if self.base.is_empty() {
             issues.push("must not be empty.".into());
+        }
+        issues
+    }
+}
+
+/// Field storing a list of [`LineField`]-length text values.
+/// Agents must replace the whole set on each patch. Thus the number of values is be expected to be small.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[ts(export_to = "core/")]
+#[serde(transparent)]
+#[ts(type = "string[]")]
+pub struct ListField {
+    /// The text contents.
+    texts: Vec<String>,
+}
+
+impl ListField {
+    pub fn iter(&self) -> impl Iterator<Item = &String> {
+        self.texts.iter()
+    }
+}
+
+impl std::fmt::Display for ListField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut first = true;
+        for text in &self.texts {
+            if !first {
+                write!(f, ", ")?;
+            }
+            first = false;
+            write!(f, "{text}")?;
+        }
+        Ok(())
+    }
+}
+
+impl Label for ListField {
+    fn label(&self) -> Cow<'_, str> {
+        self.to_string().into()
+    }
+}
+
+impl Validate for ListField {
+    fn validate(&self) -> Vec<String> {
+        let mut issues = Vec::new();
+        for (idx, text) in self.texts.iter().enumerate() {
+            let fits = matches!(
+                unicode_ellipsis::truncate_str(text, LINE_WIDTH),
+                Cow::Borrowed(_)
+            );
+            if !fits {
+                issues.push(format!(
+                    "Item #{}: {} characters exceeds the {} character cap. Shorten the text.",
+                    idx + 1,
+                    unicode_ellipsis::str_width(text),
+                    LINE_WIDTH
+                ));
+            }
         }
         issues
     }

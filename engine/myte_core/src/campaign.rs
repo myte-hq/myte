@@ -7,14 +7,16 @@
 //! type tree into @myte/shared for use in frontend and backend.
 //!
 //! [`Brief`] groups text fields that set the overall tone and
-//! direction of the campaign. Its sibling table of [`HouseRule`] entires
+//! direction of the campaign. Its sibling table of [`HouseRule`] entries
 //! stores any expanded ruleset the DM and players should (try to)
 //! uphold during the campaign.
 //!
 //! The [`Lorebook`] acts as a central database, recording
 //! the canon lore of the play session as text and numbers
-//! that can be looked up from the frontend via TS bindings
-//! or from within the engine via inspection commands (TODO!).
+//! that can be looked up from the frontend via TS bindings,
+//! or from within the engine via the campaign reading commands:
+//! - [`search`](crate::search)
+//! - [`inspect`](crate::inspect)
 //!
 //! The [`WorldGraph`] holds all connections *between* lore entries
 //! and any data related to these connections. The graph can be pruned to

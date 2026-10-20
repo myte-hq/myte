@@ -6,4 +6,4 @@
  *
  * Not part of any campaign format: the value is only command input.
  */
-export type Duration = string
+export type TimeSpan = string

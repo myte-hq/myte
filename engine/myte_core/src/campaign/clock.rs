@@ -1,7 +1,7 @@
 //! In-world date and time of a campaign.
 //!
 //! The calendar is uniform: a year has 12 months, a month has 30 days, a day has 24 hours.
-//! So every [`Duration`] converts to an exact number of seconds, and "one month" always has
+//! So every [`TimeSpan`] converts to an exact number of seconds, and "one month" always has
 //! the same length. The [`Clock`] stores the date parts, not a count of seconds, so a later
 //! calendar with named or uneven months keeps the stored dates.
 
@@ -38,7 +38,7 @@ pub const SECONDS_PER_MINUTE: u8 = 60;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export_to = "core/")]
 pub struct Clock {
-    /// Name of the era, for flavor only. No rule reads it.
+    /// Name of the era as an optional worldbuilding flavor text.
     pub era: Option<LineField>,
     /// Can be zero or negative.
     pub year: i32,
@@ -101,7 +101,7 @@ impl Clock {
 
     /// Move the clock forward by `duration`. Fails, and changes nothing, if the clock is
     /// not valid or the year leaves the range of `i32`.
-    pub fn advance(&mut self, duration: Duration) -> Result<(), ClockError> {
+    pub fn advance(&mut self, duration: TimeSpan) -> Result<(), ClockError> {
         let mut issues = Issues::new();
         self.validate(&mut issues);
         if !issues.is_empty() {
@@ -177,7 +177,7 @@ pub enum ClockError {
     Overflow,
 }
 
-/// A unit of a [`Duration`].
+/// A unit of a [`TimeSpan`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
     Year,
@@ -199,7 +199,7 @@ impl Unit {
         Unit::Second,
     ];
 
-    /// The symbol in duration text.
+    /// The symbol in time span text.
     pub const fn symbol(self) -> &'static str {
         match self {
             Unit::Year => "y",
@@ -238,11 +238,11 @@ impl Unit {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, TS)]
 #[ts(export_to = "core/")]
 #[ts(type = "string")]
-pub struct Duration {
+pub struct TimeSpan {
     seconds: u64,
 }
 
-impl Duration {
+impl TimeSpan {
     pub const fn from_seconds(seconds: u64) -> Self {
         Self { seconds }
     }
@@ -253,10 +253,10 @@ impl Duration {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum DurationError {
-    #[error("the duration is empty; write for example `1d 6h 30m`")]
+pub enum TimeSpanError {
+    #[error("the time span is empty; write for example `1d 6h 30m`")]
     Empty,
-    #[error("durations only go forward; use set_clock to move the clock back")]
+    #[error("time spans only go forward; use set_clock to move the clock back")]
     Negative,
     #[error("expected a number at `{0}`")]
     MissingNumber(String),
@@ -266,61 +266,61 @@ pub enum DurationError {
     UnknownUnit(String),
     #[error("the unit `{0}` appears more than once")]
     RepeatedUnit(&'static str),
-    #[error("the duration is too long")]
+    #[error("the time span is too long")]
     Overflow,
 }
 
-impl FromStr for Duration {
-    type Err = DurationError;
+impl FromStr for TimeSpan {
+    type Err = TimeSpanError;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let mut rest = text.trim_start();
         if rest.is_empty() {
-            return Err(DurationError::Empty);
+            return Err(TimeSpanError::Empty);
         }
         let mut seen = Vec::new();
         let mut seconds: u64 = 0;
         while !rest.is_empty() {
             if rest.starts_with('-') {
-                return Err(DurationError::Negative);
+                return Err(TimeSpanError::Negative);
             }
             let digits = rest
                 .find(|c: char| !c.is_ascii_digit())
                 .unwrap_or(rest.len());
             if digits == 0 {
                 let token = rest.split_whitespace().next().unwrap_or(rest);
-                return Err(DurationError::MissingNumber(token.to_string()));
+                return Err(TimeSpanError::MissingNumber(token.to_string()));
             }
             let number: u64 = rest[..digits]
                 .parse()
-                .map_err(|_| DurationError::Overflow)?;
+                .map_err(|_| TimeSpanError::Overflow)?;
             rest = &rest[digits..];
 
             let letters = rest
                 .find(|c: char| !c.is_ascii_alphabetic())
                 .unwrap_or(rest.len());
             if letters == 0 {
-                return Err(DurationError::MissingUnit(number));
+                return Err(TimeSpanError::MissingUnit(number));
             }
             let symbol = &rest[..letters];
             let unit = Unit::from_symbol(symbol)
-                .ok_or_else(|| DurationError::UnknownUnit(symbol.to_string()))?;
+                .ok_or_else(|| TimeSpanError::UnknownUnit(symbol.to_string()))?;
             if seen.contains(&unit) {
-                return Err(DurationError::RepeatedUnit(unit.symbol()));
+                return Err(TimeSpanError::RepeatedUnit(unit.symbol()));
             }
             seen.push(unit);
             seconds = number
                 .checked_mul(unit.seconds())
                 .and_then(|part| seconds.checked_add(part))
-                .ok_or(DurationError::Overflow)?;
+                .ok_or(TimeSpanError::Overflow)?;
             rest = rest[letters..].trim_start();
         }
-        Ok(Duration { seconds })
+        Ok(TimeSpan { seconds })
     }
 }
 
 /// The shortest text with the largest units: 90 minutes print as `1h 30m`.
-impl fmt::Display for Duration {
+impl fmt::Display for TimeSpan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.seconds == 0 {
             return write!(f, "0s");
@@ -338,22 +338,22 @@ impl fmt::Display for Duration {
     }
 }
 
-impl Serialize for Duration {
+impl Serialize for TimeSpan {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
     }
 }
 
-impl<'de> Deserialize<'de> for Duration {
+impl<'de> Deserialize<'de> for TimeSpan {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = Cow::<str>::deserialize(deserializer)?;
         text.parse().map_err(serde::de::Error::custom)
     }
 }
 
-impl JsonSchema for Duration {
+impl JsonSchema for TimeSpan {
     fn schema_name() -> Cow<'static, str> {
-        "Duration".into()
+        "TimeSpan".into()
     }
 
     fn json_schema(_gen: &mut SchemaGenerator) -> Schema {
@@ -454,9 +454,9 @@ command! {
         /// Time to add: numbers with units, separated by spaces. Units: `y` years, `mo` months
         /// of 30 days, `d` days, `h` hours, `m` minutes, `s` seconds. Each unit at most once.
         /// For example `2d 6h 30m`.
-        by: Duration,
+        by: TimeSpan,
     },
-    description = "Move the in-world clock forward by a duration. To move it back, use set_clock.",
+    description = "Move the in-world clock forward by a time span. To move it back, use set_clock.",
     icon = [icons::clock(), icons::forward()],
     output = String,
     error = ClockError,
