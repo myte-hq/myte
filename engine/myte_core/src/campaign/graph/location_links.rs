@@ -2,14 +2,14 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Campaign;
+use crate::campaign::graph::{GraphError, require};
+use crate::campaign::lore::location::Location;
 use crate::command::command;
 use crate::document::Print;
 use crate::field::TextField;
 use crate::icons;
 use crate::id::Id;
 use crate::link::Adjacency;
-use crate::versions::v1::graph::{GraphError, require};
-use crate::versions::v1::lore::location::Location;
 
 /// Adjacency links between locations.
 pub type LocationLinks = Adjacency<Location, LocationLink>;

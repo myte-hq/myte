@@ -8,8 +8,8 @@
 /// }
 /// ```
 ///
-/// Generates [`Lorebook`](crate::versions::v1::lore::Lorebook), [`LoreKind`](crate::versions::v1::lore::LoreKind),
-/// [`LoreId`](crate::versions::v1::lore::LoreId), [`LoreRef`](crate::versions::v1::lore::LoreRef), `commands()`,
+/// Generates [`Lorebook`](crate::campaign::lore::Lorebook), [`LoreKind`](crate::campaign::lore::LoreKind),
+/// [`LoreId`](crate::campaign::lore::LoreId), [`LoreRef`](crate::campaign::lore::LoreRef), `commands()`,
 /// and the `Stored` and `Categorize` impls of each entry type.
 ///
 /// Declaration order sets the `LoreKind` ordering and the `Lorebook::iter` order.

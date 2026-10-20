@@ -1,14 +1,13 @@
-//! Campaign formats. Each format is a module that owns the types of its serde shape.
-//! The crate root re-exports the current format as [`crate::campaign`].
+//! Migration of stored campaigns to the current format.
+//! See [campaign formats](crate#campaign-formats) for the two migration phases.
 
 mod tag;
-pub mod v1;
 
 pub use tag::Version;
 
 /// The highest stable campaign format. A format above it is unstable: any commit can change
-/// its shape, and saved campaigns of it can then fail to load. Increment this number when the
-/// current format freezes, and never decrement it.
+/// its shape, and saved campaigns of it can then fail to load. When the current format freezes,
+/// set this number to [`crate::campaign::VERSION`] and add a fixture. Never decrement it.
 pub const STABLE_VERSION: u8 = 0;
 
 /// True when the current format is above [`STABLE_VERSION`].

@@ -1,13 +1,13 @@
 use crate::Campaign;
+use crate::campaign::graph::placement::Placement;
+use crate::campaign::graph::{GraphError, require};
+use crate::campaign::lore::{Character, Location};
 use crate::command::command;
 use crate::field::LineField;
 use crate::icons;
 use crate::id::Id;
 use crate::link::OneToMany;
 use crate::validate::Issues;
-use crate::versions::v1::graph::placement::Placement;
-use crate::versions::v1::graph::{GraphError, require};
-use crate::versions::v1::lore::{Character, Location};
 
 /// Tie characters to the location they are at.
 /// Each character may only be at one location.

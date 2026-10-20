@@ -7,13 +7,13 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Campaign;
+use crate::campaign::lore::{LoreId, LoreKind};
+use crate::campaign::metadata::schema::{
+    CreateField, DropField, FieldValue, Invalid, Schema, SchemaField, Valid,
+};
 use crate::command::{Register, command};
 use crate::icons;
 use crate::text::Label;
-use crate::versions::v1::lore::{LoreId, LoreKind};
-use crate::versions::v1::metadata::schema::{
-    CreateField, DropField, FieldValue, Invalid, Schema, SchemaField, Valid,
-};
 
 pub mod schema;
 

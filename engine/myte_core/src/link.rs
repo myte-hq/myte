@@ -4,8 +4,8 @@
 //! [`Adjacency`], [`OneToMany`], [`OneToOne`] and [`Relation`]
 //! enforce common relationship shapes on top of it.
 //!
-//! **Serde shape frozen.** Every stable campaign format uses these types. A change to their JSON
-//! shape changes all formats at once. Make a new type instead.
+//! **Serde shape frozen.** Campaigns of every stable format contain these types. A change to
+//! their JSON shape needs a migration step that finds each use. Make a new type instead.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

@@ -4,21 +4,21 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Campaign;
+use crate::campaign::graph::character_placement::{
+    CharacterPlacement, PlaceCharacter, UnplaceCharacter,
+};
+use crate::campaign::graph::item_placement::{ItemPlacement, PlaceItem, UnplaceItem};
+use crate::campaign::graph::location_links::{
+    ConnectLocations, DisconnectLocations, LocationLinks,
+};
+use crate::campaign::graph::location_map::{
+    AddLocationToRegion, LocationMap, RemoveLocationFromRegion,
+};
+use crate::campaign::graph::placement::{Holder, HolderKind};
+use crate::campaign::lore::{LoreId, LoreKind};
 use crate::command::Register;
 use crate::icons;
 use crate::validate::Issues;
-use crate::versions::v1::graph::character_placement::{
-    CharacterPlacement, PlaceCharacter, UnplaceCharacter,
-};
-use crate::versions::v1::graph::item_placement::{ItemPlacement, PlaceItem, UnplaceItem};
-use crate::versions::v1::graph::location_links::{
-    ConnectLocations, DisconnectLocations, LocationLinks,
-};
-use crate::versions::v1::graph::location_map::{
-    AddLocationToRegion, LocationMap, RemoveLocationFromRegion,
-};
-use crate::versions::v1::graph::placement::{Holder, HolderKind};
-use crate::versions::v1::lore::{LoreId, LoreKind};
 
 pub mod character_placement;
 pub mod item_placement;
@@ -204,11 +204,11 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::campaign::lore::{Character, Item, Location, Region};
     use crate::command::{Command, Invoke};
     use crate::entry::Stored;
     use crate::field::NameField;
     use crate::id::Id;
-    use crate::versions::v1::lore::{Character, Item, Location, Region};
 
     struct World {
         c: Campaign,

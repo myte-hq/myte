@@ -1,4 +1,4 @@
-//! Campaign format v1: a self-contained game state snapshot.
+//! The current campaign format: a self-contained game state snapshot.
 //!
 //! # Campaign state
 //! The campaign state is a large, interlinked representation of a
@@ -20,7 +20,7 @@
 //! and any data related to these connections. The graph can be pruned to
 //! discard any invalid links.
 //!
-//! See [campaign formats](crate#campaign-formats) for the rules of a format module.
+//! See [campaign formats](crate#campaign-formats) for the format number and migration.
 //!
 //! ## Campaign component co-dependencies
 //!
@@ -39,15 +39,15 @@ pub mod rule;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::campaign::brief::Brief;
+use crate::campaign::clock::Clock;
+use crate::campaign::graph::WorldGraph;
+use crate::campaign::lore::Lorebook;
+use crate::campaign::metadata::Metadata;
+use crate::campaign::rule::HouseRule;
 use crate::field::LineField;
+use crate::migrate::Version;
 use crate::table::Table;
-use crate::versions::Version;
-use crate::versions::v1::brief::Brief;
-use crate::versions::v1::clock::Clock;
-use crate::versions::v1::graph::WorldGraph;
-use crate::versions::v1::lore::Lorebook;
-use crate::versions::v1::metadata::Metadata;
-use crate::versions::v1::rule::HouseRule;
 
 /// The number of this format, written as the `version` field.
 pub const VERSION: u8 = 1;

@@ -1,7 +1,7 @@
 //! Table structure used for content tables.
 //!
-//! **Serde shape frozen.** Every stable campaign format uses this type. A change to its JSON
-//! shape changes all formats at once. Make a new type instead.
+//! **Serde shape frozen.** Campaigns of every stable format contain this type. A change to its
+//! JSON shape needs a migration step that finds each use. Make a new type instead.
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};

@@ -1,7 +1,7 @@
-//! Version tag of a stable campaign format.
+//! Version tag of the campaign format.
 //!
 //! **Serde shape frozen.** A [`Version<N>`] is the JSON number `N`. It reads only `N`, so a
-//! campaign of one format never loads as another format.
+//! campaign of an older format fails to load until the migration converts it.
 
 use std::fmt;
 
