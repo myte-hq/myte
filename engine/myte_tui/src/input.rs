@@ -5,7 +5,7 @@ use crate::action::{Action, Edit, Global, Scroll, Select};
 pub fn on_event(event: Event) -> Option<Action> {
     match event {
         Event::Mouse(ev) => mouse_bindings(ev),
-        Event::Key(ev) => {
+        Event::Key(ev) if ev.is_press() => {
             if ev.modifiers.contains(KeyModifiers::ALT) {
                 alt_bindings(ev)
             } else if ev.modifiers.contains(KeyModifiers::CONTROL) {
