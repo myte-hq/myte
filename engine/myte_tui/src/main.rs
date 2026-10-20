@@ -9,6 +9,7 @@
 //! - Simple session structure to hold game sessions, auto-saves on exit.
 
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
 use color_eyre::eyre::Result;
@@ -19,6 +20,7 @@ use crossterm::event::{
 use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    supports_keyboard_enhancement,
 };
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -58,6 +60,9 @@ mod tasks;
 /// Terminal ui - layout and design
 mod ui;
 
+/// Set when `setup` pushed keyboard enhancement flags, so that only a push gets a pop.
+static KEYBOARD_ENHANCED: AtomicBool = AtomicBool::new(false);
+
 #[tokio::main]
 async fn main() -> Result<()> {
     // Route trace output into a channel, since ratatui takes over the terminal
@@ -85,9 +90,15 @@ fn setup<W: Write>(mut out: W) -> Result<Terminal<CrosstermBackend<W>>> {
         out,
         EnterAlternateScreen,
         EnableMouseCapture,
-        EnableBracketedPaste,
-        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+        EnableBracketedPaste
     )?;
+    if supports_keyboard_enhancement().unwrap_or(false) {
+        execute!(
+            out,
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+        )?;
+        KEYBOARD_ENHANCED.store(true, Ordering::Relaxed);
+    }
     let backend = CrosstermBackend::new(out);
     let terminal = Terminal::new(backend)?;
     Ok(terminal)
@@ -95,12 +106,14 @@ fn setup<W: Write>(mut out: W) -> Result<Terminal<CrosstermBackend<W>>> {
 
 fn teardown<B: Backend + Write>(terminal: &mut Terminal<B>) -> Result<()> {
     disable_raw_mode()?;
+    if KEYBOARD_ENHANCED.swap(false, Ordering::Relaxed) {
+        execute!(terminal.backend_mut(), PopKeyboardEnhancementFlags)?;
+    }
     execute!(
         terminal.backend_mut(),
         LeaveAlternateScreen,
         DisableMouseCapture,
-        DisableBracketedPaste,
-        PopKeyboardEnhancementFlags
+        DisableBracketedPaste
     )?;
     Ok(())
 }
@@ -118,12 +131,14 @@ fn install_panic_hook() {
         let name = thread.name().unwrap_or("<unnamed>");
         if name == "main" {
             let _ = disable_raw_mode();
+            if KEYBOARD_ENHANCED.swap(false, Ordering::Relaxed) {
+                let _ = execute!(std::io::stdout(), PopKeyboardEnhancementFlags);
+            }
             let _ = execute!(
                 std::io::stdout(),
                 LeaveAlternateScreen,
                 DisableMouseCapture,
-                DisableBracketedPaste,
-                PopKeyboardEnhancementFlags
+                DisableBracketedPaste
             );
             previous(info);
             return;
