@@ -1553,15 +1553,21 @@ mod context_tests {
         )
     }
 
-    /// Add each file below `engine/templates`, named by its path below it.
+    /// Add each file below `engine/templates`, named by its path below it with `/` separators.
     fn add_engine_templates(harness: &mut Harness, dir: &std::path::Path, root: &std::path::Path) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 add_engine_templates(harness, &path, root);
             } else {
-                let name = path.strip_prefix(root).unwrap().to_str().unwrap();
-                harness.add_template(name, &std::fs::read_to_string(&path).unwrap());
+                let name = path
+                    .strip_prefix(root)
+                    .unwrap()
+                    .components()
+                    .map(|part| part.as_os_str().to_str().unwrap())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                harness.add_template(&name, &std::fs::read_to_string(&path).unwrap());
             }
         }
     }
