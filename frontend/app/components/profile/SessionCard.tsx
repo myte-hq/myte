@@ -162,7 +162,7 @@ export default function SessionCard ({session, isLink, isSelected, isEditing, is
                     className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
                         Save
                     </button>
-                    <button type="button" onClick={() => {setSwapped(false); onCancel()}} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#C45142] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
+                    <button type="button" onClick={() => {setSwapped(false); onCancel()}} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#899A85] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
                         Cancel
                     </button>
                 </div>
@@ -181,7 +181,7 @@ export default function SessionCard ({session, isLink, isSelected, isEditing, is
                     <NavLink to={`/sessions/${session.id}`} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#54745B] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
                         Go to session
                     </NavLink>
-                    <button type="button" onClick={() => {setSwapped(true); onEdit(); setIsAnimating(true)}} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#C45142] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
+                    <button type="button" onClick={() => {setSwapped(true); onEdit(); setIsAnimating(true)}} className="flex h-14 w-40 shrink-0 items-center justify-center rounded-4xl border-6 border-[#334C38]/80 bg-[#899A85] text-l leading-none inset-shadow-[2px_4px_4px_0_rgba(255,255,255,0.25)] cursor-pointer">
                         Edit session
                     </button>
                 </div> 
