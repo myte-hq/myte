@@ -8,13 +8,13 @@
     "engine/myte_node"
   ],
   "scripts": {
-    "dev:frontend": "cd frontend && bun run dev",
-    "dev:backend": "cd backend && bun run dev",
-    "dev:tui": "cd engine && cargo run",
-    "dev:tui-load": "cd engine && cargo run -- --load",
-    "build:harness": "cd engine/myte_node && npm run build",
-    "build:harness:release": "cd engine/myte_node && npm run build:release",
-    "docs": "cd engine && cargo doc --workspace --no-deps && cargo doc --no-deps -p myte_docs --open",
+    "run-frontend": "cd frontend && bun run dev",
+    "run-backend": "cd backend && bun run dev",
+    "run-tui": "cd engine && cargo run --package myte_tui",
+    "build-harness-debug": "cd engine/myte_node && npm run build",
+    "build-harness-release": "cd engine/myte_node && npm run build:release",
+    "build-docs": "cd engine && cargo doc --workspace --no-deps",
+    "open-docs": "cd engine && cargo doc --workspace --no-deps && cargo doc --no-deps -p myte_docs --open",
     "typegen": "cd engine && cargo test --test export_types -- --ignored && cd .. && bun run scripts/gen-barrels.ts && prettier --write 'shared/**/*.ts'",
     "templates": "bun run scripts/list-templates.ts",
     "bacon": "cd engine && bacon"

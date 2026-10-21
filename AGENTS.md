@@ -1,3 +1,18 @@
+# Project context
+
+## Guidelines
+
+- When exploring agent behaviour in myte, try browsing: `engine/templates/`
+- When exploring frontend, be sure to also compare to equivalent features in `engine/myte_tui/`; even though the two projects have different design goals, many of the implementation details align well.
+- `myte_tui` is a dirty, fast moving debugger project with lots of menu screens and simple elm-like composition; it does not require unit tests and does not have to be backwards compatible.
+- When documenting code you write or modify, don't over-explain. Don't repeat yourself. Describe the data strucutres, the code abstractions and the key things you'd need to know when exploring the project as a human maintainer; not every single detail, just the contracts and the design. Less is more.
+
+# Rust workspace context
+
+The `engine/` folder enters a Rust context where `cargo` works and can be used to check for errors or other utils.
+Preface `cargo` commands with `cd engine &&`, example: `cd engine && cargo check`.
+
+# Bun workspace context
 
 Default to using Bun instead of Node.js.
 
