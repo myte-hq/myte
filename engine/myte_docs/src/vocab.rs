@@ -35,6 +35,7 @@
 //! in structured sessions, and the derived initiative pass counter. It is part of the
 //! session facts of the prompt input, which templates read as `session`.
 //! Edit mode prompts leave it out.
+//!
 //! The table view carries references, such as character ids, never world data.
 //! It is rebuilt from scratch on every prompt. This keeps the campaign blind:
 //! session facts ride the prompt pipeline and never enter the campaign.
