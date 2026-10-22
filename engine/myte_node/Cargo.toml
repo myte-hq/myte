@@ -7,12 +7,12 @@ edition.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-futures = "0.3.33"
-myte_core = { path = "../myte_core" }
-myte_dm = { path = "../myte_dm" }
-napi = { version = "3.11.0", features = ["serde-json"] }
+futures.workspace = true
+myte_core.workspace = true
+myte_dm.workspace = true
+napi = { version = "3.11.0", features = ["serde-json", "tokio_rt"] }
 napi-derive = "3.6.0"
-serde = { workspace = true, features = ["derive"] }
+serde.workspace = true
 serde_json.workspace = true
 
 [build-dependencies]
