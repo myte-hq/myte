@@ -22,14 +22,41 @@
 //! and any data related to these connections. The graph can be pruned to
 //! discard any invalid links.
 //!
-//! See [campaign formats](crate#campaign-formats) for the format number and migration.
-//!
 //! ## Campaign component co-dependencies
 //!
 //! - [`WorldGraph`] stores references to entries in [`Lorebook`].
 //! - Scene (TODO) stores references to entries in [`Lorebook`] and **needs [`WorldGraph`] to resolve the
 //!   expanded scene view for context rendering** - pulling in all lore entries with links to stuff in
 //!   the scene, curating a relevant subset of the full campaign state to avoid polluting agent context.
+//!
+//! # Format
+//!
+//! This module holds the current campaign format, and only the current one. A format change
+//! edits this module in place. Old formats have no Rust types. They exist only as JSON: saved
+//! campaigns, and one fixture for each stable format.
+//!
+//! [`Campaign`] carries a [`Version`] tag with the number [`VERSION`]. The tag reads only that
+//! number, so serde never loads a campaign of another format by accident. [`Campaign::load`]
+//! also loads stable formats below [`VERSION`], through the `migrate` module.
+//!
+//! Formats up to [`STABLE_VERSION`](crate::STABLE_VERSION) are stable. The current format is the newest stable format,
+//! or the format after it. That next format is unstable: any commit can change its shape.
+//! [`UNSTABLE`](crate::UNSTABLE) tells apps to warn that saves can break.
+//!
+//! To freeze the current format:
+//!
+//! 1. Set [`STABLE_VERSION`](crate::STABLE_VERSION) to [`VERSION`].
+//! 2. Add a fixture of the format to the `migrate` module.
+//!
+//! After a freeze, the first change to the serde shape of this module starts a new format:
+//!
+//! 1. Increment [`VERSION`].
+//! 2. Write the shape step for the old number.
+//! 3. If old data can fill the new data, write a semantic step for the old number.
+//!
+//! The [primitives](crate::primitives) marked **Serde shape frozen** occur all through the
+//! campaign tree. A change to their serde shape needs a shape step that finds each use. Make a
+//! new type instead.
 
 pub mod brief;
 pub mod clock;

@@ -16,7 +16,7 @@
 //!
 //! The whole blob is serde- and TS-compatible. A backend stores and restores it as one value.
 //! A `version` number tags the format. A campaign of another format version fails to load,
-//! see [campaign formats](myte_core#campaign-formats).
+//! see [campaign format](myte_core::campaign#format).
 //!
 //! ## Brief
 //!
