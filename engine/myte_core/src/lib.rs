@@ -30,42 +30,28 @@
 //! must run before the shape step that removes the data. Only that case needs typed old data.
 //!
 //! The fixture of each stable format is the contract. It must load through the migration and give
-//! a valid current campaign. The loader and the fixtures are not built yet, because no format is
-//! stable.
-//!
-//! The primitives below occur all through the campaign tree. A change to their serde shape needs
-//! a shape step that finds each use. Make a new type instead:
-//!
-//! - [`Id`](id::Id), [`Table`](table::Table)
-//! - [`TextField`](field::TextField), [`LineField`](field::LineField), [`NameField`](field::NameField)
-//! - [`Relation`](link::Relation), [`OneToOne`](link::OneToOne), [`OneToMany`](link::OneToMany), [`Adjacency`](link::Adjacency)
-//! - [`Version`]
-
-// Primitives
-pub mod document;
-pub mod field;
-pub mod icons;
-pub mod id;
-pub mod link;
-pub mod table;
-pub mod text;
-pub mod validate;
+//! a valid current campaign. The loader and the fixtures are not built yet, because no format is stable.
 
 // Framework
 pub mod command;
 pub mod crud;
 pub mod entry;
+pub mod primitives;
+pub mod validate;
 
-// Campaign format
+pub use primitives::{document, field, id, link, table, text};
+
+// Campaign format definition and migration
 pub mod campaign;
 mod migrate;
 pub use campaign::Campaign;
 pub use migrate::{STABLE_VERSION, UNSTABLE, Version};
 
-// Simulation
+// Campaign state simulation
 pub mod sim;
 
-// Reading
+// Reading and displaying the campaign
+pub mod icons;
 pub mod inspect;
 pub mod search;
 pub mod view;
