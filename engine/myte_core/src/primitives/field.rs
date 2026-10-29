@@ -161,7 +161,7 @@ impl Mentions for LineField {
 pub struct NameField {
     /// Primary name, used as label.
     base: String,
-    /// Optional alternative names, not covered by a search for the base name; used for querying.
+    /// Optional alternative names used when querying lore.
     #[serde(default)]
     alts: Vec<String>,
 }
@@ -248,6 +248,12 @@ impl std::fmt::Display for ListField {
 impl Label for ListField {
     fn label(&self) -> Cow<'_, str> {
         self.to_string().into()
+    }
+}
+
+impl Mentions for ListField {
+    fn mentions(&self, needle: &str) -> bool {
+        self.texts.iter().any(|text| text.mentions(needle))
     }
 }
 

@@ -7,7 +7,7 @@
 use crate::command::Register;
 use crate::crud::{Create, Edit};
 use crate::entry::entry;
-use crate::field::{NameField, TextField};
+use crate::field::{LineField, NameField, TextField};
 
 /// Location editing commands
 pub fn commands<T: Register>(reg: &mut T) {
@@ -20,8 +20,10 @@ entry! {
     pub struct Location {
         /// Known names of this location.
         pub name: NameField,
-        /// Location brief; sights, smells and any potential interactivity.
-        pub description: Option<TextField>,
+        /// Visual location description. The colors, the scenery, the scale.
+        pub visual: Option<TextField>,
+        /// The social role of this location if any. E.g. "Bar", "Restaurant", "Town hall"
+        pub social: Option<LineField>,
     },
     label = name,
 }

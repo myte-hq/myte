@@ -227,19 +227,23 @@ mod tests {
         .insert_new(&mut c);
         let tavern = Location {
             name: NameField::new("The Drowned Goat".into()),
-            description: None,
+            visual: None,
+            social: None,
         }
         .insert_new(&mut c);
         let falk = Character {
             name: NameField::new("Falk".into()),
-            description: None,
+            voice: None,
+            visual: None,
             personality: None,
             background: None,
         }
         .insert_new(&mut c);
         let sword = Item {
             name: NameField::new("Rusty Sword".into()),
-            description: None,
+            use_cases: Default::default(),
+            visual: None,
+            physical: None,
         }
         .insert_new(&mut c);
         c.graph

@@ -3,7 +3,7 @@
 use crate::command::Register;
 use crate::crud::{Create, Edit};
 use crate::entry::entry;
-use crate::field::{NameField, TextField};
+use crate::field::{ListField, NameField, TextField};
 
 /// Item editing commands
 pub fn commands<T: Register>(reg: &mut T) {
@@ -16,8 +16,12 @@ entry! {
     pub struct Item {
         /// Name of this item.
         pub name: NameField,
-        /// Short base description of essential traits.
-        pub description: Option<TextField>,
+        /// Campaign-relevant use cases for this item.
+        pub use_cases: ListField,
+        /// Visual item description. If empty, the item is assumed to be invisible.
+        pub visual: Option<TextField>,
+        /// Physical item properties if relevant; material, weight, reactions with other items, etc.
+        pub physical: Option<TextField>,
     },
     label = name,
 }

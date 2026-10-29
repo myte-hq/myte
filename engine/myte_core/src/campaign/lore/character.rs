@@ -3,7 +3,7 @@
 use crate::command::Register;
 use crate::crud::{Create, Edit};
 use crate::entry::entry;
-use crate::field::{NameField, TextField};
+use crate::field::{LineField, NameField, TextField};
 
 /// Character editing commands
 pub fn commands<T: Register>(reg: &mut T) {
@@ -16,11 +16,13 @@ entry! {
     pub struct Character {
         /// Name of this character. Use `alts` to track nicknames.
         pub name: NameField,
-        /// Short base description; physical looks, key alignments, core traits.
-        pub description: Option<TextField>,
-        /// Likes, dislikes, habits, secrets.
+        /// Voice characteristics, if this character can speak.
+        pub voice: Option<LineField>,
+        /// Visual character description. Species, shape, clothes.
+        pub visual: Option<TextField>,
+        /// Drives character behaviour. Likes, dislikes, habits, secrets.
         pub personality: Option<TextField>,
-        /// A place, a mystery or a short punchy backstory.
+        /// Optional flavor. A place, a mystery or a short punchy backstory.
         pub background: Option<TextField>,
     },
     label = name,
