@@ -1,19 +1,21 @@
 use myte_core::icons;
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
 
 use myte_dm::session::{Author, Awaiting, FailureCause, Reply};
 use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::action::{Action, Edit, Scroll, Select};
+use crate::action::{Action, Caret, Edit, Scroll, Select};
 use crate::components::find::FindView;
 use crate::components::transcript::{ChapterTarget, TranscriptView};
 use crate::pane::Pane;
 use crate::pane::status::{JUMP_ACTION, status};
 use crate::session::CheckpointId;
 use crate::state::{AppData, Effect, TextInputState};
-use crate::ui::wrap::{bordered_inner, bordered_lines, wrap_and_tint};
+use crate::ui::wrap::{bordered_inner, bordered_lines};
 use crate::ui::{COLUMN_WIDTH, INTERACTIVE, MID_DOT, column, fit, markdown};
 
 pub struct MainChat {
@@ -174,6 +176,18 @@ impl MainChat {
                 draft.input.process(edit);
                 None
             }
+            Action::Caret(caret) if awaiting.accepts_text() => {
+                draft.input.move_caret(caret);
+                None
+            }
+            Action::Select(Select::Left) if awaiting.accepts_text() => {
+                draft.input.move_caret(Caret::Left);
+                None
+            }
+            Action::Select(Select::Right) if awaiting.accepts_text() => {
+                draft.input.move_caret(Caret::Right);
+                None
+            }
             Action::Select(select) => {
                 if let Awaiting::Choice { choices, .. } = awaiting {
                     match select {
@@ -310,10 +324,10 @@ impl MainChat {
             )
         };
         let takes_text = !locked && awaiting.accepts_text();
-        let input_lines = if takes_text {
-            render_input_lines(&draft.input.text, width)
+        let (input_lines, input_cursor) = if takes_text {
+            wrap_input(&draft.input, width)
         } else {
-            Vec::new()
+            (Vec::new(), (0, 0))
         };
         let input_height = if takes_text {
             input_lines.len() as u16 + 1
@@ -335,7 +349,7 @@ impl MainChat {
 
         if takes_text {
             if focused {
-                update_cursor_pos(frame, input_area, &input_lines);
+                update_cursor_pos(frame, input_area, input_cursor);
             }
             let input_border_color = if focused && !data.streaming.is_streaming() {
                 INTERACTIVE
@@ -595,12 +609,11 @@ fn kickoff_body<'a>(
     body
 }
 
-fn update_cursor_pos(frame: &mut Frame, input_area: Rect, input_lines: &[Line<'_>]) {
-    let last_line_width = input_lines.last().map(|l| l.width()).unwrap_or(0);
-    let cursor_y = input_area.y + input_area.height.saturating_sub(1);
-    // The input block borders top and bottom only, so the cursor column
-    // needs the pane offset, no border offset.
-    frame.set_cursor_position((input_area.x + last_line_width as u16, cursor_y));
+/// Put the terminal cursor at `(column, row)` of the input text. Whitespace
+/// past the right edge hangs off the row, so the column clamps to the edge.
+fn update_cursor_pos(frame: &mut Frame, input_area: Rect, (column, row): (usize, usize)) {
+    let column = column.min(input_area.width as usize) as u16;
+    frame.set_cursor_position((input_area.x + column, input_area.y + 1 + row as u16));
 }
 
 /// `Some(forward)` for the actions that hop one chapter in a chat.
@@ -687,15 +700,47 @@ impl WorkerChat {
     }
 }
 
-fn render_input_lines(user_input: &str, width: usize) -> Vec<Line<'_>> {
-    // Use split('\n') instead of Text::from (which calls str::lines()).
-    // str::lines() drops a trailing newline, so the cursor would land on
-    // the wrong line when user_input ends with '\n'.
-    wrap_and_tint(
-        Text::from(user_input.split('\n').map(Line::from).collect::<Vec<_>>()),
-        width,
-        Style::default(),
-    )
+/// The input text wrapped to `width`, and the `(column, row)` of its cursor.
+/// Each row is a byte range of the text, so the cursor maps to one row: the
+/// last row that starts at or before it.
+fn wrap_input(input: &TextInputState, width: usize) -> (Vec<Line<'_>>, (usize, usize)) {
+    let text = input.text.as_str();
+    let mut rows = Vec::new();
+    let mut start = 0;
+    for line in text.split('\n') {
+        wrap_input_line(line, start, width.max(1), &mut rows);
+        start += line.len() + 1;
+    }
+    let cursor = input.cursor();
+    let row = rows.iter().rposition(|r| r.start <= cursor).unwrap_or(0);
+    let column = text[rows[row].start..cursor].width();
+    let lines = rows.into_iter().map(|r| Line::from(&text[r])).collect();
+    (lines, (column, row))
+}
+
+/// Greedy word wrap of one line that starts at byte `offset` of the text. Whitespace
+/// hangs off the end of its row. A word wider than `width` splits at the edge.
+fn wrap_input_line(line: &str, offset: usize, width: usize, rows: &mut Vec<Range<usize>>) {
+    let mut row_start = 0;
+    let mut row_width = 0;
+    let mut word_start = None;
+    for (i, c) in line.char_indices() {
+        let char_width = c.width().unwrap_or(0);
+        if c.is_whitespace() {
+            word_start = None;
+            row_width += char_width;
+            continue;
+        }
+        let word = *word_start.get_or_insert(i);
+        if row_width + char_width > width && i > row_start {
+            let cut = if word > row_start { word } else { i };
+            rows.push(offset + row_start..offset + cut);
+            row_start = cut;
+            row_width = line[cut..i].width();
+        }
+        row_width += char_width;
+    }
+    rows.push(offset + row_start..offset + line.len());
 }
 
 fn build_input_field(input_lines: Vec<Line<'_>>, border_color: Color) -> impl Widget {

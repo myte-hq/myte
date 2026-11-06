@@ -1,6 +1,6 @@
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 
-use crate::action::{Action, Edit, Global, Scroll, Select};
+use crate::action::{Action, Caret, Edit, Global, Scroll, Select};
 
 pub fn on_event(event: Event) -> Option<Action> {
     match event {
@@ -45,6 +45,8 @@ fn base_bindings(ev: KeyEvent) -> Option<Action> {
             KeyCode::Down => Some(Action::Select(Select::Down)),
             KeyCode::Left => Some(Action::Select(Select::Left)),
             KeyCode::Right => Some(Action::Select(Select::Right)),
+            KeyCode::Home => Some(Action::Caret(Caret::Home)),
+            KeyCode::End => Some(Action::Caret(Caret::End)),
 
             KeyCode::PageUp => Some(Action::Scroll(Scroll::PageUp)),
             KeyCode::PageDown => Some(Action::Scroll(Scroll::PageDown)),
@@ -57,6 +59,8 @@ fn ctrl_bindings(ev: KeyEvent) -> Option<Action> {
     match ev.code {
         KeyCode::Char(' ') => Some(Action::Submit),
         KeyCode::Enter => Some(Action::SubmitNew),
+        KeyCode::Left => Some(Action::Caret(Caret::WordLeft)),
+        KeyCode::Right => Some(Action::Caret(Caret::WordRight)),
 
         KeyCode::Char('n') => Some(Action::Select(Select::Next)),
         KeyCode::Char('p') => Some(Action::Select(Select::Prev)),

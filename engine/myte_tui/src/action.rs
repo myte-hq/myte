@@ -9,6 +9,9 @@ pub enum Action {
     Select(Select),
     /// Text edit related actions
     Edit(Edit),
+    /// Text cursor moves. Only the chat input uses them. The chat also moves its
+    /// cursor on [`Select::Left`] and [`Select::Right`].
+    Caret(Caret),
     /// Scroll related actions
     Scroll(Scroll),
     /// Global actions; handled by the app, never forwarded to panes or popups.
@@ -96,6 +99,19 @@ pub enum Edit {
     EraseWord,
     Clear,
     Copy,
+}
+
+/// Text cursor moves
+#[derive(Debug, Clone)]
+pub enum Caret {
+    Left,
+    Right,
+    WordLeft,
+    WordRight,
+    /// The start of the line, as split by newlines.
+    Home,
+    /// The end of the line, as split by newlines.
+    End,
 }
 
 /// Scroll actions

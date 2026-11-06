@@ -361,7 +361,7 @@ impl PaneState {
     }
 
     pub fn set_chat_input(&mut self, checkpoint: &CheckpointId, text: String) {
-        self.main_chat.draft_mut(checkpoint).input.text = text;
+        self.main_chat.draft_mut(checkpoint).input.set(text);
     }
 
     /// The typed chat text of a checkpoint.

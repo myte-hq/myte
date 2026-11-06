@@ -30,9 +30,7 @@ impl Picker {
     /// A picker with `query` typed in.
     pub fn with_query(query: &str) -> Self {
         Self {
-            input: TextInputState {
-                text: query.to_string(),
-            },
+            input: TextInputState::with_text(query.to_string()),
             selected: 0,
         }
     }

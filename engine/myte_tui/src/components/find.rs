@@ -141,6 +141,7 @@ impl FindView {
             Action::Select(Select::Left | Select::Right)
             | Action::SubmitNew
             | Action::Delete
+            | Action::Caret(_)
             | Action::Global(_) => {}
         }
         None
