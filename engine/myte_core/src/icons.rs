@@ -165,6 +165,31 @@ pub const fn travel() -> &'static str {
     "🦶"
 }
 
+/// Icon for the party of player characters.
+pub const fn party() -> &'static str {
+    "👥"
+}
+
+/// Icon for the current scene.
+pub const fn scene() -> &'static str {
+    "🎬"
+}
+
+/// Icon for the scene log and the story.
+pub const fn log() -> &'static str {
+    "📜"
+}
+
+/// Icon for combat.
+pub const fn combat() -> &'static str {
+    "⚔️"
+}
+
+/// Icon for a truce between combat sides.
+pub const fn truce() -> &'static str {
+    "🕊️"
+}
+
 /// Icon for dialogue choices.
 pub const fn dialogue() -> &'static str {
     "💬"

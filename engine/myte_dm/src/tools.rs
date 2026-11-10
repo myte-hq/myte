@@ -1,23 +1,28 @@
 //! The tools that personas hand to their agents: campaign commands ([`CmdTool`]),
-//! session tools ([`CheckpointTool`], [`ChoicesTool`], [`KnifeTool`]) and worker agents
-//! ([`worker_tool`]).
+//! session tools ([`CheckpointTool`], [`ChoicesTool`], [`ProposeTool`], [`EndTurnTool`],
+//! [`KnifeTool`]) and worker agents ([`worker_tool`]).
 
 mod checkpoint;
 mod choices;
 mod cmd;
 mod knife;
+mod propose;
+mod turn;
 mod worker;
 
 use std::sync::Arc;
 
 #[cfg(test)]
 pub(crate) use checkpoint::CHECKPOINT_RESULT;
-pub use checkpoint::{CheckpointTool, CheckpointToolArgs};
+pub use checkpoint::{CheckpointMode, CheckpointTool, CheckpointToolArgs, play_blocker};
+pub use checkpoint::{Debug as DebugMode, Edit as EditMode, Play as PlayMode};
 #[cfg(test)]
 pub(crate) use choices::CHOICES_RESULT;
 pub use choices::{ChoicesTool, ChoicesToolArgs};
 pub use cmd::{CmdTool, CmdToolEnv, cmd_stamp, find_cmd_stamp};
 pub use knife::{KNIFE_CAP, KnifeTool, KnifeToolArgs};
+pub use propose::{ProposeTool, ProposeToolArgs};
+pub use turn::{EndTurnTool, EndTurnToolArgs};
 pub use worker::{WorkerId, WorkerToolArgs, worker_tool};
 
 use crate::event::{CallBook, EventSink};
@@ -29,6 +34,8 @@ use crate::round::{AgentFactory, RoundLedger, RoundState};
 #[derive(Clone)]
 pub struct SessionToolEnv {
     state: RoundState,
+    /// Runs the campaign commands of a session tool through the command path.
+    cmd: CmdToolEnv,
     /// The extra context of the round, see [`crate::extra`].
     extra: Option<Arc<ExtraContext>>,
     /// The name of the master persona that owns the session tools.
@@ -38,11 +45,13 @@ pub struct SessionToolEnv {
 impl SessionToolEnv {
     pub(crate) fn new(
         state: RoundState,
+        cmd: CmdToolEnv,
         extra: Option<Arc<ExtraContext>>,
         persona: &'static str,
     ) -> Self {
         Self {
             state,
+            cmd,
             extra,
             persona,
         }
@@ -87,6 +96,7 @@ impl AgentToolEnv {
     pub fn session_env(&self, persona: &'static str) -> SessionToolEnv {
         SessionToolEnv::new(
             self.factory.state().clone(),
+            self.cmd_env(),
             self.factory.extra().cloned(),
             persona,
         )

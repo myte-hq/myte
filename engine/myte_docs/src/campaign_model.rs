@@ -5,7 +5,7 @@
 //!
 //! ## Structure
 //!
-//! A campaign is a clone-able snapshot with six parts:
+//! A campaign is a clone-able snapshot with nine parts:
 //!
 //! - [`Brief`](myte_core::campaign::brief::Brief) - campaign-level settings.
 //! - [`Clock`](myte_core::campaign::clock::Clock) - the in-world date and time.
@@ -13,6 +13,9 @@
 //! - [`Lorebook`](myte_core::campaign::lore::Lorebook) - the authored world content.
 //! - [`WorldGraph`](myte_core::campaign::graph::WorldGraph) - links between lore entries.
 //! - [`Metadata`](myte_core::campaign::metadata::Metadata) - structured per-entry fields, validated by schema.
+//! - The [`Party`](myte_core::campaign::party::Party) - the characters that the players and their companions play.
+//! - An optional [`Scene`](myte_core::campaign::scene::Scene) - where the party plays now, with its log.
+//! - The [story](myte_core::campaign::story) - closed scenes with their summaries and logs.
 //!
 //! The whole blob is serde- and TS-compatible. A backend stores and restores it as one value.
 //! A `version` number tags the format. A campaign of another format version fails to load,
@@ -50,12 +53,13 @@
 //!
 //! All four entry kinds share one shape: a required
 //! [`NameField`](myte_core::field::NameField) (`base` name plus `alts` for nicknames)
-//! and optional prose fields ([`TextField`](myte_core::field::TextField)).
+//! and optional prose fields. A `visual` field holds what anyone can see. Other fields can be
+//! hidden from a character, see [`sight`](myte_core::sight).
 //!
-//! - [`Character`](myte_core::campaign::lore::character::Character): `description`, `personality`, `background`.
-//! - [`Location`](myte_core::campaign::lore::location::Location): `description`.
-//! - [`Region`](myte_core::campaign::lore::region::Region): `description`.
-//! - [`Item`](myte_core::campaign::lore::item::Item): `description`.
+//! - [`Region`](myte_core::campaign::lore::region::Region): `visual`, `social`.
+//! - [`Location`](myte_core::campaign::lore::location::Location): `visual`, `social`.
+//! - [`Character`](myte_core::campaign::lore::character::Character): `voice`, `visual`, `personality`, `background`.
+//! - [`Item`](myte_core::campaign::lore::item::Item): `use_cases`, `visual`, `physical`. An item with no visual is invisible.
 //!
 //! ## The world graph
 //!
@@ -63,16 +67,31 @@
 //! Resolve ids to entries through the campaign.
 //!
 //! - `location_links`: symmetric adjacency between locations. The edge carries a
-//!   free-text `distance`. The writer inserts both directions, so neighbor lookup needs
-//!   no reverse scan.
-//! - `region_map`: ties a location to at most one region. The edge carries an optional
-//!   `role` label, a map marker on the region. Insertion with
-//!   `insert_unique_src` enforces this.
+//!   free-text `distance` and a `travel` time span. Party moves advance the clock by the travel
+//!   of the fastest route.
+//! - `location_map`: ties a location to at most one region.
+//! - `character_placement`: where each character is.
+//! - `item_placement`: who or what holds each item: a character or a location.
 //!
 //! ## Metadata
 //!
 //! [`Metadata`](myte_core::campaign::metadata::Metadata) attaches structured fields to lore entries. Each lore
 //! kind gets its own schema, and any write to a meta field validates against that schema.
+//!
+//! ## Party, scene and story
+//!
+//! Membership is a world fact: the party table lists characters. Who plays a member is a
+//! session fact, see the table view in [`vocab`](crate::vocab). A member is *on-screen* when its
+//! character is placed at the scene location.
+//!
+//! A new campaign has no scene. Play mode needs a scene and a party with members.
+//! `set_scene` closes the open scene into the story with a public summary, and can open a
+//! chapter. A chapter is a marker on the scene that opens it, not a table.
+//!
+//! Each scene has a log of [`LogEntry`](myte_core::campaign::story::LogEntry) values: the time,
+//! the actor, the action text, the outcome, refs to lore entries and the witnesses. Characters
+//! remember only the entries that they witnessed. The log entries of all scenes in order form
+//! the chronicle. The `end_turn` tool writes one entry per seat turn.
 //!
 //! ## Commands
 //!

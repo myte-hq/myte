@@ -1,3 +1,5 @@
+use std::marker::PhantomData;
+
 use myte_core::command::args_schema;
 use rig::tool::{Tool, ToolContext, ToolExecutionError};
 use schemars::JsonSchema;
@@ -13,7 +15,7 @@ pub(crate) const CHECKPOINT_RESULT: &str = "Checkpoint scheduled. It opens when 
      Then write your final reply. \
      It becomes the context of the new checkpoint, so write what the new checkpoint must know.";
 
-/// Args of [`CheckpointTool`], written by the calling master agent.
+/// Args of a [`CheckpointTool`], written by the calling master agent.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CheckpointToolArgs {
     /// A short label for the current checkpoint, which this call closes.
@@ -26,27 +28,73 @@ pub struct CheckpointToolArgs {
     /// The user can replace your instructions with a message of their own before the kickoff starts.
     /// Your final text still goes to the new checkpoint as context.
     pub instructions: Option<String>,
-    /// The game mode of the child checkpoint: "edit", "play" or "debug". Omit it to keep the current mode.
-    /// A "debug" checkpoint belongs to the Dungeon Doctor: it examines the record of this
-    /// checkpoint and heals the campaign. Open one when a round fails, a tool keeps failing,
-    /// or the campaign holds damage that you cannot repair. Say what went wrong in your final reply.
-    pub game_mode: Option<GameMode>,
 }
 
-/// Session tool that sets [`SessionOp::Checkpoint`]: stamp and close the current
-/// checkpoint, and open its child.
-pub struct CheckpointTool {
+/// The game mode that a [`CheckpointTool`] opens.
+pub trait CheckpointMode: Send + Sync + 'static {
+    const NAME: &'static str;
+    const MODE: GameMode;
+    /// What the new checkpoint is for, in the tool description.
+    const PURPOSE: &'static str;
+}
+
+/// Opens an edit checkpoint.
+pub struct Edit;
+/// Opens a play checkpoint. Fails while the campaign has no scene or no party.
+pub struct Play;
+/// Opens a debug checkpoint.
+pub struct Debug;
+
+impl CheckpointMode for Edit {
+    const NAME: &'static str = "open_edit_checkpoint";
+    const MODE: GameMode = GameMode::Edit;
+    const PURPOSE: &'static str = "The new checkpoint is in edit mode: the Lore Master builds the world with the user.";
+}
+
+impl CheckpointMode for Play {
+    const NAME: &'static str = "open_play_checkpoint";
+    const MODE: GameMode = GameMode::Play;
+    const PURPOSE: &'static str = "The new checkpoint is in play mode: the players take turns. \
+         Play needs an open scene and a party with members: set them up first.";
+}
+
+impl CheckpointMode for Debug {
+    const NAME: &'static str = "open_debug_checkpoint";
+    const MODE: GameMode = GameMode::Debug;
+    const PURPOSE: &'static str = "The new checkpoint belongs to the Dungeon Doctor: it examines the record of this \
+         checkpoint and heals the campaign. Open one when a round fails, a tool keeps failing, \
+         or the campaign holds damage that you cannot repair. Say what went wrong in your final reply.";
+}
+
+/// Session tool that sets [`SessionOp::Checkpoint`] in the game mode `M`: stamp and close the
+/// current checkpoint, and open its child.
+pub struct CheckpointTool<M> {
     env: SessionToolEnv,
+    mode: PhantomData<M>,
 }
 
-impl CheckpointTool {
+impl<M> CheckpointTool<M> {
     pub fn new(env: &SessionToolEnv) -> Self {
-        Self { env: env.clone() }
+        Self {
+            env: env.clone(),
+            mode: PhantomData,
+        }
     }
 }
 
-impl Tool for CheckpointTool {
-    const NAME: &'static str = "open_checkpoint";
+/// Why the campaign cannot start play mode, if it cannot.
+pub fn play_blocker(campaign: &myte_core::Campaign) -> Option<&'static str> {
+    if campaign.scene.is_none() {
+        return Some("the campaign has no open scene: open one with set_scene first");
+    }
+    if campaign.party.iter().next().is_none() {
+        return Some("the party has no members: add them with join_party first");
+    }
+    None
+}
+
+impl<M: CheckpointMode> Tool for CheckpointTool<M> {
+    const NAME: &'static str = M::NAME;
 
     type Output = String;
     type Error = ToolExecutionError;
@@ -55,10 +103,11 @@ impl Tool for CheckpointTool {
     fn description(&self) -> String {
         format!(
             "Schedules a new checkpoint in this session. The engine opens it when this round ends, \
-             after your final reply. The new checkpoint starts with an empty chat. \
+             after your final reply. {} The new checkpoint starts with an empty chat. \
              Only the campaign, your final reply and your instructions reach it. \
              Before you call this tool, commit to the campaign the facts of this chat that you did not commit yet. \
-             {SESSION_TOOLS_NOTE}"
+             {SESSION_TOOLS_NOTE}",
+            M::PURPOSE
         )
     }
 
@@ -77,6 +126,13 @@ impl Tool for CheckpointTool {
                 "the stamp is empty: write a short label for the current checkpoint",
             ));
         }
+        if matches!(M::MODE, GameMode::Play)
+            && let Some(blocker) = self.env.state.with_campaign(play_blocker)
+        {
+            return Err(ToolExecutionError::other(format!(
+                "cannot open a play checkpoint: {blocker}"
+            )));
+        }
         let message = args
             .instructions
             .map(|message| message.trim().to_string())
@@ -85,7 +141,7 @@ impl Tool for CheckpointTool {
             stamp: stamp.to_string(),
             message,
             author: self.env.persona.to_string(),
-            game_mode: args.game_mode,
+            game_mode: Some(M::MODE),
         });
         Ok(set_op_result(CHECKPOINT_RESULT, replaced.is_some()))
     }

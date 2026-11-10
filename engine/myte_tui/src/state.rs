@@ -16,6 +16,7 @@ use crate::action::{Action, Global};
 use crate::components::confirm::Confirm;
 use crate::components::console::ConsoleState;
 use crate::components::create_branch::CreateBranch;
+use crate::components::table::Table;
 use crate::components::export::{self, Export};
 use crate::components::help::Help;
 use crate::components::lore_search::LoreSearch;
@@ -30,7 +31,8 @@ use crate::pane::{LoreAnchor, Pane, PaneState};
 use crate::persistence::{
     self, ANON_KEY, CampaignListItem, SessionKind, SessionListItem, SessionListItemKind,
 };
-use crate::session::{BRANCH_KICKOFF, CheckpointId, Session, SessionKey, referral};
+use crate::session::{BRANCH_KICKOFF, CheckpointId, PLAY_KICKOFF, Session, SessionKey, referral};
+use myte_dm::tools::play_blocker;
 use crate::state::streaming::{RoundEvent, Streaming, TaggedRoundEvent};
 use crate::tasks::{self, AbortOnDrop, TaskEvent};
 
@@ -124,6 +126,7 @@ pub enum Popup {
     Confirm(Confirm),
     /// The secret game of the hub.
     Snake(Snake),
+    Table(Table),
 }
 
 impl AppState {
@@ -244,6 +247,7 @@ impl AppState {
                     Some(Popup::Search(popup)) => popup.on_action(action, &self.data),
                     Some(Popup::Confirm(popup)) => popup.on_action(action),
                     Some(Popup::Snake(popup)) => popup.on_action(action),
+                    Some(Popup::Table(popup)) => popup.on_action(action, &self.data),
                     None if self.data.show_console => self.console.on_action(action, &self.data),
                     None => self.pane.on_action(action, &self.data),
                 };
@@ -368,6 +372,9 @@ pub enum Effect {
     SendReply(Reply),
     OpenCreateBranch,
     StartSnake,
+    OpenTable,
+    /// Switch a party member between player and companion, see [`crate::session::Roster`].
+    ToggleCompanion(myte_core::id::Id<myte_core::campaign::lore::Character>),
     /// Stamp and lock the active checkpoint, and open a branch of it.
     CreateBranch {
         mode: GameMode,
@@ -416,6 +423,11 @@ impl Effect {
             Effect::SendReply(reply) => submit_reply(state, reply),
             Effect::OpenCreateBranch => open_create_branch(state),
             Effect::StartSnake => state.popup = Some(Popup::Snake(Snake::default())),
+            Effect::OpenTable => state.popup = Some(Popup::Table(Table::default())),
+            Effect::ToggleCompanion(character) => {
+                state.data.session.roster.toggle(&character);
+                state.data.autosave_session();
+            }
             Effect::CreateBranch { mode, stamp } => create_branch(state, mode, stamp),
             Effect::Show(pane) => {
                 state.popup = None;
@@ -925,11 +937,18 @@ fn open_branch(
     if !adopt(state) {
         return None;
     }
+    if matches!(mode, GameMode::Play)
+        && let Some(blocker) = play_blocker(state.data.session.active_campaign())
+    {
+        tracing::warn!("cannot open a play branch: {blocker}");
+        return None;
+    }
     let parent = state.data.session.cursor.clone();
     let referral = referral(state.data.session.active_checkpoint().1);
     let message = match mode {
         GameMode::Debug => referral.message,
-        _ => BRANCH_KICKOFF.to_string(),
+        GameMode::Play => PLAY_KICKOFF.to_string(),
+        GameMode::Edit => BRANCH_KICKOFF.to_string(),
     };
     let stamp = stamp.unwrap_or(referral.stamp);
     state
@@ -1107,6 +1126,9 @@ fn start_round(state: &mut AppState, reply: Reply) -> bool {
     );
     if let Some(record) = session.patient_record() {
         prompt = prompt.with_extra_context(record);
+    }
+    if let Some(table) = session.table_view() {
+        prompt = prompt.with_table(table);
     }
     let input = state.pane.chat_input(&session.cursor).to_string();
     let result = state

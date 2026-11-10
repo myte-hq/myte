@@ -25,9 +25,11 @@
 //! ## Campaign component co-dependencies
 //!
 //! - [`WorldGraph`] stores references to entries in [`Lorebook`].
-//! - Scene (TODO) stores references to entries in [`Lorebook`] and **needs [`WorldGraph`] to resolve the
-//!   expanded scene view for context rendering** - pulling in all lore entries with links to stuff in
-//!   the scene, curating a relevant subset of the full campaign state to avoid polluting agent context.
+//! - The [`Party`], the [`Scene`] and the [`story`] store references to entries
+//!   in [`Lorebook`]. The scene **needs [`WorldGraph`] to resolve the scene view** for context
+//!   rendering: the placements at the scene location decide who is on-screen.
+//!
+//! [`Campaign::prune`] removes the references to lore entries that are gone.
 //!
 //! # Format
 //!
@@ -63,7 +65,10 @@ pub mod clock;
 pub mod graph;
 pub mod lore;
 pub mod metadata;
+pub mod party;
 pub mod rule;
+pub mod scene;
+pub mod story;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -73,7 +78,10 @@ use crate::campaign::clock::Clock;
 use crate::campaign::graph::WorldGraph;
 use crate::campaign::lore::Lorebook;
 use crate::campaign::metadata::Metadata;
+use crate::campaign::party::Party;
 use crate::campaign::rule::HouseRule;
+use crate::campaign::scene::Scene;
+use crate::campaign::story::SceneRecord;
 use crate::field::LineField;
 use crate::migrate::Version;
 use crate::table::Table;
@@ -89,6 +97,13 @@ pub fn commands<T: crate::command::Register>(reg: &mut T) {
     reg.register_group(lore::commands);
     reg.register_group(graph::commands);
     reg.register_group(metadata::commands);
+    reg.register_group(party::commands);
+    reg.register_group(scene::commands);
+    reg.register_group(scene::clear_commands);
+    reg.register_group(scene::moves::commands);
+    reg.register_group(scene::combat::commands);
+    reg.register_group(story::commands);
+    reg.register_group(story::correction_commands);
 }
 
 /// Represents the world, lore and story of an ongoing myte campaign.
@@ -110,10 +125,60 @@ pub struct Campaign {
     pub graph: WorldGraph,
     /// Structured metadata for lorebook entries.
     pub meta: Metadata,
+    /// The characters of the party.
+    pub party: Party,
+    /// The scene that plays now. A new campaign has none.
+    pub scene: Option<Scene>,
+    /// Closed scenes, oldest first.
+    pub story: Table<SceneRecord>,
 }
 
 impl Campaign {
     pub fn title(&self) -> Option<&str> {
         self.brief.title.as_ref().map(LineField::as_str)
+    }
+
+    /// Remove the references of the party, the scene and the story to lore entries that are gone.
+    /// A log actor that is gone becomes `None`, and so does the location of a closed scene.
+    /// Log text still names them. The scene location must exist, so a delete of it must fail
+    /// before this runs.
+    pub fn prune(&mut self) {
+        let lore = self.lore.clone();
+        let exists = |id: &crate::campaign::lore::LoreId| lore.exists(id);
+        let character = |id: &crate::id::Id<crate::campaign::lore::Character>| {
+            exists(&id.clone().into())
+        };
+
+        let gone: Vec<_> = (self.party.iter())
+            .filter(|(_, m)| !character(&m.character))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in gone {
+            self.party.remove(&id);
+        }
+
+        let prune_log = |log: &mut Table<story::LogEntry>| {
+            for (_, entry) in log.iter_mut() {
+                if entry.actor.as_ref().is_some_and(|a| !character(a)) {
+                    entry.actor = None;
+                }
+                entry.refs.retain(|id| exists(id));
+                entry.witnesses.retain(|id| character(id));
+            }
+        };
+        if let Some(scene) = &mut self.scene {
+            prune_log(&mut scene.log);
+            if let Some(combat) = &mut scene.combat {
+                for (_, side) in combat.sides.iter_mut() {
+                    side.members.retain(|id| character(id));
+                }
+            }
+        }
+        for (_, record) in self.story.iter_mut() {
+            prune_log(&mut record.log);
+            if (record.location.as_ref()).is_some_and(|l| !exists(&l.clone().into())) {
+                record.location = None;
+            }
+        }
     }
 }

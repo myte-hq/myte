@@ -9,6 +9,7 @@ use ts_rs::TS;
 use crate::message::Message;
 use crate::round::{AgentContext, CommandRecord, RoundLedger, RoundState, RoundStep};
 use crate::session::{Awaiting, GameMode, Reply, RoundEnd, SessionOp};
+use crate::table::TableView;
 use crate::tools::WorkerId;
 use crate::usage::TokenUsage;
 
@@ -30,6 +31,10 @@ pub struct PromptInput {
     /// Templates read them as `session`, see [`crate::templating`]. `null` when there are none.
     #[ts(type = "unknown")]
     pub session: serde_json::Value,
+    /// The table facts of a play prompt. Play mode requires it. Edit and debug prompts leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub table: Option<TableView>,
     /// A long text for the agents to read in slices, for example the record of a checkpoint.
     /// It does not go into a context window. See [`crate::extra`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -53,8 +58,15 @@ impl PromptInput {
             history,
             campaign,
             session,
+            table: None,
             extra_context: None,
         }
+    }
+
+    /// Attach the table facts of a play prompt, see [`crate::table`].
+    pub fn with_table(mut self, table: TableView) -> Self {
+        self.table = Some(table);
+        self
     }
 
     /// Attach a long text for the agents to read in slices, see [`crate::extra`].

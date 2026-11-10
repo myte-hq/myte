@@ -265,8 +265,8 @@ fn mode_description(mode: &GameMode) -> &'static str {
              and its workers forge, link and record the lore."
         }
         GameMode::Play => {
-            "Play the campaign. The Action Master helps you pick an action each turn. \
-             Play mode is a stub: its game systems are not built yet."
+            "Play the campaign. The Action Master helps you pick an action each turn, \
+             and the Dungeon Master resolves it. Needs an open scene and a party."
         }
         GameMode::Debug => {
             "Call the Dungeon Doctor. It examines the record of this checkpoint, \

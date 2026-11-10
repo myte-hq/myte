@@ -17,13 +17,14 @@ use crate::config::Config;
 use crate::event::{CallBook, EventSink, HarnessEvent, PromptEvent, StreamEvent, StreamMapper};
 use crate::extra::ExtraContext;
 use crate::fold::TranscriptFold;
-use crate::message::{AssistantContent, Message, Target, import_rig_messages};
+use crate::message::{AssistantContent, Message, Target, UserContent, import_rig_messages};
 use crate::persona::Persona;
 use crate::prompt::{PromptInput, PromptOutput, extract_prompt_output};
 use crate::provider::auth::CredentialHandle;
 use crate::provider::{ProviderChoice, ProviderClient};
-use crate::round::{AgentFactory, RoundLedger, RoundState};
-use crate::session::{self, Awaiting, FailureCause, RoundEnd};
+use crate::round::{AgentFactory, PlayFacts, RoundLedger, RoundState};
+use crate::session::{self, Awaiting, FailureCause, GameMode, RoundEnd, SessionOp};
+use myte_core::sight::Viewer;
 use crate::templating::{self, Templates};
 use crate::tools::AgentToolEnv;
 use crate::usage::TokenUsage;
@@ -166,17 +167,23 @@ impl Harness {
         input: PromptInput,
         interrupt: Interrupt,
     ) -> HarnessResult<EventStream> {
-        let input_message = session::input_message(&input.awaiting, &input.reply)?;
+        let input_message = session::input_message(
+            &input.awaiting,
+            &input.reply,
+            &input.mode,
+            input.table.as_ref(),
+        )?;
         let (event_tx, event_rx) = futures::channel::mpsc::unbounded();
         let sink = EventSink::from_sender(event_tx);
-        let (persona, env) = self.prepare_round(&input, sink)?;
+        let (persona, env, phase) = self.prepare_round(&input, sink)?;
+        let history = round_history(&phase, &input.history, &input_message);
         stream_with(
             persona,
             env,
             event_rx,
             input_message,
-            &input.history,
-            input.awaiting.clone(),
+            history,
+            phase,
             interrupt,
         )
         .await
@@ -185,19 +192,36 @@ impl Harness {
     /// Start prompting the DM by just awaiting the end result without streaming.
     /// Bad UX; but useful for testing, experimentation, summaries
     pub async fn prompt(&self, input: PromptInput) -> HarnessResult<PromptOutput> {
-        let input_message = session::input_message(&input.awaiting, &input.reply)?;
-        let (persona, env) = self.prepare_round(&input, EventSink::mute())?;
-        prompt_with(persona, env, input_message, &input.history, &input.awaiting).await
+        let input_message = session::input_message(
+            &input.awaiting,
+            &input.reply,
+            &input.mode,
+            input.table.as_ref(),
+        )?;
+        let (persona, env, phase) = self.prepare_round(&input, EventSink::mute())?;
+        let history = round_history(&phase, &input.history, &input_message);
+        prompt_with(persona, env, input_message, history, &phase).await
     }
 
-    /// The master persona of the round, and the env that its agent and tools share.
-    /// Fails when the templates do not compile into a tera instance.
+    /// The master persona of the round, the env that its agent and tools share, and the
+    /// [phase](Awaiting::phase) that the round answers.
+    /// Fails when a play prompt has no table view, or when the templates do not compile
+    /// into a tera instance.
     fn prepare_round(
         &self,
         input: &PromptInput,
         sink: EventSink,
-    ) -> HarnessResult<(Persona, AgentToolEnv)> {
-        let state = RoundState::new(input.campaign.clone());
+    ) -> HarnessResult<(Persona, AgentToolEnv, Awaiting)> {
+        let play = matches!(input.mode, GameMode::Play);
+        let table = input.table.as_ref();
+        if play && table.is_none() {
+            return Err(HarnessError::Input(
+                "a play prompt needs a table view".to_string(),
+            ));
+        }
+        let phase = input.awaiting.phase(&input.reply, table);
+        let persona = session::master_persona(&input.awaiting, &input.reply, &input.mode, table);
+        let state = RoundState::with_play(input.campaign.clone(), play_facts(input, &phase));
         let ledger = RoundLedger::new();
         let extra = (input.extra_context.as_deref())
             .map(ExtraContext::new)
@@ -217,7 +241,61 @@ impl Harness {
             factory,
             calls: CallBook::default(),
         };
-        Ok((session::master_persona(&input.awaiting, &input.mode), env))
+        Ok((persona, env, phase))
+    }
+}
+
+/// The play facts of a round, see [`PlayFacts`]. Default outside play mode.
+fn play_facts(input: &PromptInput, phase: &Awaiting) -> PlayFacts {
+    let Some(table) = input.table.clone().filter(|_| matches!(input.mode, GameMode::Play)) else {
+        return PlayFacts::default();
+    };
+    let resolve = phase.is_resolve() || table.active.is_world();
+    let proposal = phase.resolve_proposal().cloned();
+    let action_time = (proposal.as_ref())
+        .map(|p| p.action.duration(&input.campaign))
+        .unwrap_or_default();
+    let lookup = match (resolve, table.active.character()) {
+        (false, Some(character)) => Viewer::Character(character.clone()),
+        _ => Viewer::Omniscient,
+    };
+    PlayFacts {
+        table: Some(table),
+        lookup,
+        proposal,
+        requires_end_turn: resolve,
+        action_time,
+    }
+}
+
+/// The history that the master of a round reads. In a resolve phase, the dungeon master reads
+/// the chat only from the last [`UserContent::Action`] on, so the player chat of the discussion
+/// never reaches it. See [turns](crate::session#turns).
+fn round_history<'h>(phase: &Awaiting, history: &'h [Message], input: &Message) -> &'h [Message] {
+    if !phase.is_resolve() {
+        return history;
+    }
+    if has_action(input) {
+        return &[];
+    }
+    match history.iter().rposition(has_action) {
+        Some(start) => &history[start..],
+        None => history,
+    }
+}
+
+fn has_action(message: &Message) -> bool {
+    matches!(message, Message::User { content }
+        if content.iter().any(|item| matches!(item, UserContent::Action { .. })))
+}
+
+/// Put the input message back as the first message of the round. `rig` reads an action
+/// item as a note, so its copy of the input loses the [`UserContent::Action`].
+fn restore_input(new_messages: &mut [Message], input: &Message) {
+    if has_action(input)
+        && let Some(first @ Message::User { .. }) = new_messages.first_mut()
+    {
+        *first = input.clone();
     }
 }
 
@@ -383,6 +461,7 @@ where
         PollNext::Left
     }
 
+    let input_copy = input.clone();
     let completion = RoundCompletion::new(input);
     let map_completion = completion.clone();
 
@@ -434,6 +513,8 @@ where
             } => {
                 // Only the master FinalResponse ends the round. Worker final responses pass through.
                 map_completion.note_completed();
+                let mut new_messages = new_messages;
+                restore_input(&mut new_messages, &input_copy);
                 let end = completion_end(&state, &new_messages);
                 let output = Box::new(extract_prompt_output(
                     new_messages,
@@ -468,13 +549,15 @@ async fn prompt_with(
 ) -> HarnessResult<PromptOutput> {
     let (agent, context) = env.factory.build_agent(persona, &env)?;
     let target = env.factory.target(&context.model_id);
+    let input_copy = input.clone();
     let response = agent
         .prompt(RigMessage::from(input))
         .history(outbound_history(history, &target))
         .tool_concurrency(TOOL_CONCURRENCY)
         .await?;
 
-    let new_messages = import_rig_messages(response.messages);
+    let mut new_messages = import_rig_messages(response.messages);
+    restore_input(&mut new_messages, &input_copy);
     let end = completion_end(env.factory.state(), &new_messages);
 
     Ok(extract_prompt_output(
@@ -496,8 +579,17 @@ async fn prompt_with(
 /// [`FailureCause::Agent`] and the backend recovers it, see
 /// [recovery](crate::session#recovery). A round that set an op completes as
 /// before: its choices or its checkpoint give the user the next step.
+///
+/// A dungeon master round in play mode fails the same way when it did not set
+/// [`SessionOp::EndTurn`], see [turns](crate::session#turns).
 fn completion_end(state: &RoundState, new_messages: &[Message]) -> RoundEnd {
     let op = state.take_op();
+    if state.play().requires_end_turn && !matches!(op, Some(SessionOp::EndTurn { .. })) {
+        return RoundEnd::Failed {
+            message: NO_END_TURN.to_string(),
+            cause: FailureCause::Agent,
+        };
+    }
     if op.is_none() && !has_output_text(new_messages) {
         return RoundEnd::Failed {
             message: SILENT_ROUND.to_string(),
@@ -506,6 +598,10 @@ fn completion_end(state: &RoundState, new_messages: &[Message]) -> RoundEnd {
     }
     RoundEnd::Completed { op }
 }
+
+/// The failure message of a dungeon master round in play mode that did not close its turn.
+const NO_END_TURN: &str = "the dungeon master round ended without end_turn: \
+     resolve the turn, then call end_turn";
 
 /// The failure message of a silent round, see [`completion_end`]. The client
 /// shows it, and the note of the recovery round quotes it.
@@ -1159,14 +1255,14 @@ mod session_tool_tests {
         let (_dropped, rx) = futures::channel::mpsc::unbounded();
         drop(_dropped);
         let state = RoundState::new(Campaign::default());
-        let session_env = SessionToolEnv::new(state.clone(), None, "Lore Master");
+        let session_env = SessionToolEnv::new(state.clone(), crate::tools::CmdToolEnv::detached(state.clone()), None, "Lore Master");
         let round = RoundHandles {
             state: state.clone(),
             ledger: RoundLedger::new(),
             calls: CallBook::default(),
         };
         let agent = AgentBuilder::new(MockCompletionModel::from_stream_turns(turns))
-            .tool(CheckpointTool::new(&session_env))
+            .tool(CheckpointTool::<crate::tools::EditMode>::new(&session_env))
             .tool(ChoicesTool::new(&session_env))
             .build();
         let input = Message::user_text("go");
@@ -1197,7 +1293,7 @@ mod session_tool_tests {
             vec![
                 MockStreamEvent::tool_call(
                     "tc_cp",
-                    "open_checkpoint",
+                    "open_edit_checkpoint",
                     json!({ "stamp": "At the gate", "instructions": "Open with the guards." }),
                 ),
                 MockStreamEvent::final_response_with_total_tokens(0),
@@ -1222,7 +1318,7 @@ mod session_tool_tests {
         };
         assert_eq!(stamp, "At the gate");
         assert_eq!(message.as_deref(), Some("Open with the guards."));
-        assert!(game_mode.is_none());
+        assert!(matches!(game_mode, Some(crate::session::GameMode::Edit)));
         assert!(matches!(&output.next, Awaiting::Nothing));
         assert_eq!(
             crate::session::kickoff_context(&output.new_messages),
@@ -1250,8 +1346,8 @@ mod session_tool_tests {
             vec![
                 MockStreamEvent::tool_call(
                     "tc_cp",
-                    "open_checkpoint",
-                    json!({ "stamp": "At the gate", "game_mode": "play" }),
+                    "open_edit_checkpoint",
+                    json!({ "stamp": "At the gate" }),
                 ),
                 MockStreamEvent::final_response_with_total_tokens(0),
             ],
@@ -1267,7 +1363,7 @@ mod session_tool_tests {
         let Some(SessionOp::Checkpoint { game_mode, .. }) = output.session_op() else {
             panic!("expected the checkpoint op to win, got {:?}", output.end);
         };
-        assert!(matches!(game_mode, Some(crate::session::GameMode::Play)));
+        assert!(matches!(game_mode, Some(crate::session::GameMode::Edit)));
         assert_eq!(
             text_of(answer(&output.new_messages, "tc_choice")),
             CHOICES_RESULT
@@ -1346,7 +1442,7 @@ mod silent_round_tests {
         let (_dropped, rx) = futures::channel::mpsc::unbounded();
         drop(_dropped);
         let state = RoundState::new(Campaign::default());
-        let session_env = SessionToolEnv::new(state.clone(), None, "Lore Master");
+        let session_env = SessionToolEnv::new(state.clone(), crate::tools::CmdToolEnv::detached(state.clone()), None, "Lore Master");
         let round = RoundHandles {
             state,
             ledger: RoundLedger::new(),
@@ -1589,10 +1685,16 @@ mod context_tests {
                 (patient.clone(), Some(record.clone())),
             ] {
                 let mut input = input();
+                if matches!(mode, GameMode::Play) {
+                    input = input.with_table(crate::table::TableView {
+                        initiative: Vec::new(),
+                        active: crate::table::Slot::World,
+                    });
+                }
                 input.mode = mode.clone();
                 input.session = session;
                 input.extra_context = extra.clone();
-                let (persona, env) = harness.prepare_round(&input, EventSink::mute()).unwrap();
+                let (persona, env, _) = harness.prepare_round(&input, EventSink::mute()).unwrap();
                 let (_, context) = env.factory.build_agent(persona, &env).unwrap();
 
                 let clinic = context
@@ -1617,7 +1719,7 @@ mod context_tests {
         );
         let with_extra = persona(Role::Master).with_doc(TemplateRef::from("docs/extra.md"));
         let render = |input: PromptInput, persona: Persona| {
-            let (_, env) = harness.prepare_round(&input, EventSink::mute()).unwrap();
+            let (_, env, _) = harness.prepare_round(&input, EventSink::mute()).unwrap();
             let (_, context) = env.factory.build_agent(persona, &env).unwrap();
             (context.docs[1].text.clone(), env.factory.extra().is_some())
         };
@@ -1636,7 +1738,7 @@ mod context_tests {
     #[tokio::test]
     async fn each_built_agent_leaves_its_rendered_context_in_the_output() {
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
-        let (_, env) = harness()
+        let (_, env, _) = harness()
             .prepare_round(&input(), EventSink::from_sender(tx))
             .unwrap();
 
@@ -1682,7 +1784,7 @@ mod context_tests {
     /// A master persona with a session tool and a scout.
     fn tooled_persona() -> Persona {
         persona(Role::Master)
-            .with_session_tool(CheckpointTool::new)
+            .with_session_tool(CheckpointTool::<crate::tools::EditMode>::new)
             .with_worker(|| persona(Role::Scout))
     }
 
@@ -1755,7 +1857,7 @@ mod context_tests {
         harness.add_template("preamble/test.md", "You are a test in {{ mode }} mode.");
         harness.add_template("docs/session.md", "Seat: {{ session.seat }}");
         let (tx, _rx) = futures::channel::mpsc::unbounded();
-        let (_, env) = harness
+        let (_, env, _) = harness
             .prepare_round(&input(), EventSink::from_sender(tx))
             .unwrap();
         let (agent, context) = env.factory.build_agent(tooled_persona(), &env).unwrap();
@@ -1776,7 +1878,7 @@ mod context_tests {
             .iter()
             .map(|tool| tool.name.as_str())
             .collect();
-        assert_eq!(names, ["open_checkpoint", "tester"]);
+        assert_eq!(names, ["open_edit_checkpoint", "tester"]);
 
         let sent = body["tools"].as_array().unwrap();
         assert_eq!(sent.len(), context.tools.len());
@@ -1790,7 +1892,7 @@ mod context_tests {
 
     #[test]
     fn tool_schemas_hold_no_rust_names_or_doc_comments() {
-        let (_, env) = harness()
+        let (_, env, _) = harness()
             .prepare_round(&input(), EventSink::mute())
             .unwrap();
         let (_, context) = env.factory.build_agent(tooled_persona(), &env).unwrap();

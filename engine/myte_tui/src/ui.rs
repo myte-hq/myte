@@ -178,6 +178,7 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
             Popup::Search(p) => p.render(frame, &state.data),
             Popup::Confirm(p) => p.render(frame),
             Popup::Snake(p) => p.render(frame),
+            Popup::Table(p) => p.render(frame, &state.data),
         }
     }
 }

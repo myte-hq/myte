@@ -29,12 +29,15 @@
 //!
 //! ## Table view
 //!
-//! No engine type yet. A per-prompt projection of session state, built by the
-//! backend and sent with the prompt input: the rotation policy, the seats in
-//! initiative order with their character links, the active seat, the next seat
-//! in structured sessions, and the derived initiative pass counter. It is part of the
-//! session facts of the prompt input, which templates read as `session`.
-//! Edit mode prompts leave it out.
+//! A [`TableView`](myte_dm::table::TableView): a per-prompt projection of session state, built
+//! by the backend and sent in the `table` field of a play prompt input: the seat links in
+//! initiative order, and the active [slot](#slot). Templates read it as `table`.
+//! Edit mode prompts leave it out. v1 has structured sessions only.
+//!
+//! ## Slot
+//!
+//! Whose turn a play checkpoint holds: a seat link, or the World. The World slot is the DM
+//! seat: the Dungeon Master plays NPCs, companions and the world there.
 //!
 //! The table view carries references, such as character ids, never world data.
 //! It is rebuilt from scratch on every prompt. This keeps the campaign blind:
@@ -132,18 +135,19 @@
 //!
 //! ## Story
 //!
-//! No engine type yet. The DM-written narrative memory of the campaign:
-//! chapters group scenes, and a scene records in-world events as prose plus
-//! references into the lorebook. The DM persona writes story entries during
-//! turn resolution (`Awaiting::Commit`) through commands. The story
-//! lives in the campaign: templates render world knowledge from it. Session
-//! facts reach agents separately, through the table view.
+//! The DM-written narrative memory of the campaign: `Campaign::story` holds the closed
+//! [scenes](myte_core::campaign::story::SceneRecord) with their public summaries and logs.
+//! Chapters are markers: a scene can open a chapter, which runs until the next scene that
+//! opens one. The Dungeon Master writes the log during turn resolution through commands.
+//! The story lives in the campaign, so each checkpoint seed carries it. Session facts reach
+//! agents separately, through the table view.
 //!
 //! ## Chronicle
 //!
-//! No engine type yet. The story's ordered record of in-world events, formerly
-//! called "action log". Contrast with the command log: the chronicle says what
-//! happened in the fiction, the command log says what the harness did.
+//! Every [log entry](myte_core::campaign::story::LogEntry) in order: closed scenes first,
+//! then the open scene. Derived by `Campaign::chronicle`, never stored twice. Contrast with
+//! the command log: the chronicle says what happened in the fiction, the command log says
+//! what the harness did.
 //!
 //! # Session
 //!
@@ -192,14 +196,15 @@
 //! ## Seat
 //!
 //! A participant slot for exactly one player, or for the DM. A seat owns links
-//! to the campaign characters it acts through. A DM seat resolves NPC turns.
+//! to the party members it acts through. Each link gets its own slot in a pass. The DM seat
+//! plays the World slot.
 //!
 //! ## Turn
 //!
-//! The play-mode role of a checkpoint: one seat's declaration
+//! The play-mode role of a checkpoint: one slot's declaration
 //! (discussion with the action master) followed by resolution (a confirmed
-//! `Awaiting::Commit`, run by the dungeon master), recorded on that
-//! checkpoint. Strictly one checkpoint per turn.
+//! `Awaiting::Commit`, run by the dungeon master in the `Resolve` phase), recorded on that
+//! checkpoint. The World slot has no declaration phase. Strictly one checkpoint per turn.
 //!
 //! ## Initiative
 //!
@@ -208,7 +213,8 @@
 //!
 //! ## Initiative pass
 //!
-//! Structured sessions only. One unbroken pass through the initiative order,
+//! Structured sessions only. Each on-screen seat link in initiative order, then World.
+//! One unbroken pass through the initiative order,
 //! measured over play-mode checkpoints along the active path. Derived on read
 //! against the current initiative, never stored. Edit-mode checkpoints are
 //! skipped: they act as a pause in the turn order. Freeform sessions have no

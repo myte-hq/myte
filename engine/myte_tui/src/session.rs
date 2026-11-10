@@ -2,10 +2,13 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use myte_core::Campaign;
+use myte_core::campaign::lore::Character;
+use myte_core::id::Id;
 use myte_dm::message::Message;
 use myte_dm::session::{
     Author, Awaiting, GameMode, HistoryLoad, SessionOp, history_load, kickoff_context,
 };
+use myte_dm::table::{SeatLink, Slot, TableView, next_slot};
 use myte_dm::tools::WorkerId;
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +28,9 @@ pub type SessionKey = String;
 pub const BRANCH_KICKOFF: &str = "The user opened this branch by hand. \
      Before you reply, read up on the campaign: use `search` and `inspect` on the key lore entries. \
      Then sum up where the campaign stands, and ask the user how to go on.";
+
+/// The kickoff message of a play branch that the user creates in the hub.
+pub const PLAY_KICKOFF: &str = "The user opened play by hand. Read the scene view, then start this turn.";
 
 /// The session facts that each prompt carries, see `PromptInput::session`.
 /// The template `docs/session.md` renders them for master agents.
@@ -122,6 +128,50 @@ pub struct CheckpointFacts<'a> {
     pub history: HistoryLoad,
 }
 
+/// The seats of the TUI table: one player seat, and the DM seat for the World slot.
+/// The player seat plays every party member that is not a companion. The Dungeon Master
+/// plays the companions in the World slot. Initiative order is party order.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Roster {
+    /// The id and label of the player seat.
+    pub seat: String,
+    /// Party members that no seat plays.
+    #[serde(default)]
+    pub companions: Vec<Id<Character>>,
+}
+
+impl Default for Roster {
+    fn default() -> Self {
+        Self {
+            seat: "Player".to_string(),
+            companions: Vec::new(),
+        }
+    }
+}
+
+impl Roster {
+    /// The seat links of `campaign`, in initiative order.
+    pub fn initiative(&self, campaign: &Campaign) -> Vec<SeatLink> {
+        (campaign.members())
+            .filter(|member| !self.companions.contains(member))
+            .map(|member| SeatLink {
+                seat: self.seat.clone(),
+                character: member.clone(),
+            })
+            .collect()
+    }
+
+    /// Switch a party member between player and companion.
+    pub fn toggle(&mut self, character: &Id<Character>) {
+        match self.companions.iter().position(|c| c == character) {
+            Some(index) => {
+                self.companions.remove(index);
+            }
+            None => self.companions.push(character.clone()),
+        }
+    }
+}
+
 /// Identifies one `Session` value in this process. Each new, loaded or cloned session gets
 /// a new identity, and no setter exists. Node and checkpoint IDs are unique only within one
 /// session, so render caches that key by them also compare the identity: when a session
@@ -162,6 +212,9 @@ pub struct Session {
     pub cursor: CheckpointId,
     /// The campaign file of the last export. The next export starts with it.
     pub export_key: Option<String>,
+    /// The seats of the table, see [`Roster`].
+    #[serde(default)]
+    pub roster: Roster,
 }
 
 /// A clone is another session value: it gets its own identity.
@@ -172,6 +225,7 @@ impl Clone for Session {
             tree: self.tree.clone(),
             cursor: self.cursor.clone(),
             export_key: self.export_key.clone(),
+            roster: self.roster.clone(),
         }
     }
 }
@@ -194,6 +248,7 @@ impl Session {
             },
             cursor: id,
             export_key: None,
+            roster: Roster::default(),
         }
     }
 
@@ -388,6 +443,64 @@ impl Session {
         }
     }
 
+    /// The table view of a play checkpoint: the roster as seat links, and the slot of the
+    /// checkpoint. `None` outside play mode.
+    pub fn table_view_at(&self, id: &CheckpointId) -> Option<TableView> {
+        let checkpoint = self.tree.get(id)?;
+        if !matches!(checkpoint.mode, GameMode::Play) {
+            return None;
+        }
+        let campaign = checkpoint.active_campaign();
+        let initiative = self.roster.initiative(campaign);
+        let mut table = TableView {
+            initiative,
+            active: Slot::World,
+        };
+        table.active = match &checkpoint.slot {
+            Some(slot) => slot.clone(),
+            None => table.first_slot(campaign),
+        };
+        Some(table)
+    }
+
+    /// The table view of the active checkpoint, see [`Session::table_view_at`].
+    pub fn table_view(&self) -> Option<TableView> {
+        self.table_view_at(&self.cursor)
+    }
+
+    /// True when the next round of a checkpoint takes typed text.
+    pub fn takes_text(&self, id: &CheckpointId) -> bool {
+        let table = self.table_view_at(id);
+        self.awaiting_at(id)
+            .accepts_text_in(table.as_ref().map(|t| &t.active))
+    }
+
+    /// The slot of a new play checkpoint under the active checkpoint: the slot after the
+    /// last play turn on the active path, or the first slot of a pass. Edit checkpoints
+    /// pause the turn order, so the pass resumes after them.
+    fn child_slot(&self, campaign: &Campaign) -> Slot {
+        let initiative = self.roster.initiative(campaign);
+        let mut cursor = Some(&self.cursor);
+        while let Some(id) = cursor {
+            let Some(checkpoint) = self.tree.get(id) else {
+                break;
+            };
+            if let (GameMode::Play, Some(slot)) = (&checkpoint.mode, &checkpoint.slot) {
+                let table = TableView {
+                    initiative,
+                    active: slot.clone(),
+                };
+                return next_slot(&table, campaign);
+            }
+            cursor = checkpoint.parent.as_ref();
+        }
+        TableView {
+            initiative,
+            active: Slot::World,
+        }
+        .first_slot(campaign)
+    }
+
     /// A checkpoint with children is locked. Its outcome is the seed of each child, so no
     /// round, undo or redo can change it. Branch from it instead. An unknown ID is not locked.
     pub fn is_locked(&self, id: &CheckpointId) -> bool {
@@ -439,6 +552,7 @@ impl Session {
         message: Option<String>,
         author: Author,
     ) {
+        let slot = matches!(mode, GameMode::Play).then(|| self.child_slot(self.active_campaign()));
         let parent = self.active_checkpoint_mut();
         parent.lock(stamp);
         let initial = Awaiting::Kickoff {
@@ -449,6 +563,7 @@ impl Session {
         let new_checkpoint = checkpoint::spawn_child(
             self.cursor.clone(),
             mode,
+            slot,
             Box::new(self.active_campaign().clone()),
             initial,
         );
@@ -458,8 +573,9 @@ impl Session {
     }
 
     /// Apply the session op of a completed round, see [`SessionOp`].
-    /// A checkpoint op locks the active checkpoint and opens a child. A choices op touches no
-    /// session state: the next `Awaiting` of the round already carries the choices.
+    /// A checkpoint op locks the active checkpoint and opens a child. An end-turn op does the
+    /// same in play mode, for the next slot. A choices or propose op touches no session state:
+    /// the next `Awaiting` of the round already carries it.
     pub fn apply_session_op(&mut self, op: &SessionOp) {
         match op {
             SessionOp::Checkpoint {
@@ -476,7 +592,10 @@ impl Session {
                 };
                 self.create_checkpoint(mode, stamp.clone(), message.clone(), author);
             }
-            SessionOp::Choices { .. } => {}
+            SessionOp::EndTurn { stamp } => {
+                self.create_checkpoint(GameMode::Play, stamp.clone(), None, Author::Engine);
+            }
+            SessionOp::Choices { .. } | SessionOp::Propose { .. } => {}
         }
     }
 }

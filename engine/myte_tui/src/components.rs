@@ -17,6 +17,7 @@ pub mod picker;
 pub mod sessions;
 pub mod settings;
 pub mod snake;
+pub mod table;
 pub mod timeline;
 pub mod transcript;
 pub mod work_tree;

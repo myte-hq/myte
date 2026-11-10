@@ -35,6 +35,19 @@ impl TextInputState {
     }
 
     /// Process a [`Edit`] user action.
+    /// [`Input::process`], with the text kept to at most `cap` chars.
+    pub fn process_capped(&mut self, action: Edit, cap: Option<usize>) {
+        let Some(cap) = cap else {
+            return self.process(action);
+        };
+        let room = cap.saturating_sub(self.text.chars().count());
+        match action {
+            Edit::Type(_) if room == 0 => {}
+            Edit::Paste(text) => self.process(Edit::Paste(text.chars().take(cap).collect())),
+            action => self.process(action),
+        }
+    }
+
     pub fn process(&mut self, action: Edit) {
         match action {
             Edit::Type(char) => self.push_symbol(char),

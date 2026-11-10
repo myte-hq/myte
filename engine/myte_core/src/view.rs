@@ -1,5 +1,7 @@
 //! Views into campaign data, used as agent context.
 
+pub mod scene;
+
 use crate::Campaign;
 use crate::campaign::graph::LinkKind;
 use crate::campaign::lore::LoreKind;

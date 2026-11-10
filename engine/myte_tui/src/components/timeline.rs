@@ -952,6 +952,12 @@ fn round_end_event(end: &RoundEnd) -> Event {
         RoundEnd::Completed {
             op: Some(SessionOp::Choices { .. }),
         } => (icons::check(), "offered choices", Style::new().cyan()),
+        RoundEnd::Completed {
+            op: Some(SessionOp::Propose { .. }),
+        } => (icons::check(), "proposed an action", Style::new().green()),
+        RoundEnd::Completed {
+            op: Some(SessionOp::EndTurn { .. }),
+        } => (icons::check(), "ended the turn", Style::new().magenta()),
         RoundEnd::Failed { message, .. } => {
             (icons::failure(), message.as_str(), Style::new().red())
         }

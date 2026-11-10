@@ -1,0 +1,397 @@
+{
+  "version": 1,
+  "brief": {
+    "title": "The Salt Ledger",
+    "premise": null,
+    "genre": null,
+    "voice": null
+  },
+  "clock": {
+    "era": "Age of Ash",
+    "year": 1203,
+    "month": 4,
+    "day": 12,
+    "hour": 20,
+    "minute": 20,
+    "second": 0
+  },
+  "rules": [
+    {
+      "id": "PNRt1x",
+      "name": {
+        "base": "Short scenes",
+        "alts": []
+      },
+      "instructions": "Keep each scene to a few turns."
+    }
+  ],
+  "lore": {
+    "regions": [
+      {
+        "id": "sEihVh",
+        "name": {
+          "base": "Northreach",
+          "alts": []
+        },
+        "visual": "Cold coast, grey cliffs.",
+        "social": "Fisher towns under the Harbor Guild."
+      }
+    ],
+    "locations": [
+      {
+        "id": "fbU2Rg",
+        "name": {
+          "base": "The Harbor Road",
+          "alts": []
+        },
+        "visual": "Muddy cart tracks.",
+        "social": null
+      },
+      {
+        "id": "sqgqdG",
+        "name": {
+          "base": "The Drowned Goat",
+          "alts": []
+        },
+        "visual": "Low beams, a smoky hearth.",
+        "social": "Inn"
+      },
+      {
+        "id": "gvDk8k",
+        "name": {
+          "base": "The Old Mill",
+          "alts": []
+        },
+        "visual": null,
+        "social": null
+      }
+    ],
+    "characters": [
+      {
+        "id": "oV5ENP",
+        "name": {
+          "base": "Alice",
+          "alts": []
+        },
+        "voice": "Low and even.",
+        "visual": "Alice, travel-worn.",
+        "personality": "Quick-handed fence.",
+        "background": null
+      },
+      {
+        "id": "8hV0-Z",
+        "name": {
+          "base": "Bram",
+          "alts": []
+        },
+        "voice": "Low and even.",
+        "visual": "Bram, travel-worn.",
+        "personality": null,
+        "background": null
+      },
+      {
+        "id": "cKJIxZ",
+        "name": {
+          "base": "Cora",
+          "alts": []
+        },
+        "voice": "Low and even.",
+        "visual": "Cora, travel-worn.",
+        "personality": null,
+        "background": null
+      },
+      {
+        "id": "p0jl7Z",
+        "name": {
+          "base": "Falk",
+          "alts": []
+        },
+        "voice": "Low and even.",
+        "visual": "Falk, travel-worn.",
+        "personality": "Owes the Harbor Guild money.",
+        "background": null
+      }
+    ],
+    "items": [
+      {
+        "id": "LYlXzw",
+        "name": {
+          "base": "Silver Tongue Ring",
+          "alts": []
+        },
+        "use_cases": [
+          "charm"
+        ],
+        "visual": "A thin silver band.",
+        "physical": null
+      },
+      {
+        "id": "KTpG-X",
+        "name": {
+          "base": "Folded Note",
+          "alts": []
+        },
+        "use_cases": [],
+        "visual": null,
+        "physical": "Paper."
+      }
+    ]
+  },
+  "graph": {
+    "location_links": {
+      "table": {
+        "links": [
+          {
+            "id": "0jCmHQ",
+            "src": "fbU2Rg",
+            "dst": "sqgqdG",
+            "edge": {
+              "distance": "2 km",
+              "travel": "20m"
+            }
+          },
+          {
+            "id": "h_Xfco",
+            "src": "fbU2Rg",
+            "dst": "gvDk8k",
+            "edge": {
+              "distance": "1 km",
+              "travel": "15m"
+            }
+          }
+        ]
+      }
+    },
+    "location_map": {
+      "table": {
+        "links": [
+          {
+            "id": "jCGkmY",
+            "src": "sqgqdG",
+            "dst": "sEihVh",
+            "edge": {
+              "role": null
+            }
+          }
+        ]
+      }
+    },
+    "character_placement": {
+      "table": {
+        "links": [
+          {
+            "id": "BBYJw3",
+            "src": "p0jl7Z",
+            "dst": "sqgqdG",
+            "edge": {
+              "position": "behind the bar"
+            }
+          },
+          {
+            "id": "ZquUqG",
+            "src": "cKJIxZ",
+            "dst": "gvDk8k",
+            "edge": {
+              "position": null
+            }
+          },
+          {
+            "id": "nQLyf9",
+            "src": "oV5ENP",
+            "dst": "sqgqdG",
+            "edge": {
+              "position": null
+            }
+          },
+          {
+            "id": "pV0XyX",
+            "src": "8hV0-Z",
+            "dst": "sqgqdG",
+            "edge": {
+              "position": null
+            }
+          }
+        ]
+      }
+    },
+    "item_placement": {
+      "table": {
+        "links": [
+          {
+            "id": "v8CGsh",
+            "src": "LYlXzw",
+            "dst": {
+              "kind": "character",
+              "id": "oV5ENP"
+            },
+            "edge": {
+              "position": "on her finger"
+            }
+          },
+          {
+            "id": "Z8VVFR",
+            "src": "KTpG-X",
+            "dst": {
+              "kind": "location",
+              "id": "sqgqdG"
+            },
+            "edge": {
+              "position": "under a table"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "meta": {
+    "schemas": {
+      "character": {
+        "fields": {
+          "hp": {
+            "kind": "integer",
+            "summary": "Hit points"
+          }
+        }
+      }
+    },
+    "content": [
+      {
+        "kind": "character",
+        "id": "oV5ENP",
+        "fields": {
+          "hp": 12
+        }
+      }
+    ]
+  },
+  "party": [
+    {
+      "id": "EnPlk5",
+      "character": "oV5ENP"
+    },
+    {
+      "id": "v4uvZH",
+      "character": "8hV0-Z"
+    },
+    {
+      "id": "lKlU2B",
+      "character": "cKJIxZ"
+    }
+  ],
+  "scene": {
+    "location": "sqgqdG",
+    "title": "Rain at the Drowned Goat",
+    "notebook": "Push toward the cellar.",
+    "combat": {
+      "sides": [
+        {
+          "id": "vLie5W",
+          "name": "Party",
+          "members": [
+            "oV5ENP",
+            "8hV0-Z"
+          ]
+        },
+        {
+          "id": "MBm47f",
+          "name": "Falk",
+          "members": [
+            "p0jl7Z"
+          ]
+        }
+      ],
+      "truces": [
+        [
+          "vLie5W",
+          "MBm47f"
+        ]
+      ]
+    },
+    "opens": null,
+    "log": [
+      {
+        "id": "t07yFy",
+        "at": {
+          "era": "Age of Ash",
+          "year": 1203,
+          "month": 4,
+          "day": 12,
+          "hour": 20,
+          "minute": 20,
+          "second": 0
+        },
+        "actor": "oV5ENP",
+        "action": "Talk \"Two ales.\"",
+        "outcome": "Falk pours.",
+        "refs": [],
+        "witnesses": [
+          "p0jl7Z",
+          "oV5ENP",
+          "8hV0-Z"
+        ]
+      }
+    ]
+  },
+  "story": [
+    {
+      "id": "KWBRT4",
+      "title": "The Harbor Road",
+      "location": "sqgqdG",
+      "opens": {
+        "title": "The Salt Ledger",
+        "summary": null
+      },
+      "summary": "The party followed the carts. Cora went on to the Old Mill.",
+      "notebook": null,
+      "log": [
+        {
+          "id": "s8si5I",
+          "at": {
+            "era": "Age of Ash",
+            "year": 1203,
+            "month": 4,
+            "day": 12,
+            "hour": 20,
+            "minute": 0,
+            "second": 0
+          },
+          "actor": null,
+          "action": null,
+          "outcome": "Salt carts pass with no marks.",
+          "refs": [
+            {
+              "kind": "location",
+              "id": "fbU2Rg"
+            }
+          ],
+          "witnesses": [
+            "oV5ENP",
+            "8hV0-Z",
+            "cKJIxZ"
+          ]
+        },
+        {
+          "id": "sIAzSn",
+          "at": {
+            "era": "Age of Ash",
+            "year": 1203,
+            "month": 4,
+            "day": 12,
+            "hour": 20,
+            "minute": 0,
+            "second": 0
+          },
+          "actor": "cKJIxZ",
+          "action": "Travel to The Old Mill",
+          "outcome": "She takes the mill path alone.",
+          "refs": [],
+          "witnesses": [
+            "cKJIxZ",
+            "oV5ENP",
+            "8hV0-Z"
+          ]
+        }
+      ]
+    }
+  ]
+}

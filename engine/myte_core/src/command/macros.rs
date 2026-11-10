@@ -32,17 +32,35 @@
 //! The `output` type may borrow from the campaign through the lifetime `'c`.
 //! The `error` part is optional and defaults to [`Infallible`](std::convert::Infallible).
 //!
+//! The struct can carry fields, written in braces after its name, for variants of one command:
+//! `pub struct Inspect { pub viewer: Viewer },`. The struct derives `Default`.
+//!
 //! The macro generates:
-//! - the unit struct `X`, with `CMD_NAME` as `X` in snake_case,
+//! - the struct `X`, with `CMD_NAME` as `X` in snake_case,
 //! - the args struct `XArgs`, exported to TypeScript in `shared/types/core/commands/`,
 //! - the [`Command`](crate::command::Command) impl,
 //! - the [`Invoke`](crate::command::Invoke) or [`Query`](crate::command::Query) impl.
+
+/// The command struct: a unit struct, or a struct with the fields in braces.
+macro_rules! command_struct {
+    ($(#[$attr:meta])* $vis:vis $name:ident) => {
+        $(#[$attr])*
+        #[derive(Debug, Clone, Copy, Default)]
+        $vis struct $name;
+    };
+    ($(#[$attr:meta])* $vis:vis $name:ident { $($fields:tt)* }) => {
+        $(#[$attr])*
+        #[derive(Debug, Clone, Default)]
+        $vis struct $name { $($fields)* }
+    };
+}
+pub(crate) use command_struct;
 
 /// Generates the parts that [`command!`] and [`query!`] share.
 macro_rules! command_common {
     (
         $(#[$struct_attr:meta])*
-        $vis:vis struct $name:ident,
+        $vis:vis struct $name:ident $({ $($fields:tt)* })?,
         args = {
             $(
                 $(#[$attr:meta])*
@@ -54,8 +72,10 @@ macro_rules! command_common {
         summary = $summary:path $(,)?
     ) => {
         ::paste::paste! {
-            $(#[$struct_attr])*
-            $vis struct $name;
+            $crate::command::command_struct! {
+                $(#[$struct_attr])*
+                $vis $name $({ $($fields)* })?
+            }
 
             #[doc = " Args for the `" [<$name:snake>] "` command. See [`" $name "`]."]
             #[derive(
@@ -109,7 +129,7 @@ pub(crate) use command_error;
 macro_rules! command {
     (
         $(#[$struct_attr:meta])*
-        $vis:vis struct $name:ident,
+        $vis:vis struct $name:ident $({ $($fields:tt)* })?,
         args = {
             $(
                 $(#[$attr:meta])*
@@ -125,7 +145,7 @@ macro_rules! command {
     ) => {
         $crate::command::command_common! {
             $(#[$struct_attr])*
-            $vis struct $name,
+            $vis struct $name $({ $($fields)* })?,
             args = {
                 $(
                     $(#[$attr])*
@@ -160,7 +180,7 @@ pub(crate) use command;
 macro_rules! query {
     (
         $(#[$struct_attr:meta])*
-        $vis:vis struct $name:ident,
+        $vis:vis struct $name:ident $({ $($fields:tt)* })?,
         args = {
             $(
                 $(#[$attr:meta])*
@@ -176,7 +196,7 @@ macro_rules! query {
     ) => {
         $crate::command::command_common! {
             $(#[$struct_attr])*
-            $vis struct $name,
+            $vis struct $name $({ $($fields)* })?,
             args = {
                 $(
                     $(#[$attr])*

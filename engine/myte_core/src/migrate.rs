@@ -16,7 +16,8 @@
 //! The [fixture](FIXTURES) of each stable format is the contract. It must load through
 //! [`Campaign::load`] and give a valid current campaign.
 //!
-//! TODO: no format is stable yet, so no step and no fixture exists.
+//! No format is stable yet, so no step exists. `migrate/fixtures/v1.json` is the fixture of
+//! format 1, ready for its freeze: a sample campaign that uses every type of the format.
 
 mod semantic;
 mod shape;
@@ -43,7 +44,7 @@ const _: () = assert!(
 
 /// The JSON fixture of each stable format. Index 0 holds format 1.
 /// The length follows [`STABLE_VERSION`], so a freeze without a fixture does not compile.
-// TODO: at the first freeze, add `include_str!("migrate/fixtures/v1.json")`.
+// TODO: at the first freeze, add `include_str!("migrate/fixtures/v1.json")`. The file exists.
 // TODO: check that each fixture goes through `Campaign::load` and gives a valid campaign.
 #[expect(dead_code, reason = "TODO: no fixture check yet")]
 pub(crate) const FIXTURES: [&str; STABLE_VERSION as usize] = [];

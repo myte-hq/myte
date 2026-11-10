@@ -159,7 +159,7 @@ pub fn same_inspection(session: &Session, anchor: &LoreAnchor) -> bool {
 
 fn inspect<'c>(campaign: &'c Campaign, id: &LoreId) -> Inspection<'c> {
     let args = InspectArgs { id: id.clone() };
-    Inspect
+    Inspect::default()
         .query(args, campaign)
         .unwrap_or_else(|never| match never {})
 }

@@ -28,11 +28,12 @@ pub mod sim;
 pub mod icons;
 pub mod inspect;
 pub mod search;
+pub mod sight;
 pub mod view;
 
 /// Register all available commands; for populating a dynamic registry.
 pub fn all_commands<T: command::Register>(reg: &mut T) {
-    reg.register(inspect::Inspect);
-    reg.register(search::Search);
+    reg.register(inspect::Inspect::default());
+    reg.register(search::Search::default());
     reg.register_group(campaign::commands);
 }

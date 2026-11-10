@@ -98,6 +98,12 @@ pub enum UserContent {
     Note {
         text: String,
     },
+    /// A confirmed character action: the start of the dungeon master phase of a turn.
+    /// The model reads `text` as a note. See [turns](crate::session#turns).
+    Action {
+        proposal: crate::session::Proposal,
+        text: String,
+    },
     ToolResult {
         result: ToolResult,
     },
@@ -413,7 +419,9 @@ impl From<Message> for rig::Message {
 fn user_content_outbound(content: UserContent) -> rig::UserContent {
     match content {
         UserContent::Text { text } => rig::UserContent::Text(rig::Text::new(text)),
-        UserContent::Note { text } => rig::UserContent::Text(rig::Text::new(note_block(&text))),
+        UserContent::Note { text } | UserContent::Action { text, .. } => {
+            rig::UserContent::Text(rig::Text::new(note_block(&text)))
+        }
         UserContent::ToolResult { result } => rig::UserContent::ToolResult(rig::ToolResult {
             call: rig::CallId::from_wire(result.id),
             name: tool_name(result.name),

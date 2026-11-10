@@ -240,6 +240,10 @@ impl<'a> Record<'a> {
                                 self.heading(level, "Engine note");
                                 self.block("text", text);
                             }
+                            UserContent::Action { text, .. } => {
+                                self.heading(level, "Confirmed action");
+                                self.block("text", text);
+                            }
                             UserContent::ToolResult { result } => {
                                 let error = if result.is_error { " · error" } else { "" };
                                 self.heading(
@@ -374,6 +378,12 @@ fn end_text(end: &RoundEnd) -> String {
         RoundEnd::Completed {
             op: Some(SessionOp::Choices { choices, .. }),
         } => format!("completed with {} choices", choices.len()),
+        RoundEnd::Completed {
+            op: Some(SessionOp::Propose { proposal }),
+        } => format!("completed, and proposed the action: {}", proposal.text),
+        RoundEnd::Completed {
+            op: Some(SessionOp::EndTurn { stamp }),
+        } => format!("completed, and ended the turn with the stamp: {stamp}"),
         RoundEnd::Failed { message, cause } => {
             format!("failed, cause {}: {message}", snake(cause))
         }
@@ -387,6 +397,7 @@ fn awaiting_text(awaiting: &Awaiting) -> String {
         Awaiting::FollowUp => "a follow-up after an interrupt".to_string(),
         Awaiting::Choice { choices, .. } => format!("a pick of {} choices", choices.len()),
         Awaiting::Commit { .. } => "a confirm of an action".to_string(),
+        Awaiting::Resolve { .. } => "a continue of the dungeon master phase".to_string(),
         Awaiting::Kickoff { .. } => "a kickoff".to_string(),
         Awaiting::Recover { failures, auto, .. } => format!(
             "a recovery after {failures} failed rounds in a row, {}",

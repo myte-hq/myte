@@ -18,8 +18,10 @@ entry! {
     pub struct Region {
         /// Known names of this region.
         pub name: NameField,
-        /// Key regional characteristics - climate, landscape, nature, population
-        pub description: Option<TextField>,
+        /// Visual region description. Landscape, climate, nature, scale.
+        pub visual: Option<TextField>,
+        /// Social region description. Population, rule, customs.
+        pub social: Option<TextField>,
     },
     label = name,
 }

@@ -101,7 +101,7 @@ fn search<'c>(campaign: &'c Campaign, query: &str) -> SearchResults<'c> {
         text: (!query.is_empty()).then(|| query.to_string()),
         in_categories: Vec::new(),
     };
-    Search
+    Search::default()
         .query(args, campaign)
         .unwrap_or_else(|never| match never {})
 }

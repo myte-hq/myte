@@ -3,6 +3,8 @@
 //! turns a persona into an agent.
 
 use myte_core::command::Command;
+use myte_core::inspect::Inspect;
+use myte_core::search::Search;
 use rig::prelude::Tool;
 use rig::tool::RegisteredTool;
 
@@ -120,6 +122,19 @@ impl Persona {
         self.cmd_specs.push(Box::new(move |env: &CmdToolEnv| {
             RegisteredTool::from_tool(CmdTool::new(cmd, env))
         }));
+    }
+
+    /// Add the lookup commands `inspect` and `search`. They read the campaign through the lookup
+    /// viewer of the round: an Action Master round and its workers see only what the active
+    /// character sees. See [`PlayFacts::lookup`](crate::round::PlayFacts::lookup).
+    pub fn with_lookups(mut self) -> Self {
+        self.cmd_specs.push(Box::new(|env: &CmdToolEnv| {
+            RegisteredTool::from_tool(CmdTool::new(Inspect::new(env.lookup_viewer()), env))
+        }));
+        self.cmd_specs.push(Box::new(|env: &CmdToolEnv| {
+            RegisteredTool::from_tool(CmdTool::new(Search::new(env.lookup_viewer()), env))
+        }));
+        self
     }
 
     /// Add a group of campaign commands via a visitor function,

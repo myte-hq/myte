@@ -12,8 +12,8 @@
 //!
 //! - Edit mode: Lore Master.
 //! - Play mode, discussion: Action Master. Turn discussion, deciding the player action.
-//! - Play mode, `Awaiting::Commit`: Dungeon Master. Turn resolution. The DM rolls dice, commits
-//!   consequences and narrates.
+//! - Play mode, a confirmed `Awaiting::Commit`, `Awaiting::Resolve` or the World slot: Dungeon
+//!   Master. Turn resolution. The DM commits consequences and narrates.
 //!
 //! The engine expects the backend to host sessions of play centered around a campaign. Sessions
 //! have one or more players. Each player occupies a seat, and a seat may act through any amount of
@@ -46,10 +46,14 @@
 //!   Templates read it as `session`. The reference sends the checkpoint path, the branch position
 //!   and the undone rounds. Facts that change every round change the context documents, which
 //!   come before the chat in a request. This drops the prompt cache of the chat, so keep them stable.
-//! - The table view. The backend projects roster, initiative and turn position into the session
-//!   facts of every play mode prompt input, so agents can address turn order and tell PCs from
-//!   NPCs. The view carries character ids only, is rebuilt per prompt, and stays out of edit mode
-//!   prompts.
+//! - The table view. The backend projects roster, initiative and the active slot into a
+//!   [`TableView`](myte_dm::table::TableView) in the `table` field of every play mode prompt
+//!   input. The engine rejects a play prompt with no table. The view carries character ids
+//!   only, is rebuilt per prompt, and stays out of edit mode prompts.
+//! - Turn advancement. On [`SessionOp::EndTurn`](myte_dm::session::SessionOp::EndTurn), stamp
+//!   and close the checkpoint, compute [`next_slot`](myte_dm::table::next_slot) and open a play
+//!   child for that slot with a kickoff. A new play checkpoint after an edit pause resumes at
+//!   the slot after the last play turn on the path.
 //!
 //! ## Multiple harnesses running at once
 //!
@@ -240,16 +244,14 @@
 //! checkpoint attributes to the acting seat. The [`vocab`](crate::vocab) chapter holds the exact
 //! definitions.
 //!
-//! ## Open questions
+//! ## Settled
 //!
-//! - NPC turns. The DM seat acts for NPCs and takes part in the initiative like any other seat.
-//!   NPC turns need no new machinery. A [`CharacterAction`](myte_core::acting::CharacterAction) accepts
-//!   any character, so the backend asks the DM to pick NPC actions and commits them through
-//!   `Awaiting::Commit`. No reference backend drives this flow yet.
-//! - The Play mode loop. The action master proposes an action through a session op, which gives
-//!   `Awaiting::Commit`. The name and shape of that op are not decided.
-//! - Turn advancement. After the dungeon master resolves a turn, it may call `Checkpoint` to open
-//!   the next turn. Seat rotation belongs to the backend. It is not decided how the two meet.
+//! - NPC turns. The DM seat plays the World slot, after the seat links of each pass. The
+//!   Dungeon Master resolves the NPCs and the companions there and logs them with `log_event`.
+//! - The play mode loop. The Action Master sets [`SessionOp::Propose`](myte_dm::session::SessionOp::Propose),
+//!   which gives `Awaiting::Commit`. The confirm starts the `Resolve` phase, see
+//!   [turns](myte_dm::session#turns).
+//! - Turn advancement. The Dungeon Master sets `EndTurn`. The backend picks the next slot.
 //!
-//! Settled: a *round* means one prompt run, in the engine and in this chapter. The game
+//! Also settled: a *round* means one prompt run, in the engine and in this chapter. The game
 //! term for one pass through the initiative is *initiative pass*, see [`vocab`](crate::vocab).

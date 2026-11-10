@@ -6,7 +6,9 @@ use std::fmt::Display;
 use std::sync::{Arc, Mutex};
 
 use myte_core::Campaign;
+use myte_core::campaign::clock::{Clock, TimeSpan};
 use myte_core::command::Command;
+use myte_core::sight::Viewer;
 use myte_core::document::Print;
 use myte_core::icons;
 use rig::ErrorReport;
@@ -29,7 +31,8 @@ use crate::fold::TranscriptFold;
 use crate::message::{Message, Target, ToolResult};
 use crate::persona::{Persona, Role};
 use crate::provider::ProviderClient;
-use crate::session::SessionOp;
+use crate::session::{Proposal, SessionOp};
+use crate::table::TableView;
 use crate::templating;
 use crate::tools::{AgentToolEnv, WorkerId, worker_tool};
 use crate::usage::TokenUsage;
@@ -44,15 +47,52 @@ struct StateInner {
     session_op: Option<SessionOp>,
     campaign: Campaign,
     mutated: bool,
+    play: PlayFacts,
+    /// The clock at the start of the round.
+    start_clock: Clock,
+}
+
+/// The play facts of a round. The harness sets them once, at the start of the round.
+/// Edit and debug rounds have the default: no table, omniscient lookups.
+#[derive(Debug, Clone, Default)]
+pub struct PlayFacts {
+    pub table: Option<TableView>,
+    /// The viewer of the lookup commands of all agents of the round, see
+    /// [`Persona::with_lookups`](crate::persona::Persona::with_lookups).
+    pub lookup: Viewer,
+    /// The confirmed action of a resolve phase.
+    pub proposal: Option<Proposal>,
+    /// True for a dungeon master round, which must end with
+    /// [`SessionOp::EndTurn`]. See [turns](crate::session#turns).
+    pub requires_end_turn: bool,
+    /// The in-world time of the confirmed action, from the campaign at the start of the round.
+    pub action_time: TimeSpan,
 }
 
 impl RoundState {
     pub fn new(campaign: Campaign) -> Self {
+        Self::with_play(campaign, PlayFacts::default())
+    }
+
+    pub fn with_play(campaign: Campaign, play: PlayFacts) -> Self {
         Self(Arc::new(Mutex::new(StateInner {
             session_op: None,
+            start_clock: campaign.clock.clone(),
             campaign,
             mutated: false,
+            play,
         })))
+    }
+
+    /// The play facts of the round.
+    pub fn play(&self) -> PlayFacts {
+        self.0.lock().unwrap().play.clone()
+    }
+
+    /// The seconds that the clock moved forward in this round, by any command.
+    pub fn clock_advance(&self) -> u64 {
+        let inner = self.0.lock().unwrap();
+        inner.campaign.clock.seconds_since(&inner.start_clock).max(0) as u64
     }
 
     /// Invoke a command, potentially modifying the stored campaign.
@@ -109,6 +149,11 @@ impl RoundState {
     /// the op set before is returned, so a session tool can tell the agent.
     pub fn set_op(&self, op: SessionOp) -> Option<SessionOp> {
         self.0.lock().unwrap().session_op.replace(op)
+    }
+
+    /// The session op of the round so far.
+    pub fn peek_op(&self) -> Option<SessionOp> {
+        self.0.lock().unwrap().session_op.clone()
     }
 
     /// Take the session op of the round, leaving the slot empty.

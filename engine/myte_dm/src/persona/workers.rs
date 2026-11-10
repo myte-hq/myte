@@ -3,14 +3,10 @@
 //! Workers are exposed to masters as tools through [`worker_tool`](crate::tools::worker_tool).
 //!
 //! Planned workers:
-//! - Director: scene direction.
 //! - Judge: judges the legality of player actions.
-//! - Porter: moves entities between locations.
-//! - Storywriter: chapter, scene and combat log tasks.
 
-use myte_core::campaign::{graph, lore, metadata};
-use myte_core::inspect::Inspect;
-use myte_core::search::Search;
+use myte_core::campaign::scene::{combat, moves};
+use myte_core::campaign::{clock, graph, lore, metadata, party, scene, story};
 
 use crate::persona::{Persona, Role, TemplateRef, scouts};
 
@@ -26,8 +22,7 @@ pub fn worldsmith() -> Persona {
     .with_doc(TemplateRef::from("docs/workers.md"))
     .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
-    .with_cmd(Inspect)
-    .with_cmd(Search)
+    .with_lookups()
     .with_cmd_group(lore::commands)
     .with_worker(scouts::insight)
 }
@@ -45,8 +40,7 @@ pub fn weaver() -> Persona {
     .with_doc(TemplateRef::from("docs/workers.md"))
     .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
-    .with_cmd(Inspect)
-    .with_cmd(Search)
+    .with_lookups()
     .with_cmd_group(graph::commands)
     .with_worker(scouts::insight)
 }
@@ -64,8 +58,30 @@ pub fn bookkeeper() -> Persona {
     .with_doc(TemplateRef::from("docs/workers.md"))
     .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
-    .with_cmd(Inspect)
-    .with_cmd(Search)
+    .with_lookups()
     .with_cmd_group(metadata::commands)
+    .with_worker(scouts::insight)
+}
+
+/// Worker persona for scene direction: the party, the scene, the log, party moves and combat.
+/// Play mode has no `clear_scene`: the Director can only replace the scene.
+pub fn director() -> Persona {
+    Persona::new(
+        Role::Worker,
+        "Director",
+        "Scene director. Opens scenes and chapters, moves and splits the party, logs NPC and world events, runs combat sides.",
+        TemplateRef::from("preamble/director.md"),
+    )
+    .with_doc(TemplateRef::from("docs/engine.md"))
+    .with_doc(TemplateRef::from("docs/workers.md"))
+    .with_doc(TemplateRef::from("docs/rules.md"))
+    .with_doc(TemplateRef::from("docs/scene-dm.md"))
+    .with_lookups()
+    .with_cmd_group(party::commands)
+    .with_cmd_group(scene::commands)
+    .with_cmd_group(story::commands)
+    .with_cmd_group(moves::commands)
+    .with_cmd_group(combat::commands)
+    .with_cmd(clock::AdvanceClock)
     .with_worker(scouts::insight)
 }

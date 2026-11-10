@@ -1,7 +1,9 @@
 use myte_core::icons;
 use std::time::Duration;
 
+use myte_core::Campaign;
 use myte_dm::session::GameMode;
+use myte_dm::table::{Slot, next_slot};
 use myte_dm::usage::TokenUsage;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
@@ -52,6 +54,14 @@ impl<'a> StatusLine<'a> {
             GameMode::Play => "play".green(),
             GameMode::Debug => "debug".red(),
         });
+        if let Some(table) = data.session.table_view_at(viewed) {
+            let next = next_slot(&table, campaign);
+            left.push(Span::from(format!(
+                "{} · next: {}",
+                slot_name(&table.active, campaign),
+                slot_name(&next, campaign)
+            )));
+        }
 
         let mut right = Vec::new();
 
@@ -255,4 +265,12 @@ fn cache_percent(usage: &TokenUsage) -> Option<String> {
     } else {
         format!("{percent}% cache")
     })
+}
+
+/// The short name of a slot: the character name, or "World".
+fn slot_name(slot: &Slot, campaign: &Campaign) -> String {
+    match slot.character() {
+        Some(character) => campaign.character_name(character),
+        None => "World".to_string(),
+    }
 }

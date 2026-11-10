@@ -1,3 +1,4 @@
+use myte_core::campaign::clock::{AdvanceClock, TimeSpan};
 use myte_core::command::Command;
 use myte_core::document::Document;
 use rig::tool::{Tool, ToolContext, ToolExecutionError};
@@ -51,18 +52,60 @@ impl<T: Command> Tool for CmdTool<T> {
         _context: &mut ToolContext,
         args: Self::Args,
     ) -> Result<Self::Output, Self::Error> {
-        let (result, record) = self.env.state.invoke_command(
-            &self.inner,
-            args,
-            self.env.worker_id.clone(),
-            |output, record| {
-                let mut doc = Document::new();
-                doc.section(cmd_result_header(record), |doc| {
-                    doc.print(output);
+        self.env.run_with(&self.inner, args, true)
+    }
+}
+
+impl CmdToolEnv {
+    /// An env for the master agent of a round with no ledger of its own and no stream.
+    #[cfg(test)]
+    pub(crate) fn detached(state: RoundState) -> Self {
+        Self {
+            worker_id: None,
+            sink: EventSink::mute(),
+            state,
+            ledger: RoundLedger::new(),
+        }
+    }
+
+    /// The viewer of the lookup commands of the round, see
+    /// [`PlayFacts::lookup`](crate::round::PlayFacts::lookup).
+    pub fn lookup_viewer(&self) -> myte_core::sight::Viewer {
+        self.state.play().lookup
+    }
+
+    /// Run a command for the agent of this env: record it in the ledger, send its event, and
+    /// return its tool result. Session tools that write the campaign use this path too, so
+    /// their changes show in the command log.
+    pub fn run<T: Command>(&self, cmd: &T, args: T::Args) -> Result<String, ToolExecutionError> {
+        self.run_with(cmd, args, false)
+    }
+
+    /// [`CmdToolEnv::run`]. With `note`, an `advance_clock` result warns when the round
+    /// advanced the clock already.
+    fn run_with<T: Command>(
+        &self,
+        cmd: &T,
+        args: T::Args,
+        note: bool,
+    ) -> Result<String, ToolExecutionError> {
+        let advanced = if note { self.state.clock_advance() } else { 0 };
+        let (result, record) =
+            self.state
+                .invoke_command(cmd, args, self.worker_id.clone(), |output, record| {
+                    let mut doc = Document::new();
+                    doc.section(cmd_result_header(record), |doc| {
+                        doc.print(output);
+                        if T::CMD_NAME == AdvanceClock::CMD_NAME && advanced > 0 {
+                            doc.paragraph(format!(
+                                "Note: other commands of this round advanced the clock by {} already. \
+                                 Check that this advance does not count the same time twice.",
+                                TimeSpan::from_seconds(advanced)
+                            ));
+                        }
+                    });
+                    doc.render_markdown(0)
                 });
-                doc.render_markdown(0)
-            },
-        );
 
         let result = result.map_err(|error| {
             let mut doc = Document::new();
@@ -74,9 +117,8 @@ impl<T: Command> Tool for CmdTool<T> {
                 .with_source(error)
         });
 
-        let sink = &self.env.sink;
-        self.env
-            .ledger
+        let sink = &self.sink;
+        self.ledger
             .record_command(record.clone(), || sink.command(record));
 
         result

@@ -13,7 +13,7 @@ use crate::document::Print;
 mod macros;
 mod registry;
 
-pub(crate) use macros::{command, command_common, command_error, query};
+pub(crate) use macros::{command, command_common, command_error, command_struct, query};
 pub use registry::{CommandEntry, CommandError, CommandOutput, CommandRegistry, Register};
 
 /// Supertrait covering valid command arg schema types.

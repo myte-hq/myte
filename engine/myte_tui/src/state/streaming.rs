@@ -248,7 +248,12 @@ impl Streaming {
         input_before: String,
         harness: Arc<Harness>,
     ) -> HarnessResult<()> {
-        let input = session::input_message(&prompt.awaiting, &prompt.reply)?;
+        let input = session::input_message(
+            &prompt.awaiting,
+            &prompt.reply,
+            &prompt.mode,
+            prompt.table.as_ref(),
+        )?;
         let result_sender = self.pipe.clone();
 
         self.reset();

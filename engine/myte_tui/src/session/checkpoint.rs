@@ -5,6 +5,7 @@ use myte_core::id::Id;
 use myte_dm::message::Message;
 use myte_dm::round::CommandRecord;
 use myte_dm::session::{Author, Awaiting, GameMode, RoundEnd};
+use myte_dm::table::Slot;
 use myte_dm::tools::WorkerId;
 use myte_dm::usage::TokenUsage;
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,9 @@ pub struct Checkpoint {
     pub parent: Option<CheckpointId>,
     /// Game mode enabled for this checkpoint.
     pub mode: GameMode,
+    /// The turn slot of a play checkpoint. See [`myte_dm::table`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<Slot>,
     /// The campaign snapshot this checkpoint was constructed from.
     seed: Box<Campaign>,
     /// What the first round of this checkpoint accepts: the kickoff that opened it.
@@ -57,6 +61,7 @@ impl Default for Checkpoint {
             created_at: Timestamp::now(),
             parent: None,
             mode: GameMode::default(),
+            slot: None,
             seed: Box::default(),
             initial: Awaiting::Kickoff {
                 context: String::new(),
@@ -306,12 +311,14 @@ impl Checkpoint {
 pub fn spawn_child(
     parent_id: CheckpointId,
     mode: GameMode,
+    slot: Option<Slot>,
     seed: Box<Campaign>,
     initial: Awaiting,
 ) -> Checkpoint {
     Checkpoint {
         parent: Some(parent_id),
         mode,
+        slot,
         seed,
         initial,
         ..Default::default()

@@ -28,6 +28,12 @@ impl<T: TS> Default for Table<T> {
     }
 }
 
+impl<T: TS + PartialEq> PartialEq for Table<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.content == other.content
+    }
+}
+
 impl<T: TS + Print> Print for Table<T> {
     fn print<'a>(&'a self, doc: &mut Document<'a>) {
         for (id, entry) in self.iter() {
@@ -65,12 +71,12 @@ impl<T: TS> Table<T> {
     }
 
     /// Iterate entries as `(id, entry)` pairs, in insertion order.
-    pub fn iter(&self) -> impl Iterator<Item = (&Id<T>, &T)> {
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = (&Id<T>, &T)> {
         self.content.iter()
     }
 
     /// Mutably iterate entries as `(id, entry)` pairs, in insertion order.
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&Id<T>, &mut T)> {
+    pub fn iter_mut(&mut self) -> impl DoubleEndedIterator<Item = (&Id<T>, &mut T)> {
         self.content.iter_mut()
     }
 

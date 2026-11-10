@@ -53,6 +53,12 @@ impl<'a> HintLine<'a> {
                 match popup {
                     Popup::Menu(..) | Popup::CreateBranch(..) | Popup::Confirm(..) => {}
                     Popup::Help(..) | Popup::Snake(..) => {}
+                    Popup::Table(..) => {
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind(UP_DOWN, "Select"));
+                        left.push(Span::from(MID_DOT));
+                        left.extend(left_keybind("Enter", "Player or companion"));
+                    }
                     Popup::Search(..) => {
                         left.push(Span::from(MID_DOT));
                         left.extend(left_keybind(UP_DOWN, "Select"));
@@ -309,12 +315,15 @@ fn chat_keybinds(state: &AppState, anchor: &CheckpointId) -> Vec<(&'static str, 
         }
         Awaiting::Commit { .. } if typed => vec![("Enter", "Discuss")],
         Awaiting::Commit { .. } => vec![("Enter", "Confirm")],
-        Awaiting::Kickoff { .. } if typed => vec![("Enter", "Begin using custom message")],
+        Awaiting::Kickoff { .. } if typed && state.data.session.takes_text(anchor) => {
+            vec![("Enter", "Begin using custom message")]
+        }
         Awaiting::Kickoff { .. } => vec![("Enter", "Begin")],
         Awaiting::Recover { auto: false, .. } => {
             vec![("Enter", "Retry"), ("Ctrl+Z", "Undo")]
         }
         Awaiting::Recover { .. } => vec![("Enter", "Retry")],
+        Awaiting::Resolve { .. } => vec![("Enter", "Continue")],
         Awaiting::Nothing => vec![("Ctrl+Z", "Undo")],
     }
 }

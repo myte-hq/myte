@@ -129,6 +129,11 @@ impl Clock {
         Ok(())
     }
 
+    /// The seconds from `earlier` to this clock. Negative when `earlier` is later.
+    pub fn seconds_since(&self, earlier: &Clock) -> i64 {
+        self.to_seconds() - earlier.to_seconds()
+    }
+
     /// Seconds since the start of year 0.
     fn to_seconds(&self) -> i64 {
         i64::from(self.year) * Unit::Year.seconds() as i64
@@ -454,7 +459,7 @@ command! {
         /// Time to add: numbers with units, separated by spaces. Units: `y` years, `mo` months
         /// of 30 days, `d` days, `h` hours, `m` minutes, `s` seconds. Each unit at most once.
         /// For example `2d 6h 30m`.
-        by: TimeSpan,
+        pub by: TimeSpan,
     },
     description = "Move the in-world clock forward by a time span. To move it back, use set_clock.",
     icon = [icons::clock(), icons::forward()],

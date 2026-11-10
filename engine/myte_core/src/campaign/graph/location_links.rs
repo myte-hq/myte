@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Campaign;
+use crate::campaign::clock::TimeSpan;
 use crate::campaign::graph::{GraphError, require};
 use crate::campaign::lore::location::Location;
 use crate::command::command;
@@ -20,6 +21,8 @@ pub type LocationLinks = Adjacency<Location, LocationLink>;
 pub struct LocationLink {
     /// Distance narration for travel descriptions.
     pub distance: TextField,
+    /// The in-world time of a trip along this link, in either direction.
+    pub travel: TimeSpan,
 }
 
 pub enum ConnectLocationOutput {
@@ -46,8 +49,12 @@ command! {
         right: Id<Location>,
         /// Distance narration for travel descriptions.
         distance: TextField,
+        /// The in-world time of a trip along the link: numbers with units, for example `20m`
+        /// or `1d 4h`. Units: `y`, `mo`, `d`, `h`, `m`, `s`. Moves of the party advance the
+        /// clock by this time.
+        travel: TimeSpan,
     },
-    description = "Connect two locations with a given travel distance.",
+    description = "Connect two locations with a travel distance and a travel time.",
     icon = [icons::location(), icons::link(), icons::location()],
     output = ConnectLocationOutput,
     error = GraphError,
@@ -79,6 +86,7 @@ impl ConnectLocations {
             args.right,
             LocationLink {
                 distance: args.distance,
+                travel: args.travel,
             },
         );
 

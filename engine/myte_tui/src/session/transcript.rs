@@ -60,7 +60,9 @@ pub fn message_bytes(message: &Message) -> usize {
         Message::User { content } => content
             .iter()
             .map(|item| match item {
-                UserContent::Text { text } | UserContent::Note { text } => text.len(),
+                UserContent::Text { text }
+                | UserContent::Note { text }
+                | UserContent::Action { text, .. } => text.len(),
                 UserContent::ToolResult { result } => (result.content.iter())
                     .map(|ToolResultContent::Text { text }| text.len())
                     .sum(),

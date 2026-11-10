@@ -98,6 +98,7 @@ impl Hub {
             Action::Delete => Some(Effect::AskDeleteCheckpoint(anchor.clone())),
             Action::Edit(Edit::Type('a')) => Some(Effect::Show(Pane::Agents(anchor.clone()))),
             Action::Edit(Edit::Type('s')) => Some(Effect::StartSnake),
+            Action::Edit(Edit::Type('t')) => Some(Effect::OpenTable),
             _ => None,
         }
     }
@@ -205,6 +206,7 @@ fn render_keys(locked: bool, root: bool) -> Vec<Line<'static>> {
         ("Tab", "Timeline of agent actions"),
         ("a", "List of agent runs"),
         ("c", "Create Branch"),
+        ("t", "Table: players and companions"),
     ];
     match (locked, root) {
         (true, _) => {}
@@ -443,6 +445,7 @@ fn awaiting_label(awaiting: &Awaiting) -> Span<'static> {
         Awaiting::FollowUp => "a follow-up".yellow(),
         Awaiting::Choice { .. } => "a choice".cyan(),
         Awaiting::Commit { .. } => "a confirm".green(),
+        Awaiting::Resolve { .. } => "the dungeon master".red(),
         Awaiting::Kickoff { .. } => "the kickoff".magenta(),
         Awaiting::Recover { .. } => "a recovery".red(),
         Awaiting::Nothing => "nothing".dark_gray(),

@@ -2,7 +2,7 @@ use myte_core::icons;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
-use myte_dm::session::{Author, Awaiting, FailureCause, Reply};
+use myte_dm::session::{Author, Awaiting, FailureCause, GameMode, PLAY_MESSAGE_CAP, Reply};
 use myte_dm::tools::WorkerId;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
@@ -164,6 +164,8 @@ impl MainChat {
                 _ => None,
             };
         }
+        let takes_text = data.session.takes_text(anchor);
+        let cap = text_cap(data, anchor);
         let draft = self.draft_mut(anchor);
         match action {
             Action::Submit => draft.on_enter(awaiting),
@@ -172,19 +174,19 @@ impl MainChat {
             {
                 draft.on_enter(awaiting)
             }
-            Action::Edit(edit) if awaiting.accepts_text() => {
-                draft.input.process(edit);
+            Action::Edit(edit) if takes_text => {
+                draft.input.process_capped(edit, cap);
                 None
             }
-            Action::Caret(caret) if awaiting.accepts_text() => {
+            Action::Caret(caret) if takes_text => {
                 draft.input.move_caret(caret);
                 None
             }
-            Action::Select(Select::Left) if awaiting.accepts_text() => {
+            Action::Select(Select::Left) if takes_text => {
                 draft.input.move_caret(Caret::Left);
                 None
             }
-            Action::Select(Select::Right) if awaiting.accepts_text() => {
+            Action::Select(Select::Right) if takes_text => {
                 draft.input.move_caret(Caret::Right);
                 None
             }
@@ -280,7 +282,9 @@ impl Draft {
                 .map(|picked| Reply::Choice { picked }),
             Awaiting::Choice { .. } => None,
             Awaiting::Commit { .. } => Some(Reply::Confirm),
-            Awaiting::Kickoff { .. } | Awaiting::Recover { .. } => Some(Reply::Continue),
+            Awaiting::Kickoff { .. } | Awaiting::Recover { .. } | Awaiting::Resolve { .. } => {
+                Some(Reply::Continue)
+            }
         }
     }
 }
@@ -323,7 +327,9 @@ impl MainChat {
                 width,
             )
         };
-        let takes_text = !locked && awaiting.accepts_text();
+        let takes_text = !locked && data.session.takes_text(anchor);
+        let counter = text_cap(data, anchor)
+            .map(|cap| format!(" {}/{cap} ", draft.input.text.chars().count()));
         let (input_lines, input_cursor) = if takes_text {
             wrap_input(&draft.input, width)
         } else {
@@ -357,7 +363,7 @@ impl MainChat {
                 Color::Gray
             };
             frame.render_widget(
-                build_input_field(input_lines, input_border_color),
+                build_input_field(input_lines, input_border_color, counter),
                 input_area,
             );
         }
@@ -439,9 +445,24 @@ fn awaiting_lines(
                 Text::from(choice_lines(choices, *multiple_choice, choice, overridden)),
             )
         }
-        Awaiting::Commit { action } => (
+        Awaiting::Commit { proposal } => (
             vec!["Proposed action".green().bold()],
-            Text::from(action.to_string()),
+            Text::from(format!(
+                "{} {}\nConfirm to hand it to the Dungeon Master, or write to discuss it.",
+                proposal.action.action.icon(),
+                proposal.text
+            )),
+        ),
+        Awaiting::Resolve { proposal } => (
+            vec!["Dungeon Master".red().bold()],
+            Text::from(match proposal {
+                Some(proposal) => format!(
+                    "Resolves: {}\nPress Enter to continue the turn. The Dungeon Master takes no text.",
+                    proposal.text
+                ),
+                None => "Plays the world turn. Press Enter to continue. The Dungeon Master takes no text."
+                    .to_string(),
+            }),
         ),
         Awaiting::Kickoff {
             context,
@@ -743,10 +764,22 @@ fn wrap_input_line(line: &str, offset: usize, width: usize, rows: &mut Vec<Range
     rows.push(offset + row_start..offset + line.len());
 }
 
-fn build_input_field(input_lines: Vec<Line<'_>>, border_color: Color) -> impl Widget {
-    Paragraph::new(Text::from(input_lines)).block(
-        Block::new()
-            .borders(Borders::TOP)
-            .border_style(Style::default().fg(border_color)),
-    )
+fn build_input_field(
+    input_lines: Vec<Line<'_>>,
+    border_color: Color,
+    counter: Option<String>,
+) -> impl Widget {
+    let mut block = Block::new()
+        .borders(Borders::TOP)
+        .border_style(Style::default().fg(border_color));
+    if let Some(counter) = counter {
+        block = block.title_top(Line::from(counter.gray()).right_aligned());
+    }
+    Paragraph::new(Text::from(input_lines)).block(block)
+}
+
+/// The cap on typed text of a checkpoint: [`PLAY_MESSAGE_CAP`] in play mode, else none.
+fn text_cap(data: &AppData, anchor: &CheckpointId) -> Option<usize> {
+    let checkpoint = data.session.tree.get(anchor)?;
+    matches!(checkpoint.mode, GameMode::Play).then_some(PLAY_MESSAGE_CAP)
 }

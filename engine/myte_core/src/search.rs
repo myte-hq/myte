@@ -7,11 +7,13 @@ use crate::command::query;
 use crate::document::{Document, Print};
 use crate::entry::Category;
 use crate::icons;
+use crate::sight::{Access, Sight, Viewer};
 use crate::text::{Label, Mentions};
 
 query! {
-    /// Command: Search the campaign for entries by matching text or using filters
-    pub struct Search,
+    /// Command: Search the campaign for entries by matching text or using filters.
+    /// A character viewer finds only the entries and fields that [`Sight`] shows it.
+    pub struct Search { pub viewer: Viewer },
     args = {
         /// Search is filtered by entries with content or metadata text matching `text` as a substring.
         #[serde(default)]
@@ -53,8 +55,24 @@ impl Search {
         }
     }
 
+    pub fn new(viewer: Viewer) -> Self {
+        Self { viewer }
+    }
+
     fn read<'c>(&self, args: SearchArgs, c: &'c Campaign) -> Result<SearchResults<'c>, Infallible> {
         let needle = args.text.as_deref().map(str::to_lowercase);
+        if self.viewer != Viewer::Omniscient {
+            let sight = Sight::new(c, self.viewer.clone());
+            let hits = (c.lore.iter())
+                .filter(|(id, _)| args.includes(&id.kind().category()))
+                .filter(|(id, _)| sight.access(id) > Access::Hidden)
+                .filter(|(id, _)| match &needle {
+                    Some(needle) => sight.mentions(c, id, needle),
+                    None => true,
+                })
+                .collect();
+            return Ok(SearchResults { hits });
+        }
         let hits = c
             .lore
             .iter()

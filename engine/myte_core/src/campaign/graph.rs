@@ -222,7 +222,8 @@ mod tests {
         let mut c = Campaign::default();
         let region = Region {
             name: NameField::new("Northreach".into()),
-            description: None,
+            visual: None,
+            social: None,
         }
         .insert_new(&mut c);
         let tavern = Location {

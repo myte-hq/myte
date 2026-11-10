@@ -7,11 +7,18 @@
 //!   the same for each agent of the round. `null` when the session owner sends none.
 //! - `extra`: the size and the outline of the extra context, see
 //!   [`ExtraSummary`](crate::extra::ExtraSummary). `null` when the round has none.
+//! - `table`: the [`TableView`](crate::table::TableView) of a play round. `null` in other rounds.
+//!
+//! `scene_view(dm=false, omniscient=false)` renders the [scene view](myte_core::view::scene)
+//! for the active slot of the table: a seat slot sees as its character, the World slot and a
+//! round with no table see all. `dm` adds the Dungeon Master section, `omniscient` sees all.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use myte_core::document::Document;
+use myte_core::sight::Viewer;
+use myte_core::view::scene::{SceneLens, scene_view};
 use myte_core::view::{self, CampaignView};
 use tera::Tera;
 
@@ -32,6 +39,8 @@ pub fn create_tera_instance(templates: &Templates, state: &RoundState) -> tera::
         render_campaign_view(view::house_rules, state),
     );
 
+    tera.register_function("scene_view", render_scene_view(state));
+
     // Templates need function references etc to exist in the tera instance first.
     templates.register_all(&mut tera)?;
     Ok(tera)
@@ -44,6 +53,7 @@ pub fn create_round_context(input: &PromptInput, extra: Option<&ExtraContext>) -
     tera_cx.insert("mode", &input.mode);
     tera_cx.insert("session", &input.session);
     tera_cx.insert("extra", &extra.map(ExtraContext::summary));
+    tera_cx.insert("table", &input.table);
     tera_cx
 }
 
@@ -104,5 +114,39 @@ where
             view.campaign_view(campaign, &mut doc);
             doc.render_markdown(1)
         })
+    }
+}
+
+/// The tera function `scene_view`, see the [module docs](self).
+fn render_scene_view(state: &RoundState) -> impl tera::Function<tera::TeraResult<String>> {
+    let state = state.clone();
+    move |args: tera::Kwargs, _: &tera::State| {
+        let flag = |name: &str| -> tera::TeraResult<bool> {
+            Ok(args.get::<bool>(name)?.unwrap_or(false))
+        };
+        let dm = flag("dm")?;
+        let omniscient = flag("omniscient")?;
+        let table = state.play().table;
+        Ok(state.with_campaign(|campaign| {
+            let viewer = match table.as_ref().and_then(|t| t.active.character()) {
+                Some(character) if !omniscient => Viewer::Character(character.clone()),
+                _ => Viewer::Omniscient,
+            };
+            let heading = table.as_ref().map(|t| {
+                let next = crate::table::next_slot(t, campaign);
+                format!(
+                    "{} · next: {}",
+                    t.active.label(campaign),
+                    next.label(campaign)
+                )
+            });
+            let lens = SceneLens {
+                viewer,
+                dm,
+                seats: table.as_ref().map(|t| t.seats()).unwrap_or_default(),
+                heading,
+            };
+            scene_view(campaign, &lens)
+        }))
     }
 }

@@ -21,6 +21,7 @@ pub mod prompt;
 pub mod provider;
 pub mod round;
 pub mod session;
+pub mod table;
 pub mod templating;
 pub mod tools;
 pub mod usage;

@@ -38,7 +38,8 @@ use std::sync::Arc;
 use myte_dm::message::{
     AssistantContent, Message, Reasoning, ToolCall, ToolResult, ToolResultContent, UserContent,
 };
-use myte_dm::session::split_note;
+use myte_dm::persona::masters::DUNGEON_MASTER;
+use myte_dm::session::{GameMode, split_note};
 use myte_dm::tools::{WorkerId, find_cmd_stamp};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan;
@@ -104,6 +105,9 @@ struct ViewKey {
     show_tool_calls: bool,
     show_reasoning: bool,
     reveal: Option<Reveal>,
+    /// The public channel of play mode: a round of the Dungeon Master in the slim view shows
+    /// only its text, with no tool call and no thinking rows.
+    public: bool,
 }
 
 impl ViewKey {
@@ -113,7 +117,17 @@ impl ViewKey {
             show_tool_calls: data.detail.tool_calls(),
             show_reasoning: data.detail.reasoning(),
             reveal,
+            public: false,
         }
+    }
+
+    /// The key for a round of `persona` on a checkpoint in `mode`, see [`ViewKey::public`].
+    fn of_round(self, mode: &GameMode, persona: Option<&str>, target: Option<&WorkerId>) -> Self {
+        let public = !self.show_tool_calls
+            && matches!(mode, GameMode::Play)
+            && target.is_none()
+            && persona == Some(DUNGEON_MASTER);
+        Self { public, ..self }
     }
 
     /// The key for the round in `slot`. A reveal changes the lines of its own round only,
@@ -468,6 +482,9 @@ impl TranscriptView {
             .tree
             .get(anchor)
             .map_or(&[][..], Checkpoint::nodes);
+        let mode = (data.session.tree.get(anchor))
+            .map(|c| c.mode.clone())
+            .unwrap_or_default();
         let rounds = nodes
             .iter()
             .filter_map(|node| node.round().map(|round| (node.id(), round)));
@@ -484,7 +501,12 @@ impl TranscriptView {
                 ..Layout::default()
             };
             for (id, round) in rounds {
-                let round_view = view.at(layout.nodes.len());
+                let persona = round.transcript.context.as_ref().map(|c| c.persona.as_str());
+                let round_view = (view.at(layout.nodes.len())).of_round(
+                    &mode,
+                    persona,
+                    self.target.as_ref(),
+                );
                 let rendered = self
                     .rounds
                     .entry((id.clone(), round_view))
@@ -503,13 +525,15 @@ impl TranscriptView {
 
         let live = data.session.cursor == *anchor;
         let revision = live.then(|| data.streaming.revision());
-        let live_view = view.at(self.live_slot());
+        let live_persona = data.streaming.context(None).map(|c| c.persona.as_str());
+        let live_view =
+            (view.at(self.live_slot())).of_round(&mode, live_persona, self.target.as_ref());
         self.live.sync(revision, live_view, || {
             data.streaming.active_chat(self.target.as_ref())
         });
 
         #[cfg(debug_assertions)]
-        self.audit(data, nodes, live, view);
+        self.audit(data, nodes, live, view, &mode);
     }
 
     /// Debug builds only: render cached parts again with no cache, and panic when they
@@ -523,6 +547,7 @@ impl TranscriptView {
         checkpoint: &[crate::session::checkpoint::Node],
         live: bool,
         view: ViewKey,
+        mode: &GameMode,
     ) {
         let target = self.target.as_ref();
         let turn = self.audits;
@@ -534,7 +559,8 @@ impl TranscriptView {
             } else {
                 &[]
             };
-            let live_view = view.at(self.live_slot());
+            let live_persona = data.streaming.context(None).map(|c| c.persona.as_str());
+            let live_view = (view.at(self.live_slot())).of_round(mode, live_persona, target);
             let fresh = build_blocks(messages, live_view, &mut Spare::new());
             assert!(
                 (fresh.iter().map(|block| &block.lines)).eq(self
@@ -558,12 +584,13 @@ impl TranscriptView {
         }
         let slot = turn % nodes.len();
         let id = &nodes[slot];
-        let view = view.at(slot);
         let round = checkpoint
             .iter()
             .find(|node| node.id() == id)
             .and_then(|node| node.round())
             .expect("the layout lists the round nodes of the anchor checkpoint");
+        let persona = round.transcript.context.as_ref().map(|c| c.persona.as_str());
+        let view = view.at(slot).of_round(mode, persona, target);
         let fresh = round_lines(round, target, view, &mut Spare::new());
         let cached = &self.rounds[&(id.clone(), view)];
         assert!(
@@ -806,7 +833,9 @@ fn items(messages: &[Message]) -> Vec<Item<'_>> {
             Message::User { content } => out.extend(content.iter().filter_map(|item| {
                 match item {
                     UserContent::Text { text } => Some(Item::UserText(text)),
-                    UserContent::Note { text } => Some(Item::Note(text)),
+                    UserContent::Note { text } | UserContent::Action { text, .. } => {
+                        Some(Item::Note(text))
+                    }
                     UserContent::ToolResult { result } => (!calls
                         .contains_key(result.internal_call_id.as_str()))
                     .then_some(Item::Result(result)),
@@ -893,6 +922,7 @@ impl Item<'_> {
     fn lines(&self, view: ViewKey) -> Vec<Line<'static>> {
         let width = view.width.into();
         match self {
+            Item::ToolCall(..) | Item::Reasoning(_) | Item::Result(_) if view.public => Vec::new(),
             Item::System(text) | Item::Text(text) => {
                 markdown::wrapped(text, width, Style::default())
             }

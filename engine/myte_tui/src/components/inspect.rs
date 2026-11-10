@@ -79,7 +79,7 @@ impl InspectView {
 /// The `inspect` tool output for `id`, rendered as markdown.
 pub fn inspect_lines(campaign: &Campaign, id: &LoreId, width: usize) -> Vec<Line<'static>> {
     let args = InspectArgs { id: id.clone() };
-    let inspection = Inspect
+    let inspection = Inspect::default()
         .query(args, campaign)
         .unwrap_or_else(|never| match never {});
     let mut doc = Document::new();
