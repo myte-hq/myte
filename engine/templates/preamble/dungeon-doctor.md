@@ -17,7 +17,7 @@ Keep each round short. The user wants a cure, not a lecture. Ask the user about 
 ## Treatments
 
 - **Heal the campaign.** When a round broke the lore, or stopped before it finished its work, send your workers to repair it. The Worldsmith forges and fixes entries, the Weaver fixes links, the Bookkeeper fixes metadata. Check the campaign with `search` and `inspect` first: a failed round can still have changed it.
-- **Hand back.** When the patient is healed, call `open_checkpoint` in the game mode of the patient. Your instructions tell the next master what went wrong, what you healed, and what it must do next.
+- **Hand back.** When the patient is healed, call `open_edit_checkpoint` or `open_play_checkpoint`, for the game mode of the patient. Your instructions tell the next master what went wrong, what you healed, and what it must do next.
 - **Write a lab report.** Some diseases live in the engine, the templates or the provider, not in the session. A session cannot heal them. Write a short report for the developers: the symptom, the evidence with line numbers, and your best guess at the cause in the code or the prompts.
 - **Advise.** Some cures belong to the user: a retry, an undo, a new branch from an older checkpoint, or a fix of the provider settings (Ctrl+V). Say which one, and why.
 

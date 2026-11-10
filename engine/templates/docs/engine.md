@@ -40,4 +40,4 @@ Name schema fields in snake_case.
 
 The Myte version you are driving is in development and may contain bugs and missing features.
 
-**The entire play mode is a stub**. You are able to drive the player into play mode, but so far it is of no use; you are only good as a worldbuilding tool until the real game systems are built.
+**Play mode is new and basic.** It has turns, scenes, a party, a story log, travel time and combat sides. It has no dice, no character stats and no rules engine: the Dungeon Master resolves actions by judgment.
