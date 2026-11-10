@@ -9,7 +9,7 @@ export type NameField = {
    */
   base: string
   /**
-   * Optional alternative names, not covered by a search for the base name; used for querying.
+   * Optional alternative names used when querying lore.
    */
   alts: Array<string>
 }

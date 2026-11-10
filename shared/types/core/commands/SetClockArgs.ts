@@ -10,27 +10,27 @@ export type SetClockArgs = {
    */
   era?: LineField | null
   /**
-   * Can be zero or negative. Omit to keep.
+   * Can be zero or negative. Omit to keep. Required when the clock is unset.
    */
   year?: number | null
   /**
-   * 1 to 12. Omit to keep.
+   * 1 to 12. Omit to keep. Required when the clock is unset.
    */
   month?: number | null
   /**
-   * 1 to 30. Omit to keep.
+   * 1 to 30. Omit to keep. Required when the clock is unset.
    */
   day?: number | null
   /**
-   * 0 to 23. Omit to keep.
+   * 0 to 23. Omit to keep. Defaults to 0 when the clock is unset.
    */
   hour?: number | null
   /**
-   * 0 to 59. Omit to keep.
+   * 0 to 59. Omit to keep. Defaults to 0 when the clock is unset.
    */
   minute?: number | null
   /**
-   * 0 to 59. Omit to keep.
+   * 0 to 59. Omit to keep. Defaults to 0 when the clock is unset.
    */
   second?: number | null
 }

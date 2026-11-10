@@ -3,7 +3,10 @@ import type { Brief } from "./Brief"
 import type { Clock } from "./Clock"
 import type { HouseRule } from "./HouseRule"
 import type { Lorebook } from "./Lorebook"
+import type { Member } from "./Member"
 import type { Metadata } from "./Metadata"
+import type { Scene } from "./Scene"
+import type { SceneRecord } from "./SceneRecord"
 import type { Table } from "./Table"
 import type { WorldGraph } from "./WorldGraph"
 
@@ -20,9 +23,9 @@ export type Campaign = {
    */
   brief: Brief
   /**
-   * The in-world date and time.
+   * The in-world date and time. `None` until `set_clock` seeds it.
    */
-  clock: Clock
+  clock: Clock | null
   /**
    * House rules the DM and players should uphold.
    */
@@ -39,4 +42,16 @@ export type Campaign = {
    * Structured metadata for lorebook entries.
    */
   meta: Metadata
+  /**
+   * The characters of the party.
+   */
+  party: Table<Member>
+  /**
+   * The scene that plays now. A new campaign has none.
+   */
+  scene: Scene | null
+  /**
+   * Closed scenes, oldest first.
+   */
+  story: Table<SceneRecord>
 }

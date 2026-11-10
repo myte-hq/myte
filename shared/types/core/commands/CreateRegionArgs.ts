@@ -11,7 +11,11 @@ export type CreateRegionArgs = {
    */
   name: NameField
   /**
-   * Key regional characteristics - climate, landscape, nature, population
+   * Visual region description. Landscape, climate, nature, scale.
    */
-  description?: TextField | null
+  visual?: TextField | null
+  /**
+   * Social region description. Population, rule, customs.
+   */
+  social?: TextField | null
 }

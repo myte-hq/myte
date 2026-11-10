@@ -4,6 +4,7 @@ import type { Awaiting } from "./Awaiting"
 import type { GameMode } from "./GameMode"
 import type { Message } from "./Message"
 import type { Reply } from "./Reply"
+import type { TableView } from "./TableView"
 
 /**
  * Everything a round needs. The engine keeps no session state, so the backend sends it all
@@ -32,6 +33,10 @@ export type PromptInput = {
    * Templates read them as `session`, see [`crate::templating`]. `null` when there are none.
    */
   session: unknown
+  /**
+   * The table facts of a play prompt. Play mode requires it. Edit and debug prompts leave it out.
+   */
+  table?: TableView
   /**
    * A long text for the agents to read in slices, for example the record of a checkpoint.
    * It does not go into a context window. See [`crate::extra`].
