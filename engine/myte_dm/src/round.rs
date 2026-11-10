@@ -49,7 +49,7 @@ struct StateInner {
     mutated: bool,
     play: PlayFacts,
     /// The clock at the start of the round.
-    start_clock: Clock,
+    start_clock: Option<Clock>,
 }
 
 /// The play facts of a round. The harness sets them once, at the start of the round.
@@ -92,7 +92,10 @@ impl RoundState {
     /// The seconds that the clock moved forward in this round, by any command.
     pub fn clock_advance(&self) -> u64 {
         let inner = self.0.lock().unwrap();
-        inner.campaign.clock.seconds_since(&inner.start_clock).max(0) as u64
+        match (&inner.campaign.clock, &inner.start_clock) {
+            (Some(now), Some(start)) => now.seconds_since(start).max(0) as u64,
+            _ => 0,
+        }
     }
 
     /// Invoke a command, potentially modifying the stored campaign.

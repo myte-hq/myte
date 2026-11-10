@@ -100,7 +100,11 @@ impl View<'_> {
         let c = self.c;
         let heading = self.lens.heading.as_deref().unwrap_or("Scene");
         let _ = writeln!(out, "## {heading}\n");
-        let _ = writeln!(out, "**Time**: {}  ", c.clock);
+        let time = match &c.clock {
+            Some(clock) => clock.to_string(),
+            None => "unset".to_string(),
+        };
+        let _ = writeln!(out, "**Time**: {time}  ");
         let Some(scene) = &c.scene else {
             let _ = writeln!(out, "**Scene**: none. No scene is open.\n");
             return;

@@ -83,14 +83,9 @@ impl<M> CheckpointTool<M> {
 }
 
 /// Why the campaign cannot start play mode, if it cannot.
-pub fn play_blocker(campaign: &myte_core::Campaign) -> Option<&'static str> {
-    if campaign.scene.is_none() {
-        return Some("the campaign has no open scene: open one with set_scene first");
-    }
-    if campaign.party.iter().next().is_none() {
-        return Some("the party has no members: add them with join_party first");
-    }
-    None
+/// See [`Readiness`](myte_core::sim::readiness::Readiness).
+pub fn play_blocker(campaign: &myte_core::Campaign) -> Option<String> {
+    myte_core::sim::readiness::Readiness::of(campaign).blocker()
 }
 
 impl<M: CheckpointMode> Tool for CheckpointTool<M> {

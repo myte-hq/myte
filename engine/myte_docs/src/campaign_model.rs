@@ -33,8 +33,9 @@
 //!
 //! [`Clock`](myte_core::campaign::clock::Clock) holds an optional `era` name for flavor, and `year`,
 //! `month`, `day`, `hour`, `minute`, `second`. The calendar is uniform: 12 months of
-//! 30 days, 24-hour days. The Lore Master sets fields with `set_clock` and moves time
-//! forward with `advance_clock`, which takes a
+//! 30 days, 24-hour days. A new campaign has no clock. The first `set_clock` seeds it and
+//! needs a date. Play needs a seeded clock. The Lore Master sets fields with `set_clock` and
+//! moves time forward with `advance_clock`, which takes a
 //! [`TimeSpan`](myte_core::campaign::clock::TimeSpan) such as `2d 6h 30m`.
 //! Units: `y`, `mo`, `d`, `h`, `m`, `s`.
 //!

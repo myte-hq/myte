@@ -115,8 +115,8 @@ pub struct Campaign {
     pub version: Version<VERSION>,
     /// Campaign-wide direction and tone settings.
     pub brief: Brief,
-    /// The in-world date and time.
-    pub clock: Clock,
+    /// The in-world date and time. `None` until `set_clock` seeds it.
+    pub clock: Option<Clock>,
     /// House rules the DM and players should uphold.
     pub rules: Table<HouseRule>,
     /// The authored world content.

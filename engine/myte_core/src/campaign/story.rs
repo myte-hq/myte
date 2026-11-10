@@ -114,6 +114,11 @@ impl Campaign {
         require_text(&mut issues, "outcome", &entry.outcome);
         check(issues)?;
         require_scene(self)?;
+        let Some(at) = self.clock.clone() else {
+            return Err(PlayError::rejected(
+                "The clock is unset, so the log has no time. Seed it with set_clock first.",
+            ));
+        };
         check_refs(self, &entry.actor, &entry.refs, entry.witnesses.as_deref())?;
         let mut witnesses = match entry.witnesses {
             Some(witnesses) => witnesses,
@@ -132,7 +137,7 @@ impl Campaign {
         }
         let witnesses = unique;
         let entry = LogEntry {
-            at: self.clock.clone(),
+            at,
             actor: entry.actor,
             action: entry.action,
             outcome: entry.outcome,

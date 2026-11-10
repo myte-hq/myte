@@ -1,5 +1,8 @@
 //! In-world date and time of a campaign.
 //!
+//! A new campaign has no clock: [`Campaign::clock`] is `None` until `set_clock` seeds it
+//! with a date. Play needs a seeded clock.
+//!
 //! The calendar is uniform: a year has 12 months, a month has 30 days, a day has 24 hours.
 //! So every [`TimeSpan`] converts to an exact number of seconds, and "one month" always has
 //! the same length. The [`Clock`] stores the date parts, not a count of seconds, so a later
@@ -175,6 +178,8 @@ impl Print for Clock {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClockError {
+    #[error("The clock is unset. Seed it with set_clock first. The campaign was not modified.")]
+    Unset,
     /// The args failed validation. The campaign was not modified.
     #[error("{0}")]
     Validation(Issues),
@@ -376,20 +381,21 @@ command! {
         #[serde(default, skip_serializing_if = "Patch::is_keep")]
         #[ts(optional = nullable)]
         era: Patch<Option<LineField>>,
-        /// Can be zero or negative. Omit to keep.
+        /// Can be zero or negative. Omit to keep. Required when the clock is unset.
         year: Option<i32>,
-        /// 1 to 12. Omit to keep.
+        /// 1 to 12. Omit to keep. Required when the clock is unset.
         month: Option<u8>,
-        /// 1 to 30. Omit to keep.
+        /// 1 to 30. Omit to keep. Required when the clock is unset.
         day: Option<u8>,
-        /// 0 to 23. Omit to keep.
+        /// 0 to 23. Omit to keep. Defaults to 0 when the clock is unset.
         hour: Option<u8>,
-        /// 0 to 59. Omit to keep.
+        /// 0 to 59. Omit to keep. Defaults to 0 when the clock is unset.
         minute: Option<u8>,
-        /// 0 to 59. Omit to keep.
+        /// 0 to 59. Omit to keep. Defaults to 0 when the clock is unset.
         second: Option<u8>,
     },
     description = "Set the in-world date and time, and the era. Fields you omit keep their value. \
+                   A new campaign has no clock: the first call seeds it, and needs year, month and day. \
                    The calendar has 12 months of 30 days and 24-hour days.",
     icon = [icons::edit(), icons::clock()],
     output = String,
@@ -427,7 +433,25 @@ impl SetClock {
     }
 
     fn apply(&self, args: SetClockArgs, c: &mut Campaign) -> Result<String, ClockError> {
-        let mut clock = c.clock.clone();
+        let mut clock = match &c.clock {
+            Some(clock) => clock.clone(),
+            None => {
+                let mut issues = Issues::new();
+                for (name, given) in [
+                    ("year", args.year.is_some()),
+                    ("month", args.month.is_some()),
+                    ("day", args.day.is_some()),
+                ] {
+                    if !given {
+                        issues.add(name, "is required to seed an unset clock");
+                    }
+                }
+                if !issues.is_empty() {
+                    return Err(ClockError::Validation(issues));
+                }
+                Clock::default()
+            }
+        };
         if let Some(era) = args.era.0 {
             clock.era = era;
         }
@@ -443,11 +467,12 @@ impl SetClock {
         if !issues.is_empty() {
             return Err(ClockError::Validation(issues));
         }
-        if clock == c.clock {
-            return Ok("The clock did not change.".to_string());
-        }
-        let report = format!("Clock set from {} to {clock}.", c.clock);
-        c.clock = clock;
+        let report = match &c.clock {
+            Some(old) if old == &clock => return Ok("The clock did not change.".to_string()),
+            Some(old) => format!("Clock set from {old} to {clock}."),
+            None => format!("Clock seeded at {clock}."),
+        };
+        c.clock = Some(clock);
         Ok(report)
     }
 }
@@ -475,10 +500,10 @@ impl AdvanceClock {
     }
 
     fn apply(&self, args: AdvanceClockArgs, c: &mut Campaign) -> Result<String, ClockError> {
-        let mut clock = c.clock.clone();
+        let mut clock = c.clock.clone().ok_or(ClockError::Unset)?;
         clock.advance(args.by)?;
         let report = format!("Clock advanced by {} to {clock}.", args.by);
-        c.clock = clock;
+        c.clock = Some(clock);
         Ok(report)
     }
 }

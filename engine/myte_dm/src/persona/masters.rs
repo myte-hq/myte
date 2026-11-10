@@ -40,6 +40,7 @@ pub fn lore_master() -> Persona {
     .with_doc(TemplateRef::from("docs/delegation.md"))
     .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/session.md"))
+    .with_doc(TemplateRef::from("docs/readiness.md"))
     .with_doc(TemplateRef::from("docs/campaign.md"))
     .with_doc(TemplateRef::from("docs/scene-dm.md"))
     .with_lookups()

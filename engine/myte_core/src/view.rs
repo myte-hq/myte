@@ -36,7 +36,10 @@ pub fn brief<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
 /// View of the campaign clock and the calendar rules.
 pub fn clock<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
     doc.section("Clock", |doc| {
-        doc.print(&c.clock);
+        match &c.clock {
+            Some(clock) => doc.print(clock),
+            None => doc.paragraph("Unset. Seed it with `set_clock` before play."),
+        }
         doc.paragraph("Calendar: 12 months of 30 days, 24-hour days.");
     });
 }
@@ -125,6 +128,16 @@ pub fn metadata<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
                 );
             });
         }
+    });
+}
+
+/// View of the play readiness goals, see [`Readiness`](crate::sim::readiness::Readiness).
+pub fn play_readiness<'a>(c: &'a Campaign, doc: &mut Document<'a>) {
+    let readiness = crate::sim::readiness::Readiness::of(c);
+    doc.section("Goals", |doc| {
+        let mut inner = Document::new();
+        inner.print(&readiness);
+        doc.paragraph(inner.render_markdown(0).trim_end().to_string());
     });
 }
 

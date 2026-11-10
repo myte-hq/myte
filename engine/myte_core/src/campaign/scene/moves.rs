@@ -103,7 +103,7 @@ command! {
         travel: Option<TimeSpan>,
     },
     description = "Move party members and the scene to a location. Advances the clock by the travel time \
-                   of the fastest route over location links. Do not also advance the clock for the trip.",
+                   of the fastest route over location links, when the clock is set. Do not also advance the clock for the trip.",
     icon = [icons::party(), icons::travel(), icons::location()],
     output = String,
     error = PlayError,
@@ -141,10 +141,15 @@ impl MoveParty {
             }
         };
 
-        let mut clock = c.clock.clone();
-        clock
-            .advance(travel)
-            .map_err(|error| PlayError::rejected(error.to_string()))?;
+        let clock = match c.clock.clone() {
+            Some(mut clock) => {
+                clock
+                    .advance(travel)
+                    .map_err(|error| PlayError::rejected(error.to_string()))?;
+                Some(clock)
+            }
+            None => None,
+        };
         let mut path = vec![c.location_name(&from)];
         if let Some(route) = &route {
             path.extend(route.iter().map(|l| c.location_name(l)));
@@ -156,12 +161,20 @@ impl MoveParty {
         c.clock = clock;
 
         let names: Vec<_> = members.iter().map(|m| c.character_name(m)).collect();
+        let time = match &c.clock {
+            Some(clock) => format!(
+                "The clock advanced by {travel} ({}). It is now {clock}.",
+                path.join(" → ")
+            ),
+            None => format!(
+                "The trip takes {travel} ({}), but the clock is unset, so no time passed.",
+                path.join(" → ")
+            ),
+        };
         Ok(format!(
-            "{} moved. The scene is at {} now. The clock advanced by {travel} ({}). It is now {}.",
+            "{} moved. The scene is at {} now. {time}",
             names.join(", "),
             path.last().expect("path holds the start"),
-            path.join(" → "),
-            c.clock
         ))
     }
 }

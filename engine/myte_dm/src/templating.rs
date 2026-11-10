@@ -39,6 +39,10 @@ pub fn create_tera_instance(templates: &Templates, state: &RoundState) -> tera::
         render_campaign_view(view::house_rules, state),
     );
 
+    tera.register_function(
+        "play_readiness",
+        render_campaign_view(view::play_readiness, state),
+    );
     tera.register_function("scene_view", render_scene_view(state));
 
     // Templates need function references etc to exist in the tera instance first.
