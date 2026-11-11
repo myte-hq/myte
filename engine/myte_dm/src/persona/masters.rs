@@ -37,6 +37,7 @@ pub fn lore_master() -> Persona {
     // Often-changing templates go last, to improve caching.
     .with_doc(TemplateRef::from("docs/engine.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
+    .with_doc(TemplateRef::from("docs/collaboration.md"))
     .with_doc(TemplateRef::from("docs/delegation.md"))
     .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/session.md"))
@@ -74,6 +75,7 @@ pub fn action_master() -> Persona {
     )
     .with_doc(TemplateRef::from("docs/engine.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
+    .with_doc(TemplateRef::from("docs/collaboration.md"))
     .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/session.md"))
     .with_doc(TemplateRef::from("docs/scene.md"))
@@ -122,6 +124,7 @@ pub fn dungeon_doctor() -> Persona {
     )
     .with_doc(TemplateRef::from("docs/engine.md"))
     .with_doc(TemplateRef::from("docs/masters.md"))
+    .with_doc(TemplateRef::from("docs/collaboration.md"))
     .with_doc(TemplateRef::from("docs/delegation.md"))
     .with_doc(TemplateRef::from("docs/rules.md"))
     .with_doc(TemplateRef::from("docs/clinic.md"))
