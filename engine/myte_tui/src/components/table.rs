@@ -42,8 +42,8 @@ impl Table {
         let campaign = data.session.active_campaign();
         let roster = &data.session.roster;
         let mut lines = vec![
-            Line::from(format!("Seat {}: plays the players.", roster.seat).gray()),
-            Line::from("World: the Dungeon Master plays the companions.".gray()),
+            Line::from("Press Enter on a character to toggle who controls it.".gray()),
+            Line::from("Companions are played by the dungeon master.".gray()),
             Line::default(),
         ];
         let members: Vec<_> = campaign.members().collect();
@@ -58,7 +58,11 @@ impl Table {
                 true => "companion".magenta(),
                 false => "player   ".green(),
             };
-            let name = format!(" {} {}", icons::character(), campaign.character_name(member));
+            let name = format!(
+                " {} {}",
+                icons::character(),
+                campaign.character_name(member)
+            );
             let row = Line::from(vec![role, Span::from(name)]);
             lines.push(match at == self.cursor {
                 true => row.style(SELECTED),
