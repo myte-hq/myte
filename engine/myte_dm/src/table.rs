@@ -1,8 +1,9 @@
 //! The table view: the session facts of a play prompt, as engine types.
 //!
-//! The backend owns seats and the initiative. It builds a [`TableView`] per play prompt and
-//! sends it in [`PromptInput::table`](crate::prompt::PromptInput::table). The view carries ids
-//! only, never world data, so the campaign stays blind to session concerns.
+//! The backend owns seats and the initiative. It builds a [`TableView`] per prompt, in every
+//! mode, and sends it in [`PromptInput::table`](crate::prompt::PromptInput::table). The view
+//! carries ids only, never world data, so the campaign stays blind to session concerns.
+//! Only a play prompt has an active slot.
 //!
 //! A turn belongs to a [`Slot`]: a seat link, or the World. The World slot is the DM seat:
 //! the Dungeon Master resolves the NPCs and the companions there. An *initiative pass* is
@@ -39,15 +40,15 @@ pub enum Slot {
     World,
 }
 
-/// The table facts of one play prompt.
+/// The table facts of one prompt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export_to = "dm/")]
 pub struct TableView {
     /// Seat links in initiative order. The backend drops links to characters that
     /// are not in the party.
     pub initiative: Vec<SeatLink>,
-    /// The slot of the active checkpoint.
-    pub active: Slot,
+    /// The slot of the active checkpoint. `None` outside play mode.
+    pub active: Option<Slot>,
 }
 
 impl Slot {
@@ -95,11 +96,11 @@ fn first_on_screen<'a>(links: impl Iterator<Item = &'a SeatLink>, campaign: &Cam
 }
 
 /// The slot after the active slot: the next on-screen seat link in initiative order,
-/// else World. After World, the next pass starts.
+/// else World. After World, and with no active slot, the next pass starts.
 pub fn next_slot(table: &TableView, campaign: &Campaign) -> Slot {
     match &table.active {
-        Slot::World => table.first_slot(campaign),
-        Slot::Seat { link } => match table.initiative.iter().position(|l| l == link) {
+        None | Some(Slot::World) => table.first_slot(campaign),
+        Some(Slot::Seat { link }) => match table.initiative.iter().position(|l| l == link) {
             Some(index) => first_on_screen(table.initiative[index + 1..].iter(), campaign),
             None => Slot::World,
         },

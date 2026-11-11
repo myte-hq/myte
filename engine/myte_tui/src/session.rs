@@ -443,23 +443,21 @@ impl Session {
         }
     }
 
-    /// The table view of a play checkpoint: the roster as seat links, and the slot of the
-    /// checkpoint. `None` outside play mode.
+    /// The table view of a checkpoint, in any mode: the roster as seat links, and the slot of
+    /// a play checkpoint. Other modes have no slot. `None` for an unknown ID.
     pub fn table_view_at(&self, id: &CheckpointId) -> Option<TableView> {
         let checkpoint = self.tree.get(id)?;
-        if !matches!(checkpoint.mode, GameMode::Play) {
-            return None;
-        }
         let campaign = checkpoint.active_campaign();
-        let initiative = self.roster.initiative(campaign);
         let mut table = TableView {
-            initiative,
-            active: Slot::World,
+            initiative: self.roster.initiative(campaign),
+            active: None,
         };
-        table.active = match &checkpoint.slot {
-            Some(slot) => slot.clone(),
-            None => table.first_slot(campaign),
-        };
+        if matches!(checkpoint.mode, GameMode::Play) {
+            table.active = Some(match &checkpoint.slot {
+                Some(slot) => slot.clone(),
+                None => table.first_slot(campaign),
+            });
+        }
         Some(table)
     }
 
@@ -472,7 +470,7 @@ impl Session {
     pub fn takes_text(&self, id: &CheckpointId) -> bool {
         let table = self.table_view_at(id);
         self.awaiting_at(id)
-            .accepts_text_in(table.as_ref().map(|t| &t.active))
+            .accepts_text_in(table.as_ref().and_then(|t| t.active.as_ref()))
     }
 
     /// The slot of a new play checkpoint under the active checkpoint: the slot after the
@@ -488,7 +486,7 @@ impl Session {
             if let (GameMode::Play, Some(slot)) = (&checkpoint.mode, &checkpoint.slot) {
                 let table = TableView {
                     initiative,
-                    active: slot.clone(),
+                    active: Some(slot.clone()),
                 };
                 return next_slot(&table, campaign);
             }
@@ -496,7 +494,7 @@ impl Session {
         }
         TableView {
             initiative,
-            active: Slot::World,
+            active: None,
         }
         .first_slot(campaign)
     }

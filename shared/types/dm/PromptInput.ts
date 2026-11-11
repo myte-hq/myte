@@ -34,7 +34,7 @@ export type PromptInput = {
    */
   session: unknown
   /**
-   * The table facts of a play prompt. Play mode requires it. Edit and debug prompts leave it out.
+   * The table facts of the prompt. Play mode requires it, with an active slot.
    */
   table?: TableView
   /**

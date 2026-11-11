@@ -46,10 +46,10 @@
 //!   Templates read it as `session`. The reference sends the checkpoint path, the branch position
 //!   and the undone rounds. Facts that change every round change the context documents, which
 //!   come before the chat in a request. This drops the prompt cache of the chat, so keep them stable.
-//! - The table view. The backend projects roster, initiative and the active slot into a
-//!   [`TableView`](myte_dm::table::TableView) in the `table` field of every play mode prompt
-//!   input. The engine rejects a play prompt with no table. The view carries character ids
-//!   only, is rebuilt per prompt, and stays out of edit mode prompts.
+//! - The table view. The backend projects roster and initiative into a
+//!   [`TableView`](myte_dm::table::TableView) in the `table` field of every prompt input.
+//!   Only play prompts set the active slot. The engine rejects a play prompt with no table or
+//!   no slot. The view carries character ids only and is rebuilt per prompt.
 //! - Turn advancement. On [`SessionOp::EndTurn`](myte_dm::session::SessionOp::EndTurn), stamp
 //!   and close the checkpoint, compute [`next_slot`](myte_dm::table::next_slot) and open a play
 //!   child for that slot with a kickoff. A new play checkpoint after an edit pause resumes at
@@ -72,7 +72,7 @@
 //! - A `Reply` to that `Awaiting`: the user input, or `Continue` for a round the backend starts.
 //! - The active checkpoint's completed chat history.
 //! - The active campaign snapshot.
-//! - The session facts, as JSON. Include a fresh table view in play mode prompts.
+//! - The session facts, as JSON, and a fresh table view.
 //!
 //! Pass only finished messages. The harness never receives a partial stream transcript.
 //! The engine rejects a reply that the `Awaiting` does not accept.

@@ -132,7 +132,7 @@
 //! # Turns
 //!
 //! A play checkpoint holds one turn of one [`Slot`], see [`crate::table`].
-//! The backend sends the [`TableView`] with each play prompt.
+//! The backend sends the [`TableView`] with each prompt. Only a play prompt has a slot.
 //!
 //! | Slot | Phase 1                                              | Phase 2                                  |
 //! |------|------------------------------------------------------|------------------------------------------|
@@ -471,7 +471,7 @@ impl Awaiting {
                 proposal: Some(proposal.clone()),
             },
             (Awaiting::Kickoff { .. }, Reply::Continue)
-                if table.is_some_and(|t| t.active.is_world()) =>
+                if table.and_then(|t| t.active.as_ref()).is_some_and(Slot::is_world) =>
             {
                 Awaiting::Resolve { proposal: None }
             }
@@ -579,7 +579,7 @@ fn persona_of_phase(phase: &Awaiting, mode: &GameMode, table: Option<&TableView>
         _ if matches!(mode, GameMode::Edit) => masters::lore_master(),
         Awaiting::Recover { after, .. } => persona_of_phase(after, mode, table),
         Awaiting::Resolve { .. } => masters::dungeon_master(),
-        _ if table.is_some_and(|t| t.active.is_world()) => masters::dungeon_master(),
+        _ if table.and_then(|t| t.active.as_ref()).is_some_and(Slot::is_world) => masters::dungeon_master(),
         _ => masters::action_master(),
     }
 }
@@ -595,7 +595,7 @@ pub fn input_message(
     mode: &GameMode,
     table: Option<&TableView>,
 ) -> HarnessResult<Message> {
-    if !awaiting.accepts_in(reply, table.map(|t| &t.active)) {
+    if !awaiting.accepts_in(reply, table.and_then(|t| t.active.as_ref())) {
         return Err(HarnessError::Input(rejection(awaiting, reply)));
     }
     let capped;
@@ -977,7 +977,7 @@ mod tests {
         };
         TableView {
             initiative: vec![link.clone()],
-            active: Slot::Seat { link },
+            active: Some(Slot::Seat { link }),
         }
     }
 

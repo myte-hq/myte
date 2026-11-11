@@ -59,11 +59,12 @@ impl<'a> StatusLine<'a> {
             GameMode::Play => "play".green(),
             GameMode::Debug => "debug".red(),
         });
-        if let Some(table) = data.session.table_view_at(viewed) {
-            let next = next_slot(&table, campaign);
+        let table = data.session.table_view_at(viewed);
+        if let Some((table, slot)) = table.as_ref().and_then(|t| Some((t, t.active.as_ref()?))) {
+            let next = next_slot(table, campaign);
             left.push(Span::from(format!(
                 "{} · next: {}",
-                slot_name(&table.active, campaign),
+                slot_name(slot, campaign),
                 slot_name(&next, campaign)
             )));
         }

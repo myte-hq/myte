@@ -1,7 +1,8 @@
 //! # **Play Mode** - Myte as an interactive text adventure
 //!
 //! A play checkpoint holds one turn of one slot: a seat link, or the World. The backend sends
-//! a [`TableView`](myte_dm::table::TableView) with each play prompt, see [`myte_dm::table`].
+//! a [`TableView`](myte_dm::table::TableView) with an active slot in each play prompt, see
+//! [`myte_dm::table`].
 //!
 //! ## A seat turn
 //!

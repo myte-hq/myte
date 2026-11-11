@@ -36,22 +36,25 @@ pub struct SceneLens {
     /// Print the Dungeon Master section.
     pub dm: bool,
     /// The seat label of each party member that a seat plays. Other members are companions.
-    pub seats: Vec<(Id<Character>, String)>,
+    /// `None` when no table is known: the view prints no roles.
+    pub seats: Option<Vec<(Id<Character>, String)>>,
     /// The first header line, for example "Alice (seat Ana) · next: World".
     pub heading: Option<String>,
 }
 
 impl SceneLens {
     fn seat(&self, id: &Id<Character>) -> Option<&str> {
-        (self.seats.iter())
+        (self.seats.iter().flatten())
             .find(|(c, _)| c == id)
             .map(|(_, s)| s.as_str())
     }
 
+    /// The role tag of a party member, for example " [player]". Empty with no table.
     fn role(&self, id: &Id<Character>) -> &'static str {
-        match self.seat(id) {
-            Some(_) => "player",
-            None => "companion",
+        match (&self.seats, self.seat(id)) {
+            (None, _) => "",
+            (Some(_), Some(_)) => " [player]",
+            (Some(_), None) => " [companion]",
         }
     }
 }
@@ -213,7 +216,7 @@ impl View<'_> {
                 };
                 let _ = writeln!(
                     out,
-                    "- {} [{}] — {place}{seat}",
+                    "- {}{} — {place}{seat}",
                     self.label(&member.clone().into()),
                     self.lens.role(member)
                 );
@@ -230,7 +233,7 @@ impl View<'_> {
             Some(seat) => format!(" · seat {seat}"),
             None => String::new(),
         };
-        let _ = writeln!(out, "### {} [{}]{seat}\n", self.label(&lore), self.lens.role(id));
+        let _ = writeln!(out, "### {}{}{seat}\n", self.label(&lore), self.lens.role(id));
         for (field, text) in self.sight.fields(c, &lore).unwrap_or_default() {
             if field != "name" {
                 let _ = writeln!(out, "*{field}*: {text}  ");

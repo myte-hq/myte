@@ -47,16 +47,16 @@ struct StateInner {
     session_op: Option<SessionOp>,
     campaign: Campaign,
     mutated: bool,
+    table: Option<TableView>,
     play: PlayFacts,
     /// The clock at the start of the round.
     start_clock: Option<Clock>,
 }
 
 /// The play facts of a round. The harness sets them once, at the start of the round.
-/// Edit and debug rounds have the default: no table, omniscient lookups.
+/// Edit and debug rounds have the default: omniscient lookups.
 #[derive(Debug, Clone, Default)]
 pub struct PlayFacts {
-    pub table: Option<TableView>,
     /// The viewer of the lookup commands of all agents of the round, see
     /// [`Persona::with_lookups`](crate::persona::Persona::with_lookups).
     pub lookup: Viewer,
@@ -71,17 +71,23 @@ pub struct PlayFacts {
 
 impl RoundState {
     pub fn new(campaign: Campaign) -> Self {
-        Self::with_play(campaign, PlayFacts::default())
+        Self::with_table(campaign, None, PlayFacts::default())
     }
 
-    pub fn with_play(campaign: Campaign, play: PlayFacts) -> Self {
+    pub fn with_table(campaign: Campaign, table: Option<TableView>, play: PlayFacts) -> Self {
         Self(Arc::new(Mutex::new(StateInner {
             session_op: None,
             start_clock: campaign.clock.clone(),
             campaign,
             mutated: false,
+            table,
             play,
         })))
+    }
+
+    /// The table view of the round, in any mode. `None` when the backend sends none.
+    pub fn table(&self) -> Option<TableView> {
+        self.0.lock().unwrap().table.clone()
     }
 
     /// The play facts of the round.

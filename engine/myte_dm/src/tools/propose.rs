@@ -62,8 +62,9 @@ impl Tool for ProposeTool {
         _context: &mut ToolContext,
         args: Self::Args,
     ) -> Result<Self::Output, Self::Error> {
-        let play = self.env.state.play();
-        let Some(actor) = (play.table.as_ref()).and_then(|t| t.active.character().cloned()) else {
+        let table = self.env.state.table();
+        let slot = table.as_ref().and_then(|t| t.active.as_ref());
+        let Some(actor) = slot.and_then(|s| s.character().cloned()) else {
             return Err(ToolExecutionError::other(
                 "no seat acts in this turn: only a seat slot takes a proposed action",
             ));

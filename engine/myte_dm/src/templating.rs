@@ -7,11 +7,12 @@
 //!   the same for each agent of the round. `null` when the session owner sends none.
 //! - `extra`: the size and the outline of the extra context, see
 //!   [`ExtraSummary`](crate::extra::ExtraSummary). `null` when the round has none.
-//! - `table`: the [`TableView`](crate::table::TableView) of a play round. `null` in other rounds.
+//! - `table`: the [`TableView`](crate::table::TableView) of the round. `null` when the
+//!   backend sends none. Only a play round has an active slot.
 //!
 //! `scene_view(dm=false, omniscient=false)` renders the [scene view](myte_core::view::scene)
 //! for the active slot of the table: a seat slot sees as its character, the World slot and a
-//! round with no table see all. `dm` adds the Dungeon Master section, `omniscient` sees all.
+//! round with no slot see all. `dm` adds the Dungeon Master section, `omniscient` sees all.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -130,24 +131,21 @@ fn render_scene_view(state: &RoundState) -> impl tera::Function<tera::TeraResult
         };
         let dm = flag("dm")?;
         let omniscient = flag("omniscient")?;
-        let table = state.play().table;
+        let table = state.table();
         Ok(state.with_campaign(|campaign| {
-            let viewer = match table.as_ref().and_then(|t| t.active.character()) {
+            let slot = table.as_ref().and_then(|t| t.active.as_ref());
+            let viewer = match slot.and_then(|s| s.character()) {
                 Some(character) if !omniscient => Viewer::Character(character.clone()),
                 _ => Viewer::Omniscient,
             };
-            let heading = table.as_ref().map(|t| {
+            let heading = (table.as_ref().zip(slot)).map(|(t, slot)| {
                 let next = crate::table::next_slot(t, campaign);
-                format!(
-                    "{} · next: {}",
-                    t.active.label(campaign),
-                    next.label(campaign)
-                )
+                format!("{} · next: {}", slot.label(campaign), next.label(campaign))
             });
             let lens = SceneLens {
                 viewer,
                 dm,
-                seats: table.as_ref().map(|t| t.seats()).unwrap_or_default(),
+                seats: table.as_ref().map(|t| t.seats()),
                 heading,
             };
             scene_view(campaign, &lens)

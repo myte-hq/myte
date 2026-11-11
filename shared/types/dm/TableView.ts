@@ -3,7 +3,7 @@ import type { SeatLink } from "./SeatLink"
 import type { Slot } from "./Slot"
 
 /**
- * The table facts of one play prompt.
+ * The table facts of one prompt.
  */
 export type TableView = {
   /**
@@ -12,7 +12,7 @@ export type TableView = {
    */
   initiative: Array<SeatLink>
   /**
-   * The slot of the active checkpoint.
+   * The slot of the active checkpoint. `None` outside play mode.
    */
-  active: Slot
+  active: Slot | null
 }

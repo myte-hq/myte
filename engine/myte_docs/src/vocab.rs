@@ -30,9 +30,9 @@
 //! ## Table view
 //!
 //! A [`TableView`](myte_dm::table::TableView): a per-prompt projection of session state, built
-//! by the backend and sent in the `table` field of a play prompt input: the seat links in
+//! by the backend and sent in the `table` field of a prompt input: the seat links in
 //! initiative order, and the active [slot](#slot). Templates read it as `table`.
-//! Edit mode prompts leave it out. v1 has structured sessions only.
+//! Every mode gets it, but only play prompts have a slot. v1 has structured sessions only.
 //!
 //! ## Slot
 //!

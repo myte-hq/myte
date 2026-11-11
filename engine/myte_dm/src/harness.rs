@@ -205,8 +205,8 @@ impl Harness {
 
     /// The master persona of the round, the env that its agent and tools share, and the
     /// [phase](Awaiting::phase) that the round answers.
-    /// Fails when a play prompt has no table view, or when the templates do not compile
-    /// into a tera instance.
+    /// Fails when a play prompt has no table view or no active slot, or when the templates
+    /// do not compile into a tera instance.
     fn prepare_round(
         &self,
         input: &PromptInput,
@@ -214,14 +214,18 @@ impl Harness {
     ) -> HarnessResult<(Persona, AgentToolEnv, Awaiting)> {
         let play = matches!(input.mode, GameMode::Play);
         let table = input.table.as_ref();
-        if play && table.is_none() {
+        if play && table.and_then(|t| t.active.as_ref()).is_none() {
             return Err(HarnessError::Input(
-                "a play prompt needs a table view".to_string(),
+                "a play prompt needs a table view with an active slot".to_string(),
             ));
         }
         let phase = input.awaiting.phase(&input.reply, table);
         let persona = session::master_persona(&input.awaiting, &input.reply, &input.mode, table);
-        let state = RoundState::with_play(input.campaign.clone(), play_facts(input, &phase));
+        let state = RoundState::with_table(
+            input.campaign.clone(),
+            input.table.clone(),
+            play_facts(input, &phase),
+        );
         let ledger = RoundLedger::new();
         let extra = (input.extra_context.as_deref())
             .map(ExtraContext::new)
@@ -247,20 +251,20 @@ impl Harness {
 
 /// The play facts of a round, see [`PlayFacts`]. Default outside play mode.
 fn play_facts(input: &PromptInput, phase: &Awaiting) -> PlayFacts {
-    let Some(table) = input.table.clone().filter(|_| matches!(input.mode, GameMode::Play)) else {
+    let slot = (input.table.as_ref()).and_then(|t| t.active.as_ref());
+    let Some(slot) = slot.filter(|_| matches!(input.mode, GameMode::Play)) else {
         return PlayFacts::default();
     };
-    let resolve = phase.is_resolve() || table.active.is_world();
+    let resolve = phase.is_resolve() || slot.is_world();
     let proposal = phase.resolve_proposal().cloned();
     let action_time = (proposal.as_ref())
         .map(|p| p.action.duration(&input.campaign))
         .unwrap_or_default();
-    let lookup = match (resolve, table.active.character()) {
+    let lookup = match (resolve, slot.character()) {
         (false, Some(character)) => Viewer::Character(character.clone()),
         _ => Viewer::Omniscient,
     };
     PlayFacts {
-        table: Some(table),
         lookup,
         proposal,
         requires_end_turn: resolve,
@@ -1688,7 +1692,7 @@ mod context_tests {
                 if matches!(mode, GameMode::Play) {
                     input = input.with_table(crate::table::TableView {
                         initiative: Vec::new(),
-                        active: crate::table::Slot::World,
+                        active: Some(crate::table::Slot::World),
                     });
                 }
                 input.mode = mode.clone();

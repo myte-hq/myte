@@ -31,7 +31,7 @@ pub struct PromptInput {
     /// Templates read them as `session`, see [`crate::templating`]. `null` when there are none.
     #[ts(type = "unknown")]
     pub session: serde_json::Value,
-    /// The table facts of a play prompt. Play mode requires it. Edit and debug prompts leave it out.
+    /// The table facts of the prompt. Play mode requires it, with an active slot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub table: Option<TableView>,
