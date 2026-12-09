@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { FiChevronRight } from "react-icons/fi"
+import { FiChevronDown } from "react-icons/fi"
 import Panel from "~/components/container/Panel"
 
 const skills = [
@@ -26,10 +26,10 @@ export default function SkillsAbilities() {
           aria-label={`${open ? "Collapse" : "Expand"} skills and abilities`}
           aria-expanded={open}
         >
-          <FiChevronRight
+          <FiChevronDown
             aria-hidden="true"
             size={24}
-            className={`text-border-panel transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+            className={`text-border-panel transition-transform duration-200 ${open ? "-rotate-90" : ""}`}
           />
         </button>
       }

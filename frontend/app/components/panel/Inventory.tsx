@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { FiChevronRight } from "react-icons/fi"
+import { FiChevronDown } from "react-icons/fi"
 import Panel from "~/components/container/Panel"
 import Tooltip from "../tooltip/Tooltip"
 import type { AdditionalInfo, Requirement } from "../tooltip/Tooltip"
@@ -101,10 +101,10 @@ export default function Inventory() {
           aria-label={`${open ? "Collapse" : "Expand"} inventory`}
           aria-expanded={open}
         >
-          <FiChevronRight
+          <FiChevronDown
             aria-hidden="true"
             size={24}
-            className={`text-border-panel transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+            className={`text-border-panel transition-transform duration-200 ${open ? "-rotate-90" : ""}`}
           />
         </button>
       }

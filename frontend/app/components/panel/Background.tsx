@@ -1,4 +1,4 @@
-import { FiChevronRight } from "react-icons/fi"
+import { FiChevronDown } from "react-icons/fi"
 import { useState } from "react"
 import Panel from "~/components/container/Panel"
 
@@ -19,10 +19,10 @@ export default function Background() {
           aria-label={`${open ? "Collapse" : "Expand"} background`}
           aria-expanded={open}
         >
-          <FiChevronRight
+          <FiChevronDown
             aria-hidden="true"
             size={24}
-            className={`text-border-panel transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+            className={`text-border-panel transition-transform duration-200 ${open ? "-rotate-90" : ""}`}
           />
         </button>
       </div>

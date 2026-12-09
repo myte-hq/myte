@@ -19,6 +19,9 @@ import CharacterTitle from "~/components/panel/CharacterTitle"
 import SkillsAbilities from "~/components/panel/SkillsAbilities"
 import QuirksTraits from "~/components/panel/QuirksPersonality"
 import Background from "~/components/panel/Background"
+import Regions from "~/components/panel/Regions"
+import Codex from "~/components/panel/Codex"
+import Rules from "~/components/panel/Rules"
 
 export function meta({ }: Route.MetaArgs) {
   return [{ title: "Myte" }, { name: "description", content: "Myte prototype" }]
@@ -138,6 +141,10 @@ export default function Session() {
           activeWorkerCount={store.activeWorkerCount()}
         />
         <Party />
+        <h2 className="text-4xl font-serif"> World index </h2>
+        <Regions />
+        <Codex />
+        <Rules />
       </PanelContainer>
     </main>
   )
