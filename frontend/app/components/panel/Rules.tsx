@@ -2,6 +2,22 @@ import { useState } from "react"
 import { FiChevronRight } from "react-icons/fi"
 import Panel from "~/components/container/Panel"
 
+type HouseRules = {
+  name: string
+  instructions: string
+}
+
+const rules: HouseRules[] = [
+  {
+    name: "First strike",
+    instructions: "Something something hit first"
+  },
+  {
+    name: "Second strike",
+    instructions: "Something something hit after"
+  },
+]
+
 export default function Rules() {
     const [open, setOpen] = useState(true)
 
@@ -31,9 +47,22 @@ export default function Rules() {
                 }`}
                 >
                 <div className="min-h-0 overflow-hidden">
+                    {rules.map((rule) => (
+                        <div key={rule.name}>
+                            <div className="ml-8">{rule.name}</div>
+                            <div className="text-xs ml-16">
+                                {rule.instructions ? (
+                                    <p>
+                                        {rule.instructions}
+                                    </p>
+                                ) : null}
+                            </div>
+                        </div>
+                    )
+                    )}
+                </div>
 
                 </div>
-            </div>
         </Panel>
 
     )
