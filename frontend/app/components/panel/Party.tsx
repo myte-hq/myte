@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { FiAward, FiPlus, FiStar, FiChevronDown } from "react-icons/fi"
+import { FiAward, FiPlus, FiStar, FiChevronRight } from "react-icons/fi"
 import Panel from "~/components/container/Panel"
 
 type PartyMember = {
@@ -50,10 +50,10 @@ export default function Party() {
           aria-label={`${open ? "Collapse" : "Expand"} skills and abilities`}
           aria-expanded={open}
         >
-          <FiChevronDown
+          <FiChevronRight
             aria-hidden="true"
             size={24}
-            className={`text-border-panel transition-transform duration-200 cursor-pointer ${open ? "-rotate-90" : ""}`}
+            className={`text-border-panel transition-transform duration-200 cursor-pointer ${open ? "rotate-90" : ""}`}
           />
         </button>
       }>

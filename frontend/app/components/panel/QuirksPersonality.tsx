@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { FiChevronDown } from "react-icons/fi"
+import { FiChevronRight } from "react-icons/fi"
 import Panel from "~/components/container/Panel"
 
 const traits = ["Dry Humor", "Questions the council", "Calm", "Protect the weak", "Troubled"]
@@ -19,10 +19,10 @@ export default function QuirksTraits() {
           aria-label={`${open ? "Collapse" : "Expand"} quirks and traits`}
           aria-expanded={open}
         >
-          <FiChevronDown
+          <FiChevronRight
             aria-hidden="true"
             size={24}
-            className={`text-border-panel transition-transform duration-200 ${open ? "-rotate-90" : ""}`}
+            className={`text-border-panel transition-transform duration-200 cursor-pointer ${open ? "rotate-90" : ""}`}
           />
         </button>
       }
