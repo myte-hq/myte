@@ -1,24 +1,15 @@
 import { useState } from "react"
 import { FiChevronRight } from "react-icons/fi"
+import type { HouseRule, Table } from "@myte/shared/types/core"
 import Panel from "~/components/container/Panel"
 
-type HouseRules = {
-  name: string
-  instructions: string
-}
+type HouseRuleRow = Table<HouseRule>[number]
 
-const rules: HouseRules[] = [
-  {
-    name: "First strike",
-    instructions: "Something something hit first"
-  },
-  {
-    name: "Second strike",
-    instructions: "Something something hit after"
-  },
-]
+type HouseRulesProps = {
+    houseRules: HouseRuleRow[];
+};
 
-export default function Rules() {
+export default function Rules({houseRules}: HouseRulesProps) {
     const [open, setOpen] = useState(true)
 
     return (
@@ -47,9 +38,9 @@ export default function Rules() {
                 }`}
                 >
                 <div className="min-h-0 overflow-hidden">
-                    {rules.map((rule) => (
-                        <div key={rule.name}>
-                            <div className="ml-8">{rule.name}</div>
+                    {houseRules.map((rule) => (
+                        <div key={rule.id}>
+                            <div className="ml-8">{rule.name.base}</div>
                             <div className="text-xs ml-16">
                                 {rule.instructions ? (
                                     <p>

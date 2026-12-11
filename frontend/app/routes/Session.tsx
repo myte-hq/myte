@@ -9,9 +9,9 @@ import SessionSelector from "~/components/panel/SessionSelector"
 import ControlButton from "~/components/button/ControlButton"
 import PanelContainer from "~/components/container/PanelContainer"
 import testMessages from "~/utils/test-messages"
-import { useLoaderData } from "react-router"
+import { useLoaderData, useFetcher } from "react-router"
 import { API_BASE } from "~/env"
-import { useState } from "react"
+import { useState, useEffect, useRef } from "react"
 import { usePromptStream } from "~/hooks/usePromptStream"
 import { match } from "ts-pattern"
 import type { Dm } from "@myte/shared"
@@ -37,6 +37,7 @@ export async function loader({ params }: Route.LoaderArgs) {
   const [sessionRes, sessionsRes] = await Promise.all([
     fetch(`${API_BASE}/sessions/${id}`),
     fetch(`${API_BASE}/sessions`),
+    
   ])
 
   if (!sessionRes.ok) {
@@ -61,6 +62,7 @@ export async function loader({ params }: Route.LoaderArgs) {
   const gameModeLabel = gameModeLabels[rawGameMode] ?? "Playing"
 
   return {
+    id,
     title: sessionBody.session?.[0]?.title ?? null,
     game_mode: gameModeLabel,
     sessions: sessionsBody.sessions ?? [],
@@ -68,10 +70,16 @@ export async function loader({ params }: Route.LoaderArgs) {
 }
 
 export default function Session() {
-  const { sessions } = useLoaderData<typeof loader>()
+  const { sessions, id } = useLoaderData<typeof loader>()
   const [prompt, setPrompt] = useState("")
   const [leftOpen, setLeftOpen] = useState(true)
   const [rightOpen, setRightOpen] = useState(true)
+  const rulesFetcher = useFetcher()
+  const streamed = useRef(false)
+
+  useEffect(() => {
+    rulesFetcher.load(`/sessions/${id}/rules`)
+  }, [id])
 
   const {
     store,
@@ -89,6 +97,15 @@ export default function Session() {
   function cancel() {
     cancelPrompt()
   }
+
+    useEffect(() => {
+    if (isStreaming) {
+      streamed.current = true
+    } else if (streamed.current) {
+      streamed.current = false
+      rulesFetcher.load(`/sessions/${id}/rules`)
+    }
+  }, [isStreaming, id])
 
   return (
     <main
@@ -144,7 +161,7 @@ export default function Session() {
         <h2 className="text-4xl font-serif"> World index </h2>
         <Regions />
         <Codex />
-        <Rules />
+        <Rules houseRules={rulesFetcher.data?.rules ?? []}/>
       </PanelContainer>
     </main>
   )

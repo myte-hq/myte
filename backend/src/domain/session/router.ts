@@ -104,6 +104,10 @@ app.patch("/:id", async (c) => {
   return c.json(Api.success({ result }))
 })
 
+app.get("/:id/rules", (c) =>
+  c.json(Api.success({rules: conversation.campaign().rules}))
+)
+
 // NOTE: Not tied to sessions yet, uses global singleton.
 app.get("/:id/history", async (c) =>
   c.json(Api.success({ messages: conversation.history(), awaiting: conversation.awaiting() })),
