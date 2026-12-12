@@ -2,6 +2,7 @@ import { useState } from "react"
 import { FiChevronRight } from "react-icons/fi"
 import type { HouseRule, Table } from "@myte/shared/types/core"
 import Panel from "~/components/container/Panel"
+import ExpandableText from "./ExpandableText"
 
 type HouseRuleRow = Table<HouseRule>[number]
 
@@ -42,11 +43,9 @@ export default function Rules({houseRules}: HouseRulesProps) {
                         <div key={rule.id}>
                             <div className="ml-8">{rule.name.base}</div>
                             <div className="text-xs ml-16">
-                                {rule.instructions ? (
-                                    <p>
-                                        {rule.instructions}
-                                    </p>
-                                ) : null}
+                                <ExpandableText>
+                                    {rule.instructions && <p>{rule.instructions}</p>}
+                                </ExpandableText>
                             </div>
                         </div>
                     )

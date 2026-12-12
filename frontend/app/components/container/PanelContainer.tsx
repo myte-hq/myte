@@ -1,4 +1,5 @@
 import { FiChevronLeft, FiChevronRight } from "react-icons/fi"
+import { useState } from "react"
 
 type Props = {
   side: "left" | "right"
@@ -10,6 +11,7 @@ type Props = {
 
 export default function PanelContainer({ side, open, onToggle, className, children }: Props) {
   const isLeft = side === "left"
+  const [scrolled, setScrolled] = useState(false)
 
   return (
     <aside
@@ -32,9 +34,19 @@ export default function PanelContainer({ side, open, onToggle, className, childr
           !open && "pointer-events-none opacity-0",
           "transition-opacity duration-200",
         ].join(" ")}
+        onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
       >
         {children}
       </div>
+
+      {open && scrolled && (
+        <div
+          aria-hidden="true"
+          className={["pointer-events-none absolute inset-x-0.75 top-0.5 z-5 hidden h-22 bg-linear-to-b from-panel via-panel to-transparent lg:block mr-2",
+          isLeft ? "rounded-tr-md" : "rounded-tl-md"
+          ].join(" ")}
+        />
+      )}
 
       <button
         type="button"

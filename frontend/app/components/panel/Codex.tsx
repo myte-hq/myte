@@ -1,32 +1,16 @@
 import { useState } from "react"
 import { FiChevronRight } from "react-icons/fi"
-import { P } from "ts-pattern"
+import type { Item, Table } from "@myte/shared/types/core"
 import Panel from "~/components/container/Panel"
+import ExpandableText from "./ExpandableText"
 
-type ItemsCodex = {
-  name: string
-  use_cases?: string
-  visual?: string
-  physical?: string
-}
+type ItemRow = Table<Item>[number]
 
-const items: ItemsCodex[] = [
-  {
-    name: "Sword",
-  },
-  {
-    name: "Lightsaber",
-    visual: "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Fusce non luctus sem. Nullam egestas semper sem id porta. Nulla condimentum.", 
-  },
-  {
-    name: "Hood"
-  },
-  {
-    name: "Kyber Crystal Fragments",
-    visual: "If a kyber crystal cracks or breaks, it becomes extremely unstable.",
-  },
-]
-export default function Codex() {
+type ItemsProps = {
+    items: ItemRow[];
+};
+
+export default function Codex({items}: ItemsProps) {
     const [open, setOpen] = useState(true)
 
     return (
@@ -59,24 +43,16 @@ export default function Codex() {
                 >
                 <div className="min-h-0 overflow-hidden">
                     {items.map((item) => (
-                        <div key={item.name}>
-                            <div className="ml-8">{item.name}</div>
-                            <div className="text-xs ml-16">
-                                {item.visual ? (
-                                    <p>
-                                        {item.visual}
-                                    </p>
-                                ) : null}
-                                {item.use_cases ? (
-                                    <p>
-                                    {item.use_cases}
-                                    </p>
-                                ) : null}
-                                {item.physical ? (
-                                    <p>
-                                        {item.physical}
-                                    </p>
-                                ) : null}
+                        <div key={item.id}>
+                            <div className="ml-8">{item.name.base}</div>
+                            <div className="text-xs ml-16 text-white">
+                                <ExpandableText>
+                                    <>
+                                        {item.visual && <p><span className="underline color-border-panel">Visual:</span> {item.visual}</p>}
+                                        {item.use_cases && <p className="my-0.5"><span className="underline">Use cases:</span> {item.use_cases}</p>}
+                                        {item.physical && <p><span className="underline">Physical:</span> {item.physical}</p>}
+                                    </>
+                                </ExpandableText>
                             </div>
                         </div>
                     )

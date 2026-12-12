@@ -104,6 +104,12 @@ app.patch("/:id", async (c) => {
   return c.json(Api.success({ result }))
 })
 
+// Getting items data for Item Codex on interface
+app.get("/:id/items", (c) => 
+  c.json(Api.success({items: conversation.campaign().lore.items}))
+)
+
+// Getting House Rules data for interface
 app.get("/:id/rules", (c) =>
   c.json(Api.success({rules: conversation.campaign().rules}))
 )

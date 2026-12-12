@@ -74,11 +74,12 @@ export default function Session() {
   const [prompt, setPrompt] = useState("")
   const [leftOpen, setLeftOpen] = useState(true)
   const [rightOpen, setRightOpen] = useState(true)
-  const rulesFetcher = useFetcher()
+  const indexFetcher = useFetcher()
   const streamed = useRef(false)
+  const fetcherUrl = `/sessions/${id}/world-index`
 
   useEffect(() => {
-    rulesFetcher.load(`/sessions/${id}/rules`)
+    indexFetcher.load(fetcherUrl)
   }, [id])
 
   const {
@@ -103,7 +104,7 @@ export default function Session() {
       streamed.current = true
     } else if (streamed.current) {
       streamed.current = false
-      rulesFetcher.load(`/sessions/${id}/rules`)
+      indexFetcher.load(fetcherUrl)
     }
   }, [isStreaming, id])
 
@@ -159,9 +160,9 @@ export default function Session() {
         />
         <Party />
         <h2 className="text-4xl font-serif"> World index </h2>
-        <Regions />
-        <Codex />
-        <Rules houseRules={rulesFetcher.data?.rules ?? []}/>
+        <Regions regions={indexFetcher.data?.regions ?? []}/>
+        <Codex items={indexFetcher.data?.items ?? []}/>
+        <Rules houseRules={indexFetcher.data?.rules ?? []}/>
       </PanelContainer>
     </main>
   )

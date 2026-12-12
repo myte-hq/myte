@@ -8,16 +8,27 @@ export async function loader ({params}: Route.LoaderArgs) {
     throw new Response("Missing session id", { status: 400 })
   }
   const houseRules = await fetch(`${API_BASE}/sessions/${id}/rules`)
+  const items = await fetch(`${API_BASE}/sessions/${id}/items`)
 
-    if (!houseRules.ok) {
+  if (!houseRules.ok) {
     throw new Response("Failed to load rules", {
       status: houseRules.status,
     })
   }
+  if (!items.ok) {
+    throw new Response("Failed to load items", {
+      status: items.status,
+    })
+  }
 
-   const body = await houseRules.json()
+   const houseRulesBody = await houseRules.json()
+   const itemsBody = await items.json()
+
+   /* console.log(houseRulesBody)
+   console.log(itemsBody) */
 
    return {
-        rules: body.rules ?? []
+        rules: houseRulesBody.rules ?? [],
+        items: itemsBody.items ?? []
    }
 }
