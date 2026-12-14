@@ -82,6 +82,12 @@ export default function Session() {
     indexFetcher.load(fetcherUrl)
   }, [id])
 
+useEffect(() => {
+    if (indexFetcher.data) {
+        console.log("world index", indexFetcher.data)
+    }
+}, [indexFetcher.data])
+
   const {
     store,
     send: sendPrompt,
@@ -160,7 +166,15 @@ export default function Session() {
         />
         <Party />
         <h2 className="text-4xl font-serif"> World index </h2>
-        <Regions regions={indexFetcher.data?.regions ?? []}/>
+        {indexFetcher.data && (
+            <Regions
+                regions={indexFetcher.data.regions ?? []}
+                locations={indexFetcher.data.locations ?? []}
+                characters={indexFetcher.data.characters ?? []}
+                location_map={indexFetcher.data.location_map}
+                character_placement={indexFetcher.data.character_placement}
+            />
+        )}
         <Codex items={indexFetcher.data?.items ?? []}/>
         <Rules houseRules={indexFetcher.data?.rules ?? []}/>
       </PanelContainer>

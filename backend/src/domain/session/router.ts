@@ -104,6 +104,17 @@ app.patch("/:id", async (c) => {
   return c.json(Api.success({ result }))
 })
 
+// Getting Regions, Locations and characters
+app.get("/:id/regions", (c) =>
+  c.json(Api.success({
+    regions: conversation.campaign().lore.regions, 
+    locations: conversation.campaign().lore.locations, 
+    characters: conversation.campaign().lore.characters,
+    location_map: conversation.campaign().graph.location_map,
+    character_placement: conversation.campaign().graph.character_placement,
+  }))
+)
+
 // Getting items data for Item Codex on interface
 app.get("/:id/items", (c) => 
   c.json(Api.success({items: conversation.campaign().lore.items}))
