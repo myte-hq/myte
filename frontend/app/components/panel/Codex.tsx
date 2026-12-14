@@ -25,7 +25,7 @@ export default function Codex({items}: ItemsProps) {
                 <button
                     type="button"
                     onClick={() => setOpen((value) => !value)}
-                    aria-label={`${open ? "Collapse" : "Expand"} skills and abilities`}
+                    aria-label={`${open ? "Collapse" : "Expand"} item codex`}
                     aria-expanded={open}
                 >
                     <FiChevronRight
@@ -43,9 +43,9 @@ export default function Codex({items}: ItemsProps) {
                 >
                 <div className="min-h-0 overflow-hidden">
                     {items.map((item) => (
-                        <div key={item.id}>
-                            <div className="ml-8">{item.name.base}</div>
-                            <div className="text-xs ml-16 text-white">
+                        <div key={item.id} className="ml-8 my-1">
+                            <div className="">{item.name.base}</div>
+                            <div className="text-xs text-white ml-4">
                                 <ExpandableText>
                                     <>
                                         {item.visual && <p><span className="underline color-border-panel">Visual:</span> {item.visual}</p>}

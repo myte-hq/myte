@@ -22,7 +22,7 @@ export default function Rules({houseRules}: HouseRulesProps) {
                 <button
                     type="button"
                     onClick={() => setOpen((value) => !value)}
-                    aria-label={`${open ? "Collapse" : "Expand"} skills and abilities`}
+                    aria-label={`${open ? "Collapse" : "Expand"} house rules`}
                     aria-expanded={open}
                 >
                     <FiChevronRight
@@ -40,9 +40,9 @@ export default function Rules({houseRules}: HouseRulesProps) {
                 >
                 <div className="min-h-0 overflow-hidden">
                     {houseRules.map((rule) => (
-                        <div key={rule.id}>
-                            <div className="ml-8">{rule.name.base}</div>
-                            <div className="text-xs ml-16">
+                        <div key={rule.id} className="ml-8 my-1">
+                            <div>{rule.name.base}</div>
+                            <div className="text-xs text-white ml-4">
                                 <ExpandableText>
                                     {rule.instructions && <p>{rule.instructions}</p>}
                                 </ExpandableText>

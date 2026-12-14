@@ -14,7 +14,7 @@ export default function ExpandableText ({ children}: Props) {
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => setExpanded((value) => !value)}
-                className="text-border-panel cursor-pointer font-bold   "
+                className="text-border-panel cursor-pointer underline text-sm"
             >
                 {expanded ? "Read less" : "Read more"}
             </button>
