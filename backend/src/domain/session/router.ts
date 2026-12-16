@@ -104,7 +104,7 @@ app.patch("/:id", async (c) => {
   return c.json(Api.success({ result }))
 })
 
-// Getting Regions, Locations and characters
+// Getting Regions, Locations and characters + connections ids
 app.get("/:id/regions", (c) =>
   c.json(Api.success({
     regions: conversation.campaign().lore.regions, 

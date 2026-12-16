@@ -72,6 +72,7 @@ export async function loader({ params }: Route.LoaderArgs) {
 export default function Session() {
   const { sessions, id } = useLoaderData<typeof loader>()
   const [prompt, setPrompt] = useState("")
+  const [dmAvatar, setDmAvatar] = useState("/dm/Idle.svg")
   const [leftOpen, setLeftOpen] = useState(true)
   const [rightOpen, setRightOpen] = useState(true)
   const indexFetcher = useFetcher()
@@ -82,11 +83,23 @@ export default function Session() {
     indexFetcher.load(fetcherUrl)
   }, [id])
 
-useEffect(() => {
-    if (indexFetcher.data) {
-        console.log("world index", indexFetcher.data)
+  useEffect (() => {
+    if(store.status.type === "error") {
+      setDmAvatar("/dm/Error.svg")
+    } else if (store.status.type === "waiting") {
+      setDmAvatar("/dm/Waiting.svg")
+    } else if (store.status.type === "calling") {
+      setDmAvatar("/dm/Calling.svg")
+    } else if (store.status.type === "typing") {
+      setDmAvatar("/dm/Typing.svg")
+    } else if(store.status.type === "thinking") {
+      setDmAvatar("/dm/Thinking.svg")
+    } else if(store.status.type === "working") {
+      setDmAvatar("/dm/Working.svg")
+    } else {
+      setDmAvatar("/dm/Idle.svg")
     }
-}, [indexFetcher.data])
+  })
 
   const {
     store,
@@ -160,7 +173,7 @@ useEffect(() => {
         className="order-3 lg:order-0"
       >
         <DungeonMaster
-          avatar="/wizard.svg"
+          avatar={dmAvatar}
           status={store.statusText()}
           activeWorkerCount={store.activeWorkerCount()}
         />

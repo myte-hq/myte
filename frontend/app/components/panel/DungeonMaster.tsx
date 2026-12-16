@@ -8,7 +8,7 @@ type DungeonMasterProps = {
 }
 
 export default function DungeonMaster({
-  avatar = "/images/dungeon-master.png",
+  avatar = "/dm/Idle.svg",
   status,
   activeWorkerCount
 }: DungeonMasterProps) {
