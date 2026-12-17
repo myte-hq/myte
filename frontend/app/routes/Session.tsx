@@ -9,9 +9,9 @@ import SessionSelector from "~/components/panel/SessionSelector"
 import ControlButton from "~/components/button/ControlButton"
 import PanelContainer from "~/components/container/PanelContainer"
 import testMessages from "~/utils/test-messages"
-import { useLoaderData } from "react-router"
+import { useLoaderData, useFetcher } from "react-router"
 import { API_BASE } from "~/env"
-import { useState } from "react"
+import { useState, useEffect, useRef } from "react"
 import { usePromptStream } from "~/hooks/usePromptStream"
 import { match } from "ts-pattern"
 import type { Dm } from "@myte/shared"
@@ -19,6 +19,9 @@ import CharacterTitle from "~/components/panel/CharacterTitle"
 import SkillsAbilities from "~/components/panel/SkillsAbilities"
 import QuirksTraits from "~/components/panel/QuirksPersonality"
 import Background from "~/components/panel/Background"
+import Regions from "~/components/panel/Regions"
+import Codex from "~/components/panel/Codex"
+import Rules from "~/components/panel/Rules"
 
 export function meta({ }: Route.MetaArgs) {
   return [{ title: "Myte" }, { name: "description", content: "Myte prototype" }]
@@ -34,6 +37,7 @@ export async function loader({ params }: Route.LoaderArgs) {
   const [sessionRes, sessionsRes] = await Promise.all([
     fetch(`${API_BASE}/sessions/${id}`),
     fetch(`${API_BASE}/sessions`),
+    
   ])
 
   if (!sessionRes.ok) {
@@ -58,6 +62,7 @@ export async function loader({ params }: Route.LoaderArgs) {
   const gameModeLabel = gameModeLabels[rawGameMode] ?? "Playing"
 
   return {
+    id,
     title: sessionBody.session?.[0]?.title ?? null,
     game_mode: gameModeLabel,
     sessions: sessionsBody.sessions ?? [],
@@ -65,10 +70,36 @@ export async function loader({ params }: Route.LoaderArgs) {
 }
 
 export default function Session() {
-  const { sessions } = useLoaderData<typeof loader>()
+  const { sessions, id } = useLoaderData<typeof loader>()
   const [prompt, setPrompt] = useState("")
+  const [dmAvatar, setDmAvatar] = useState("/dm/Idle.svg")
   const [leftOpen, setLeftOpen] = useState(true)
   const [rightOpen, setRightOpen] = useState(true)
+  const indexFetcher = useFetcher()
+  const streamed = useRef(false)
+  const fetcherUrl = `/sessions/${id}/world-index`
+
+  useEffect(() => {
+    indexFetcher.load(fetcherUrl)
+  }, [id])
+
+  useEffect (() => {
+    if(store.status.type === "error") {
+      setDmAvatar("/dm/Error.svg")
+    } else if (store.status.type === "waiting") {
+      setDmAvatar("/dm/Waiting.svg")
+    } else if (store.status.type === "calling") {
+      setDmAvatar("/dm/Calling.svg")
+    } else if (store.status.type === "typing") {
+      setDmAvatar("/dm/Typing.svg")
+    } else if(store.status.type === "thinking") {
+      setDmAvatar("/dm/Thinking.svg")
+    } else if(store.status.type === "working") {
+      setDmAvatar("/dm/Working.svg")
+    } else {
+      setDmAvatar("/dm/Idle.svg")
+    }
+  })
 
   const {
     store,
@@ -86,6 +117,15 @@ export default function Session() {
   function cancel() {
     cancelPrompt()
   }
+
+    useEffect(() => {
+    if (isStreaming) {
+      streamed.current = true
+    } else if (streamed.current) {
+      streamed.current = false
+      indexFetcher.load(fetcherUrl)
+    }
+  }, [isStreaming, id])
 
   return (
     <main
@@ -133,11 +173,23 @@ export default function Session() {
         className="order-3 lg:order-0"
       >
         <DungeonMaster
-          avatar="/wizard.svg"
+          avatar={dmAvatar}
           status={store.statusText()}
           activeWorkerCount={store.activeWorkerCount()}
         />
         <Party />
+        <h2 className="text-4xl font-serif"> World index </h2>
+        {indexFetcher.data && (
+            <Regions
+                regions={indexFetcher.data.regions ?? []}
+                locations={indexFetcher.data.locations ?? []}
+                characters={indexFetcher.data.characters ?? []}
+                location_map={indexFetcher.data.location_map}
+                character_placement={indexFetcher.data.character_placement}
+            />
+        )}
+        <Codex items={indexFetcher.data?.items ?? []}/>
+        <Rules houseRules={indexFetcher.data?.rules ?? []}/>
       </PanelContainer>
     </main>
   )

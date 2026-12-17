@@ -22,7 +22,7 @@ export default function QuirksTraits() {
           <FiChevronRight
             aria-hidden="true"
             size={24}
-            className={`text-border-panel transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+            className={`text-border-panel transition-transform duration-200 cursor-pointer ${open ? "rotate-90" : ""}`}
           />
         </button>
       }

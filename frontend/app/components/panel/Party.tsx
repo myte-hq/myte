@@ -1,4 +1,5 @@
-import { FiAward, FiPlus, FiStar } from "react-icons/fi"
+import { useState } from "react"
+import { FiAward, FiPlus, FiStar, FiChevronRight } from "react-icons/fi"
 import Panel from "~/components/container/Panel"
 
 type PartyMember = {
@@ -36,27 +37,32 @@ const party: PartyMember[] = [
 ]
 
 export default function Party() {
+  const [open, setOpen] = useState(true)
   return (
-    <div>
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h2 className="font-serif text-2xl uppercase sm:text-2xl">Party</h2>
-
+    <Panel
+      title="Party"
+      icon="/icons/party.svg"
+            className="flex-none overflow-hidden rounded-2xl border-2 border-border-panel bg-transparent"
+      action={
         <button
           type="button"
-          aria-label="Add party member"
-          className="
-            flex h-6 w-6 items-center justify-center
-            rounded-md
-            bg-primary/20
-            transition-colors
-            hover:bg-primary/30
-          "
+          onClick={() => setOpen((value) => !value)}
+          aria-label={`${open ? "Collapse" : "Expand"} skills and abilities`}
+          aria-expanded={open}
         >
-          <FiPlus size={22} />
+          <FiChevronRight
+            aria-hidden="true"
+            size={24}
+            className={`text-border-panel transition-transform duration-200 cursor-pointer ${open ? "rotate-90" : ""}`}
+          />
         </button>
-      </div>
-
+      }>
+      <div
+  className={`grid overflow-hidden transition-[grid-template-rows] duration-200 ease-in-out ${
+    open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+  }`}
+>
+      <div className="min-h-0 overflow-hidden">
       {/* Divider */}
       <div className="flex items-center my-2">
         <div className="h-px flex-1 bg-current opacity-60" />
@@ -64,6 +70,22 @@ export default function Party() {
         <FiStar size={18} className="shrink-0" />
 
         <div className="h-px flex-1 bg-current opacity-60" />
+      </div>
+
+      <div className=" flex justify-end">
+        <button
+            type="button"
+            aria-label="Add party member"
+            className="
+              flex h-6 w-6 items-center justify-center cursor-pointer
+              rounded-md
+              bg-primary/20
+              transition-colors
+              hover:bg-primary/30
+            "
+          >
+            <FiPlus size={22} />
+          </button>
       </div>
 
       {/* Party members */}
@@ -135,7 +157,9 @@ export default function Party() {
             </div>
           </div>
         ))}
-      </div>
+        </div>
+        </div>
     </div>
+    </Panel>
   )
 }

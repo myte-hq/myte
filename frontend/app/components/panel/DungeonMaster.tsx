@@ -8,7 +8,7 @@ type DungeonMasterProps = {
 }
 
 export default function DungeonMaster({
-  avatar = "/images/dungeon-master.png",
+  avatar = "/dm/Idle.svg",
   status,
   activeWorkerCount
 }: DungeonMasterProps) {
@@ -17,7 +17,7 @@ export default function DungeonMaster({
       <div className="flex flex-col">
         <h2 className="font-serif text-2xl text-center">Dungeon Master</h2>
         <div className="flex justify-center">
-          <div className="h-25 w-25 overflow-hidden rounded-full bg-muted-foreground">
+          <div className="h-50 w-50 overflow-hidden rounded-full bg-muted-foreground">
             {avatar ? (
               <img src={avatar} alt="Dungeon Master" className="h-full w-full object-cover" />
             ) : (

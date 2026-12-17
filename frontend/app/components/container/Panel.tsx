@@ -8,6 +8,7 @@ type Props = {
   description?: string;
   icon?: string
   action?: React.ReactNode
+  attribute?: React.ReactNode
   className?: string
   bodyClassName?: string
   scrollable?: boolean
@@ -20,6 +21,7 @@ export default function Panel({
   description,
   icon,
   action,
+  attribute,
   className,
   bodyClassName,
   scrollable,
@@ -55,13 +57,14 @@ export default function Panel({
       )}
     >
       {title ? (
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <Tooltip position="right" variant="info" description={description}>
             <div className={`flex min-w-0 items-center gap-2 ${description ? "cursor-help" : "curser-default"}`}>
               {icon ? <img src={icon} alt="" className="panel-icon size-6 object-contain" /> : null}
               <h3 className="min-w-0 font-medium text-l">{title}</h3>
             </div>
           </Tooltip>
+          <div className="ml-auto">{attribute}</div>
           {action}
         </div>
       ) : null}
